@@ -121,7 +121,7 @@ export async function startCore(interactive: boolean = true): Promise<RenderMana
 
     // await _decodeDatFile("assets/system/Npcgrp.dat");
 
-    if (loginServer) void engine.getComponent("network").showLogin(loginServer);
+    const login = loginServer ? engine.getComponent("network").showLogin(loginServer) : null;
 
     if (interactive) {
         if (!loginServer) {
@@ -129,9 +129,10 @@ export async function startCore(interactive: boolean = true): Promise<RenderMana
             uiManager.addDisplayGammaControls();
         }
         uiManager.addNpcControls();
-        await uiManager.addCharacterControls();
-
-        if (!loginServer) void precacheCharacters(assetManager);
+        if (!loginServer) {
+            await uiManager.addCharacterControls();
+            void precacheCharacters(assetManager);
+        }
     }
 
     // await _decodeCharacter(renderManager, assetLoader, "Fighter", "FFighter");
@@ -398,6 +399,10 @@ export async function startCore(interactive: boolean = true): Promise<RenderMana
     renderManager.queueShaderCompile(helper);
     engine.startTicking(performance.now());
 
+    if (login) {
+        await login;
+        if (interactive) await uiManager.addCharacterControls();
+    }
     return renderManager;
 }
 

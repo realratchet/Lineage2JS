@@ -49,7 +49,8 @@ export class NetworkSession {
         asset.setStreaming(render, false);
         setLoadingProgress(0.1, loadingTexts.loginInterface(), true);
 
-        if (!this.lobby) {
+        const firstLogin = !this.lobby;
+        if (firstLogin) {
             if (!this.network.ui) {
                 this.network.ui = this.network.getParent().getComponent("gui");
                 this.network.ui.create();
@@ -60,18 +61,18 @@ export class NetworkSession {
             void this.network.actors.loadNpcNames();
             void this.network.community.loadRadar();
 
-            const arrPending = ["interface textures", "login scene"];
-
-            setLoadingProgress(0.2, loadingTexts.loginScreens(0, arrPending.length, arrPending), true);
-            const arrTasks = [this.network.ui.createScreens(), this.lobby.enter(this.network.ui.getStrings().logonSpots)];
-
-            void asset.precacheCharacters();
-            await Promise.all(arrTasks.map(async (task, i) => {
+            const tasks = {
+                "interface textures": this.network.ui.createScreens(),
+                "login scene": this.lobby.enter(this.network.ui.getStrings().logonSpots)
+            };
+            const pending = new Set(Object.keys(tasks));
+            const total = pending.size;
+            setLoadingProgress(0.2, loadingTexts.loginScreens(0, total, [...pending]), true);
+            await Promise.all(Object.entries(tasks).map(async ([stage, task]) => {
                 await task;
-                arrPending[i] = null;
-                const remaining = arrPending.filter(Boolean);
-
-                setLoadingProgress(0.2 + (arrPending.length - remaining.length) * 0.3, loadingTexts.loginScreens(arrPending.length - remaining.length, arrPending.length, remaining), true);
+                pending.delete(stage);
+                const done = total - pending.size;
+                setLoadingProgress(0.2 + done * 0.3, loadingTexts.loginScreens(done, total, [...pending]), true);
             }));
         } else await this.lobby.enter(this.network.ui.getStrings().logonSpots);
 
@@ -79,6 +80,10 @@ export class NetworkSession {
         setLoadingProgress(0.9, loadingTexts.loginLighting(), true);
         while (!render.isSectorWarm(render.getLevel())) await new Promise(resolve => setTimeout(resolve, 50));
         this.network.ui.showLogin();
+        if (firstLogin) {
+            await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+            void asset.precacheCharacters();
+        }
     }
 
     public async connectLogin(account: string, password: string) {
