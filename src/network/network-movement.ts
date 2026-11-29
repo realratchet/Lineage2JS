@@ -277,6 +277,9 @@ export class NetworkMovement {
             return;
         }
 
+        if (object.kind === "npc" && !object.isDead && !object.isSummon && !object.isInCombat && !object.pendingAttack && !object.pendingSkill && !object.skill && this.network.getTargetId() === object.objectId &&
+            actor.getComponent<PawnMovementComponent>("pawnMovement").walkToValidatedLocation(object.position)) return;
+
         this.adjustPawnLocation(object, object.position);
         actor.validateLocation(object.position);
     }
