@@ -571,7 +571,7 @@ export class NCInventoryWnd { // NCConsole 0x10060bc2, NCInventoryWnd::OnCreate 
 
         if (this.items !== items) return;
 
-        this.paintItems(false, !isFull);
+        this.paintItems(!isFull, !isFull);
     }
 
     protected paintTabs() {
