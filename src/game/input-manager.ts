@@ -1524,16 +1524,15 @@ export class InputManager implements IEngineComponent<GameManager> {
             } else console.log(intersection.object.name, intersection);
         }
 
-        const physicsIntersection = this.traceMouse();
+        const network = this.manGame.getComponent("network");
+        const inWorld = network.isInWorld();
+        const [isCtrl, isShift] = inWorld ? network.ui.getInputModifiers() : [false, false];
+        const physicsIntersection = this.traceMouse(isShift && !isCtrl);
         const pickDistance = this.mousePickDistance;
 
         renderManager.player.deleteLandmark(true);
 
-        const network = this.manGame.getComponent("network");
-
-        if (network.isInWorld()) {
-            const [isCtrl, isShift] = network.ui.getInputModifiers();
-
+        if (inWorld) {
             if (network.requestPickup(this.raycaster, physicsIntersection ? physicsIntersection.distance : pickDistance, isShift)) return;
             if (physicsIntersection && network.requestAction(physicsIntersection.actor, isShift, isCtrl)) return;
 
@@ -1617,7 +1616,7 @@ export class InputManager implements IEngineComponent<GameManager> {
         }
     }
 
-    protected traceMouse(): ReturnType<PhysicsManager["rayCheck"]> {
+    protected traceMouse(includeDeadPawns = false): ReturnType<PhysicsManager["rayCheck"]> {
         const player = this.renderManager.player;
 
         this.mousePickDistance = this.getPickDistance(this.raycaster.ray.origin, this.raycaster.ray.direction);
@@ -1630,7 +1629,8 @@ export class InputManager implements IEngineComponent<GameManager> {
             player.getCollider(),
             player.getRigidbody(),
             true,
-            this.manGame.getComponent("asset").playerController
+            this.manGame.getComponent("asset").playerController,
+            includeDeadPawns
         ) : null;
     }
 
