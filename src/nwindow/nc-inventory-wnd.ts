@@ -547,8 +547,7 @@ export class NCInventoryWnd { // NCConsole 0x10060bc2, NCInventoryWnd::OnCreate 
     public async setItems(items: InventoryEntry_T[], isFull: boolean = false) {
         if (isFull) {
             this.selection.clear();
-            this.arrBags.forEach((bag, source) => {
-                bag.setScroll(0);
+            this.arrBags.forEach((_bag, source) => {
                 this.arrInput[source].pressed = this.arrInput[source].hovered = -1;
             });
         }
@@ -567,12 +566,12 @@ export class NCInventoryWnd { // NCConsole 0x10060bc2, NCInventoryWnd::OnCreate 
 
         const textures = [...new Set(items.flatMap(item => [item.icon, ...(item.slot >= 0 ? item.info.equipmentIcons : []), ...(item.info.crystalType > 0 ? [symbols[getCrystalGradeSymbol(item.info.crystalType)]] : [])]).filter(path => path && path.toLowerCase() !== "none"))];
 
-        if (textures.some(path => !this.layer.hasTexture(path))) this.paintItems(!isFull, !isFull);
+        if (textures.some(path => !this.layer.hasTexture(path))) this.paintItems(true, !isFull);
         await this.layer.loadTextures(textures);
 
         if (this.items !== items) return;
 
-        this.paintItems(!isFull, !isFull);
+        this.paintItems(false, !isFull);
     }
 
     protected paintTabs() {
