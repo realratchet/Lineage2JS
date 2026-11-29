@@ -1,3 +1,4 @@
+import { SHORTCUT_SLOTS_PER_PAGE, SHORTCUT_PAGE_COUNT } from "../network/game-packets";
 import NCFrameCtrl from "./nc-frame-ctrl";
 import NCTooltip, { type TooltipInfo_T } from "./nc-tooltip";
 import type NCCoolTimeIcon from "./nc-cool-time-icon";
@@ -21,11 +22,9 @@ const TEX_SMALLBAR3 = "L2UI_CH3.FrameCtrl.smallbar3";
 const TEX_SMALLBAR_H1 = "L2UI_CH3.FrameCtrl.smallbar_h1";
 const TEX_SMALLBAR_H2 = "L2UI_CH3.FrameCtrl.smallbar_h2";
 const TEX_SMALLBAR_H3 = "L2UI_CH3.FrameCtrl.smallbar_h3";
-const TEX_FKEYS = Array.from({ length: 12 }, (_, i) => `L2UI_CH3.ShortcutWnd.shortcut_f${String(i + 1).padStart(2, "0")}`);
+const TEX_FKEYS = Array.from({ length: SHORTCUT_SLOTS_PER_PAGE }, (_, i) => `L2UI_CH3.ShortcutWnd.shortcut_f${String(i + 1).padStart(2, "0")}`);
 const WINDOW_NAME = "ShortCutWnd";
 
-const SLOTS_PER_PAGE = 12; // ctor 0x10108ed0(12, 10, 32)
-const PAGE_COUNT = 10;
 const ICON_SIZE = 32;
 
 const SLOT_OFFSETS = [33, 70, 107, 144, 186, 223, 260, 297, 339, 376, 413, 450]; // start 33 (0x10106994), step icon+5 (0x10106e05), +5 after slots 3 and 7 (0x10106dfc)
@@ -58,7 +57,7 @@ export class NCShortCutWnd { // NCShortCutWnd: NCConsole 0x10061d76 SetWindowPos
     protected readonly prevButton: NDomButton_T;
     protected readonly rotateButton: NDomButton_T;
     protected readonly tooltip = new NCTooltip();
-    protected readonly entries: ShortcutEntry_T[] = new Array(SLOTS_PER_PAGE * PAGE_COUNT).fill(null);
+    protected readonly entries: ShortcutEntry_T[] = new Array(SHORTCUT_SLOTS_PER_PAGE * SHORTCUT_PAGE_COUNT).fill(null);
     protected activeSkills = new Set<string>();
     protected hoveredTooltip: HTMLDivElement = null;
     protected isHorizontal = false;
@@ -86,7 +85,7 @@ export class NCShortCutWnd { // NCShortCutWnd: NCConsole 0x10061d76 SetWindowPos
         this.pageDigits = layer.digits(this.element, "", TEXT_COLOR, undefined, 0, 0);
         this.pageZero = layer.digits(this.element, "0", TEXT_COLOR, undefined, 0, 0);
 
-        for (let i = 0; i < SLOTS_PER_PAGE; i++) {
+        for (let i = 0; i < SHORTCUT_SLOTS_PER_PAGE; i++) {
             const icon = layer.tile(this.element, 0, 0, ICON_SIZE, ICON_SIZE, 0, 0, ICON_SIZE, ICON_SIZE, TEX_OUTLINE);
             const outline = layer.tile(this.element, 0, 0, 34, 34, 0, 0, 34, 34, TEX_OUTLINE);
             const outlineDown = layer.tile(this.element, 0, 0, 34, 34, 0, 0, 34, 34, TEX_OUTLINE_DOWN);
@@ -111,7 +110,7 @@ export class NCShortCutWnd { // NCShortCutWnd: NCConsole 0x10061d76 SetWindowPos
     public onKeyDown(event: KeyboardEvent) {
         const match = /^F(\d+)$/.exec(event.key);
 
-        if (!match || Number(match[1]) > SLOTS_PER_PAGE) return;
+        if (!match || Number(match[1]) > SHORTCUT_SLOTS_PER_PAGE) return;
 
         event.preventDefault();
 
@@ -145,7 +144,7 @@ export class NCShortCutWnd { // NCShortCutWnd: NCConsole 0x10061d76 SetWindowPos
     public resetLayout() { if (this.isHorizontal) this.rotate(); }
 
     public hasCoolTime(id: number) {
-        return this.isVisible() && this.entries.slice(this.page * SLOTS_PER_PAGE, (this.page + 1) * SLOTS_PER_PAGE).some(entry => entry && entry.skillId === id);
+        return this.isVisible() && this.entries.slice(this.page * SHORTCUT_SLOTS_PER_PAGE, (this.page + 1) * SHORTCUT_SLOTS_PER_PAGE).some(entry => entry && entry.skillId === id);
     }
 
     public clearSlots() {
@@ -155,7 +154,7 @@ export class NCShortCutWnd { // NCShortCutWnd: NCConsole 0x10061d76 SetWindowPos
     }
 
     public setSlot(page: number, slot: number, entry: ShortcutEntry_T) {
-        this.entries[page * SLOTS_PER_PAGE + slot] = entry;
+        this.entries[page * SHORTCUT_SLOTS_PER_PAGE + slot] = entry;
 
         if (entry) void this.loadIcon(entry.icon);
 
@@ -174,12 +173,12 @@ export class NCShortCutWnd { // NCShortCutWnd: NCConsole 0x10061d76 SetWindowPos
     }
 
     protected nextPage() { // 0x10108c30 / 0x10108ca0 wrap between the first and last page.
-        this.page = this.page < PAGE_COUNT - 1 ? this.page + 1 : 0;
+        this.page = this.page < SHORTCUT_PAGE_COUNT - 1 ? this.page + 1 : 0;
         this.update();
     }
 
     protected prevPage() {
-        this.page = this.page > 0 ? this.page - 1 : PAGE_COUNT - 1;
+        this.page = this.page > 0 ? this.page - 1 : SHORTCUT_PAGE_COUNT - 1;
         this.update();
     }
 
@@ -230,7 +229,7 @@ export class NCShortCutWnd { // NCShortCutWnd: NCConsole 0x10061d76 SetWindowPos
 
         if (across < 6 || across > ICON_SIZE + 6) return -1;
 
-        for (let i = 0; i < SLOTS_PER_PAGE; i++)
+        for (let i = 0; i < SHORTCUT_SLOTS_PER_PAGE; i++)
             if (along >= SLOT_OFFSETS[i] && along <= SLOT_OFFSETS[i] + ICON_SIZE) return i;
 
         return -1;
@@ -265,7 +264,7 @@ export class NCShortCutWnd { // NCShortCutWnd: NCConsole 0x10061d76 SetWindowPos
         this.setHoveredSlot(-1);
         this.update();
         this.layer.beginDrag(move => {
-            const entry = this.entries[this.pressedPage * SLOTS_PER_PAGE + this.pressedSlot];
+            const entry = this.entries[this.pressedPage * SHORTCUT_SLOTS_PER_PAGE + this.pressedSlot];
 
             if (this.pressedSlot >= 0 && entry && !this.isDragging) {
                 this.isDragging = true;
@@ -285,7 +284,7 @@ export class NCShortCutWnd { // NCShortCutWnd: NCConsole 0x10061d76 SetWindowPos
         const [x, y] = this.getLocal(event.clientX, event.clientY), slot = this.getSlotAt(x, y);
         const target = document.elementFromPoint(event.clientX, event.clientY), isOwn = this.isOwnTarget(target);
 
-        if (source < 0 || !this.entries[page * SLOTS_PER_PAGE + source]) return;
+        if (source < 0 || !this.entries[page * SHORTCUT_SLOTS_PER_PAGE + source]) return;
 
         if (slot === source && this.page === page) {
             if (isOwn && this.onUse) this.onUse(page, source, event.ctrlKey, event.shiftKey);
@@ -317,7 +316,7 @@ export class NCShortCutWnd { // NCShortCutWnd: NCConsole 0x10061d76 SetWindowPos
     }
 
     protected setHoveredSlot(slot: number) { // slot63 0x101097e0: tooltip pass after the children, anchored at the icon corner.
-        const entry = slot < 0 ? null : this.entries[this.page * SLOTS_PER_PAGE + slot];
+        const entry = slot < 0 ? null : this.entries[this.page * SHORTCUT_SLOTS_PER_PAGE + slot];
 
         this.hoveredSlot = slot;
         if (this.hoveredTooltip) this.hoveredTooltip.remove();
@@ -336,8 +335,8 @@ export class NCShortCutWnd { // NCShortCutWnd: NCConsole 0x10061d76 SetWindowPos
     }
 
     public renderCoolTimes() {
-        for (let i = 0; i < SLOTS_PER_PAGE; i++) {
-            const slot = this.arrSlots[i], entry = this.entries[this.page * SLOTS_PER_PAGE + i];
+        for (let i = 0; i < SHORTCUT_SLOTS_PER_PAGE; i++) {
+            const slot = this.arrSlots[i], entry = this.entries[this.page * SHORTCUT_SLOTS_PER_PAGE + i];
             const coolTime = entry && this.coolTimes.get(entry.skillId), texture = coolTime && coolTime.texture && this.layer.hasTexture(coolTime.texture) ? coolTime.texture : null, color = coolTime ? coolTime.color : 0xffffff;
 
             if (texture === slot.coolTexture && color === slot.coolColor) continue;
@@ -363,8 +362,8 @@ export class NCShortCutWnd { // NCShortCutWnd: NCConsole 0x10061d76 SetWindowPos
             layer.place(this.pageZero, tensX + 4, digitY);
         }
 
-        for (let i = 0; i < SLOTS_PER_PAGE; i++) {
-            const slot = this.arrSlots[i], entry = this.entries[this.page * SLOTS_PER_PAGE + i], offset = SLOT_OFFSETS[i];
+        for (let i = 0; i < SHORTCUT_SLOTS_PER_PAGE; i++) {
+            const slot = this.arrSlots[i], entry = this.entries[this.page * SHORTCUT_SLOTS_PER_PAGE + i], offset = SLOT_OFFSETS[i];
             const isPressed = this.isPressed && i === this.pressedSlot;
 
             slot.icon.hidden = slot.outline.hidden = slot.outlineDown.hidden = slot.toggle.hidden = true;

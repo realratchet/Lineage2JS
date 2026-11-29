@@ -58,6 +58,29 @@ export type ZoneFogData_T = {
     end: number;
 };
 
+function createPanel(titleText: string) {
+    const panel = document.createElement("div");
+    Object.assign(panel.style, {
+        backgroundColor: "rgba(0, 0, 0, 0.7)",
+        color: "#fff",
+        padding: "10px",
+        borderRadius: "5px",
+        fontFamily: "monospace",
+        fontSize: "12px",
+        border: "1px solid #444",
+        boxShadow: "0 0 10px rgba(0,0,0,0.5)"
+    });
+
+    const title = document.createElement("div");
+    title.innerText = titleText;
+    title.style.fontWeight = "bold";
+    title.style.marginBottom = "8px";
+    title.style.borderBottom = "1px solid #444";
+    title.style.paddingBottom = "4px";
+    panel.appendChild(title);
+    return panel;
+}
+
 class Visualizer {
     private readonly HUD_NAME_WIDTH = 8;
     private readonly group: Group;
@@ -192,29 +215,6 @@ class Visualizer {
             pointerEvents: "none"
         });
 
-        const createPanel = (titleText: string) => {
-            const panel = document.createElement("div");
-            Object.assign(panel.style, {
-                backgroundColor: "rgba(0, 0, 0, 0.7)",
-                color: "#fff",
-                padding: "10px",
-                borderRadius: "5px",
-                fontFamily: "monospace",
-                fontSize: "12px",
-                border: "1px solid #444",
-                boxShadow: "0 0 10px rgba(0,0,0,0.5)"
-            });
-
-            const title = document.createElement("div");
-            title.innerText = titleText;
-            title.style.fontWeight = "bold";
-            title.style.marginBottom = "8px";
-            title.style.borderBottom = "1px solid #444";
-            title.style.paddingBottom = "4px";
-            panel.appendChild(title);
-            return panel;
-        };
-
         const fogPanel = createPanel("FOG SOURCE COLORS");
         ["Fog", "Sky", "Cloud", "Haze"].forEach(name => this.createHudRow(fogPanel, name, "fog"));
         hud.appendChild(fogPanel);
@@ -243,37 +243,15 @@ class Visualizer {
             pointerEvents: "none"
         });
 
-        const createPanel = (titleText: string) => {
-            const panel = document.createElement("div");
-            Object.assign(panel.style, {
-                backgroundColor: "rgba(0, 0, 0, 0.7)",
-                color: "#fff",
-                padding: "10px",
-                borderRadius: "5px",
-                fontFamily: "monospace",
-                fontSize: "12px",
-                border: "1px solid #444",
-                boxShadow: "0 0 10px rgba(0,0,0,0.5)",
-                minWidth: "300px"
-            });
-
-            const title = document.createElement("div");
-            title.innerText = titleText;
-            title.style.fontWeight = "bold";
-            title.style.marginBottom = "8px";
-            title.style.borderBottom = "1px solid #444";
-            title.style.paddingBottom = "4px";
-            panel.appendChild(title);
-            return panel;
-        };
-
         const musicPanel = createPanel("MUSIC STATUS");
+        musicPanel.style.minWidth = "300px";
         this.musicInfoElement = document.createElement("div");
         this.musicInfoElement.style.whiteSpace = "pre";
         musicPanel.appendChild(this.musicInfoElement);
         hud.appendChild(musicPanel);
 
         const ambientPanel = createPanel("AMBIENT SOUNDS");
+        ambientPanel.style.minWidth = "300px";
         ambientPanel.style.pointerEvents = "auto";
         const masterRow = document.createElement("label");
         Object.assign(masterRow.style, { display: "flex", alignItems: "center", gap: "6px", marginBottom: "8px", cursor: "pointer" });
@@ -629,53 +607,53 @@ class Visualizer {
         }
     }
 
+    protected updateEntry(prefix: string, name: string, color?: ColorByte): void {
+        const entry = this.hudColors.get(`${prefix}:${name}`);
+        if (entry) {
+            if (color) {
+                const hexValue = color.toHex();
+                entry.swatch.style.backgroundColor = hexValue;
+
+                const r = Math.round(color.r).toString().padStart(3, " ");
+                const g = Math.round(color.g).toString().padStart(3, " ");
+                const b = Math.round(color.b).toString().padStart(3, " ");
+                entry.rgbDisplay.innerText = `${r}, ${g}, ${b}`;
+
+                entry.alpha.innerText = Math.round(color.a).toString();
+            } else {
+                entry.swatch.style.backgroundColor = "#000";
+                entry.rgbDisplay.innerText = "---, ---, ---";
+                entry.alpha.innerText = "---";
+            }
+        }
+    }
+
     public updateHUD(activeFogColors?: FogSourceColors_T, globalEnvColors?: GlobalEnvColors_T, zoneFogData?: ZoneFogData_T): void {
         if (!this.enabled || this.mode !== VisualizerMode.Fogs) return;
 
-        const updateEntry = (prefix: string, name: string, color?: ColorByte) => {
-            const entry = this.hudColors.get(`${prefix}:${name}`);
-            if (entry) {
-                if (color) {
-                    const hexValue = color.toHex();
-                    entry.swatch.style.backgroundColor = hexValue;
-
-                    const r = Math.round(color.r).toString().padStart(3, " ");
-                    const g = Math.round(color.g).toString().padStart(3, " ");
-                    const b = Math.round(color.b).toString().padStart(3, " ");
-                    entry.rgbDisplay.innerText = `${r}, ${g}, ${b}`;
-
-                    entry.alpha.innerText = Math.round(color.a).toString();
-                } else {
-                    entry.swatch.style.backgroundColor = "#000";
-                    entry.rgbDisplay.innerText = "---, ---, ---";
-                    entry.alpha.innerText = "---";
-                }
-            }
-        };
-
         if (activeFogColors) {
-            updateEntry("fog", "Fog", activeFogColors.fog);
-            updateEntry("fog", "Sky", activeFogColors.sky);
-            updateEntry("fog", "Cloud", activeFogColors.cloud);
-            updateEntry("fog", "Haze", activeFogColors.haze);
+            this.updateEntry("fog", "Fog", activeFogColors.fog);
+            this.updateEntry("fog", "Sky", activeFogColors.sky);
+            this.updateEntry("fog", "Cloud", activeFogColors.cloud);
+            this.updateEntry("fog", "Haze", activeFogColors.haze);
         } else {
-            ["Fog", "Sky", "Cloud", "Haze"].forEach(n => updateEntry("fog", n));
+            ["Fog", "Sky", "Cloud", "Haze"].forEach(n => this.updateEntry("fog", n));
         }
 
         if (globalEnvColors) {
-            updateEntry("global", "Fog", globalEnvColors.fog);
-            updateEntry("global", "Sky", globalEnvColors.sky);
-            updateEntry("global", "Cloud 1", globalEnvColors.cloud1);
-            updateEntry("global", "Cloud 2", globalEnvColors.cloud2);
-            updateEntry("global", "Cloud 3", globalEnvColors.cloud3);
-            updateEntry("global", "Sun", globalEnvColors.sun);
-            updateEntry("global", "Haze", globalEnvColors.haze);
+            this.updateEntry("global", "Fog", globalEnvColors.fog);
+            this.updateEntry("global", "Sky", globalEnvColors.sky);
+            this.updateEntry("global", "Cloud 1", globalEnvColors.cloud1);
+            this.updateEntry("global", "Cloud 2", globalEnvColors.cloud2);
+            this.updateEntry("global", "Cloud 3", globalEnvColors.cloud3);
+            this.updateEntry("global", "Sun", globalEnvColors.sun);
+            this.updateEntry("global", "Haze", globalEnvColors.haze);
         } else {
-            ["Fog", "Sky", "Cloud 1", "Cloud 2", "Cloud 3", "Sun", "Haze"].forEach(n => updateEntry("global", n));
+            ["Fog", "Sky", "Cloud 1", "Cloud 2", "Cloud 3", "Sun", "Haze"].forEach(n => this.updateEntry("global", n));
         }
 
         if (zoneFogData) {
-            updateEntry("zone", "Fog Color", zoneFogData.color);
+            this.updateEntry("zone", "Fog Color", zoneFogData.color);
 
             // Re-purpose RGB display for numbers
             const startEntry = this.hudColors.get("zone:Fog Start") as any;
@@ -695,7 +673,7 @@ class Visualizer {
                 zoneEntry.swatch.style.backgroundColor = zoneFogData.isFogZone ? "#0f0" : "#f00";
             }
         } else {
-            updateEntry("zone", "Fog Color");
+            this.updateEntry("zone", "Fog Color");
             ["Fog Start", "Fog End", "Fog Zone"].forEach(n => {
                 const entry = this.hudColors.get(`zone:${n}`) as any;
                 if (entry) {

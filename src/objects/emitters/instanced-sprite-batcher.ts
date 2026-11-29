@@ -244,6 +244,10 @@ class SpriteParticleBatch {
         }
     }
 
+    protected makeAttribute(size: number): InstancedBufferAttribute {
+        return new InstancedBufferAttribute(new Float32Array(this.capacity * size), size).setUsage(StreamDrawUsage);
+    }
+
     protected markUpdated(attribute: InstancedBufferAttribute, count: number) {
         attribute.clearUpdateRanges();
         attribute.addUpdateRange(0, count);
@@ -256,13 +260,12 @@ class SpriteParticleBatch {
         this.capacity = Math.pow(2, Math.ceil(Math.log2(required)));
         const geometry = this.mesh?.geometry;
 
-        const make = (size: number) => new InstancedBufferAttribute(new Float32Array(this.capacity * size), size).setUsage(StreamDrawUsage);
-        this.positionAttr = make(3);
-        this.rightAttr = make(3);
-        this.upAttr = make(3);
-        this.colorAttr = make(4);
-        this.uvAttr = make(4);
-        if (this.mesh.material.defines.USE_SUBDIVISION_BLEND !== undefined) this.uvBlendAttr = make(3);
+        this.positionAttr = this.makeAttribute(3);
+        this.rightAttr = this.makeAttribute(3);
+        this.upAttr = this.makeAttribute(3);
+        this.colorAttr = this.makeAttribute(4);
+        this.uvAttr = this.makeAttribute(4);
+        if (this.mesh.material.defines.USE_SUBDIVISION_BLEND !== undefined) this.uvBlendAttr = this.makeAttribute(3);
 
         if (geometry) {
             // WebGLBindingStates only computes _maxInstanceCount while it is undefined - a stale one clamps every later draw to the original capacity

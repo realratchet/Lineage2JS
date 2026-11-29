@@ -1,4 +1,5 @@
 import { EInputKey_T, EInputAction_T } from "@l2js/engine/un-interactions";
+import { KeyboardMoveDirection_T } from "../objects/player-controller";
 import loginServer from "../network/login-server";
 import { Box3, Camera, Raycaster, Vector2, Vector3 } from "three";
 import { IEngineComponent } from "./components";
@@ -812,7 +813,7 @@ export class InputManager implements IEngineComponent<GameManager> {
         }
 
         if (properties.get("bKeyboardMoving") || properties.get("bCameraWalking")) {
-            this.resetKeyboardMoving(left ? 8 : 2, pressed);
+            this.resetKeyboardMoving(left ? KeyboardMoveDirection_T.Left : KeyboardMoveDirection_T.Right, pressed);
             return;
         }
 

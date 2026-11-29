@@ -3228,7 +3228,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
     }
 
     public clearShortCuts() { this.shortCutWnd.clearSlots(); }
-    public removeShortCut(slot: number) { this.shortCutWnd.setSlot(Math.trunc(slot / 12), slot % 12, null); }
+    public removeShortCut(slot: number) { this.shortCutWnd.setSlot(Math.trunc(slot / GamePackets.SHORTCUT_SLOTS_PER_PAGE), slot % GamePackets.SHORTCUT_SLOTS_PER_PAGE, null); }
 
     public setShortCut(shortcut: GamePackets.ShortCut_T, item: GamePackets.InventoryItem_T = null, isAutoSoulShot = false, macro: GamePackets.Macro_T = null) {
         const strings = this.strings;
@@ -3262,7 +3262,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
             default: break;
         }
 
-        this.shortCutWnd.setSlot(Math.trunc(shortcut.slot / 12), shortcut.slot % 12, entry && entry.icon ? entry : null);
+        this.shortCutWnd.setSlot(Math.trunc(shortcut.slot / GamePackets.SHORTCUT_SLOTS_PER_PAGE), shortcut.slot % GamePackets.SHORTCUT_SLOTS_PER_PAGE, entry && entry.icon ? entry : null);
     }
 
     public showDeath(options: boolean[]) {

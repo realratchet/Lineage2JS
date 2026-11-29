@@ -1,3 +1,4 @@
+import type { EEnvCycle } from "../assets/unreal/env-consts";
 import { ColorHSV } from "../objects/dynamic-light";
 
 type EnvColorInfo = {
@@ -29,13 +30,13 @@ type EnvAmbientInfo = {
 type EnvScaleInfo = { sun: TimeScale[]; moon: TimeScale[]; }
 
 export class EnvColor {
-    public readonly type: 0 | 1 | 2;
+    public readonly type: EEnvCycle;
     public readonly light: EnvLightInfo;
     public readonly color: EnvColorInfo;
     public readonly ambient: EnvAmbientInfo;
     public readonly scale: EnvScaleInfo;
 
-    public constructor(type: 0 | 1 | 2, light: EnvLightInfo, color: EnvColorInfo, ambient: EnvAmbientInfo, scale: EnvScaleInfo) {
+    public constructor(type: EEnvCycle, light: EnvLightInfo, color: EnvColorInfo, ambient: EnvAmbientInfo, scale: EnvScaleInfo) {
         this.type = type;
         this.light = light;
         this.color = color;

@@ -1,15 +1,22 @@
-type LoadingProfile_T = { name: string, worker: string, queued: number, started: number, finished: number, active: string, packages: { kind: string, name: string }[], steps: Record<string, { ms: number, count: number }>, reported: boolean };
+export type LoadingStep_T = "read" | "cache" | "convert" | "build" | "load" | "dependencies" | "lock";
+export type LoadingPackage_T = { kind: LoadingStep_T, name: string };
+
+type LoadingProfile_T = { name: string, worker: string, queued: number, started: number, finished: number, active: string, packages: LoadingPackage_T[], steps: Record<string, { ms: number, count: number }>, reported: boolean };
+
+enum PackageStage_T { Fetching, Saving, Building, Loading, Preparing, Queued }
+const packageStages: Record<Exclude<LoadingStep_T, "lock">, PackageStage_T> = { read: PackageStage_T.Fetching, cache: PackageStage_T.Saving, convert: PackageStage_T.Building, build: PackageStage_T.Building, load: PackageStage_T.Loading, dependencies: PackageStage_T.Preparing };
+const displayOrder = [PackageStage_T.Fetching, PackageStage_T.Building, PackageStage_T.Saving, PackageStage_T.Loading, PackageStage_T.Preparing, PackageStage_T.Queued];
 
 const active = new Map<number, LoadingProfile_T>();
 const completed: LoadingProfile_T[] = [];
 let nextId = 1;
-let stepHandler: (id: number, kind: string, name: string, start: number, elapsed: number) => void = null;
+let stepHandler: (id: number, kind: LoadingStep_T, name: string, start: number, elapsed: number) => void = null;
 let nextStepId = 1;
 
 function now(): number { return performance.timeOrigin + performance.now(); }
 function finishEmptyStep(): void { }
 
-export function startLoadingStep(kind: string, name: string): () => void {
+export function startLoadingStep(kind: LoadingStep_T, name: string): () => void {
     if (!stepHandler) return finishEmptyStep;
 
     const handler = stepHandler, id = nextStepId++, start = now();
@@ -54,24 +61,22 @@ export function finishLoadingProfile(id: number): void {
 }
 
 export function getLoadingDetail(): string {
-    const stages = ["read", "cache", "convert", "load", "dependencies", "queued"];
-    const labels = ["Fetching", "Saving", "Building", "Loading", "Preparing", "Queued"];
-    const packages = new Map<string, number>();
-    const counts = stages.map(() => 0);
+    const packages = new Map<string, PackageStage_T>();
+    const counts = new Map<PackageStage_T, number>();
 
     for (const row of active.values()) {
         const path = row.name.match(/^precachePackage (.+)$/)?.[1];
-        if (path) packages.set(path.replace(/^\/?assets\//i, "").toLowerCase(), 5);
+        if (path) packages.set(path.replace(/^\/?assets\//i, "").toLowerCase(), PackageStage_T.Queued);
     }
     for (const row of active.values()) for (const step of row.packages) {
-        if (!/\.(u|unr|utx|ukx|uax|usx|usk)$/i.test(step.name)) continue;
-        const stage = stages.indexOf(step.kind === "build" ? "convert" : step.kind), path = step.name.replace(/^\/?assets\//i, "").toLowerCase();
+        if (step.kind === "lock" || !/\.(u|unr|utx|ukx|uax|usx|usk)$/i.test(step.name)) continue;
+        const stage = packageStages[step.kind], path = step.name.replace(/^\/?assets\//i, "").toLowerCase();
 
-        if (stage >= 0 && (!packages.has(path) || stage < packages.get(path))) packages.set(path, stage);
+        if (stage !== undefined && (!packages.has(path) || stage < packages.get(path))) packages.set(path, stage);
     }
-    for (const stage of packages.values()) counts[stage]++;
+    for (const stage of packages.values()) counts.set(stage, (counts.get(stage) || 0) + 1);
 
-    return [0, 2, 1, 3, 4, 5].filter(stage => counts[stage]).map(stage => `${labels[stage]} ${counts[stage]}`).join(", ");
+    return displayOrder.filter(stage => counts.has(stage)).map(stage => `${PackageStage_T[stage]} ${counts.get(stage)}`).join(", ");
 }
 
 function getLoadingLock(row: LoadingProfile_T): string {

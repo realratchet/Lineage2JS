@@ -1,3 +1,4 @@
+import type { LoadingPackage_T } from "../../loading-profile";
 import { hasScriptStateCode } from "@l2js/engine/decode-library";
 import type { WarriorAnimations_T, LocalizationProperty_T, UserConfig_T, LoadSettings_T } from "@l2js/engine/contracts/config";
 import type { ICharacterArmorSelection, ICharacterGroup, INpcDefinition, NpcSkillAttack_T, ICharacterEquipment, INpcEquipment } from "@l2js/engine/contracts/pawn";
@@ -117,7 +118,7 @@ export type ScriptLocalizationMessage_T = { type: "scriptLocalization"; requestI
 export type L2TextMessage_T = { type: "l2Text"; requestId: number; name: string; }
 export type MemoryStatsMessage_T = { type: "memoryStats"; requestId: number; }
 export type WorkerMemoryStats_T = { buffers: number; packages: number; };
-export type LoadingProgressMessage_T = { type: "loadingProgress"; profile: { requestId: number, started: number, active: string, packages: { kind: string, name: string }[], steps: Record<string, { ms: number, count: number }> } };
+export type LoadingProgressMessage_T = { type: "loadingProgress"; profile: { requestId: number, started: number, active: string, packages: LoadingPackage_T[], steps: Record<string, { ms: number, count: number }> } };
 
 export type MainToWorkerMessage_T =
     | PackageDependenciesMessage_T

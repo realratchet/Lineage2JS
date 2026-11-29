@@ -2,7 +2,7 @@ import DecodeEngine from "./decode-engine";
 import type { MainToWorkerMessage_T, WorkerToMainMessage_T } from "./decode-protocol";
 import { selectAssetFiles, setServedAssets } from "../asset-source";
 import { withAssetSources, releaseAssetSources } from "../unreal/asset-handle";
-import { setLoadingStepHandler } from "../../loading-profile";
+import { setLoadingStepHandler, type LoadingPackage_T, type LoadingStep_T } from "../../loading-profile";
 import { serializeLibraryBlob } from "./library-serializer";
 
 const ctx = self as any;
@@ -13,42 +13,40 @@ if (typeof ctx.location.reload !== "function") {
 }
 
 const engine = new DecodeEngine();
-const loadingLabels: Record<string, string> = { read: "Reading", dependencies: "Loading package", convert: "Converting", cache: "Writing cache", load: "Loading built package" };
-let flushLoadingProgress: (requestId: number) => void = null;
+const loadingLabels: Partial<Record<LoadingStep_T, string>> = { read: "Reading", dependencies: "Loading package", convert: "Converting", cache: "Writing cache", load: "Loading built package" };
+const PROGRESS_INTERVAL_MS = 250;
+type WorkerProgress_T = { requestId: number, type: MainToWorkerMessage_T["type"], started: number, steps: Record<string, { ms: number, count: number }>, active: Map<number, LoadingPackage_T>, lastUpdate: number, timer: number };
+let currentProgress: WorkerProgress_T = null;
 
 function post(message: WorkerToMainMessage_T, transfer?: Transferable[]) {
-    if (flushLoadingProgress && "requestId" in message && message.type !== "sectorCache") flushLoadingProgress(message.requestId);
+    if (currentProgress && "requestId" in message && message.requestId === currentProgress.requestId && message.type !== "sectorCache") updateProgress(currentProgress);
     ctx.postMessage(message, transfer ?? []);
+}
+
+function updateProgress(progress: WorkerProgress_T): void {
+    clearTimeout(progress.timer);
+    progress.timer = 0;
+    progress.lastUpdate = performance.now();
+    const active = [...progress.active.values()];
+    const step = active[active.length - 1];
+    ctx.postMessage({
+        type: "loadingProgress",
+        profile: {
+            requestId: progress.requestId,
+            started: progress.started,
+            active: step ? (step.kind === "lock" ? "Waiting for cache access" : `${loadingLabels[step.kind] || step.kind} ${step.name}`) : progress.type,
+            steps: progress.steps,
+            packages: active.filter(step => step.kind !== "lock")
+        }
+    });
 }
 
 async function handleProfiledMessage(message: MainToWorkerMessage_T): Promise<void> {
     if (!("requestId" in message) || message.type === "memoryStats") return handleMessage(message);
 
-    const requestId = message.requestId;
-    const started = performance.timeOrigin + performance.now();
-    const steps: Record<string, { ms: number, count: number }> = {};
-    const active = new Map<number, { kind: string, name: string }>();
-    let lastUpdate = 0, progressTimer = 0;
-
-    function updateProgress(id: number = requestId) {
-        if (id !== requestId) return;
-
-        clearTimeout(progressTimer);
-        progressTimer = 0;
-        lastUpdate = performance.now();
-        ctx.postMessage({
-            type: "loadingProgress",
-            profile: {
-                requestId,
-                started,
-                active: [...active.values()].map(step => step.kind === "lock" ? "Waiting for cache access" : `${loadingLabels[step.kind] || step.kind} ${step.name}`).slice(-1)[0] || message.type,
-                steps,
-                packages: [...active.values()].filter(step => step.kind !== "lock")
-            }
-        });
-    }
-
-    flushLoadingProgress = updateProgress;
+    const progress: WorkerProgress_T = { requestId: message.requestId, type: message.type, started: performance.timeOrigin + performance.now(), steps: {}, active: new Map(), lastUpdate: 0, timer: 0 };
+    const { active, steps } = progress;
+    currentProgress = progress;
     setLoadingStepHandler((id, kind, name, _start, elapsed) => {
         if (elapsed < 0) active.set(id, { kind, name: name.replace(/^assets\//, "") });
         else {
@@ -63,17 +61,17 @@ async function handleProfiledMessage(message: MainToWorkerMessage_T): Promise<vo
                 lock.count++;
             }
         }
-        if (performance.now() - lastUpdate >= 250) updateProgress();
-        else if (!progressTimer) progressTimer = setTimeout(updateProgress, 250 - (performance.now() - lastUpdate)) as any;
+        if (performance.now() - progress.lastUpdate >= PROGRESS_INTERVAL_MS) updateProgress(progress);
+        else if (!progress.timer) progress.timer = setTimeout(updateProgress, PROGRESS_INTERVAL_MS - (performance.now() - progress.lastUpdate), progress) as any;
     });
-    updateProgress();
+    updateProgress(progress);
 
     try {
         await handleMessage(message);
     } finally {
-        clearTimeout(progressTimer);
+        clearTimeout(progress.timer);
         setLoadingStepHandler(null);
-        flushLoadingProgress = null;
+        currentProgress = null;
     }
 }
 

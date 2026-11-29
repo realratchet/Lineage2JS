@@ -2,9 +2,15 @@ import UParticleEmitter from "./un-particle-emitter";
 import type { FRange, FRangeVector } from "../un-range";
 import type { DecodeLibraryBuilder } from "../decode-library-builder";
 
+function scales(factors: any[]) {
+    return (factors ?? []).filter(f => f).map(f => ({
+        frequencyScale: f.frequencyScale?.getElements() ?? [1, 1, 1],
+        relativeLength: f.relativeLength ?? 0
+    }));
+}
+
 // BeamEmitter: the worker only carries the beam parameters across, the point
 // generation and ribbon rendering live client side (objects/emitters/beam-emitter.ts).
-
 export abstract class UBeamEmitter extends UParticleEmitter {
     declare protected beamDistanceRange: FRange;
     declare protected beamEndPoints: any[];
@@ -75,11 +81,6 @@ export abstract class UBeamEmitter extends UParticleEmitter {
 
         if (this.isUsingBranching)
             console.warn(`BeamEmitter '${this.objectName}': branching is not implemented`);
-
-        const scales = (factors: any[]) => (factors ?? []).filter(f => f).map(f => ({
-            frequencyScale: f.frequencyScale?.getElements() ?? [1, 1, 1],
-            relativeLength: f.relativeLength ?? 0
-        }));
 
         return Object.assign(super.getDecodeInfo(builder), {
             type: "BeamEmitter",

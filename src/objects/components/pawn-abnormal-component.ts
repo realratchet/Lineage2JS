@@ -13,7 +13,9 @@ import type NpcLifecycleComponent from "./npc-lifecycle-component";
 const maxBodyScale = Math.fround(1.2);
 const basePawnSize = Math.sqrt(207);
 
-type AbnormalSize_T = { phase: number, radius: number, height: number, weaponScale: number };
+enum SizePhase_T { Normal, Growing, Shrinking, Enlarged }
+
+type AbnormalSize_T = { phase: SizePhase_T, radius: number, height: number, weaponScale: number };
 type AbnormalStat_T = { state: number, effect: GameObject, time: number, scale: number, size: AbnormalSize_T | null };
 
 const ABNORMAL_EFFECTS: Record<number, string> = { [AbnormalEffect_T.ABNORMAL_EFFECT_BLEEDING]: "LineageEffect.a_u001_a", [AbnormalEffect_T.ABNORMAL_EFFECT_POISON]: "LineageEffect.a_u000_a", [AbnormalEffect_T.ABNORMAL_EFFECT_UNKNOWN_3]: "LineageEffect.a_u001_a", [AbnormalEffect_T.ABNORMAL_EFFECT_UNKNOWN_4]: "LineageEffect.a_u001_a", [AbnormalEffect_T.ABNORMAL_EFFECT_UNKNOWN_5]: "LineageEffect.a_u001_a", [AbnormalEffect_T.ABNORMAL_EFFECT_UNKNOWN_6]: "LineageEffect.a_u008_a", [AbnormalEffect_T.ABNORMAL_EFFECT_STUN]: "LineageEffect.a_u002_a", [AbnormalEffect_T.ABNORMAL_EFFECT_SLEEP]: "LineageEffect.a_u004_a", [AbnormalEffect_T.ABNORMAL_EFFECT_MUTED]: "LineageEffect.a_u005_a", [AbnormalEffect_T.ABNORMAL_EFFECT_ROOT]: "LineageEffect.a_u006_a", [AbnormalEffect_T.ABNORMAL_EFFECT_FLAME]: "LineageEffect.a_u007_a" }; // FNAbnormalStat::Init 0x763b40 / Update 0x764970
@@ -112,8 +114,8 @@ export class PawnAbnormalComponent extends ObjectComponent<BaseActor> {
                 continue;
             }
 
-            if (stat.size && stat.size.phase !== 0) {
-                if (stat.size.phase === 3) stat.size.phase = 2;
+            if (stat.size && stat.size.phase !== SizePhase_T.Normal) {
+                if (stat.size.phase === SizePhase_T.Enlarged) stat.size.phase = SizePhase_T.Shrinking;
                 continue;
             }
 
@@ -183,7 +185,7 @@ export class PawnAbnormalComponent extends ObjectComponent<BaseActor> {
         if (parent.ridePawn) parent.ridePawn.getComponent<AnimationComponent>("animation").setFrozen(isFrozen);
     }
 
-    public hasPendingSizeChange(): boolean { return this.stats.some(stat => stat.size && stat.size.phase !== 0); }
+    public hasPendingSizeChange(): boolean { return this.stats.some(stat => stat.size && stat.size.phase !== SizePhase_T.Normal); }
 
     protected getSizePawn(): BaseActor {
         const parent = this.getParent();
@@ -194,7 +196,7 @@ export class PawnAbnormalComponent extends ObjectComponent<BaseActor> {
         const pawn = this.getSizePawn();
         if (!pawn.getUnrealScriptProperty("bNpc") || !this.getComponent<AnimationComponent>("animation").getMeshes().some(mesh => (mesh as any).isLitSkinnedMesh)) return;
 
-        stat.size = { phase: 1, radius: Math.fround(pawn.getCollisionRadius()), height: Math.fround(pawn.getCollisionHeight()), weaponScale: Math.fround(pawn.getUnrealScriptProperty("WeaponScale") as number) };
+        stat.size = { phase: SizePhase_T.Growing, radius: Math.fround(pawn.getCollisionRadius()), height: Math.fround(pawn.getCollisionHeight()), weaponScale: Math.fround(pawn.getUnrealScriptProperty("WeaponScale") as number) };
         const locationZ = Math.fround(pawn.position.z + pawn.getCollisionHeight());
         const radius = Math.fround(pawn.getUnrealScriptProperty("OriCollisionRadius") as number);
         const height = Math.fround(pawn.getUnrealScriptProperty("OriCollisionHeight") as number);
@@ -214,20 +216,20 @@ export class PawnAbnormalComponent extends ObjectComponent<BaseActor> {
         const height = Math.fround(pawn.getUnrealScriptProperty("OriCollisionHeight") as number);
         const locationZ = Math.fround(pawn.position.z + pawn.getCollisionHeight());
 
-        if (size.phase === 3) {
+        if (size.phase === SizePhase_T.Enlarged) {
             size.radius = radius;
             size.height = height;
             stat.time = 0;
             return;
         }
 
-        if (size.phase === 1 || size.phase === 2) {
-            const shrinking = size.phase === 2, max = maxBodyScale;
+        if (size.phase === SizePhase_T.Growing || size.phase === SizePhase_T.Shrinking) {
+            const shrinking = size.phase === SizePhase_T.Shrinking, max = maxBodyScale;
             const scale = shrinking ? stat.scale - delta * stat.time * 3 : stat.scale + delta * stat.time;
 
             stat.scale = Math.fround(scale);
-            if (shrinking && scale <= 1) { stat.scale = 1; size.phase = 0; }
-            else if (!shrinking && scale >= max) { stat.scale = max; size.phase = 3; }
+            if (shrinking && scale <= 1) { stat.scale = 1; size.phase = SizePhase_T.Normal; }
+            else if (!shrinking && scale >= max) { stat.scale = max; size.phase = SizePhase_T.Enlarged; }
 
             animation.setBoneScale(0, stat.scale);
             if (Math.fround(pawn.getUnrealScriptProperty("WeaponScale") as number) !== 0) pawn.setUnrealScriptProperty("WeaponScale", Math.fround(size.weaponScale * stat.scale));

@@ -42,19 +42,24 @@ function formatBytes(bytes: number): string {
     return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
+type PrecacheProgress_T = { total: number, built: number, cached: number, failures: string[], startTime: number };
+
+function updateProgress(view: PrecacheView_T, progress: PrecacheProgress_T, sector?: string): void {
+    const completed = progress.built + progress.cached + progress.failures.length;
+    const duration = formatDuration(performance.now() - progress.startTime);
+    view.progress.value = completed;
+    view.summary.textContent = `${completed} / ${progress.total} · ${progress.built} built · ${progress.cached} cached · ${progress.failures.length} failed`;
+    view.detail.textContent = sector ? `Processing ${sector} · ${duration}` : duration;
+}
+
 async function buildSectorCache(view: PrecacheView_T, loadSettings: LoadSettings_T): Promise<void> {
     const assetList = await (await fetchAsset("asset-list.json")).json();
     const sectors = Object.keys(assetList.supported)
         .filter(path => /^maps\/\d+_\d+\.unr$/.test(path))
         .map(path => path.slice("maps/".length, -".unr".length))
         .sort();
-    const activeSectors = new Set<string>();
-    const failures: string[] = [];
-    const startTime = performance.now();
+    const progress: PrecacheProgress_T = { total: sectors.length, built: 0, cached: 0, failures: [], startTime: performance.now() };
     let cursor = 0;
-    let completed = 0;
-    let cached = 0;
-    let built = 0;
     let writtenBytes = 0;
     let cancelled = false;
     let client: DecodeWorkerClient = null;
@@ -66,53 +71,34 @@ async function buildSectorCache(view: PrecacheView_T, loadSettings: LoadSettings
         view.cancel.textContent = "Stopping...";
     };
 
-    function updateProgress() {
-        view.progress.value = completed;
-        view.summary.textContent = `${completed} / ${sectors.length} · ${built} built · ${cached} cached · ${failures.length} failed`;
-        view.detail.textContent = activeSectors.size > 0 ? `Processing ${Array.from(activeSectors).join(", ")} · ${formatDuration(performance.now() - startTime)}` : formatDuration(performance.now() - startTime);
-    }
-
-    async function getClient(): Promise<DecodeWorkerClient> {
-        if (client) return client;
-
-        client = new DecodeWorkerClient(1);
-
-        try {
-            await client.ready;
-            return client;
-        } catch (e) {
-            client.terminate();
-            client = null;
-            throw e;
-        }
-    }
-
-    updateProgress();
+    updateProgress(view, progress);
 
     try {
         while (!cancelled && cursor < sectors.length) {
             const sector = sectors[cursor++];
             let keepWorker = false;
 
-            activeSectors.add(sector);
-            updateProgress();
+            updateProgress(view, progress, sector);
 
             try {
-                const worker = await getClient();
-                const result = await worker.precacheSector(sector, loadSettings);
+                if (!client) {
+                    client = new DecodeWorkerClient(1);
+                    await client.ready;
+                }
+                const result = await client.precacheSector(sector, loadSettings);
 
                 if (result.cached) {
-                    cached++;
+                    progress.cached++;
                     keepWorker = true;
                 } else {
-                    built++;
+                    progress.built++;
                     writtenBytes += result.bytes;
                 }
             } catch (e) {
                 const message = `${sector}: ${(e as Error).message ?? String(e)}`;
 
-                failures.push(message);
-                view.errors.textContent = failures.join("\n");
+                progress.failures.push(message);
+                view.errors.textContent = progress.failures.join("\n");
             }
 
             if (!keepWorker && client) {
@@ -120,15 +106,13 @@ async function buildSectorCache(view: PrecacheView_T, loadSettings: LoadSettings
                 client = null;
             }
 
-            activeSectors.delete(sector);
-            completed++;
-            updateProgress();
+            updateProgress(view, progress);
         }
     } finally {
         if (client) client.terminate();
     }
 
-    const duration = formatDuration(performance.now() - startTime);
+    const duration = formatDuration(performance.now() - progress.startTime);
 
     view.cancel.disabled = true;
     view.cancel.textContent = cancelled ? "Canceled" : "Complete";

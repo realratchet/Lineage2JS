@@ -44,6 +44,8 @@ const cacheAnimationBuffers = new WeakSet<IKeyframeDecodeInfo_T[]>();
 
 
 
+function toRange(arr: number[] | undefined) { return arr ? { A: arr[0], B: arr[1] } : { A: 0, B: 0 }; }
+
 function getAttributeForTypedArray(IndexArrayConstructor: IndexTypedArray): IndexTypedArrayAttribute {
     switch (IndexArrayConstructor) {
         case Uint8Array: return Uint8BufferAttribute;
@@ -1176,7 +1178,6 @@ function decodeFogInfo(_library: DecodeLibrary, info: IBaseZoneDecodeInfo) {
     if (info.name) object.name = info.name;
     if (info.position) object.position.fromArray(info.position);
 
-    const toRange = (arr: number[] | undefined) => arr ? { A: arr[0], B: arr[1] } : { A: 0, B: 0 };
 
     object.affectRange = toRange(info.affectRange as any);
     object.fogRange1 = toRange(info.fogRange1 as any);

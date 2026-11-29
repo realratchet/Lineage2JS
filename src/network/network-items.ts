@@ -4,6 +4,10 @@ import * as GamePackets from "./game-packets";
 import PacketReader from "./packet-reader";
 import SystemMessage_T from "../nwindow/system-message";
 
+function isValidShortCut(page: number, slot: number): boolean {
+    return Number.isInteger(page) && page >= 0 && page < GamePackets.SHORTCUT_PAGE_COUNT && Number.isInteger(slot) && slot >= 0 && slot < GamePackets.SHORTCUT_SLOTS_PER_PAGE;
+}
+
 export class NetworkItems {
     public readonly shortcuts = new Map<number, GamePackets.ShortCut_T>();
     public readonly autoSoulShots = new Set<number>();
@@ -526,7 +530,7 @@ export class NetworkItems {
         for (let i = 0; i < count; i++) {
             const id = packet.d(), name = packet.S(), description = packet.S(), acronym = packet.S(), icon = packet.c(), commandCount = packet.c();
 
-            if (commandCount > 12) throw new Error(`Invalid macro command count ${commandCount}.`);
+            if (commandCount > GamePackets.MAX_MACRO_COMMANDS) throw new Error(`Invalid macro command count ${commandCount}.`);
 
             const commands = [];
             for (let j = 0; j < commandCount; j++) commands.push({ index: packet.c(), type: packet.c(), data1: packet.d(), data2: packet.c(), command: packet.S() });
@@ -555,7 +559,7 @@ export class NetworkItems {
         for (const shortcut of this.shortcuts.values()) {
             if (shortcut.type !== GamePackets.ShortCutType_T.TYPE_MACRO) continue;
 
-            if (type === GamePackets.MacroListChange_T.DELETE && shortcut.id === id) this.deleteShortCut(Math.trunc(shortcut.slot / 12), shortcut.slot % 12);
+            if (type === GamePackets.MacroListChange_T.DELETE && shortcut.id === id) this.deleteShortCut(Math.trunc(shortcut.slot / GamePackets.SHORTCUT_SLOTS_PER_PAGE), shortcut.slot % GamePackets.SHORTCUT_SLOTS_PER_PAGE);
             else if (type === GamePackets.MacroListChange_T.UPDATE && shortcut.id === id) this.setShortCut(shortcut);
         }
     }
@@ -699,7 +703,7 @@ export class NetworkItems {
     public onShortCutDelete(packet: PacketReader) { // Engine 0x10403f30 reads one "d"; NWindow 0x10108500 only clears the slot.
         const index = packet.d();
 
-        if (index >= 120) return;
+        if (index >= GamePackets.SHORTCUT_PAGE_COUNT * GamePackets.SHORTCUT_SLOTS_PER_PAGE) return;
 
         this.shortcuts.delete(index);
         this.network.ui.removeShortCut(index);
@@ -734,7 +738,7 @@ export class NetworkItems {
     }
 
     public toggleAutoSoulShot(page: number, slot: number) {
-        const shortcut = this.shortcuts.get(page * 12 + slot);
+        const shortcut = this.shortcuts.get(page * GamePackets.SHORTCUT_SLOTS_PER_PAGE + slot);
 
         if (!this.network.actors.inWorld || !shortcut || shortcut.type !== GamePackets.ShortCutType_T.TYPE_ITEM) return;
 
@@ -759,52 +763,52 @@ export class NetworkItems {
         const skill = this.skills.get(id);
 
         if (!this.network.actors.inWorld || !skill) return;
-        if (!Number.isInteger(page) || page < 0 || page >= 10 || !Number.isInteger(slot) || slot < 0 || slot >= 12) throw new Error(`Invalid shortcut ${page}:${slot}.`);
+        if (!isValidShortCut(page, slot)) throw new Error(`Invalid shortcut ${page}:${slot}.`);
 
-        this.requestShortCutReg(GamePackets.ShortCutType_T.TYPE_SKILL, page * 12 + slot, id);
+        this.requestShortCutReg(GamePackets.ShortCutType_T.TYPE_SKILL, page * GamePackets.SHORTCUT_SLOTS_PER_PAGE + slot, id);
     }
 
     public registerRecipeShortCut(id: number, page: number, slot: number) {
         if (!this.network.actors.inWorld) return;
-        if (!Number.isInteger(page) || page < 0 || page >= 10 || !Number.isInteger(slot) || slot < 0 || slot >= 12) throw new Error(`Invalid shortcut ${page}:${slot}.`);
+        if (!isValidShortCut(page, slot)) throw new Error(`Invalid shortcut ${page}:${slot}.`);
 
-        this.requestShortCutReg(GamePackets.ShortCutType_T.TYPE_RECIPE, page * 12 + slot, id);
+        this.requestShortCutReg(GamePackets.ShortCutType_T.TYPE_RECIPE, page * GamePackets.SHORTCUT_SLOTS_PER_PAGE + slot, id);
     }
 
     public registerMacroShortCut(id: number, page: number, slot: number) {
         if (!this.network.actors.inWorld || !this.macros.has(id)) return;
-        if (!Number.isInteger(page) || page < 0 || page >= 10 || !Number.isInteger(slot) || slot < 0 || slot >= 12) throw new Error(`Invalid shortcut ${page}:${slot}.`);
+        if (!isValidShortCut(page, slot)) throw new Error(`Invalid shortcut ${page}:${slot}.`);
 
-        this.requestShortCutReg(GamePackets.ShortCutType_T.TYPE_MACRO, page * 12 + slot, id);
+        this.requestShortCutReg(GamePackets.ShortCutType_T.TYPE_MACRO, page * GamePackets.SHORTCUT_SLOTS_PER_PAGE + slot, id);
     }
 
     public registerItemShortCut(objectId: number, page: number, slot: number) {
         if (!this.network.actors.inWorld || !this.inventory.has(objectId)) return;
-        if (!Number.isInteger(page) || page < 0 || page >= 10 || !Number.isInteger(slot) || slot < 0 || slot >= 12) throw new Error(`Invalid shortcut ${page}:${slot}.`);
+        if (!isValidShortCut(page, slot)) throw new Error(`Invalid shortcut ${page}:${slot}.`);
 
-        this.requestShortCutReg(GamePackets.ShortCutType_T.TYPE_ITEM, page * 12 + slot, objectId);
+        this.requestShortCutReg(GamePackets.ShortCutType_T.TYPE_ITEM, page * GamePackets.SHORTCUT_SLOTS_PER_PAGE + slot, objectId);
     }
 
     public registerPetItemShortCut(objectId: number, page: number, slot: number) {
         if (!this.network.actors.inWorld || !this.petInventory.has(objectId)) return;
-        if (!Number.isInteger(page) || page < 0 || page >= 10 || !Number.isInteger(slot) || slot < 0 || slot >= 12) throw new Error(`Invalid shortcut ${page}:${slot}.`);
+        if (!isValidShortCut(page, slot)) throw new Error(`Invalid shortcut ${page}:${slot}.`);
 
-        this.requestShortCutReg(GamePackets.ShortCutType_T.TYPE_ITEM, page * 12 + slot, objectId, 2);
+        this.requestShortCutReg(GamePackets.ShortCutType_T.TYPE_ITEM, page * GamePackets.SHORTCUT_SLOTS_PER_PAGE + slot, objectId, 2);
     }
 
     public registerActionShortCut(id: number, page: number, slot: number) {
         if (!this.network.actors.inWorld || !this.network.ui.getStrings().actions[id]) return;
-        if (!Number.isInteger(page) || page < 0 || page >= 10 || !Number.isInteger(slot) || slot < 0 || slot >= 12) throw new Error(`Invalid shortcut ${page}:${slot}.`);
+        if (!isValidShortCut(page, slot)) throw new Error(`Invalid shortcut ${page}:${slot}.`);
 
-        this.requestShortCutReg(GamePackets.ShortCutType_T.TYPE_ACTION, page * 12 + slot, id, id >= 0 && id <= 14 ? 1 : id >= 15 && id <= 27 ? 2 : 0);
+        this.requestShortCutReg(GamePackets.ShortCutType_T.TYPE_ACTION, page * GamePackets.SHORTCUT_SLOTS_PER_PAGE + slot, id, id >= 0 && id <= 14 ? 1 : id >= 15 && id <= 27 ? 2 : 0);
     }
 
     public moveShortCut(page: number, slot: number, targetPage: number, targetSlot: number) {
-        const index = page * 12 + slot, targetIndex = targetPage * 12 + targetSlot;
+        const index = page * GamePackets.SHORTCUT_SLOTS_PER_PAGE + slot, targetIndex = targetPage * GamePackets.SHORTCUT_SLOTS_PER_PAGE + targetSlot;
         const source = this.shortcuts.get(index), target = this.shortcuts.get(targetIndex);
 
         if (!this.network.actors.inWorld || !source || index === targetIndex) return;
-        if (![page, targetPage].every(value => Number.isInteger(value) && value >= 0 && value < 10) || ![slot, targetSlot].every(value => Number.isInteger(value) && value >= 0 && value < 12))
+        if (!isValidShortCut(page, slot) || !isValidShortCut(targetPage, targetSlot))
             throw new Error(`Invalid shortcut move ${page}:${slot} -> ${targetPage}:${targetSlot}.`);
 
         this.requestShortCutReg(source.type, targetIndex, source.id, source.characterType ?? 1);
@@ -834,7 +838,7 @@ export class NetworkItems {
     }
 
     public equipShortCut(page: number, slot: number) {
-        const shortcut = this.shortcuts.get(page * 12 + slot);
+        const shortcut = this.shortcuts.get(page * GamePackets.SHORTCUT_SLOTS_PER_PAGE + slot);
 
         if (!shortcut || shortcut.type !== GamePackets.ShortCutType_T.TYPE_ITEM) return;
         const item = this.inventory.get(shortcut.id), info = item ? this.network.ui.getStrings().itemInfos[item.itemId] : null;
@@ -848,7 +852,7 @@ export class NetworkItems {
     }
 
     public useShortCut(page: number, slot: number, ctrl: boolean = false, shift: boolean = false) {
-        const shortcut = this.shortcuts.get(page * 12 + slot);
+        const shortcut = this.shortcuts.get(page * GamePackets.SHORTCUT_SLOTS_PER_PAGE + slot);
 
         if (!shortcut) return;
 
@@ -1091,7 +1095,7 @@ export class NetworkItems {
 
     public makeMacro(macro: GamePackets.Macro_T) {
         if (!this.network.actors.inWorld) return;
-        if (macro.commands.length > 12) throw new Error(`Invalid macro command count ${macro.commands.length}.`);
+        if (macro.commands.length > GamePackets.MAX_MACRO_COMMANDS) throw new Error(`Invalid macro command count ${macro.commands.length}.`);
 
         this.network.session.game.requestMakeMacro(macro);
     }
@@ -1103,7 +1107,7 @@ export class NetworkItems {
     public aquireSkill(id: number, level: number, mode = Number(this.aquireSkillFishing)) { if (this.network.actors.inWorld) this.network.session.game.requestAquireSkill(id, level, mode); }
 
     public deleteShortCut(page: number, slot: number) {
-        const index = page * 12 + slot;
+        const index = page * GamePackets.SHORTCUT_SLOTS_PER_PAGE + slot;
 
         if (!this.network.actors.inWorld || !this.shortcuts.has(index)) return;
 

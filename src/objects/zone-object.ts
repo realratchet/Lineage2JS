@@ -72,6 +72,8 @@ type BatchPacking_T = { source: BatchBounds_T["source"], index: THREE.BufferAttr
 const cacheBatchBounds = new WeakMap<BufferGeometry, BatchBounds_T>();
 const cacheBatchPacking = new WeakMap<BufferGeometry, BatchPacking_T>();
 
+function hasLightmap(m: any) { return m?.defines?.USE_LIGHTMAP !== undefined; }
+
 function getBSPSectionIndices(mesh: Mesh): BSPSectionIndices_T {
     const source = (mesh.geometry.index.array as BSPSectionIndices_T["source"]).slice();
     const nodeAttr = mesh.geometry.getAttribute("nodeIndex").array as Uint32Array;
@@ -2258,7 +2260,6 @@ export class SectorObject extends GameObject {
                         if (isOutdoor) outdoorCount++; else indoorCount++;
 
                         let material = child.material;
-                        const hasLightmap = (m: any) => m?.defines?.USE_LIGHTMAP !== undefined;
 
                         const sectionZoneAmbient = isOutdoor ? null : this.getSectionZoneAmbient(sectionIndex);
 

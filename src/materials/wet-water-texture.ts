@@ -30,6 +30,8 @@ const LINE_DROP_DIRS: Record<string, [number, number, boolean]> = {
     "diagonalOsc2": [1, 1, true]
 };
 
+function rand() { return (Math.random() * 256) | 0; }
+
 export class WetWaterTexture extends DataTexture {
     public readonly isUpdatable = true;
 
@@ -96,7 +98,6 @@ export class WetWaterTexture extends DataTexture {
     protected redrawDrops() {
         const field = this.field, xdim = this.xdim;
         const u2mask = xdim - 1, v2mask = (this.image.height >> 1) - 1;
-        const rand = () => (Math.random() * 256) | 0;
 
         const stamp = (x: number, y: number, a: number, b: number = a) => {
             const row = ((y & v2mask) << 1) * xdim + (x & u2mask);

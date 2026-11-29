@@ -596,13 +596,15 @@ export class AudioManager implements IEngineComponent<GameManager> {
         return this.loadAmbientBuffer(uri, "voice");
     }
 
+    protected async readMusicBuffer(path: string): Promise<Blob | null> {
+        const data = await this.loadStreamData(path);
+        return data ? new Blob([data], { type: "audio/ogg" }) : null;
+    }
+
     protected async loadMusicBuffer(path: string): Promise<Blob | null> {
         if (this.cacheMusicBuffer?.path === path) return this.cacheMusicBuffer.pending;
 
-        const pending = (async () => {
-            const data = await this.loadStreamData(path);
-            return data ? new Blob([data], { type: "audio/ogg" }) : null;
-        })();
+        const pending = this.readMusicBuffer(path);
         const entry = { path, pending };
         this.cacheMusicBuffer = entry;
 
@@ -896,6 +898,23 @@ export class AudioManager implements IEngineComponent<GameManager> {
         this.startAmbientSource(id, buffer, entry);
     }
 
+    protected async decodeAmbientBuffer(dataUri: string, soundType: string): Promise<AudioBuffer | null> {
+        try {
+            const res = await fetch(dataUri);
+            const raw = await res.arrayBuffer();
+            const buffer = await this.audioContext.decodeAudioData(raw);
+
+            this.ambientBufferCache.set(dataUri, buffer);
+
+            return buffer;
+        } catch (e) {
+            console.warn(`Failed to decode ${soundType} sound ${dataUri}`, e);
+            return null;
+        } finally {
+            this.pendingAmbientBuffers.delete(dataUri);
+        }
+    }
+
     protected async loadAmbientBuffer(dataUri: string | Uint8Array | Blob, soundType: string = "ambient"): Promise<AudioBuffer | null> {
         if (typeof dataUri !== "string") return this.loadSoundBuffer(dataUri);
 
@@ -904,26 +923,25 @@ export class AudioManager implements IEngineComponent<GameManager> {
 
         if (this.pendingAmbientBuffers.has(dataUri)) return this.pendingAmbientBuffers.get(dataUri)!;
 
-        const pending = (async () => {
-            try {
-                const res = await fetch(dataUri);
-                const raw = await res.arrayBuffer();
-                const buffer = await this.audioContext.decodeAudioData(raw);
-
-                this.ambientBufferCache.set(dataUri, buffer);
-
-                return buffer;
-            } catch (e) {
-                console.warn(`Failed to decode ${soundType} sound ${dataUri}`, e);
-                return null;
-            } finally {
-                this.pendingAmbientBuffers.delete(dataUri);
-            }
-        })();
+        const pending = this.decodeAmbientBuffer(dataUri, soundType);
 
         this.pendingAmbientBuffers.set(dataUri, pending);
 
         return pending;
+    }
+
+    protected async decodeSoundBuffer(data: Uint8Array | Blob): Promise<AudioBuffer | null> {
+        try {
+            const buffer = await this.audioContext.decodeAudioData(data instanceof Blob ? await data.arrayBuffer() : data.slice().buffer);
+
+            this.cacheDecodedSoundBuffers.set(data, buffer);
+
+            return buffer;
+        } catch (e) {
+            this.cacheSoundBuffers.delete(data);
+            console.warn(`Failed to decode one-shot sound`, e);
+            return null;
+        }
     }
 
     protected loadSoundBuffer(data: Uint8Array | Blob): Promise<AudioBuffer | null> {
@@ -931,19 +949,7 @@ export class AudioManager implements IEngineComponent<GameManager> {
 
         if (pending) return pending;
 
-        pending = (async () => {
-            try {
-                const buffer = await this.audioContext.decodeAudioData(data instanceof Blob ? await data.arrayBuffer() : data.slice().buffer);
-
-                this.cacheDecodedSoundBuffers.set(data, buffer);
-
-                return buffer;
-            } catch (e) {
-                this.cacheSoundBuffers.delete(data);
-                console.warn(`Failed to decode one-shot sound`, e);
-                return null;
-            }
-        })();
+        pending = this.decodeSoundBuffer(data);
 
         this.cacheSoundBuffers.set(data, pending);
 
