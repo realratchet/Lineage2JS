@@ -88,6 +88,23 @@ type PendingStaticMeshBuild_T = { sector: SectorObject, library: DecodeLibrary, 
 type BuildSteps_T = { steps: Generator<void, unknown>, resolve: (value: any) => void, reject: (error: unknown) => void };
 export type AssetList_T = { supported: Record<string, string>, unsupported: string[] };
 
+type StartupStage_T = "settings" | "character data" | "environment" | "music" | "player model" | "player scripts" | "effects" | "sky" | "game text";
+type StartupProgress_T = { pending: Set<StartupStage_T>, completed: number };
+
+function updateProgress(progress: StartupProgress_T): void {
+    if (loginServer) setLoadingProgress(null, loadingTexts.gameDataParts(progress.completed, progress.completed + progress.pending.size, [...progress.pending]), true);
+}
+
+async function loadStartup<T>(progress: StartupProgress_T, stage: StartupStage_T, task: Promise<T>): Promise<T> {
+    progress.pending.add(stage);
+    const result = await task;
+
+    progress.pending.delete(stage);
+    progress.completed++;
+    updateProgress(progress);
+    return result;
+}
+
 function findScriptField(library: DecodeLibrary, classId: string, name: string): IScriptFieldDecodeInfo | null {
     const lowerName = name.toLowerCase();
     let cls = library.scriptClasses[classId];
@@ -381,6 +398,35 @@ export class AssetManager implements IEngineComponent<GameManager> {
         this.getParent().getComponent("render").audioManager.setSubsystemConfig(this.userConfig.alAudio);
     }
 
+    protected async loadPlayerController(clientConfigLoad: Promise<ClientConfig_T>): Promise<PlayerController> {
+        const [library, config] = await Promise.all([this.decodeWorker.decodeEffectTemplates(this.loadSettings, [], [], [PLAYER_CONTROLLER_CLASS]), clientConfigLoad]);
+
+        const scriptConfig = new ConfigCache(config.scriptConfig, "l2.ini", "user.ini", localStorage, `unrealConfig:${getAssetSourceId()}`);
+
+        UnScriptVM.setConfig(scriptConfig);
+        this.getParent().getComponent("input").initBindings(scriptConfig);
+        const controller = new PlayerController(library, this.gameManager.getComponent("script"));
+        const inputClass = controller.scriptProperties.get("InputClass") as string;
+
+        if (!inputClass) throw new Error(`Player controller has no InputClass.`);
+        const input = await this.decodeWorker.decodeScriptClass(this.loadSettings, inputClass);
+        mergePawnLibrary(library, input);
+        this.gameManager.getComponent("script").registerLibrary(input);
+        controller.initInputSystem();
+        return controller;
+    }
+
+    protected async loadStartupEffects(playerControllerLoad: Promise<PlayerController>): Promise<DecodeLibrary> {
+        const controller = await playerControllerLoad;
+
+        return this.decodeWorker.decodeEffectTemplates(
+            this.loadSettings,
+            [...LANDMARK_EFFECTS, ...UNDERWATER_EFFECTS, ...SOCIAL_EFFECTS, ...APPENDIX_EFFECTS, ...CUBIC_EFFECTS, ...ABNORMAL_EFFECTS, RACE_WINNER_EFFECT, "LineageEffect.e_u056_a", "LineageEffect.e_u056_b", "LineageEffect.e_u088_a", "LineageEffect.e_u088_b", "LineageEffect.e_u091_aura", "LineageEffect.e_u061_bubble", "LineageEffect.e_u061_breath"],
+            [controller.getUnderWaterLoopSound()],
+            [...SOCIAL_EFFECTS, ...APPENDIX_EFFECTS, ...CUBIC_EFFECTS, ...ABNORMAL_EFFECTS, RACE_WINNER_EFFECT, "LineageEffect.e_u091_aura"]
+        );
+    }
+
     public async onInit(): Promise<this> {
         const manRender = this.getParent().getComponent("render");
 
@@ -394,58 +440,17 @@ export class AssetManager implements IEngineComponent<GameManager> {
         if (isLogin) setPawnComponents(manRender, new DecodeLibrary(), manRender.player);
 
         const clientConfigLoad = this.decodeWorker.getClientConfig(this.loadSettings);
-        const playerControllerLoad = (async () => {
-            const [library, config] = await Promise.all([this.decodeWorker.decodeEffectTemplates(this.loadSettings, [], [], [PLAYER_CONTROLLER_CLASS]), clientConfigLoad]);
-
-            const scriptConfig = new ConfigCache(config.scriptConfig, "l2.ini", "user.ini", localStorage, `unrealConfig:${getAssetSourceId()}`);
-
-            UnScriptVM.setConfig(scriptConfig);
-            this.getParent().getComponent("input").initBindings(scriptConfig);
-            const controller = new PlayerController(library, this.gameManager.getComponent("script"));
-            const inputClass = controller.scriptProperties.get("InputClass") as string;
-
-            if (!inputClass) throw new Error(`Player controller has no InputClass.`);
-            const input = await this.decodeWorker.decodeScriptClass(this.loadSettings, inputClass);
-            mergePawnLibrary(library, input);
-            this.gameManager.getComponent("script").registerLibrary(input);
-            controller.initInputSystem();
-            return controller;
-        })();
-        type StartupStage_T = "settings" | "character data" | "environment" | "music" | "player model" | "player scripts" | "effects" | "sky" | "game text";
-        const pending = new Set<StartupStage_T>();
-        let completed = 0;
-        function updateProgress() {
-            if (isLogin) setLoadingProgress(null, loadingTexts.gameDataParts(completed, completed + pending.size, [...pending]), true);
-        }
-        async function loadStartup<T>(stage: StartupStage_T, task: Promise<T>): Promise<T> {
-            pending.add(stage);
-            const result = await task;
-
-            pending.delete(stage);
-            completed++;
-            updateProgress();
-
-            return result;
-        }
-
+        const playerControllerLoad = this.loadPlayerController(clientConfigLoad);
+        const progress: StartupProgress_T = { pending: new Set(), completed: 0 };
         const startup = Promise.all([
-            loadStartup("settings", clientConfigLoad),
-            isLogin ? null : loadStartup("character data", this.decodeWorker.getCharGroups(this.loadSettings, startupCharacterNames)),
-            loadStartup("environment", this.decodeWorker.decodeEnv(this.loadSettings)),
-            loadStartup("music", this.decodeWorker.getMusicInfo()),
-            isLogin ? null : loadStartup("player model", this.decodeWorker.decodeCharacter(this.loadSettings)),
-            loadStartup("player scripts", playerControllerLoad),
-            loadStartup("effects", (async () => {
-                const controller = await playerControllerLoad;
-
-                return await this.decodeWorker.decodeEffectTemplates(
-                    this.loadSettings,
-                    [...LANDMARK_EFFECTS, ...UNDERWATER_EFFECTS, ...SOCIAL_EFFECTS, ...APPENDIX_EFFECTS, ...CUBIC_EFFECTS, ...ABNORMAL_EFFECTS, RACE_WINNER_EFFECT, "LineageEffect.e_u056_a", "LineageEffect.e_u056_b", "LineageEffect.e_u088_a", "LineageEffect.e_u088_b", "LineageEffect.e_u091_aura", "LineageEffect.e_u061_bubble", "LineageEffect.e_u061_breath"],
-                    [controller.getUnderWaterLoopSound()],
-                    [...SOCIAL_EFFECTS, ...APPENDIX_EFFECTS, ...CUBIC_EFFECTS, ...ABNORMAL_EFFECTS, RACE_WINNER_EFFECT, "LineageEffect.e_u091_aura"]
-                );
-            })()),
-            loadStartup("sky", this.decodeWorker.decodeSector("skylevel", {
+            loadStartup(progress, "settings", clientConfigLoad),
+            isLogin ? null : loadStartup(progress, "character data", this.decodeWorker.getCharGroups(this.loadSettings, startupCharacterNames)),
+            loadStartup(progress, "environment", this.decodeWorker.decodeEnv(this.loadSettings)),
+            loadStartup(progress, "music", this.decodeWorker.getMusicInfo()),
+            isLogin ? null : loadStartup(progress, "player model", this.decodeWorker.decodeCharacter(this.loadSettings)),
+            loadStartup(progress, "player scripts", playerControllerLoad),
+            loadStartup(progress, "effects", this.loadStartupEffects(playerControllerLoad)),
+            loadStartup(progress, "sky", this.decodeWorker.decodeSector("skylevel", {
                 ...this.loadSettings, isSkyLevel: true,
                 loadTerrain: true,
                 loadBaseModel: true,
@@ -455,9 +460,9 @@ export class AssetManager implements IEngineComponent<GameManager> {
                 loadAudio: false,
                 batching: { staticMeshes: false, terrain: false }
             })),
-            isLogin ? loadStartup("game text", this.decodeWorker.getGameStrings(this.loadSettings)) : null
+            isLogin ? loadStartup(progress, "game text", this.decodeWorker.getGameStrings(this.loadSettings)) : null
         ]);
-        updateProgress();
+        updateProgress(progress);
 
         if (isLogin) {
             this.startupLevelLibrary = this.decodeWorker.decodeSector("lobby", this.loadSettings, true);
