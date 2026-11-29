@@ -491,6 +491,10 @@ export enum ItemType2_T { TYPE2_WEAPON, TYPE2_SHIELD_ARMOR, TYPE2_ACCESSORY, TYP
 
 export type ShortCut_T = { type: ShortCutType_T, slot: number, id: number, level: number, characterType?: number };
 
+export function isValidShortCut(page: number, slot: number): boolean {
+    return Number.isInteger(page) && page >= 0 && page < SHORTCUT_PAGE_COUNT && Number.isInteger(slot) && slot >= 0 && slot < SHORTCUT_SLOTS_PER_PAGE;
+}
+
 export function readShortCut(packet: PacketReader): ShortCut_T { // ShortCutInit/ShortCutRegister: type, slot, id, [skill level], character type.
     const type = packet.d() as ShortCutType_T, slot = packet.d(), id = packet.d();
     const level = type === ShortCutType_T.TYPE_SKILL ? packet.d() : -1;

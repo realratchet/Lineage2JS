@@ -93,16 +93,16 @@ export class MacroExecutor {
                     row.duration = Math.fround(command.command.length * CHAT_CHARACTER_DELAY);
 
                 if (type === CommandType_T.useshortcutforce || type === CommandType_T.useshortcutstand) {
-                    const tokens = this.network.expandCommandTokens(getCommandTokens(command.command)), page = parseInt(tokens[1], 10), slot = parseInt(tokens[2], 10);
+                    const tokens = this.network.expandCommandTokens(getCommandTokens(command.command)), page = parseInt(tokens[1], 10) - 1, slot = parseInt(tokens[2], 10) - 1;
 
-                    if (page >= 1 && page <= GamePackets.SHORTCUT_PAGE_COUNT && slot >= 1 && slot <= GamePackets.SHORTCUT_SLOTS_PER_PAGE && this.shortcuts.get((page - 1) * GamePackets.SHORTCUT_SLOTS_PER_PAGE + slot - 1)?.type === GamePackets.ShortCutType_T.TYPE_MACRO) this.cancelRecursiveMacro();
+                    if (GamePackets.isValidShortCut(page, slot) && this.shortcuts.get(page * GamePackets.SHORTCUT_SLOTS_PER_PAGE + slot)?.type === GamePackets.ShortCutType_T.TYPE_MACRO) this.cancelRecursiveMacro();
                 }
 
                 animation = type === CommandType_T.sitstand ? this.objects.get(this.network.getUserId()).waitType === GamePackets.WaitType_T.WT_SITTING ? 0 : 1 : actionsByCommand[type] ?? -1;
                 break;
             }
             case GamePackets.MacroCommandType_T.SHORTCUT: {
-                if (command.data1 < 0 || command.data1 > 9 || command.data2 < 0 || command.data2 > 11) return;
+                if (!GamePackets.isValidShortCut(command.data1, command.data2)) return;
 
                 this.network.useShortCut(command.data1, command.data2, ctrl, shift);
                 if (this.shortcuts.get(command.data1 * GamePackets.SHORTCUT_SLOTS_PER_PAGE + command.data2)?.type === GamePackets.ShortCutType_T.TYPE_MACRO) this.cancelRecursiveMacro();
@@ -150,17 +150,17 @@ export class MacroExecutor {
 
         if (command.type === GamePackets.MacroCommandType_T.SKILL) skillId = command.data1;
         else if (command.type === GamePackets.MacroCommandType_T.SHORTCUT) {
-            if (command.data1 < 0 || command.data1 > 9 || command.data2 < 0 || command.data2 > 11) return;
+            if (!GamePackets.isValidShortCut(command.data1, command.data2)) return;
             skillId = this.shortcuts.get(command.data1 * GamePackets.SHORTCUT_SLOTS_PER_PAGE + command.data2)?.id;
         } else if (command.type === GamePackets.MacroCommandType_T.CHAT) {
             const type = this.getMacroCommandType(command.command), tokens = this.network.expandCommandTokens(getCommandTokens(command.command));
 
             if (type === CommandType_T.useskillforce || type === CommandType_T.useskillstand) skillId = getSkillCommandId(this.ui.getStrings().skillCommands, tokens.slice(1).join(" "));
             else if (type === CommandType_T.useshortcutforce || type === CommandType_T.useshortcutstand) {
-                const page = parseInt(tokens[1], 10), slot = parseInt(tokens[2], 10);
+                const page = parseInt(tokens[1], 10) - 1, slot = parseInt(tokens[2], 10) - 1;
 
-                if (!(page >= 1 && page <= GamePackets.SHORTCUT_PAGE_COUNT && slot >= 1 && slot <= GamePackets.SHORTCUT_SLOTS_PER_PAGE)) return;
-                skillId = this.shortcuts.get((page - 1) * GamePackets.SHORTCUT_SLOTS_PER_PAGE + slot - 1)?.id;
+                if (!GamePackets.isValidShortCut(page, slot)) return;
+                skillId = this.shortcuts.get(page * GamePackets.SHORTCUT_SLOTS_PER_PAGE + slot)?.id;
             } else if (id !== 0) return;
         } else return;
 
@@ -193,7 +193,7 @@ export class MacroExecutor {
             let canAdvance = command.type !== GamePackets.MacroCommandType_T.SKILL;
 
             if (command.type === GamePackets.MacroCommandType_T.SHORTCUT) {
-                const shortcut = this.shortcuts.get(command.data1 * GamePackets.SHORTCUT_SLOTS_PER_PAGE + command.data2);
+                const shortcut = GamePackets.isValidShortCut(command.data1, command.data2) ? this.shortcuts.get(command.data1 * GamePackets.SHORTCUT_SLOTS_PER_PAGE + command.data2) : null;
 
                 if (shortcut && shortcut.type === GamePackets.ShortCutType_T.TYPE_MACRO) {
                     execution.active = false;
@@ -225,8 +225,8 @@ export class MacroExecutor {
                         this.notifyCommand([CommandType_T.target, CommandType_T.targetnext, CommandType_T.assist], TARGET_COMMAND_DELAY);
                 }
                 if (type === CommandType_T.useshortcutforce || type === CommandType_T.useshortcutstand) {
-                    const tokens = this.network.expandCommandTokens(getCommandTokens(command.command)), page = parseInt(tokens[1], 10), slot = parseInt(tokens[2], 10);
-                    const shortcut = page >= 1 && page <= GamePackets.SHORTCUT_PAGE_COUNT && slot >= 1 && slot <= GamePackets.SHORTCUT_SLOTS_PER_PAGE ? this.shortcuts.get((page - 1) * GamePackets.SHORTCUT_SLOTS_PER_PAGE + slot - 1) : null;
+                    const tokens = this.network.expandCommandTokens(getCommandTokens(command.command)), page = parseInt(tokens[1], 10) - 1, slot = parseInt(tokens[2], 10) - 1;
+                    const shortcut = GamePackets.isValidShortCut(page, slot) ? this.shortcuts.get(page * GamePackets.SHORTCUT_SLOTS_PER_PAGE + slot) : null;
 
                     if (shortcut && shortcut.type === GamePackets.ShortCutType_T.TYPE_MACRO) {
                         execution.active = false;

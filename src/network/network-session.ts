@@ -80,10 +80,7 @@ export class NetworkSession {
         setLoadingProgress(0.9, loadingTexts.loginLighting(), true);
         while (!render.isSectorWarm(render.getLevel())) await new Promise(resolve => setTimeout(resolve, 50));
         this.network.ui.showLogin();
-        if (firstLogin) {
-            await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
-            void asset.precacheCharacters();
-        }
+        if (firstLogin) void asset.precacheCharacters();
     }
 
     public async connectLogin(account: string, password: string) {

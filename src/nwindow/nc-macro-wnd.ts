@@ -3,7 +3,7 @@ import NDomLayer, { NDOM_EDIT_TEXTURES, NDOM_SCROLL_TEXTURES, type NDomEdit_T, t
 import NCFrameCtrl from "./nc-frame-ctrl";
 import NCMinimizedWnd from "./nc-minimized-wnd";
 import { FontType_T } from "./nwindow-canvas";
-import { MAX_MACRO_COMMANDS, SHORTCUT_SLOTS_PER_PAGE, SHORTCUT_PAGE_COUNT, MacroCommandType_T, ShortCutType_T, type Macro_T, type MacroCommand_T, type ShortCut_T } from "../network/game-packets";
+import { MAX_MACRO_COMMANDS, SHORTCUT_SLOTS_PER_PAGE, isValidShortCut, MacroCommandType_T, ShortCutType_T, type Macro_T, type MacroCommand_T, type ShortCut_T } from "../network/game-packets";
 import { SKIN_SLOTS } from "./skin-textures";
 import SystemMessage_T from "./system-message";
 import SysString_T from "./sys-string";
@@ -274,7 +274,7 @@ export class NCMacroWnd {
             } else if (type >= CommandType_T.useshortcut && type <= CommandType_T.useshortcutstand || type === CommandType_T.delay) {
                 const data1 = parseInt(tokens[1], 10), data2 = type === CommandType_T.delay ? 0 : parseInt(tokens[2], 10);
 
-                if (!Number.isFinite(data1) || data1 < 1 || data1 > 0x7fffffff || type !== CommandType_T.delay && (!Number.isFinite(data2) || data1 > SHORTCUT_PAGE_COUNT || data2 < 1 || data2 > SHORTCUT_SLOTS_PER_PAGE || this.shortcuts.get((data1 - 1) * SHORTCUT_SLOTS_PER_PAGE + data2 - 1)?.type === ShortCutType_T.TYPE_MACRO)) { if (this.onError) this.onError(SystemMessage_T.InvalidMacro); return; }
+                if (!Number.isFinite(data1) || data1 < 1 || data1 > 0x7fffffff || type !== CommandType_T.delay && (!isValidShortCut(data1 - 1, data2 - 1) || this.shortcuts.get((data1 - 1) * SHORTCUT_SLOTS_PER_PAGE + data2 - 1)?.type === ShortCutType_T.TYPE_MACRO)) { if (this.onError) this.onError(SystemMessage_T.InvalidMacro); return; }
                 if (type === CommandType_T.useshortcut || type === CommandType_T.delay) {
                     command.type = type === CommandType_T.delay ? MacroCommandType_T.DELAY : MacroCommandType_T.SHORTCUT;
                     command.data1 = type === CommandType_T.delay ? data1 : data1 - 1;

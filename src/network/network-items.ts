@@ -4,10 +4,6 @@ import * as GamePackets from "./game-packets";
 import PacketReader from "./packet-reader";
 import SystemMessage_T from "../nwindow/system-message";
 
-function isValidShortCut(page: number, slot: number): boolean {
-    return Number.isInteger(page) && page >= 0 && page < GamePackets.SHORTCUT_PAGE_COUNT && Number.isInteger(slot) && slot >= 0 && slot < GamePackets.SHORTCUT_SLOTS_PER_PAGE;
-}
-
 export class NetworkItems {
     public readonly shortcuts = new Map<number, GamePackets.ShortCut_T>();
     public readonly autoSoulShots = new Set<number>();
@@ -763,42 +759,42 @@ export class NetworkItems {
         const skill = this.skills.get(id);
 
         if (!this.network.actors.inWorld || !skill) return;
-        if (!isValidShortCut(page, slot)) throw new Error(`Invalid shortcut ${page}:${slot}.`);
+        if (!GamePackets.isValidShortCut(page, slot)) throw new Error(`Invalid shortcut ${page}:${slot}.`);
 
         this.requestShortCutReg(GamePackets.ShortCutType_T.TYPE_SKILL, page * GamePackets.SHORTCUT_SLOTS_PER_PAGE + slot, id);
     }
 
     public registerRecipeShortCut(id: number, page: number, slot: number) {
         if (!this.network.actors.inWorld) return;
-        if (!isValidShortCut(page, slot)) throw new Error(`Invalid shortcut ${page}:${slot}.`);
+        if (!GamePackets.isValidShortCut(page, slot)) throw new Error(`Invalid shortcut ${page}:${slot}.`);
 
         this.requestShortCutReg(GamePackets.ShortCutType_T.TYPE_RECIPE, page * GamePackets.SHORTCUT_SLOTS_PER_PAGE + slot, id);
     }
 
     public registerMacroShortCut(id: number, page: number, slot: number) {
         if (!this.network.actors.inWorld || !this.macros.has(id)) return;
-        if (!isValidShortCut(page, slot)) throw new Error(`Invalid shortcut ${page}:${slot}.`);
+        if (!GamePackets.isValidShortCut(page, slot)) throw new Error(`Invalid shortcut ${page}:${slot}.`);
 
         this.requestShortCutReg(GamePackets.ShortCutType_T.TYPE_MACRO, page * GamePackets.SHORTCUT_SLOTS_PER_PAGE + slot, id);
     }
 
     public registerItemShortCut(objectId: number, page: number, slot: number) {
         if (!this.network.actors.inWorld || !this.inventory.has(objectId)) return;
-        if (!isValidShortCut(page, slot)) throw new Error(`Invalid shortcut ${page}:${slot}.`);
+        if (!GamePackets.isValidShortCut(page, slot)) throw new Error(`Invalid shortcut ${page}:${slot}.`);
 
         this.requestShortCutReg(GamePackets.ShortCutType_T.TYPE_ITEM, page * GamePackets.SHORTCUT_SLOTS_PER_PAGE + slot, objectId);
     }
 
     public registerPetItemShortCut(objectId: number, page: number, slot: number) {
         if (!this.network.actors.inWorld || !this.petInventory.has(objectId)) return;
-        if (!isValidShortCut(page, slot)) throw new Error(`Invalid shortcut ${page}:${slot}.`);
+        if (!GamePackets.isValidShortCut(page, slot)) throw new Error(`Invalid shortcut ${page}:${slot}.`);
 
         this.requestShortCutReg(GamePackets.ShortCutType_T.TYPE_ITEM, page * GamePackets.SHORTCUT_SLOTS_PER_PAGE + slot, objectId, 2);
     }
 
     public registerActionShortCut(id: number, page: number, slot: number) {
         if (!this.network.actors.inWorld || !this.network.ui.getStrings().actions[id]) return;
-        if (!isValidShortCut(page, slot)) throw new Error(`Invalid shortcut ${page}:${slot}.`);
+        if (!GamePackets.isValidShortCut(page, slot)) throw new Error(`Invalid shortcut ${page}:${slot}.`);
 
         this.requestShortCutReg(GamePackets.ShortCutType_T.TYPE_ACTION, page * GamePackets.SHORTCUT_SLOTS_PER_PAGE + slot, id, id >= 0 && id <= 14 ? 1 : id >= 15 && id <= 27 ? 2 : 0);
     }
@@ -808,7 +804,7 @@ export class NetworkItems {
         const source = this.shortcuts.get(index), target = this.shortcuts.get(targetIndex);
 
         if (!this.network.actors.inWorld || !source || index === targetIndex) return;
-        if (!isValidShortCut(page, slot) || !isValidShortCut(targetPage, targetSlot))
+        if (!GamePackets.isValidShortCut(page, slot) || !GamePackets.isValidShortCut(targetPage, targetSlot))
             throw new Error(`Invalid shortcut move ${page}:${slot} -> ${targetPage}:${targetSlot}.`);
 
         this.requestShortCutReg(source.type, targetIndex, source.id, source.characterType ?? 1);
