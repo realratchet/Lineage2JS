@@ -2665,13 +2665,13 @@ export class DecodeEngine {
         if (isFirefox) this.cacheCharacterBundles.clear();
     }
 
-    protected async decodeCharacterFromSource(settings: LoadSettings_T, charIndex: number, meshPaths: string[], texturePaths: string[], includeAnimations: boolean, chestId: number, equipment: ICharacterEquipment, hairVariant: number): Promise<DecodeLibrary> {
+    protected async decodeCharacterFromSource(settings: LoadSettings_T, charIndex: number, meshPaths: string[], texturePaths: string[], includeAnimations: boolean, equipment: ICharacterEquipment, hairVariant: number): Promise<DecodeLibrary> {
         const rows = await this.decodeCharGrp();
         const row = getCharacterRow(rows, charIndex);
         const library = new DecodeLibrary();
         const builder = this.createDecodeBuilder(library, settings);
 
-        library.name = splitObjectPath(row.face_mesh[0])[1];
+        library.name = splitObjectPath(row.face_mesh[0])[1].replace(/_m\d+_f$/, "");
 
         for (let i = 0, len = meshPaths.length; i < len; i++) {
             const mesh = await this.fetchSkeletalMesh(meshPaths[i], builder);
@@ -2693,14 +2693,12 @@ export class DecodeEngine {
                 meshInfo.skinMaterials = await this.pullCharacterSkinMaterials(builder, meshInfo.skinNotifies, texturePaths[i], textureUuid);
             else meshInfo.skinNotifies = {};
 
-            if (i === 0) meshInfo.animationSet = characterBundleCacheName(charIndex, library.name.replace(/_m\d+_f$/, ""));
+            if (i === 0) meshInfo.animationSet = characterBundleCacheName(charIndex, library.name);
 
             library.pawnActors.push(meshInfo);
         }
 
         await this.applyCharacterHairConfig(library.pawnActors, meshPaths);
-        await this.pullCharacterPawnEffects(library, settings, `LineageWarrior.${splitObjectPath(row.face_mesh[0])[1].replace(/_m\d+_f$/, "")}`);
-        await this.pullCharacterSounds(library, builder, row, chestId, equipment?.leftHand || 0);
         await this.pullCharacterEquipment(library, builder, row, equipment, hairVariant);
 
         if (library.pawnActors.length > 0) {
@@ -2715,7 +2713,7 @@ export class DecodeEngine {
         return library;
     }
 
-    public async decodeCharacter(settings: LoadSettings_T, charIndex: number = 1, faceVariant: number = 0, hairVariant: number = 0, hairColour: number = 0, armor: ICharacterArmorSelection = { chest: 0, legs: 0, gloves: 0, boots: 0 }, includeAnimations: boolean = true, equipment: ICharacterEquipment = null): Promise<DecodeLibrary> {
+    public async decodeCharacter(settings: LoadSettings_T, charIndex: number = 1, faceVariant: number = 0, hairVariant: number = 0, hairColour: number = 0, armor: ICharacterArmorSelection = { chest: 0, legs: 0, gloves: 0, boots: 0 }, includeAnimations: boolean = true, equipment: ICharacterEquipment = null, includeSoundsAndEffects = true): Promise<DecodeLibrary> {
         this.setLoadSettings(settings);
         await this.sweepCache(settings);
 
@@ -2733,6 +2731,8 @@ export class DecodeEngine {
                 this.cacheCharacterBundles.set(charIndex, cached);
             }
         }
+
+        if (!cached && !includeSoundsAndEffects) return this.decodeCharacterFromSource(settings, charIndex, meshPaths, texturePaths, includeAnimations, equipment, hairVariant);
 
         if (!cached) {
             const library = await this.buildCharacterBundle(settings, charIndex);
@@ -2801,8 +2801,7 @@ export class DecodeEngine {
         }
 
         await this.applyCharacterHairConfig(library.pawnActors, meshPaths);
-        await this.pullCharacterPawnEffects(library, settings, `LineageWarrior.${splitObjectPath(row.face_mesh[0])[1].replace(/_m\d+_f$/, "")}`);
-        await this.pullCharacterSounds(library, this.createDecodeBuilder(library, settings), row, armor.chest, equipment?.leftHand || 0, armor.boots);
+        if (includeSoundsAndEffects) await this.pullCharacterSoundsAndEffects(library, settings, row, armor, equipment);
         await this.pullCharacterEquipment(library, this.createDecodeBuilder(library, settings), row, equipment, hairVariant);
         const notifyEffects = await this.getStoredAssets("character_effects", `notifies:${charIndex}`, settings, async () => {
             const effects = new DecodeLibrary();
@@ -2819,6 +2818,23 @@ export class DecodeEngine {
         if (cached.seekable) await hydrateLibraryAssets(cached.seekable, library);
 
         return library;
+    }
+
+    protected async pullCharacterSoundsAndEffects(library: DecodeLibrary, settings: LoadSettings_T, row: Record<string, any>, armor: ICharacterArmorSelection, equipment: ICharacterEquipment) {
+        const name = splitObjectPath(row.face_mesh[0])[1].replace(/_m\d+_f$/, "");
+        await this.pullCharacterPawnEffects(library, settings, `LineageWarrior.${name}`);
+        await this.pullCharacterSounds(library, this.createDecodeBuilder(library, settings), row, armor.chest, equipment?.leftHand || 0, armor.boots);
+    }
+
+    public async decodeCharacterSoundsAndEffects(settings: LoadSettings_T, charIndex: number, armor: ICharacterArmorSelection, equipment: ICharacterEquipment): Promise<DecodeLibrary> {
+        this.setLoadSettings(settings);
+        const library = new DecodeLibrary();
+        await this.pullCharacterSoundsAndEffects(library, settings, getCharacterRow(await this.decodeCharGrp(), charIndex), armor, equipment);
+        return library;
+    }
+
+    public async decodeCharacterSoundsAndEffectsBinary(settings: LoadSettings_T, charIndex: number, armor: ICharacterArmorSelection, equipment: ICharacterEquipment): Promise<ArrayBuffer> {
+        return this.serializeTransfer(await this.decodeCharacterSoundsAndEffects(settings, charIndex, armor, equipment));
     }
 
     protected getCharacterPawnEffects(settings: LoadSettings_T, classPath: string): Promise<DecodeLibrary> {
@@ -3162,9 +3178,9 @@ export class DecodeEngine {
         return this.serializeTransfer(await this.decodeCharacterEquipment(settings, charIndex, hairVariant, equipment), true);
     }
 
-    public async decodeCharacterBinary(settings: LoadSettings_T, charIndex: number, faceVariant: number, hairVariant: number, hairColour: number, armor: ICharacterArmorSelection, includeAnimations: boolean, equipment: ICharacterEquipment): Promise<ArrayBuffer> {
+    public async decodeCharacterBinary(settings: LoadSettings_T, charIndex: number, faceVariant: number, hairVariant: number, hairColour: number, armor: ICharacterArmorSelection, includeAnimations: boolean, equipment: ICharacterEquipment, includeSoundsAndEffects = true): Promise<ArrayBuffer> {
         this.setLoadSettings(settings);
-        return this.serializeTransfer(await this.decodeCharacter(settings, charIndex, faceVariant, hairVariant, hairColour, armor, includeAnimations, equipment));
+        return this.serializeTransfer(await this.decodeCharacter(settings, charIndex, faceVariant, hairVariant, hairColour, armor, includeAnimations, equipment, includeSoundsAndEffects));
     }
 
     public async decodeSkeletalMeshTransfer(settings: LoadSettings_T, packageName: string, meshName: string, scriptClassPath: string = null, texturePaths: string[] = [], npcId: number = null, includeAnimations: boolean = true, equipment: INpcEquipment | null = null): Promise<DecodeLibrary> {

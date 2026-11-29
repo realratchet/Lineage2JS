@@ -287,8 +287,7 @@ export class AssetManager implements IEngineComponent<GameManager> {
     public userConfig: UserConfig_T = null;
     public playerController: PlayerController = null;
     protected warriorAnimations: Record<string, WarriorAnimations_T> = null;
-    protected charGroups: ICharacterGroup[] = null;
-    protected readonly pendingCharGroups = new Map<string, Promise<ICharacterGroup[]>>();
+    protected charGroups: ICharacterGroup[] = [];
     protected characterPrecache: Promise<void> = null;
     protected startupLevelLibrary: Promise<DecodeLibrary> = null;
     protected effectLibrary: DecodeLibrary = null;
@@ -305,6 +304,7 @@ export class AssetManager implements IEngineComponent<GameManager> {
     protected readonly localizedClasses = new Set<string>();
     protected pawnBuildTick: Promise<void> = null;
     protected readonly pendingBuildSteps: BuildSteps_T[] = [];
+    protected readonly cacheCharacterSoundsAndEffects = new Map<string, CachedLibrary_T>();
     protected readonly cacheCharacterLibraries = new Map<string, CachedLibrary_T>();
     protected readonly cacheCharacterScripts = new Map<string, Promise<DecodeLibrary>>();
     protected readonly cacheNpcs = new Map<string | number, Promise<INpcDefinition>>();
@@ -394,7 +394,7 @@ export class AssetManager implements IEngineComponent<GameManager> {
     protected applyClientConfig(clientConfig: ClientConfig_T, charGroups: ICharacterGroup[]): void {
         this.userConfig = clientConfig.userConfig;
         this.warriorAnimations = clientConfig.warriorAnimations;
-        this.charGroups = charGroups?.slice() ?? null;
+        this.charGroups = charGroups?.slice() ?? [];
         this.getParent().getComponent("render").audioManager.setSubsystemConfig(this.userConfig.alAudio);
     }
 
@@ -649,7 +649,7 @@ export class AssetManager implements IEngineComponent<GameManager> {
     }
 
     protected async applyCharacter(renderManager: RenderManager, characterLibrary: DecodeLibrary, actor?: BaseActor, charIndex: number = DEFAULT_CHAR_INDEX, request: number = null) {
-        if (!this.charGroups) await this.getCharGroups();
+        if (!this.charGroups.some(group => group.index === charIndex)) await this.getCharGroup(characterLibrary.name);
         const classPath = `LineageWarrior.${this.getClassName(charIndex)}`;
         const [scriptLibrary, localization] = await Promise.all([this.getCharacterScript(classPath), this.getScriptLocalization(classPath)]);
         const classId = Object.keys(scriptLibrary.scriptClasses).find(id => id.toLowerCase() === classPath.toLowerCase());
@@ -765,15 +765,41 @@ export class AssetManager implements IEngineComponent<GameManager> {
         renderManager.needsUpdate = true;
     }
 
-    public async loadCharacter(renderManager: RenderManager, charIndex: number, faceVariant: number, hairVariant: number, hairColour: number, armor: ICharacterArmorSelection, actor: BaseActor = renderManager.player, equipment: ICharacterEquipment = null) {
+    public async loadCharacter(renderManager: RenderManager, charIndex: number, faceVariant: number, hairVariant: number, hairColour: number, armor: ICharacterArmorSelection, actor: BaseActor = renderManager.player, equipment: ICharacterEquipment = null, deferSoundsAndEffects = false) {
         const request = (this.characterLoads.get(actor) || 0) + 1;
 
         this.characterLoads.set(actor, request);
-        await this.applyCharacter(renderManager, await this.getCharacterLibrary(charIndex, faceVariant, hairVariant, hairColour, armor, equipment), actor, charIndex, request);
+        if (deferSoundsAndEffects) {
+            const group = this.charGroups.find(group => group.index === charIndex);
+            if (group) await this.decodeWorker.prefetchScriptClass(this.loadSettings, `LineageWarrior.${group.name}`);
+            if (this.characterLoads.get(actor) !== request || actor.isPendingKill()) return;
+        }
+
+        const library = await this.getCharacterLibrary(charIndex, faceVariant, hairVariant, hairColour, armor, equipment, !deferSoundsAndEffects);
+        await this.applyCharacter(renderManager, library, actor, charIndex, request);
+        if (!library.pawnSounds && this.pawnLibraries.get(actor) === library)
+            void this.loadCharacterSoundsAndEffects(library, charIndex, armor, equipment, actor);
+
         renderManager.needsUpdate = true;
     }
 
-    protected async getCharacterLibrary(charIndex: number, faceVariant: number = 0, hairVariant: number = 0, hairColour: number = 0, armor: ICharacterArmorSelection = { chest: 0, legs: 0, gloves: 0, boots: 0 }, equipment: ICharacterEquipment = null): Promise<DecodeLibrary> {
+    protected async loadCharacterSoundsAndEffects(library: DecodeLibrary, charIndex: number, armor: ICharacterArmorSelection, equipment: ICharacterEquipment, actor?: BaseActor) {
+        const key = JSON.stringify([charIndex, armor.chest, equipment?.leftHand || 0, armor.boots, this.loadSettings.rgbaTextures !== false]);
+        const assets = await loadCachedLibrary(this.cacheCharacterSoundsAndEffects, key, () => this.decodeWorker.decodeCharacterSoundsAndEffects(this.loadSettings, charIndex, armor, equipment));
+
+        if (actor) {
+            if (actor.isPendingKill() || this.pawnLibraries.get(actor) !== library) return;
+            this.gameManager.getComponent("script").registerLibrary(assets);
+            actor.effectSpawnBoneIndex = assets.effectSpawnBoneIndex;
+        }
+
+        mergePawnLibrary(library, copyPawnLibrary(assets));
+        library.pawnSounds = assets.pawnSounds;
+        library.damageEffect = assets.damageEffect;
+        library.effectSpawnBoneIndex = assets.effectSpawnBoneIndex;
+    }
+
+    protected async getCharacterLibrary(charIndex: number, faceVariant: number = 0, hairVariant: number = 0, hairColour: number = 0, armor: ICharacterArmorSelection = { chest: 0, legs: 0, gloves: 0, boots: 0 }, equipment: ICharacterEquipment = null, includeSoundsAndEffects = true): Promise<DecodeLibrary> {
         const key = JSON.stringify([
             charIndex,
             faceVariant,
@@ -788,7 +814,9 @@ export class AssetManager implements IEngineComponent<GameManager> {
             this.loadSettings.rgbaTextures !== false
         ]);
 
-        return copyPawnLibrary(await loadCachedLibrary(this.cacheCharacterLibraries, key, () => this.decodeWorker.decodeCharacter(this.loadSettings, charIndex, faceVariant, hairVariant, hairColour, armor, equipment)));
+        const library = copyPawnLibrary(await loadCachedLibrary(this.cacheCharacterLibraries, key, () => this.decodeWorker.decodeCharacter(this.loadSettings, charIndex, faceVariant, hairVariant, hairColour, armor, equipment, includeSoundsAndEffects)));
+        if (includeSoundsAndEffects && !library.pawnSounds) await this.loadCharacterSoundsAndEffects(library, charIndex, armor, equipment);
+        return library;
     }
 
     protected async getCharacterScript(classPath: string): Promise<DecodeLibrary> {
@@ -1206,38 +1234,29 @@ export class AssetManager implements IEngineComponent<GameManager> {
     }
 
     public async getCharGroups(): Promise<ICharacterGroup[]> {
-        if (!this.charGroups) {
-            const groups = await this.decodeWorker.getCharGroups(this.loadSettings, startupCharacterNames);
-            if (!this.charGroups) this.charGroups = groups.slice();
-        }
+        const groups = await this.decodeWorker.getCharGroups(this.loadSettings, startupCharacterNames);
+        for (const group of groups)
+            if (!this.charGroups.some(entry => entry.index === group.index)) this.charGroups.push(group);
+
         return this.charGroups;
     }
 
     public async getCharGroup(name: string): Promise<ICharacterGroup> {
-        const group = (await this.getCharGroups()).find(group => group.name === name);
+        const group = this.charGroups.find(group => group.name === name);
 
         if (group) return group;
 
-        const pending = this.pendingCharGroups.get(name);
-        const request = pending ?? this.decodeWorker.getCharGroups(this.loadSettings, [name]);
-        if (!pending) this.pendingCharGroups.set(name, request);
+        const [loaded] = await this.decodeWorker.getCharGroups(this.loadSettings, [name]);
+        if (!loaded) throw new Error(`No character group named '${name}'.`);
 
-        try {
-            const [group] = await request;
-
-            if (!group) throw new Error(`No character group named '${name}'.`);
-
-            if (!pending) this.charGroups.push(group);
-            return group;
-        } finally {
-            if (!pending) this.pendingCharGroups.delete(name);
-        }
+        if (!this.charGroups.some(group => group.index === loaded.index)) this.charGroups.push(loaded);
+        return loaded;
     }
 
     public async prefetchCharacterScripts(): Promise<void> {
         const groups = await this.decodeWorker.getCharGroups(this.loadSettings, startupCharacterNames);
 
-        await Promise.all(groups.map(group => this.decodeWorker.prefetchScriptClass(this.loadSettings, `LineageWarrior.${group.name}`)));
+        for (const group of groups) await this.decodeWorker.prefetchScriptClass(this.loadSettings, `LineageWarrior.${group.name}`);
     }
 
     public getStreaming() { return this.isStreaming; }

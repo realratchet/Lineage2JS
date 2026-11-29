@@ -10,7 +10,7 @@ import type { Appearance_T, Race_T } from "./game-packets";
 import type { PawnCreateSelection_T } from "../nwindow/nc-pawn-create-wnd";
 import type { LobbyPawnLabel_T } from "../nwindow/nc-lobby-wnd";
 
-type AppearanceLoader_T = (appearance: Appearance_T, actor: BaseActor) => Promise<void>;
+type AppearanceLoader_T = (appearance: Appearance_T, actor: BaseActor, deferSoundsAndEffects?: boolean) => Promise<void>;
 
 const LOBBY_LEVEL = "lobby";
 const SELECTED_SPOT = 7; // Logongrp rows: 0..6 select slots, 7 the spot a selected pawn walks to (Engine.dll SelectedCharacterNum 0x1042d540).
@@ -139,6 +139,7 @@ export class L2Lobby {
     }
 
     public showLogin() {
+        this.clearPawns();
         this.manGame.getComponent("render").skyRenderer.setSkyZoneCloudsVisible(false);
         this.manGame.getComponent("render").setHorizontalFov(50, 4 / 3); // widescreen fix
         this.isBackdropExpanded = true;
@@ -147,7 +148,7 @@ export class L2Lobby {
         void this.manGame.getComponent("render").audioManager.playMusic(LOGIN_SCREEN_MUSIC, true, true); // SetState 0x1042e1d0: state 2 plays S28_F.
     }
 
-    public async showSelect(characters: Appearance_T[]) {
+    public async showSelect(characters: Appearance_T[], lastUsed = -1) {
         const render = this.manGame.getComponent("render");
         render.skyRenderer.setSkyZoneCloudsVisible(true);
         render.setHorizontalFov(50);
@@ -159,20 +160,24 @@ export class L2Lobby {
 
         const generation = this.generation;
 
-        await Promise.all(characters.slice(0, MAX_SELECT_PAWNS).map(async (character, i) => { // InsertSelectCharacterInfo 0x1042eca0 accepts slots 0..6, in arrival order.
+        const slots = characters.slice(0, MAX_SELECT_PAWNS).map((_, i) => i); // InsertSelectCharacterInfo 0x1042eca0 accepts slots 0..6, in arrival order.
+        if (lastUsed > 0 && lastUsed < slots.length) slots.unshift(...slots.splice(lastUsed, 1));
+
+        await Promise.all(slots.map(async i => {
             const actor = new BaseActor(render);
             const [x, y, z, yaw] = this.spots[i];
 
             actor.position.set(x, y, z + SPAWN_TRACE_HEIGHT);
-            this.pawns.push(actor);
+            this.pawns[i] = actor;
 
-            await this.loadAppearance(character, actor);
+            await this.loadAppearance(characters[i], actor, true);
 
-            if (generation !== this.generation) return actor.release();
+            if (generation !== this.generation) return;
 
             actor.setWalking(true);
             render.addPawn(actor);
             actor.setRotationYaw(yaw);
+            if (this.selected === i) this.moveToSelectedSpot(actor);
         }));
     }
 
@@ -190,10 +195,12 @@ export class L2Lobby {
 
         const pawn = this.pawns[index];
 
-        if (pawn && pawn.parent) {
-            pawn.goTo(new Vector3(this.spots[SELECTED_SPOT][0], this.spots[SELECTED_SPOT][1], this.spots[SELECTED_SPOT][2]));
-            this.pendingRestYaws.delete(pawn);
-        }
+        if (pawn && pawn.parent) this.moveToSelectedSpot(pawn);
+    }
+
+    protected moveToSelectedSpot(pawn: BaseActor) {
+        pawn.goTo(new Vector3(this.spots[SELECTED_SPOT][0], this.spots[SELECTED_SPOT][1], this.spots[SELECTED_SPOT][2]));
+        this.pendingRestYaws.delete(pawn);
     }
 
     public getPawn(index: number) { return this.pawns[index] || null; }
@@ -256,7 +263,7 @@ export class L2Lobby {
 
         await this.loadAppearance({ race, sex, classId: PREVIEW_CLASS_IDS[race][isMystic ? 1 : 0], hairStyle, hairColor, face, enchantLevel: 0, paperdoll: new Array(16).fill(0) }, actor);
 
-        if (generation !== this.generation) return actor.release();
+        if (generation !== this.generation) return;
         if (this.previewLoads.get(actor) !== request || actor.parent) return;
 
         const height = actor.getCollisionHeight(), radius = actor.getCollisionRadius();
@@ -375,8 +382,10 @@ export class L2Lobby {
         this.generation++;
         this.pendingRestYaws.clear();
 
-        for (const pawn of [...this.pawns, ...this.previewPawns.values()])
+        for (const pawn of [...this.pawns, ...this.previewPawns.values()]) {
             if (pawn.parent) render.removePawn(pawn);
+            else pawn.release();
+        }
 
         this.pawns = [];
         this.previewPawns.clear();

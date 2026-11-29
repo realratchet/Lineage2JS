@@ -56,6 +56,8 @@ export type BitmapFontSource_T = { texture: string; glyph: string; };
 export type GameStrings_T = { petitionCategories: { titleId: number; link: string; }[]; trueFonts: Record<string, TrueFont_T>; bitmapFonts: { small: BitmapFontSource_T; large: BitmapFontSource_T; }; zoneNames: ZoneName_T[]; zoneNameMasks: Record<string, ZoneNameMask_T>; socialSounds: Record<number, { sound: string; volume: number; radius: number; }[]>; systemMessages: Record<number, string>; systemMessageColors: Record<number, number>; systemMessageGroups: Record<number, number>; systemMessageSounds: Record<number, string>; systemMessageVoices: Record<number, string>; sysStrings: Record<number, string>; serverNames: Record<number, string>; npcNames: Record<number, string>; staticObjectNames: Record<number, string>; npcPassiveSkills: Record<number, number[]>; npcHpShowable: Record<number, boolean>; npcTitles: Record<number, string>; npcTitleColors: Record<number, number>; obsceneWords: string[]; residences: Record<number, string>; quests: QuestInfo_T[]; recipes: RecipeInfo_T[]; hennas: Record<number, HennaInfo_T>; skillIcons: Record<number, string>; skillCastStyles: Record<string, number>; skillRecords: Record<string, NpcSkillAttack_T>; skillInfos: Record<string, SkillInfo_T>; actions: Record<number, { name: string, icon: string, type: number, category: number, allowedNpcIds: number[], command: string, macroCommand: string, requiresMount: boolean }>; logonSpots: [number, number, number, number][]; classNames: Record<number, string>; skillNames: Record<number, string>; skillCommands: Record<string, number>; commands: Record<number, string>; itemNames: Record<number, string>; itemIcons: Record<number, string>; itemInfos: Record<number, ItemInfo_T>; symbols: Record<string, string>; };
 export type PlayerSkillInfo_T = { id: number; level: number; name: string; animationCategory: string; hitTime: number; castRange: number; previewTarget?: "self"; };
 
+export type DecodeCharacterSoundsAndEffectsMessage_T = { type: "decodeCharacterSoundsAndEffects"; requestId: number; settings: LoadSettings_T; charIndex: number; armor: ICharacterArmorSelection; equipment: ICharacterEquipment | null; };
+
 export type DecodeCharacterEquipmentMessage_T = { type: "decodeCharacterEquipment"; requestId: number; settings: LoadSettings_T; charIndex: number; hairVariant: number; equipment: ICharacterEquipment; };
 
 export type DecodeCharacterMessage_T = {
@@ -68,6 +70,7 @@ export type DecodeCharacterMessage_T = {
     hairColour: number;
     armor: ICharacterArmorSelection;
     equipment: ICharacterEquipment | null;
+    includeSoundsAndEffects: boolean;
     includeAnimations: boolean;
 };
 
@@ -139,6 +142,7 @@ export type MainToWorkerMessage_T =
     | DecodeVehicleMessage_T
     | DecodeItemMessage_T
     | DecodeCharacterMessage_T
+    | DecodeCharacterSoundsAndEffectsMessage_T
     | DecodeCharacterEquipmentMessage_T
     | DecodeSkeletalMeshMessage_T
     | DecodeEffectTemplatesMessage_T

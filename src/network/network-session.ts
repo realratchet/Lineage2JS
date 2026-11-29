@@ -56,7 +56,7 @@ export class NetworkSession {
                 this.network.ui.create();
                 await this.network.ui.setStrings(await asset.getGameStrings());
             }
-            this.lobby = new L2Lobby(this.network.getParent(), (appearance, actor) => this.network.actors.loadAppearance(appearance, actor));
+            this.lobby = new L2Lobby(this.network.getParent(), (appearance, actor, deferSoundsAndEffects) => this.network.actors.loadAppearance(appearance, actor, deferSoundsAndEffects));
 
             void this.network.actors.loadNpcNames();
             void this.network.community.loadRadar();
@@ -443,11 +443,10 @@ export class NetworkSession {
         }
         // const asset = this.network.getParent().getComponent("asset");
 
-        await this.lobby.showSelect(characters);
-        if (this.game !== game || this.characters !== characters) return;
-
+        const loading = this.lobby.showSelect(characters, lastUsed);
         if (lastUsed >= 0) this.previewCharacter(lastUsed);
         if (isTransferList && this.gmTransfer === transfer && transfer.phase === GMTransferPhase_T.SelectServer) transfer.phase = GMTransferPhase_T.SelectCharacter;
+        await loading;
     }
 }
 
