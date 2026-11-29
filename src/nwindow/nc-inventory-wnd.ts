@@ -578,7 +578,7 @@ export class NCInventoryWnd { // NCConsole 0x10060bc2, NCInventoryWnd::OnCreate 
 
         if (this.items !== items) return;
 
-        this.paintItems(!isFull, !isFull);
+        this.paintItems("ifValid", !isFull);
     }
 
     protected paintTabs() {
@@ -590,7 +590,7 @@ export class NCInventoryWnd { // NCConsole 0x10060bc2, NCInventoryWnd::OnCreate 
         });
     }
 
-    protected paintItems(preserveScroll: boolean = false, preserveTooltip: boolean = false) {
+    protected paintItems(preserveScroll: boolean | "ifValid" = false, preserveTooltip: boolean = false) {
         this.equipment.replaceChildren();
         this.arrBags.forEach(bag => bag.content.replaceChildren());
         this.frames.clear();
@@ -627,7 +627,13 @@ export class NCInventoryWnd { // NCConsole 0x10060bc2, NCInventoryWnd::OnCreate 
             }
         }
 
-        this.arrBags.forEach((bag, tab) => bag.setContentHeight(Math.ceil(arrCounts[tab] / 6) * 35, preserveScroll));
+        this.arrBags.forEach((bag, tab) => {
+            const rows = Math.ceil(arrCounts[tab] / 6);
+            const visibleRows = Math.ceil(parseFloat(bag.style.height) / 35);
+            const keepScroll = preserveScroll === "ifValid" ? bag.getScroll() <= Math.max(0, rows - visibleRows) * 35 : preserveScroll;
+
+            bag.setContentHeight(rows * 35, keepScroll);
+        });
         this.search.refresh();
 
         const count = `(${this.items.filter(item => !item.isMoney).length}/${this.limit})`;
