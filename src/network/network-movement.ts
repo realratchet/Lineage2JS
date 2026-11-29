@@ -277,6 +277,7 @@ export class NetworkMovement {
             return;
         }
 
+        // sync differs from retail but it makes the desync from server less jarring
         if (object.kind === "npc" && !object.isDead && !object.isSummon && !object.isInCombat && !object.pendingAttack && !object.pendingSkill && !object.skill && this.network.getTargetId() === object.objectId &&
             actor.getComponent<PawnMovementComponent>("pawnMovement").walkToValidatedLocation(object.position)) return;
 

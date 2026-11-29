@@ -1902,34 +1902,28 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
         const parent = this.getParent(), base = this.getBaseActor() as Vehicle;
         const walking = this.validateLocationPending && this.validateLocationWalkTime > 0;
 
+        if (walking && (this.physicsMode === "walking" || this.physicsMode === "falling") && this.validatePosition.x === position.x && this.validatePosition.y === position.y) {
+            this.validatePosition.z = position.z;
+            return true;
+        }
+
         if (this.actorState.locomotion && !walking || this.physicsMode !== "walking" || !this.isGrounded || !this.isInteractive() || base && base.isVehicle) return false;
         if (parent.getUnrealScriptProperty("Environment") !== 0 || parent.getUnrealScriptProperty("bIgnorePhysics") || !parent.getUnrealScriptProperty("PhysicsVolume")) return false;
         if ((parent.getUnrealScriptProperty("NPrimeAction") as any).ActionID || this.getComponent<PawnAttackComponent>("pawnAttack").hasAction()) return false;
-        if (walking && this.validatePosition.x === position.x && this.validatePosition.y === position.y && Math.abs(this.validatePosition.z - position.z) <= MAX_STEP_HEIGHT) return true;
 
         const current = this.getPosition(), distance = getDistance2D(current, position);
         const speed = this.getCurSpeed() * (parent.getUnrealScriptProperty("NonAttackSpeedRate") as number);
 
-        if (!(speed > 0) || distance <= 2 || distance > Math.min(400, speed * 5)) return false;
+        if (!(speed > 0) || distance <= 2 || distance > 400 || !this.renderManager.isSectorCollisionReady(position)) return false;
 
-        const floor = this.renderManager.isSectorCollisionReady(position) && !this.castShape(current, tmpMovement.subVectors(position, current).setZ(0), true)
-            ? this.findFloor(tmpPosition.set(position.x, position.y, current.z + MAX_STEP_HEIGHT), tmpMovement.set(0, 0, -2 * MAX_STEP_HEIGHT), true) : null;
-
-        if (!floor || floor.time === 0 || Math.min(Math.abs(position.z - (floor.location.z - this.collisionHeight)), Math.abs(position.z - floor.location.z)) > MAX_STEP_HEIGHT) {
-            this.validateLocation(position, false);
-            return true;
-        }
-
-        parent.setUnrealScriptProperty("ValidateLocationMoveTime", 0);
-        parent.setUnrealScriptProperty("ValidateLocationSpeed", 0);
-        this.goTo(tmpPosition.set(position.x, position.y, floor.location.z));
+        this.addMoveTo(current, position);
         this.validatePosition.copy(position);
         this.validateLocationPending = true;
         this.validateLocationWalkTime = distance / speed + 0.75;
         return true;
     }
 
-    public validateLocation(position: Vector3, allowShortWalk: boolean = true) {
+    public validateLocation(position: Vector3) {
         if (this.validateLocationPending && this.validateLocationWalkTime > 0) this.stopMoving();
         this.validateLocationPending = false;
         this.validateLocationWalkTime = 0;
@@ -1958,7 +1952,7 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
         const distance = Math.hypot(position.x - this.getPosition().x, position.y - this.getPosition().y);
 
         if (distance <= 2) return;
-        if (distance < 200 && allowShortWalk) {
+        if (distance < 200) {
             parent.setUnrealScriptProperty("ValidateLocationMoveTime", 0);
             parent.setUnrealScriptProperty("ValidateLocationSpeed", 0);
             this.goTo(position);
@@ -1976,18 +1970,20 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
         if (this.validateLocationWalkTime > 0) {
             const controller = this.getParent().getUnrealScriptProperty("Controller") as ScriptHost_T;
 
-            if (!this.actorState.locomotion || !controller || getProperty(controller, "bAutoAttacking") || this.physicsMode !== "walking") {
+            if (!controller || getProperty(controller, "bAutoAttacking") || this.physicsMode !== "walking" && this.physicsMode !== "falling") {
                 this.stopMoving();
                 this.validateLocationWalkTime = 0;
                 return;
             }
 
-            this.validateLocationWalkTime -= deltaTime;
-            if (this.validateLocationWalkTime > 0) return;
+            this.validateLocationWalkTime -= Math.min(deltaTime, 0.4);
+            if (this.validateLocationWalkTime > 0 && (this.actorState.locomotion || this.physicsMode === "falling")) return;
 
             this.stopMoving();
-            this.validateLocationPending = true;
             this.validateLocationWalkTime = 0;
+            const current = this.getPosition();
+            if (this.physicsMode === "walking" && getDistance2D(current, this.validatePosition) <= 2 && Math.abs(current.z - this.validatePosition.z) <= 200) return;
+            this.validateLocationPending = true;
         }
 
         if (!this.renderManager.isSectorCollisionReady(this.validatePosition)) return;
