@@ -1911,9 +1911,9 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
         const speed = this.getCurSpeed() * (parent.getUnrealScriptProperty("NonAttackSpeedRate") as number);
 
         if (!(speed > 0) || distance <= 2 || distance > Math.min(400, speed * 5)) return false;
-        const drop = Math.max(0, Math.min(distance, current.z - position.z));
+
         const floor = this.renderManager.isSectorCollisionReady(position) && !this.castShape(current, tmpMovement.subVectors(position, current).setZ(0), true)
-            ? this.findFloor(tmpPosition.set(position.x, position.y, current.z + MAX_STEP_HEIGHT), tmpMovement.set(0, 0, -2 * MAX_STEP_HEIGHT - drop), true) : null;
+            ? this.findFloor(tmpPosition.set(position.x, position.y, current.z + MAX_STEP_HEIGHT), tmpMovement.set(0, 0, -2 * MAX_STEP_HEIGHT), true) : null;
 
         if (!floor || floor.time === 0 || Math.min(Math.abs(position.z - (floor.location.z - this.collisionHeight)), Math.abs(position.z - floor.location.z)) > MAX_STEP_HEIGHT) {
             this.validateLocation(position, false);
