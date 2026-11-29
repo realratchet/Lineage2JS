@@ -108,8 +108,8 @@ export class NCInventoryWnd { // NCConsole 0x10060bc2, NCInventoryWnd::OnCreate 
     protected readonly tabs: NDomButton_T[] = [];
     protected items: InventoryEntry_T[] = [];
     protected readonly arrBagOrder: number[][] = [[], []];
-    protected arrSavedOrder: number[] = [];
     protected orderKey: string = null;
+    protected shouldRestoreOrder = true;
     protected hasDwarvenCraft = false;
     protected isCrystalVisible = true;
     protected isTrashVisible = false;
@@ -452,8 +452,6 @@ export class NCInventoryWnd { // NCConsole 0x10060bc2, NCInventoryWnd::OnCreate 
             this.placeFoldedOnScreen();
             this.hideBags();
             this.getBag().hidden = false;
-            this.arrSavedOrder = this.orderKey ? JSON.parse(localStorage.getItem(this.orderKey) || "[]") : [];
-            if (!Array.isArray(this.arrSavedOrder) || this.arrSavedOrder.some(id => !Number.isInteger(id) || id < -2147483648 || id > 2147483647)) throw new Error(`Invalid inventory order '${this.orderKey}'.`);
             this.isTrashVisible = true;
             this.trash.hidden = false;
             this.isCrystalVisible = this.hasDwarvenCraft;
@@ -495,12 +493,12 @@ export class NCInventoryWnd { // NCConsole 0x10060bc2, NCInventoryWnd::OnCreate 
     }
 
     public setOrderOwner(name: string, namespace: number) {
-        const key = `iwo:${JSON.stringify([name, namespace])}`;
+        const key = name === null ? null : `iwo:${JSON.stringify([name, namespace])}`;
 
         if (key === this.orderKey) return;
 
         this.orderKey = key;
-        this.arrSavedOrder = [];
+        this.shouldRestoreOrder = true;
     }
 
     public saveOrder(isForced: boolean = false) { // NWindow 0x100982c0 / 0x10098670 / 0x10098be0.
@@ -508,18 +506,20 @@ export class NCInventoryWnd { // NCConsole 0x10060bc2, NCInventoryWnd::OnCreate 
 
         const cacheItems = new Map(this.items.map(item => [item.objectId, item]));
 
-        this.arrSavedOrder = this.arrBagOrder[0].map(objectId => cacheItems.get(objectId)!.itemId);
-        localStorage.setItem(this.orderKey, JSON.stringify(this.arrSavedOrder));
+        const savedOrder = this.arrBagOrder[0].map(objectId => cacheItems.get(objectId)!.itemId);
+        localStorage.setItem(this.orderKey, JSON.stringify(savedOrder));
     }
 
     protected restoreOrder() { // NWindow 0x10099010: search begins at savedIndex, not targetIndex.
+        const savedOrder: number[] = JSON.parse(localStorage.getItem(this.orderKey) || "[]");
         const order = this.arrBagOrder[0], cacheItems = new Map(this.items.map(item => [item.objectId, item]));
         let targetIndex = 0;
 
-        while (targetIndex < order.length && !this.arrSavedOrder.includes(cacheItems.get(order[targetIndex])!.itemId)) targetIndex++;
-        for (let i = 0; i < this.arrSavedOrder.length; i++) {
+        if (!Array.isArray(savedOrder) || savedOrder.some(id => !Number.isInteger(id) || id < -2147483648 || id > 2147483647)) throw new Error(`Invalid inventory order '${this.orderKey}'.`);
+        while (targetIndex < order.length && !savedOrder.includes(cacheItems.get(order[targetIndex])!.itemId)) targetIndex++;
+        for (let i = 0; i < savedOrder.length; i++) {
             for (let j = i; j < order.length; j++) {
-                if (cacheItems.get(order[j])!.itemId !== this.arrSavedOrder[i] || targetIndex >= order.length) continue;
+                if (cacheItems.get(order[j])!.itemId !== savedOrder[i] || targetIndex >= order.length) continue;
 
                 const objectId = order[targetIndex];
 
@@ -545,6 +545,8 @@ export class NCInventoryWnd { // NCConsole 0x10060bc2, NCInventoryWnd::OnCreate 
     }
 
     public async setItems(items: InventoryEntry_T[], isFull: boolean = false) {
+        const restoreSavedOrder = isFull && this.shouldRestoreOrder && !!this.orderKey;
+
         if (isFull) {
             this.selection.clear();
             this.arrBags.forEach((_bag, source) => {
@@ -552,16 +554,21 @@ export class NCInventoryWnd { // NCConsole 0x10060bc2, NCInventoryWnd::OnCreate 
             });
         }
         this.arrBagOrder.forEach((order, tab) => {
-            const bagItems = items.filter(item => item.slot < 0 && Number(item.isQuest) === tab);
+            const bagItems = new Set<number>();
 
-            if (isFull) order.length = 0;
+            for (const item of items)
+                if (item.slot < 0 && Number(item.isQuest) === tab) bagItems.add(item.objectId);
+
+            if (restoreSavedOrder) order.length = 0;
             for (let i = order.length - 1; i >= 0; i--)
-                if (!bagItems.some(item => item.objectId === order[i])) order.splice(i, 1);
-            for (const item of bagItems)
-                if (!order.includes(item.objectId)) order.push(item.objectId);
+                if (!bagItems.delete(order[i])) order.splice(i, 1);
+            order.push(...bagItems);
         });
         this.items = items;
-        if (isFull) this.restoreOrder();
+        if (restoreSavedOrder) {
+            this.restoreOrder();
+            this.shouldRestoreOrder = false;
+        }
         const symbols = this.layer.getManager().strings.symbols;
 
         const textures = [...new Set(items.flatMap(item => [item.icon, ...(item.slot >= 0 ? item.info.equipmentIcons : []), ...(item.info.crystalType > 0 ? [symbols[getCrystalGradeSymbol(item.info.crystalType)]] : [])]).filter(path => path && path.toLowerCase() !== "none"))];
