@@ -16,10 +16,14 @@ import { findScriptPropertyKey, getScriptPropertyName } from "../ue-script/scrip
 const f = Math.fround;
 const KEYBOARD_TURNING_INTERVAL = f(0.1);
 
+export enum KeyboardMoveDirection_T { Forward = 1, Right = 2, Backward = 4, Left = 8, Up = 16, Down = 32 }
+const sideDirections = KeyboardMoveDirection_T.Left | KeyboardMoveDirection_T.Right;
+const verticalDirections = KeyboardMoveDirection_T.Up | KeyboardMoveDirection_T.Down;
+
 function getKeyboardMovingYaw(flags: number): number {
-    switch (flags) {
-        case 1: case 3: case 9: case 11: return 0;
-        case 4: case 6: case 12: case 14: return 32768;
+    switch (flags & ~sideDirections) {
+        case KeyboardMoveDirection_T.Forward: return 0;
+        case KeyboardMoveDirection_T.Backward: return 32768;
         default: return null;
     }
 }
@@ -28,19 +32,19 @@ function getKeyboardMovingDirection(flags: number, rotation: Vector3Arr): Vector
     const vector = UNativeRegistry.getNativeFunc("Rotator2Vector"), normal = UNativeRegistry.getNativeFunc(226);
     let direction: Vector3Arr = [0, 0, 0];
 
-    if (flags & 1) direction = vector([rotation[0], rotation[1], 0]) as Vector3Arr;
-    else if (flags & 4) direction = vector([-rotation[0] | 0, rotation[1] + 32768 | 0, 0]) as Vector3Arr;
+    if (flags & KeyboardMoveDirection_T.Forward) direction = vector([rotation[0], rotation[1], 0]) as Vector3Arr;
+    else if (flags & KeyboardMoveDirection_T.Backward) direction = vector([-rotation[0] | 0, rotation[1] + 32768 | 0, 0]) as Vector3Arr;
 
-    if (flags & 10) {
-        const side = vector([0, rotation[1] + (flags & 2 ? 16384 : -16384) | 0, 0]) as Vector3Arr;
+    if (flags & sideDirections) {
+        const side = vector([0, rotation[1] + (flags & KeyboardMoveDirection_T.Right ? 16384 : -16384) | 0, 0]) as Vector3Arr;
 
         direction = normal(direction) as Vector3Arr;
         direction = [f(direction[0] + side[0]), f(direction[1] + side[1]), f(direction[2] + side[2])];
     }
 
-    if (flags & 48) {
+    if (flags & verticalDirections) {
         direction = normal(direction) as Vector3Arr;
-        direction[2] = f(direction[2] + (flags & 16 ? 1 : -1));
+        direction[2] = f(direction[2] + (flags & KeyboardMoveDirection_T.Up ? 1 : -1));
     }
 
     return normal(direction) as Vector3Arr;
@@ -211,9 +215,9 @@ export class PlayerController extends GameObject implements ScriptHost_T {
             properties.set("bDesiredKeyboardMoving", true);
             distance = (pawn.getUnrealScriptProperty("GroundSpeed") as number) * 5;
 
-            const side = flags & 10;
+            const side = flags & sideDirections;
 
-            if (side === 2 || side === 8) {
+            if (side === KeyboardMoveDirection_T.Right || side === KeyboardMoveDirection_T.Left) {
                 const desired = (pawn.getUnrealScriptProperty("DesiredRotation") as Vector3Arr).slice() as Vector3Arr;
 
                 properties.set("ShouldTurnToMovingDir", true);
@@ -221,7 +225,7 @@ export class PlayerController extends GameObject implements ScriptHost_T {
                 desired[1] = yaw;
                 pawn.setUnrealScriptProperty("DesiredRotation", desired);
                 pawn.setUnrealScriptProperty("bTurning", true);
-                pawn.setUnrealScriptProperty("TurningDir", relativeYaw === 0 ? side === 2 ? 1 : -1 : side === 2 ? -1 : 1);
+                pawn.setUnrealScriptProperty("TurningDir", relativeYaw === 0 ? side === KeyboardMoveDirection_T.Right ? 1 : -1 : side === KeyboardMoveDirection_T.Right ? -1 : 1);
             } else pawn.setUnrealScriptProperty("bTurning", false);
         }
 

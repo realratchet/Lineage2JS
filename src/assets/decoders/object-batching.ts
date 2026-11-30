@@ -31,6 +31,8 @@ export type StaticMeshBatchJob_T = {
     boundsBuild: Generator<void, void, unknown>
 };
 
+function frozenUpdateMatrixWorld(): void { }
+
 export function makeSwayAttribute(vertexCount: number, info: IStaticMeshSwayDecodeInfo, phase: number = 0): Float32Array {
     const sway = new Float32Array(vertexCount * 4);
 
@@ -311,7 +313,6 @@ export function stepStaticMeshBatchJob(job: StaticMeshBatchJob_T): boolean {
     sector.add(staticMeshGroup);
     (sector as any).staticMeshGroup = staticMeshGroup;
     staticMeshGroup.updateMatrixWorld(true);
-    const frozenUpdateMatrixWorld = function () { };
     for (const child of staticMeshGroup.children) {
         if ((child as any).isMovableObject || (child as any).isRotatingObject) continue;
 

@@ -26,6 +26,7 @@ type NetVehicle_T = { actor: Vehicle, actorReady: Promise<void>, objectId: numbe
 const VALIDATE_POSITION_INTERVAL = 1000;
 const STUCK_INTERVAL = 600;
 const STUCK_DISTANCE = 2;
+const USE_VERY_NARROW_FOG_FOR_TELEPORT = true;
 
 const tmpLocation: GamePackets.Location_T = { x: 0, y: 0, z: 0 };
 
@@ -211,8 +212,10 @@ export class NetworkMovement {
         }
 
         object.pendingFly = null;
-
         object.pendingVehicleMove = null;
+
+        let origin = object.position;
+
         if (!target || !target.actor || !object.actor) {
             object.destination = destination;
             if (object.actor) object.actor.goTo(destination);
@@ -221,17 +224,16 @@ export class NetworkMovement {
             await Promise.all([object.actorReady, target.actorReady]);
 
             if (object.destination !== destination || object.isRemoved || target.isRemoved || object.isDead || !object.actor || !target.actor) return;
-            this.advancePendingMovement(object);
-        }
+            origin = object.actor.position;
+        } else this.adjustPawnLocation(object, origin);
 
-        this.adjustPawnLocation(object, object.position);
         object.destination = null;
         object.pendingFly = null;
         object.pendingVehicleMove = null;
         const offset = Math.fround(distance);
 
         if (object.kind === "user") object.actor.goToActor(target.actor, offset);
-        else object.actor.getComponent<PawnMovementComponent>("pawnMovement").addMoveToward(object.position, target.actor, offset);
+        else object.actor.getComponent<PawnMovementComponent>("pawnMovement").addMoveToward(origin, target.actor, offset);
     }
 
     public onStopMove(packet: PacketReader) {
@@ -275,6 +277,10 @@ export class NetworkMovement {
             actor.setRotationYaw(object.heading);
             return;
         }
+
+        // sync differs from retail but it makes the desync from server less jarring
+        if (object.kind === "npc" && !object.isDead && !object.isSummon && !object.isInCombat && !object.pendingAttack && !object.pendingSkill && !object.skill && this.network.getTargetId() === object.objectId &&
+            actor.getComponent<PawnMovementComponent>("pawnMovement").walkToValidatedLocation(object.position)) return;
 
         this.adjustPawnLocation(object, object.position);
         actor.validateLocation(object.position);
@@ -388,7 +394,7 @@ export class NetworkMovement {
             render.setZoneMusicEnabled(false);
             this.network.ui.showLoading(true);
 
-            await waitForAreaLoad(asset, render, () => this.network.actors.inWorld && generation === this.network.actors.teleportGeneration);
+            await waitForAreaLoad(asset, render, () => this.network.actors.inWorld && generation === this.network.actors.teleportGeneration, USE_VERY_NARROW_FOG_FOR_TELEPORT ? 1 : undefined);
 
             if (!this.network.actors.inWorld || generation !== this.network.actors.teleportGeneration) return;
             if (isRecovering) this.network.actors.resumeWorld(render.getSector(render.player.position));

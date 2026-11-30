@@ -29,6 +29,10 @@ type LightSets_T = { all: AugmentedLight_T[], staticScene: AugmentedLight_T[], s
 
 export type BatchRenderGroup_T = { start: number, count: number, materialIndex: number, bounds: Box3, boundsStart: number, boundsCount: number, position: BufferAttribute | InterleavedBufferAttribute, index: BufferAttribute, positionVersion: number, indexVersion: number };
 
+function isDynamic(l: AugmentedLight_T) { return l.instance && (l.instance.isDynamic || l.instance.isTimeBased); }
+
+function isStatic(l: AugmentedLight_T) { return l.instance && !l.instance.isDynamic && !l.instance.isTimeBased; }
+
 export class LitActorMesh extends GameMesh {
     public readonly isUpdatable: boolean = true;
 
@@ -363,8 +367,6 @@ export class LitActorMesh extends GameMesh {
         const scene: AugmentedLight_T[] = this.lightInfo?.scene.map(l => ({ ...l, instance: sector.lights[l.light] })) || [];
         const environment: AugmentedLight_T[] = this.lightInfo?.environment.map(l => ({ ...l, instance: sector.lights[l.light] })) || [];
 
-        const isStatic = (l: AugmentedLight_T) => l.instance && !l.instance.isDynamic && !l.instance.isTimeBased;
-        const isDynamic = (l: AugmentedLight_T) => l.instance && (l.instance.isDynamic || l.instance.isTimeBased);
 
         const sets = {
             all: [...scene, ...environment],

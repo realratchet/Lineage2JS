@@ -24,6 +24,20 @@ const tmpFogColor = new Color();
 
 type SkyLayers_T = { skybox: Mesh[], haze: Mesh[], clouds: { mesh: Mesh, index: number }[] };
 
+function applyModifierColor(material: any, colorByte: ColorByte) {
+    const r = colorByte.r / 255;
+    const g = colorByte.g / 255;
+    const b = colorByte.b / 255;
+    const a = colorByte.a / 255;
+
+    if (material.uniforms?.diffuse?.value) {
+        material.uniforms.diffuse.value.setRGB(r, g, b);
+    }
+    if (material.uniforms?.opacity) {
+        material.uniforms.opacity.value = a;
+    }
+}
+
 class CelestialMaterial extends MeshBasicMaterial {
     public constructor() {
         super({
@@ -264,20 +278,6 @@ export default class SkyRenderer {
         if (!this.envInfo) return;
 
         const skyLayers = this.skyZone ? this.skyZoneLayers : this.skyLayers;
-
-        function applyModifierColor(material: any, colorByte: ColorByte) {
-            const r = colorByte.r / 255;
-            const g = colorByte.g / 255;
-            const b = colorByte.b / 255;
-            const a = colorByte.a / 255;
-
-            if (material.uniforms?.diffuse?.value) {
-                material.uniforms.diffuse.value.setRGB(r, g, b);
-            }
-            if (material.uniforms?.opacity) {
-                material.uniforms.opacity.value = a;
-            }
-        }
 
         // const modulatedHazeBase = _hazeColor.clone();
 

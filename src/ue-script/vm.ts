@@ -96,6 +96,17 @@ const objectNames = new FinalizationRegistry<ObjectName_T>(entry => {
 const transientPackage: ScriptHost_T = { scriptClassId: "core.Package", isLevelActor: false, scriptProperties: { Name: "Transient", Outer: null, Class: "core.Package", ObjectFlags: 0 } };
 let colorModifier: ScriptHost_T = null;
 
+function isIn(object: ScriptHost_T, parent: ScriptHost_T): boolean {
+    const seen = new Set<ScriptHost_T>();
+
+    for (let node = getProperty(object, "Outer"); node && typeof node === "object"; node = getProperty(node as ScriptHost_T, "Outer")) {
+        if (node === parent) return true;
+        if (seen.has(node as ScriptHost_T)) throw new Error(`Cyclic UnrealScript object Outer.`);
+        seen.add(node as ScriptHost_T);
+    }
+    return false;
+}
+
 export function setLevelActors(level: ScriptHost_T, actors: ScriptLevelActors_T): void { cacheLevelActors.set(level, actors); }
 export function deleteLevelActors(level: ScriptHost_T): void { cacheLevelActors.delete(level); }
 export function getLevelActors(actor: ScriptHost_T): ScriptLevelActors_T {
@@ -2030,17 +2041,6 @@ export class UnScriptVM implements IEngineComponent<GameManager> {
         if (name === null) return null;
         if (classId) classId = this.classAliases.get(classId.toLowerCase()) || classId;
         const lookupClasses = this.scriptObjectClasses, objects = Array.from(registeredScriptObjects);
-
-        function isIn(object: ScriptHost_T, parent: ScriptHost_T): boolean {
-            const seen = new Set<ScriptHost_T>();
-
-            for (let node = getProperty(object, "Outer"); node && typeof node === "object"; node = getProperty(node as ScriptHost_T, "Outer")) {
-                if (node === parent) return true;
-                if (seen.has(node as ScriptHost_T)) throw new Error(`Cyclic UnrealScript object Outer.`);
-                seen.add(node as ScriptHost_T);
-            }
-            return false;
-        }
 
         function lookup(name: string, target: string, parent: ScriptHost_T, isAny: boolean, isExact = false): ScriptHost_T | null {
             name = name.toLowerCase();

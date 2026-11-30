@@ -800,62 +800,53 @@ function decodeEmptyMaterial(): MeshStaticMaterial {
     return material;
 }
 
-function decodeParticleMaterial(library: DecodeLibrary, info: MaterialContracts.IParticleMaterialDecodeInfo): THREE.Material | THREE.Material[] {
-    const baseMaterial = info.material ? library.materials[info.material] : null;
-    const { blendingMode, opacity } = info;
+function decodeParticleParameter(library: DecodeLibrary, info: MaterialContracts.IBaseMaterialDecodeInfo, particle: MaterialContracts.IParticleMaterialDecodeInfo): any {
+    const { blendingMode, opacity } = particle;
 
     // particle materials are plain init-settings objects, the empty fallback must match that shape
-    function decodeEmpty(): any {
-        return { name: "empty", type: "texture", map: null, blendingMode, opacity };
-    }
+    if (!info || info.materialType === "empty") return { name: "empty", type: "texture", map: null, blendingMode, opacity };
 
-    if (!info.material) return decodeEmpty();
-    if (!baseMaterial) throw new Error(`Particle material '${info.material}' not found`);
-
-    function decodeTexture(library: DecodeLibrary, info: ITextureDecodeInfo): any {
-        return {
-            name: info.name,
-            type: "texture",
-            map: decodeParameter(library, info),
-            blendingMode,
-            opacity
-        };
-    }
-
-    function decodeSprite(library: DecodeLibrary, info: IAnimatedSpriteDecodeInfo): any {
-        return {
-            name: info.name,
-            type: "sprite",
-            sprites: info.sprites.map(v => decodeParameter(library, v)),
-            framerate: info.framerate,
-            blendingMode,
-            opacity
-        };
-    }
-
-    function decodeMaterial(library: DecodeLibrary, info: MaterialContracts.IBaseMaterialDecodeInfo): THREE.Material | THREE.Material[] {
-        if (!info) return decodeEmpty();
-
-        switch (info.materialType) {
-            case "texture": return decodeTexture(library, info as ITextureDecodeInfo);
-            case "sprite": return decodeSprite(library, info as IAnimatedSpriteDecodeInfo);
-            case "empty": return decodeEmpty();
-            // particles can't render full shaders, approximate with the shader's diffuse map
-            case "shader": {
-                const shader = info as MaterialContracts.IShaderDecodeInfo;
-                return decodeMaterial(library, shader.diffuse ? library.materials[shader.diffuse] : null);
-            }
-            default: throw new Error(`Unknown decodable type: ${info.materialType}`);
+    switch (info.materialType) {
+        case "texture": return { name: info.name, type: "texture", map: decodeParameter(library, info as ITextureDecodeInfo), blendingMode, opacity };
+        case "sprite": {
+            const sprite = info as IAnimatedSpriteDecodeInfo;
+            return { name: sprite.name, type: "sprite", sprites: sprite.sprites.map(v => decodeParameter(library, v)), framerate: sprite.framerate, blendingMode, opacity };
         }
+        // particles can't render full shaders, approximate with the shader's diffuse map
+        case "shader": {
+            const shader = info as MaterialContracts.IShaderDecodeInfo;
+            return decodeParticleParameter(library, shader.diffuse ? library.materials[shader.diffuse] : null, particle);
+        }
+        default: throw new Error(`Unknown decodable type: ${info.materialType}`);
     }
+}
 
-    function decodeGroup(library: DecodeLibrary, info: MaterialContracts.IMaterialGroupDecodeInfo): MeshStaticMaterial[] {
-        return info.materials.map(info => decodeMaterial(library, library.materials[info]) as MeshStaticMaterial);
-    }
+function decodeParticleMaterial(library: DecodeLibrary, info: MaterialContracts.IParticleMaterialDecodeInfo): THREE.Material | THREE.Material[] {
+    if (!info.material) return decodeParticleParameter(library, null, info);
 
-    switch (baseMaterial.materialType) {
-        case "group": return decodeGroup(library, baseMaterial as MaterialContracts.IMaterialGroupDecodeInfo);
-        default: return decodeMaterial(library, baseMaterial);
+    const baseMaterial = library.materials[info.material];
+    if (!baseMaterial) throw new Error(`Particle material '${info.material}' not found`);
+    if (baseMaterial.materialType === "group")
+        return (baseMaterial as MaterialContracts.IMaterialGroupDecodeInfo).materials.map(id => decodeParticleParameter(library, library.materials[id], info));
+
+    return decodeParticleParameter(library, baseMaterial, info);
+}
+
+function decodeMaterialByType(library: DecodeLibrary, info: MaterialContracts.IBaseMaterialDecodeInfo): THREE.Material | THREE.Material[] {
+    switch (info.materialType) {
+        case "group": return decodeGroup(library, info as MaterialContracts.IMaterialGroupDecodeInfo);
+        case "shader": return decodeShader(library, info as MaterialContracts.IShaderDecodeInfo);
+        case "texture": return decodeTexture(library, info as ITextureDecodeInfo);
+        case "modifier": return decodeModifier(library, info as MaterialContracts.IBaseMaterialModifierDecodeInfo);
+        // case "terrain": return decodeTerrain(library, info as IMaterialTerrainDecodeInfo);
+        case "lightmapped": return decodeLightmapped(library, info as MaterialContracts.ILightmappedDecodeInfo);
+        case "instance": return decodeInstancedMaterial(library, info as IMaterialInstancedDecodeInfo);
+        case "terrainSegment": return decodeTerrainSegment(library, info as IMaterialTerrainSegmentDecodeInfo);
+        case "solid": return decodeSolidColor(library, info as MaterialContracts.ISolidMaterialDecodeInfo);
+        case "particle": return decodeParticleMaterial(library, info as MaterialContracts.IParticleMaterialDecodeInfo);
+        case "combiner": return decodeCombiner(library, info as MaterialContracts.ICombinerDecodeInfo);
+        case "empty": return decodeEmptyMaterial();
+        default: throw new Error(`Unknown decodable type: ${info.materialType}`);
     }
 }
 
@@ -865,23 +856,7 @@ export function decodeMaterial(library: DecodeLibrary, info: MaterialContracts.I
         return new MeshBasicMaterial({ color: 0xff00ff });
     }
 
-    const material = ((): THREE.Material | THREE.Material[] => {
-        switch (info.materialType) {
-            case "group": return decodeGroup(library, info as MaterialContracts.IMaterialGroupDecodeInfo);
-            case "shader": return decodeShader(library, info as MaterialContracts.IShaderDecodeInfo);
-            case "texture": return decodeTexture(library, info as ITextureDecodeInfo);
-            case "modifier": return decodeModifier(library, info as MaterialContracts.IBaseMaterialModifierDecodeInfo);
-            // case "terrain": return decodeTerrain(library, info as IMaterialTerrainDecodeInfo);
-            case "lightmapped": return decodeLightmapped(library, info as MaterialContracts.ILightmappedDecodeInfo);
-            case "instance": return decodeInstancedMaterial(library, info as IMaterialInstancedDecodeInfo);
-            case "terrainSegment": return decodeTerrainSegment(library, info as IMaterialTerrainSegmentDecodeInfo);
-            case "solid": return decodeSolidColor(library, info as MaterialContracts.ISolidMaterialDecodeInfo);
-            case "particle": return decodeParticleMaterial(library, info as MaterialContracts.IParticleMaterialDecodeInfo);
-            case "combiner": return decodeCombiner(library, info as MaterialContracts.ICombinerDecodeInfo);
-            case "empty": return decodeEmptyMaterial();
-            default: throw new Error(`Unknown decodable type: ${info.materialType}`);
-        }
-    })();
+    const material = decodeMaterialByType(library, info);
 
     if ((material as MeshStaticMaterial).isStaticMeshMaterial) (material as MeshStaticMaterial).requiresSorting = requiresMaterialSorting(library, info);
 

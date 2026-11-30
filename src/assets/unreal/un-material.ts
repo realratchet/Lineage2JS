@@ -150,6 +150,16 @@ export type ICombinerDecodeInfo = IBaseMaterialDecodeInfo & {
 
 export type SupportedBlendingTypes_T = "normal" | "masked" | "modulate" | "alphaModulate" | "translucent" | "additive" | "invisible" | "brighten" | "darken";
 
+function mapType(type: ETexOscillationType_T): "pan" | "stretch" | "stretchRepeat" | "jitter" {
+    switch (type.valueOf()) {
+        case ETexOscillationType_T.OT_Pan: return "pan";
+        case ETexOscillationType_T.OT_Stretch: return "stretch";
+        case ETexOscillationType_T.OT_StretchRepeat: return "stretchRepeat";
+        case ETexOscillationType_T.OT_Jitter: return "jitter";
+        default: return "pan";
+    }
+}
+
 abstract class UBaseMaterial extends UObject {
     // public readonly skipRemaining = true;
     public abstract getDecodeInfo(builder: DecodeLibraryBuilder): IBaseMaterialDecodeInfo | string;
@@ -757,16 +767,6 @@ export abstract class UTexOscillator extends UBaseModifier {
     }
 
     public getDecodeInfo(builder: DecodeLibraryBuilder): IBaseMaterialDecodeInfo {
-        const mapType = (type: ETexOscillationType_T): "pan" | "stretch" | "stretchRepeat" | "jitter" => {
-            switch (type.valueOf()) {
-                case ETexOscillationType_T.OT_Pan: return "pan";
-                case ETexOscillationType_T.OT_Stretch: return "stretch";
-                case ETexOscillationType_T.OT_StretchRepeat: return "stretchRepeat";
-                case ETexOscillationType_T.OT_Jitter: return "jitter";
-                default: return "pan";
-            }
-        };
-
         return {
             name: this.uuid,
             materialType: "modifier",

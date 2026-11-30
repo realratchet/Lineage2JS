@@ -38,6 +38,14 @@ const tmpSubdivUV: [number, number, number, number] = [0, 0, 1, 1];
 const tmpSubdivBlend = new Vector3();
 
 
+function rangeVec3(v: any) { return v && Array.isArray(v.min) ? { min: new Vector3().fromArray(v.min), max: new Vector3().fromArray(v.max) } : v; }
+
+function range(v: any) { return Array.isArray(v) ? { min: v[0], max: v[1] } : v; }
+
+function vec4(v: any) { return Array.isArray(v) ? new Vector4().fromArray(v) : v; }
+
+function vec3(v: any) { return Array.isArray(v) ? new Vector3().fromArray(v) : v; }
+
 class Particle_T {
     public readonly position = new Vector3();
     public readonly oldLocation = new Vector3();
@@ -581,10 +589,6 @@ export abstract class BaseEmitter extends Object3D {
         this.scaleSizeByVelocityMax = this.scaleSizeByVelocityMax ?? Infinity; // no cap unless the data provides one
         this.secondsBeforeInactive = this.secondsBeforeInactive ?? 0; // Lineage II overrides stock UE2's one-second default
 
-        const vec3 = (v: any) => Array.isArray(v) ? new Vector3().fromArray(v) : v;
-        const vec4 = (v: any) => Array.isArray(v) ? new Vector4().fromArray(v) : v;
-        const range = (v: any) => Array.isArray(v) ? { min: v[0], max: v[1] } : v;
-        const rangeVec3 = (v: any) => v && Array.isArray(v.min) ? { min: new Vector3().fromArray(v.min), max: new Vector3().fromArray(v.max) } : v;
 
         this.maxAbsVelocity = vec3(this.maxAbsVelocity) ?? new Vector3();
         this.meshNormal = vec3(this.meshNormal) ?? new Vector3(0, 0, 1);
@@ -788,7 +792,6 @@ export abstract class BaseEmitter extends Object3D {
             this.pendingSounds.push({ soundName: spawnSound.soundName, dataUri: spawnSound.dataUri, position: [tmpSoundWorldPos.x, tmpSoundWorldPos.y, tmpSoundWorldPos.z], volume: spawnSound.volume / 255, pitch: 1, refDistance: spawnSound.radius, maxDistance: spawnSound.radius * 100 });
         }
 
-        const ownerLocation = () => owner.position;
 
         const particle = this.particles[index];
 
@@ -1008,7 +1011,7 @@ export abstract class BaseEmitter extends Object3D {
         }
 
         if (this.coordinateSystem === "independent" && spawnTime > 0) {
-            const ownerVelocity = tmpPhysicsVector.copy(ownerLocation()).sub(this.oldOwnerLocation).divideScalar(clamp(this.lastDeltaTime, 0.001, 1.0));
+            const ownerVelocity = tmpPhysicsVector.copy(owner.position).sub(this.oldOwnerLocation).divideScalar(clamp(this.lastDeltaTime, 0.001, 1.0));
             particle.position.sub(ownerVelocity.multiplyScalar(spawnTime));
         }
         particle.position.add(tmpPhysicsVector.copy(particle.velocity).multiplyScalar(spawnTime));

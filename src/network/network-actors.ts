@@ -211,8 +211,8 @@ export class NetworkActors {
         return [appearance.race, appearance.sex, appearance.classId, appearance.face, appearance.hairStyle, appearance.hairColor, appearance.enchantLevel, paperdoll[GamePackets.Paperdoll_T.PAPERDOLL_UNDER], paperdoll[GamePackets.Paperdoll_T.PAPERDOLL_CHEST], paperdoll[GamePackets.Paperdoll_T.PAPERDOLL_LEGS], paperdoll[GamePackets.Paperdoll_T.PAPERDOLL_GLOVES], paperdoll[GamePackets.Paperdoll_T.PAPERDOLL_FEET], paperdoll[GamePackets.Paperdoll_T.PAPERDOLL_RHAND], paperdoll[GamePackets.Paperdoll_T.PAPERDOLL_LHAND], paperdoll[GamePackets.Paperdoll_T.PAPERDOLL_LRHAND], paperdoll[GamePackets.Paperdoll_T.PAPERDOLL_HEAD], paperdoll[GamePackets.Paperdoll_T.PAPERDOLL_HAIR], enableCloaks ? paperdoll[GamePackets.Paperdoll_T.PAPERDOLL_BACK] : 0].join(":");
     }
 
-    public loadAppearance(appearance: GamePackets.Appearance_T, actor: BaseActor): Promise<void> {
-        const load = this.applyAppearance(appearance, actor);
+    public loadAppearance(appearance: GamePackets.Appearance_T, actor: BaseActor, deferSoundsAndEffects = false): Promise<void> {
+        const load = this.applyAppearance(appearance, actor, deferSoundsAndEffects);
 
         this.appearanceLoads.set(actor, load);
 
@@ -229,7 +229,7 @@ export class NetworkActors {
         }
     }
 
-    protected async applyAppearance(appearance: GamePackets.Appearance_T, actor: BaseActor) {
+    protected async applyAppearance(appearance: GamePackets.Appearance_T, actor: BaseActor, deferSoundsAndEffects: boolean) {
         const asset = this.network.getParent().getComponent("asset");
         const paperdoll = appearance.paperdoll;
         const bodyKey = [appearance.race, appearance.sex, appearance.classId, appearance.face, appearance.hairStyle, appearance.hairColor, paperdoll[GamePackets.Paperdoll_T.PAPERDOLL_UNDER], paperdoll[GamePackets.Paperdoll_T.PAPERDOLL_CHEST], paperdoll[GamePackets.Paperdoll_T.PAPERDOLL_LEGS], paperdoll[GamePackets.Paperdoll_T.PAPERDOLL_GLOVES], paperdoll[GamePackets.Paperdoll_T.PAPERDOLL_FEET], paperdoll[GamePackets.Paperdoll_T.PAPERDOLL_HEAD], paperdoll[GamePackets.Paperdoll_T.PAPERDOLL_HAIR]].join(":");
@@ -260,7 +260,8 @@ export class NetworkActors {
                 colours.includes(appearance.hairColor) ? appearance.hairColor : colours[0],
                 this.getArmor(appearance.paperdoll),
                 actor,
-                equipment
+                equipment,
+                deferSoundsAndEffects
             );
 
             if (this.appearanceRequests.get(actor) === request) this.bodyKeys.set(actor, bodyKey);

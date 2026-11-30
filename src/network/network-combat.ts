@@ -53,7 +53,7 @@ export class NetworkCombat {
         attacker.destination = null;
         attacker.pendingFly = null;
         attacker.pendingVehicleMove = null;
-        if (attacker.actor) attacker.actor.stopMoving();
+        if (attacker.actor) attacker.actor.stopMoving(position);
         this.stopSkill(attacker.objectId);
 
         if (!attacker.actor || !hits[0].actionTarget) {
@@ -136,7 +136,7 @@ export class NetworkCombat {
             caster.destination = null;
             caster.pendingFly = null;
             caster.pendingVehicleMove = null;
-            if (caster.actor) caster.actor.stopMoving();
+            if (caster.actor) caster.actor.stopMoving(position);
         }
 
         if (caster.actor === this.network.getParent().getComponent("render").player && !caster.isDead && targetActor && this.network.ui.getStrings().skillInfos[`${id}:${level}`])

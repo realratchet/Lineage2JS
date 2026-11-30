@@ -325,11 +325,11 @@ export class NetworkManager implements IEngineComponent<GameManager> {
                 break;
             }
             case CommandType_T.useshortcut: case CommandType_T.useshortcutforce: case CommandType_T.useshortcutstand: case CommandType_T.equip: {
-                const page = parseInt(tokens[1], 10), slot = parseInt(tokens[2], 10);
+                const page = parseInt(tokens[1], 10) - 1, slot = parseInt(tokens[2], 10) - 1;
 
-                if (page >= 1 && page <= 10 && slot >= 1 && slot <= 12) {
-                    if (type === CommandType_T.equip) this.items.equipShortCut(page - 1, slot - 1);
-                    else this.items.useShortCut(page - 1, slot - 1, type === CommandType_T.useshortcutforce, type === CommandType_T.useshortcutstand);
+                if (GamePackets.isValidShortCut(page, slot)) {
+                    if (type === CommandType_T.equip) this.items.equipShortCut(page, slot);
+                    else this.items.useShortCut(page, slot, type === CommandType_T.useshortcutforce, type === CommandType_T.useshortcutstand);
                 }
                 break;
             }

@@ -88,6 +88,23 @@ type PendingStaticMeshBuild_T = { sector: SectorObject, library: DecodeLibrary, 
 type BuildSteps_T = { steps: Generator<void, unknown>, resolve: (value: any) => void, reject: (error: unknown) => void };
 export type AssetList_T = { supported: Record<string, string>, unsupported: string[] };
 
+type StartupStage_T = "settings" | "character data" | "environment" | "music" | "player model" | "player scripts" | "effects" | "sky" | "game text";
+type StartupProgress_T = { pending: Set<StartupStage_T>, completed: number };
+
+function updateProgress(progress: StartupProgress_T): void {
+    if (loginServer) setLoadingProgress(null, loadingTexts.gameDataParts(progress.completed, progress.completed + progress.pending.size, [...progress.pending]), true);
+}
+
+async function loadStartup<T>(progress: StartupProgress_T, stage: StartupStage_T, task: Promise<T>): Promise<T> {
+    progress.pending.add(stage);
+    const result = await task;
+
+    progress.pending.delete(stage);
+    progress.completed++;
+    updateProgress(progress);
+    return result;
+}
+
 function findScriptField(library: DecodeLibrary, classId: string, name: string): IScriptFieldDecodeInfo | null {
     const lowerName = name.toLowerCase();
     let cls = library.scriptClasses[classId];
@@ -270,10 +287,9 @@ export class AssetManager implements IEngineComponent<GameManager> {
     public userConfig: UserConfig_T = null;
     public playerController: PlayerController = null;
     protected warriorAnimations: Record<string, WarriorAnimations_T> = null;
-    protected charGroups: ICharacterGroup[] = null;
-    protected readonly pendingCharGroups = new Map<string, Promise<ICharacterGroup[]>>();
+    protected charGroups: ICharacterGroup[] = [];
     protected characterPrecache: Promise<void> = null;
-    protected startupLevelLibrary: DecodeLibrary = null;
+    protected startupLevelLibrary: Promise<DecodeLibrary> = null;
     protected effectLibrary: DecodeLibrary = null;
     protected arrCursors: string[] = [];
     protected cursorLoad: Promise<void> = null;
@@ -288,6 +304,7 @@ export class AssetManager implements IEngineComponent<GameManager> {
     protected readonly localizedClasses = new Set<string>();
     protected pawnBuildTick: Promise<void> = null;
     protected readonly pendingBuildSteps: BuildSteps_T[] = [];
+    protected readonly cacheCharacterSoundsAndEffects = new Map<string, CachedLibrary_T>();
     protected readonly cacheCharacterLibraries = new Map<string, CachedLibrary_T>();
     protected readonly cacheCharacterScripts = new Map<string, Promise<DecodeLibrary>>();
     protected readonly cacheNpcs = new Map<string | number, Promise<INpcDefinition>>();
@@ -325,14 +342,13 @@ export class AssetManager implements IEngineComponent<GameManager> {
         return progress.ready === progress.total;
     }
 
-    protected getRenderDistance(renderManager: RenderManager): number {
-        const preset = Number(this.gameManager.getComponent("ui").fogPreset);
+    protected getRenderDistance(renderManager: RenderManager, preset = Number(this.gameManager.getComponent("ui").fogPreset)): number {
         return renderManager.getEnvironment().getEnv().fog.ranges[preset - 1].y * 2048;
     }
 
-    public getAreaLoadProgress(renderManager: RenderManager, position: THREE.Vector3) {
+    public getAreaLoadProgress(renderManager: RenderManager, position: THREE.Vector3, fogPreset?: number) {
         const progress = { total: 0, decoded: 0, built: 0, ready: 0, building: 0 };
-        const renderDistance = this.getRenderDistance(renderManager);
+        const renderDistance = this.getRenderDistance(renderManager, fogPreset);
         const [sx, sy] = renderManager.getSectorId(position), ring = Math.ceil(renderDistance / SECTOR_WORLD_SIZE);
 
         for (let x = sx - ring; x <= sx + ring; x++) {
@@ -377,8 +393,37 @@ export class AssetManager implements IEngineComponent<GameManager> {
     protected applyClientConfig(clientConfig: ClientConfig_T, charGroups: ICharacterGroup[]): void {
         this.userConfig = clientConfig.userConfig;
         this.warriorAnimations = clientConfig.warriorAnimations;
-        this.charGroups = charGroups.slice();
+        this.charGroups = charGroups?.slice() ?? [];
         this.getParent().getComponent("render").audioManager.setSubsystemConfig(this.userConfig.alAudio);
+    }
+
+    protected async loadPlayerController(clientConfigLoad: Promise<ClientConfig_T>): Promise<PlayerController> {
+        const [library, config] = await Promise.all([this.decodeWorker.decodeEffectTemplates(this.loadSettings, [], [], [PLAYER_CONTROLLER_CLASS]), clientConfigLoad]);
+
+        const scriptConfig = new ConfigCache(config.scriptConfig, "l2.ini", "user.ini", localStorage, `unrealConfig:${getAssetSourceId()}`);
+
+        UnScriptVM.setConfig(scriptConfig);
+        this.getParent().getComponent("input").initBindings(scriptConfig);
+        const controller = new PlayerController(library, this.gameManager.getComponent("script"));
+        const inputClass = controller.scriptProperties.get("InputClass") as string;
+
+        if (!inputClass) throw new Error(`Player controller has no InputClass.`);
+        const input = await this.decodeWorker.decodeScriptClass(this.loadSettings, inputClass);
+        mergePawnLibrary(library, input);
+        this.gameManager.getComponent("script").registerLibrary(input);
+        controller.initInputSystem();
+        return controller;
+    }
+
+    protected async loadStartupEffects(playerControllerLoad: Promise<PlayerController>): Promise<DecodeLibrary> {
+        const controller = await playerControllerLoad;
+
+        return this.decodeWorker.decodeEffectTemplates(
+            this.loadSettings,
+            [...LANDMARK_EFFECTS, ...UNDERWATER_EFFECTS, ...SOCIAL_EFFECTS, ...APPENDIX_EFFECTS, ...CUBIC_EFFECTS, ...ABNORMAL_EFFECTS, RACE_WINNER_EFFECT, "LineageEffect.e_u056_a", "LineageEffect.e_u056_b", "LineageEffect.e_u088_a", "LineageEffect.e_u088_b", "LineageEffect.e_u091_aura", "LineageEffect.e_u061_bubble", "LineageEffect.e_u061_breath"],
+            [controller.getUnderWaterLoopSound()],
+            [...SOCIAL_EFFECTS, ...APPENDIX_EFFECTS, ...CUBIC_EFFECTS, ...ABNORMAL_EFFECTS, RACE_WINNER_EFFECT, "LineageEffect.e_u091_aura"]
+        );
     }
 
     public async onInit(): Promise<this> {
@@ -393,64 +438,18 @@ export class AssetManager implements IEngineComponent<GameManager> {
 
         if (isLogin) setPawnComponents(manRender, new DecodeLibrary(), manRender.player);
 
-        if (isLogin) void this.precacheCharacters();
-
         const clientConfigLoad = this.decodeWorker.getClientConfig(this.loadSettings);
-        const playerControllerLoad = (async () => {
-            const [library, config] = await Promise.all([this.decodeWorker.decodeEffectTemplates(this.loadSettings, [], [], [PLAYER_CONTROLLER_CLASS]), clientConfigLoad]);
-
-            const scriptConfig = new ConfigCache(config.scriptConfig, "l2.ini", "user.ini", localStorage, `unrealConfig:${getAssetSourceId()}`);
-
-            UnScriptVM.setConfig(scriptConfig);
-            this.getParent().getComponent("input").initBindings(scriptConfig);
-            const controller = new PlayerController(library, this.gameManager.getComponent("script"));
-            const inputClass = controller.scriptProperties.get("InputClass") as string;
-
-            if (!inputClass) throw new Error(`Player controller has no InputClass.`);
-            const input = await this.decodeWorker.decodeScriptClass(this.loadSettings, inputClass);
-            mergePawnLibrary(library, input);
-            this.gameManager.getComponent("script").registerLibrary(input);
-            controller.initInputSystem();
-            return controller;
-        })();
-        const arrPending = ["settings", "character data", "environment", "music", "player model", "player scripts", "effects", "sky", "game text", "login scene"];
-        if (isLogin) arrPending[4] = null;
-        const total = arrPending.filter(Boolean).length;
-        let completed = 0;
-        function updateProgress() {
-            if (isLogin) setLoadingProgress(null, loadingTexts.gameDataParts(completed, total, arrPending.filter(Boolean)), true);
-        }
-        async function loadStartup<T>(i: number, task: Promise<T>): Promise<T> {
-            const result = await task;
-
-            if (arrPending[i]) {
-                arrPending[i] = null;
-                completed++;
-                updateProgress();
-            }
-
-            return result;
-        }
-
-        updateProgress();
+        const playerControllerLoad = this.loadPlayerController(clientConfigLoad);
+        const progress: StartupProgress_T = { pending: new Set(), completed: 0 };
         const startup = Promise.all([
-            loadStartup(0, clientConfigLoad),
-            loadStartup(1, this.decodeWorker.getCharGroups(this.loadSettings, startupCharacterNames)),
-            loadStartup(2, this.decodeWorker.decodeEnv(this.loadSettings)),
-            loadStartup(3, this.decodeWorker.getMusicInfo()),
-            isLogin ? null : loadStartup(4, this.decodeWorker.decodeCharacter(this.loadSettings)),
-            loadStartup(5, playerControllerLoad),
-            loadStartup(6, (async () => {
-                const controller = await playerControllerLoad;
-
-                return await this.decodeWorker.decodeEffectTemplates(
-                    this.loadSettings,
-                    [...LANDMARK_EFFECTS, ...UNDERWATER_EFFECTS, ...SOCIAL_EFFECTS, ...APPENDIX_EFFECTS, ...CUBIC_EFFECTS, ...ABNORMAL_EFFECTS, RACE_WINNER_EFFECT, "LineageEffect.e_u056_a", "LineageEffect.e_u056_b", "LineageEffect.e_u088_a", "LineageEffect.e_u088_b", "LineageEffect.e_u091_aura", "LineageEffect.e_u061_bubble", "LineageEffect.e_u061_breath"],
-                    [controller.getUnderWaterLoopSound()],
-                    [...SOCIAL_EFFECTS, ...APPENDIX_EFFECTS, ...CUBIC_EFFECTS, ...ABNORMAL_EFFECTS, RACE_WINNER_EFFECT, "LineageEffect.e_u091_aura"]
-                );
-            })()),
-            loadStartup(7, this.decodeWorker.decodeSector("skylevel", {
+            loadStartup(progress, "settings", clientConfigLoad),
+            isLogin ? null : loadStartup(progress, "character data", this.decodeWorker.getCharGroups(this.loadSettings, startupCharacterNames)),
+            loadStartup(progress, "environment", this.decodeWorker.decodeEnv(this.loadSettings)),
+            loadStartup(progress, "music", this.decodeWorker.getMusicInfo()),
+            isLogin ? null : loadStartup(progress, "player model", this.decodeWorker.decodeCharacter(this.loadSettings)),
+            loadStartup(progress, "player scripts", playerControllerLoad),
+            loadStartup(progress, "effects", this.loadStartupEffects(playerControllerLoad)),
+            loadStartup(progress, "sky", this.decodeWorker.decodeSector("skylevel", {
                 ...this.loadSettings, isSkyLevel: true,
                 loadTerrain: true,
                 loadBaseModel: true,
@@ -460,16 +459,20 @@ export class AssetManager implements IEngineComponent<GameManager> {
                 loadAudio: false,
                 batching: { staticMeshes: false, terrain: false }
             })),
-            isLogin ? loadStartup(8, this.decodeWorker.getGameStrings(this.loadSettings)) : null,
-            isLogin ? loadStartup(9, this.decodeWorker.decodeSector("lobby", this.loadSettings)) : null
+            isLogin ? loadStartup(progress, "game text", this.decodeWorker.getGameStrings(this.loadSettings)) : null
         ]);
+        updateProgress(progress);
 
-        const [clientConfig, charGroups, envInfo, musicInfo, characterLibrary, playerController, effectLibrary, skyLibrary, gameStrings, startupLevelLibrary] = await startup;
+        if (isLogin) {
+            this.startupLevelLibrary = this.decodeWorker.decodeSector("lobby", this.loadSettings, true);
+            // Surface an early lobby decode failure while the other startup loads are pending.
+            await Promise.race([startup, this.startupLevelLibrary]);
+        }
+        const [clientConfig, charGroups, envInfo, musicInfo, characterLibrary, playerController, effectLibrary, skyLibrary, gameStrings] = await startup;
         printLoadingProfile(true);
         if (isLogin) setLoadingProgress(null, loadingTexts.gameEffects(), true);
         const underwaterLoopSound = playerController.getUnderWaterLoopSound();
 
-        this.startupLevelLibrary = startupLevelLibrary;
         if (gameStrings) this.gameStrings = gameStrings;
         UnScriptVM.setLocalization(clientConfig.scriptLocalization);
         this.playerController = playerController;
@@ -645,6 +648,7 @@ export class AssetManager implements IEngineComponent<GameManager> {
     }
 
     protected async applyCharacter(renderManager: RenderManager, characterLibrary: DecodeLibrary, actor?: BaseActor, charIndex: number = DEFAULT_CHAR_INDEX, request: number = null) {
+        if (!this.charGroups.some(group => group.index === charIndex)) await this.getCharGroup(characterLibrary.name);
         const classPath = `LineageWarrior.${this.getClassName(charIndex)}`;
         const [scriptLibrary, localization] = await Promise.all([this.getCharacterScript(classPath), this.getScriptLocalization(classPath)]);
         const classId = Object.keys(scriptLibrary.scriptClasses).find(id => id.toLowerCase() === classPath.toLowerCase());
@@ -760,15 +764,41 @@ export class AssetManager implements IEngineComponent<GameManager> {
         renderManager.needsUpdate = true;
     }
 
-    public async loadCharacter(renderManager: RenderManager, charIndex: number, faceVariant: number, hairVariant: number, hairColour: number, armor: ICharacterArmorSelection, actor: BaseActor = renderManager.player, equipment: ICharacterEquipment = null) {
+    public async loadCharacter(renderManager: RenderManager, charIndex: number, faceVariant: number, hairVariant: number, hairColour: number, armor: ICharacterArmorSelection, actor: BaseActor = renderManager.player, equipment: ICharacterEquipment = null, deferSoundsAndEffects = false) {
         const request = (this.characterLoads.get(actor) || 0) + 1;
 
         this.characterLoads.set(actor, request);
-        await this.applyCharacter(renderManager, await this.getCharacterLibrary(charIndex, faceVariant, hairVariant, hairColour, armor, equipment), actor, charIndex, request);
+        if (deferSoundsAndEffects) {
+            const group = this.charGroups.find(group => group.index === charIndex);
+            if (group) await this.decodeWorker.prefetchScriptClass(this.loadSettings, `LineageWarrior.${group.name}`);
+            if (this.characterLoads.get(actor) !== request || actor.isPendingKill()) return;
+        }
+
+        const library = await this.getCharacterLibrary(charIndex, faceVariant, hairVariant, hairColour, armor, equipment, !deferSoundsAndEffects);
+        await this.applyCharacter(renderManager, library, actor, charIndex, request);
+        if (!library.pawnSounds && this.pawnLibraries.get(actor) === library)
+            void this.loadCharacterSoundsAndEffects(library, charIndex, armor, equipment, actor);
+
         renderManager.needsUpdate = true;
     }
 
-    protected async getCharacterLibrary(charIndex: number, faceVariant: number = 0, hairVariant: number = 0, hairColour: number = 0, armor: ICharacterArmorSelection = { chest: 0, legs: 0, gloves: 0, boots: 0 }, equipment: ICharacterEquipment = null): Promise<DecodeLibrary> {
+    protected async loadCharacterSoundsAndEffects(library: DecodeLibrary, charIndex: number, armor: ICharacterArmorSelection, equipment: ICharacterEquipment, actor?: BaseActor) {
+        const key = JSON.stringify([charIndex, armor.chest, equipment?.leftHand || 0, armor.boots, this.loadSettings.rgbaTextures !== false]);
+        const assets = await loadCachedLibrary(this.cacheCharacterSoundsAndEffects, key, () => this.decodeWorker.decodeCharacterSoundsAndEffects(this.loadSettings, charIndex, armor, equipment));
+
+        if (actor) {
+            if (actor.isPendingKill() || this.pawnLibraries.get(actor) !== library) return;
+            this.gameManager.getComponent("script").registerLibrary(assets);
+            actor.effectSpawnBoneIndex = assets.effectSpawnBoneIndex;
+        }
+
+        mergePawnLibrary(library, copyPawnLibrary(assets));
+        library.pawnSounds = assets.pawnSounds;
+        library.damageEffect = assets.damageEffect;
+        library.effectSpawnBoneIndex = assets.effectSpawnBoneIndex;
+    }
+
+    protected async getCharacterLibrary(charIndex: number, faceVariant: number = 0, hairVariant: number = 0, hairColour: number = 0, armor: ICharacterArmorSelection = { chest: 0, legs: 0, gloves: 0, boots: 0 }, equipment: ICharacterEquipment = null, includeSoundsAndEffects = true): Promise<DecodeLibrary> {
         const key = JSON.stringify([
             charIndex,
             faceVariant,
@@ -783,7 +813,9 @@ export class AssetManager implements IEngineComponent<GameManager> {
             this.loadSettings.rgbaTextures !== false
         ]);
 
-        return copyPawnLibrary(await loadCachedLibrary(this.cacheCharacterLibraries, key, () => this.decodeWorker.decodeCharacter(this.loadSettings, charIndex, faceVariant, hairVariant, hairColour, armor, equipment)));
+        const library = copyPawnLibrary(await loadCachedLibrary(this.cacheCharacterLibraries, key, () => this.decodeWorker.decodeCharacter(this.loadSettings, charIndex, faceVariant, hairVariant, hairColour, armor, equipment, includeSoundsAndEffects)));
+        if (includeSoundsAndEffects && !library.pawnSounds) await this.loadCharacterSoundsAndEffects(library, charIndex, armor, equipment);
+        return library;
     }
 
     protected async getCharacterScript(classPath: string): Promise<DecodeLibrary> {
@@ -1200,33 +1232,30 @@ export class AssetManager implements IEngineComponent<GameManager> {
 
     }
 
-    public async getCharGroups(): Promise<ICharacterGroup[]> { return this.charGroups; }
+    public async getCharGroups(): Promise<ICharacterGroup[]> {
+        const groups = await this.decodeWorker.getCharGroups(this.loadSettings, startupCharacterNames);
+        for (const group of groups)
+            if (!this.charGroups.some(entry => entry.index === group.index)) this.charGroups.push(group);
+
+        return this.charGroups;
+    }
 
     public async getCharGroup(name: string): Promise<ICharacterGroup> {
         const group = this.charGroups.find(group => group.name === name);
 
         if (group) return group;
 
-        const pending = this.pendingCharGroups.get(name);
-        const request = pending ?? this.decodeWorker.getCharGroups(this.loadSettings, [name]);
-        if (!pending) this.pendingCharGroups.set(name, request);
+        const [loaded] = await this.decodeWorker.getCharGroups(this.loadSettings, [name]);
+        if (!loaded) throw new Error(`No character group named '${name}'.`);
 
-        try {
-            const [group] = await request;
-
-            if (!group) throw new Error(`No character group named '${name}'.`);
-
-            if (!pending) this.charGroups.push(group);
-            return group;
-        } finally {
-            if (!pending) this.pendingCharGroups.delete(name);
-        }
+        if (!this.charGroups.some(group => group.index === loaded.index)) this.charGroups.push(loaded);
+        return loaded;
     }
 
     public async prefetchCharacterScripts(): Promise<void> {
-        const groups = this.charGroups || await this.decodeWorker.getCharGroups(this.loadSettings, startupCharacterNames);
+        const groups = await this.decodeWorker.getCharGroups(this.loadSettings, startupCharacterNames);
 
-        await Promise.all(groups.map(group => this.decodeWorker.prefetchScriptClass(this.loadSettings, `LineageWarrior.${group.name}`)));
+        for (const group of groups) await this.decodeWorker.prefetchScriptClass(this.loadSettings, `LineageWarrior.${group.name}`);
     }
 
     public getStreaming() { return this.isStreaming; }
@@ -1258,12 +1287,11 @@ export class AssetManager implements IEngineComponent<GameManager> {
 
     public async setAlwaysLoaded(renderManager: RenderManager, sectorName: string, gridIndex: [number, number] = null): Promise<SectorObject> {
         const request = ++this.nextSectorRequest;
+        const startup = sectorName === "lobby" ? this.startupLevelLibrary : null;
         this.inFlightSectors.set(sectorName, request);
 
         try {
-            const decodeLibrary = this.startupLevelLibrary && sectorName === "lobby" ? this.startupLevelLibrary : await this.decodeWorker.decodeSector(sectorName, this.loadSettings, this.gameManager.getComponent("network").isWorldLoading());
-
-            if (decodeLibrary === this.startupLevelLibrary) this.startupLevelLibrary = null;
+            const decodeLibrary = await (startup || this.decodeWorker.decodeSector(sectorName, this.loadSettings, this.gameManager.getComponent("network").isWorldLoading()));
 
             decodeLibrary.anisotropy = this.glCapabilities.getMaxAnisotropy();
             (decodeLibrary as any).preferCompressedTextures = this.preferCompressedTextures;
@@ -1279,6 +1307,7 @@ export class AssetManager implements IEngineComponent<GameManager> {
 
             return sector;
         } finally {
+            if (startup && startup === this.startupLevelLibrary) this.startupLevelLibrary = null;
             if (this.inFlightSectors.get(sectorName) === request) this.inFlightSectors.delete(sectorName);
         }
     }

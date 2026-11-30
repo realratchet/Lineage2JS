@@ -10,6 +10,7 @@ export type AbnormalStatus_T = { id: number, level: number, duration: number };
 export type QuestState_T = { id: number, condition: number };
 export type HennaSymbol_T = { symbolId: number, itemId: number };
 export type HennaStatus_T = { stats: number[], slots: number, symbols: HennaSymbol_T[] };
+export const MAX_MACRO_COMMANDS = 12;
 export enum MacroCommandType_T { SKILL = 1, ACTION = 2, CHAT = 3, SHORTCUT = 4, ITEM = 5, DELAY = 6 }
 export enum InventoryChange_T { ADD = 1, MODIFY = 2, REMOVE = 3 }
 export enum TradeChange_T { ADD = 1, REMOVE = 2, MODIFY = 3 }
@@ -482,11 +483,17 @@ export enum Paperdoll_T { // Inventory.PAPERDOLL_* in the order every C4 paperdo
     PAPERDOLL_HAIR
 }
 
+export const SHORTCUT_SLOTS_PER_PAGE = 12; // NCShortCutWnd ctor 0x10108ed0(12, 10, 32)
+export const SHORTCUT_PAGE_COUNT = 10;
 export enum ShortCutType_T { TYPE_ITEM = 1, TYPE_SKILL = 2, TYPE_ACTION = 3, TYPE_MACRO = 4, TYPE_RECIPE = 5 } // L2ShortCut.TYPE_*
 export enum GaugeColor_T { BLUE, RED, CYAN, GREEN } // SetupGauge.java.
 export enum ItemType2_T { TYPE2_WEAPON, TYPE2_SHIELD_ARMOR, TYPE2_ACCESSORY, TYPE2_QUEST, TYPE2_MONEY, TYPE2_OTHER } // L2Item.java.
 
 export type ShortCut_T = { type: ShortCutType_T, slot: number, id: number, level: number, characterType?: number };
+
+export function isValidShortCut(page: number, slot: number): boolean {
+    return Number.isInteger(page) && page >= 0 && page < SHORTCUT_PAGE_COUNT && Number.isInteger(slot) && slot >= 0 && slot < SHORTCUT_SLOTS_PER_PAGE;
+}
 
 export function readShortCut(packet: PacketReader): ShortCut_T { // ShortCutInit/ShortCutRegister: type, slot, id, [skill level], character type.
     const type = packet.d() as ShortCutType_T, slot = packet.d(), id = packet.d();

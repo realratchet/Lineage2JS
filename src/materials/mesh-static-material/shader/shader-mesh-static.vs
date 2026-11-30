@@ -82,6 +82,7 @@ varying vec3 vSkillLightNormal;
 #ifdef USE_TERRAIN_DECORATION_FADE
     uniform vec2 terrainDecorationFadeRange;
     varying float vTerrainDecorationFade;
+    varying float vTerrainDecorationDistance;
 #endif
 
 #if defined(USE_GLOBAL_TIME_SECONDS) || defined(USE_SWAY)
@@ -1036,7 +1037,8 @@ void main() {
     #include <project_vertex>
     #ifdef USE_TERRAIN_DECORATION_FADE
         float terrainDecorationFadeRangeSize = max(terrainDecorationFadeRange.y - terrainDecorationFadeRange.x, 1.0);
-        float terrainDecorationFadeDistance = clamp((length(mvPosition.xyz) - terrainDecorationFadeRange.x) / terrainDecorationFadeRangeSize, 0.0, 1.0);
+        vTerrainDecorationDistance = length(mvPosition.xyz);
+        float terrainDecorationFadeDistance = clamp((vTerrainDecorationDistance - terrainDecorationFadeRange.x) / terrainDecorationFadeRangeSize, 0.0, 1.0);
         vTerrainDecorationFade = 1.0 - terrainDecorationFadeDistance * terrainDecorationFadeDistance * (3.0 - 2.0 * terrainDecorationFadeDistance);
     #endif
     #include <logdepthbuf_vertex>

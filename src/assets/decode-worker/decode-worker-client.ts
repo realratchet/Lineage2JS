@@ -602,13 +602,13 @@ export class DecodeWorkerClient {
         return this.dispatch(workerIndex, { type: "decodeEnv", settings });
     }
 
-    public async decodeCharacter(settings: LoadSettings_T, charIndex: number = 1, faceVariant: number = 0, hairVariant: number = 0, hairColour: number = 0, armor: ICharacterArmorSelection = { chest: 0, legs: 0, gloves: 0, boots: 0 }, equipment: ICharacterEquipment = null): Promise<DecodeLibrary> {
+    public async decodeCharacter(settings: LoadSettings_T, charIndex: number = 1, faceVariant: number = 0, hairVariant: number = 0, hairColour: number = 0, armor: ICharacterArmorSelection = { chest: 0, legs: 0, gloves: 0, boots: 0 }, equipment: ICharacterEquipment = null, includeSoundsAndEffects = true): Promise<DecodeLibrary> {
         for (;;) {
             const cached = this.characterAnimationSets.get(charIndex);
             if (cached) {
                 const source = cached.library && cached.library.deref();
                 if (source) {
-                    const library = await this.decodeCharacterLibrary(settings, charIndex, faceVariant, hairVariant, hairColour, armor, false, equipment);
+                    const library = await this.decodeCharacterLibrary(settings, charIndex, faceVariant, hairVariant, hairColour, armor, false, equipment, includeSoundsAndEffects);
                     const info = library.pawnActors[0], animations = source.pawnActors[0];
                     if (!info.animationSet || info.animationSet !== animations.animationSet) throw new Error(`Character '${charIndex}' animation set does not match its source.`);
                     info.animations = animations.animations;
@@ -626,7 +626,7 @@ export class DecodeWorkerClient {
             const entry: CharacterAnimationSet_T = { library: null, pending: new Promise(resolve => complete = resolve) };
             this.characterAnimationSets.set(charIndex, entry);
             try {
-                const library = await this.decodeCharacterLibrary(settings, charIndex, faceVariant, hairVariant, hairColour, armor, true, equipment);
+                const library = await this.decodeCharacterLibrary(settings, charIndex, faceVariant, hairVariant, hairColour, armor, true, equipment, includeSoundsAndEffects);
                 entry.library = new WeakRef(library);
                 return library;
             } catch (error) {
@@ -636,9 +636,9 @@ export class DecodeWorkerClient {
         }
     }
 
-    protected async decodeCharacterLibrary(settings: LoadSettings_T, charIndex: number, faceVariant: number, hairVariant: number, hairColour: number, armor: ICharacterArmorSelection, includeAnimations: boolean, equipment: ICharacterEquipment): Promise<DecodeLibrary> {
+    protected async decodeCharacterLibrary(settings: LoadSettings_T, charIndex: number, faceVariant: number, hairVariant: number, hairColour: number, armor: ICharacterArmorSelection, includeAnimations: boolean, equipment: ICharacterEquipment, includeSoundsAndEffects: boolean): Promise<DecodeLibrary> {
         if (this.mainThreadEngine) {
-            const library = await this.mainThreadEngine.decodeCharacter(settings, charIndex, faceVariant, hairVariant, hairColour, armor, includeAnimations, equipment);
+            const library = await this.mainThreadEngine.decodeCharacter(settings, charIndex, faceVariant, hairVariant, hairColour, armor, includeAnimations, equipment, includeSoundsAndEffects);
 
             return Object.setPrototypeOf(library, DecodeLibrary.prototype) as DecodeLibrary;
         }
@@ -648,9 +648,18 @@ export class DecodeWorkerClient {
         if (workerIndex < 0) throw new Error("Decode worker is dead");
 
 
-        const library = await this.dispatch(workerIndex, { type: "decodeCharacter", settings, charIndex, faceVariant, hairVariant, hairColour, armor, includeAnimations, equipment });
+        const library = await this.dispatch(workerIndex, { type: "decodeCharacter", settings, charIndex, faceVariant, hairVariant, hairColour, armor, includeAnimations, equipment, includeSoundsAndEffects });
 
         return library;
+    }
+
+    public async decodeCharacterSoundsAndEffects(settings: LoadSettings_T, charIndex: number, armor: ICharacterArmorSelection, equipment: ICharacterEquipment): Promise<DecodeLibrary> {
+        if (this.mainThreadEngine) return this.mainThreadEngine.decodeCharacterSoundsAndEffects(settings, charIndex, armor, equipment);
+
+        const workerIndex = this.pickCharacterWorker();
+        if (workerIndex < 0) throw new Error(`Decode worker is dead`);
+
+        return this.dispatch(workerIndex, { type: "decodeCharacterSoundsAndEffects", settings, charIndex, armor, equipment });
     }
 
     public async decodeCharacterEquipment(settings: LoadSettings_T, charIndex: number, hairVariant: number, equipment: ICharacterEquipment): Promise<DecodeLibrary> {
@@ -910,10 +919,7 @@ export class DecodeWorkerClient {
         });
     }
 
-    public async getCharGroups(settings: LoadSettings_T = {}, names: string[] = null): Promise<ICharacterGroup[]> {
-        const all = this.characterGroups.get("");
-        if (names && all) return (await all).filter(group => names.includes(group.name));
-
+    public getCharGroups(settings: LoadSettings_T = {}, names: string[] = null): Promise<ICharacterGroup[]> {
         return this.requestCharGroups(settings, names);
     }
 
@@ -933,7 +939,11 @@ export class DecodeWorkerClient {
 
         this.characterGroups.set(key, request);
         try {
-            return await request;
+            const groups = await request;
+            for (const group of groups)
+                if (!this.characterGroups.has(group.name)) this.characterGroups.set(group.name, Promise.resolve([group]));
+
+            return groups;
         } catch (error) {
             this.characterGroups.delete(key);
             throw error;
