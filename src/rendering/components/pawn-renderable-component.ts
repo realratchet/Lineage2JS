@@ -1,4 +1,4 @@
-import { Box3, Material, Matrix4, Mesh, NormalBlending, Sphere, Vector3 } from "three";
+import { Box3, CustomBlending, DstColorFactor, Material, Matrix4, Mesh, NormalBlending, Sphere, SrcAlphaFactor, Vector3 } from "three";
 import { COMPONENT_EVENT_NOT_HANDLED, ComponentEventResult_T, ObjectComponent } from "../../game/components";
 import { MESHES_CHANGED_EVENT, MESH_SCALE_CHANGED_EVENT } from "../../objects/components/animation-component";
 import { PAWN_COLLISION_SIZE_CHANGED_EVENT, type PawnMovementComponent } from "../../physics/components/pawn-movement-component";
@@ -325,11 +325,18 @@ export class PawnRenderableComponent extends ObjectComponent<BaseActor> {
         for (const mesh of [...meshes, ...this.equipmentMeshes, ...this.batches]) {
             if ((mesh as LitSkinnedMesh).isLitSkinnedMesh) (mesh as LitSkinnedMesh).actorRenderable = this;
 
-            for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+            const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+            const skins = (mesh as any).skinMaterials as Record<number, Material>;
+            for (const material of skins ? materials.concat(Object.values(skins)) : materials) {
                 const mat = material as MeshStaticMaterial;
                 if (!mat?.isStaticMeshMaterial || "USE_TEX_MODIFIER" in mat.defines) continue;
 
                 mat.defines.USE_TEX_MODIFIER = "";
+                if (mat.transparent) {
+                    if (mat.blending === CustomBlending && mat.blendSrc !== SrcAlphaFactor)
+                        mat.defines.PAWN_FADE_NEUTRAL = mat.blendSrc === DstColorFactor ? "0.5" : "0.0";
+                    else mat.defines.USE_PAWN_ALPHA_BLEND = "";
+                }
                 mat.needsUpdate = true;
             }
 
@@ -339,7 +346,7 @@ export class PawnRenderableComponent extends ObjectComponent<BaseActor> {
                 const uniforms = (material as any).uniforms;
 
                 if (uniforms && uniforms.texModifierAlpha) {
-                    const alpha = scene === this.renderManager.scene && material.blending === NormalBlending ? this.texModifierAlpha : -1;
+                    const alpha = scene === this.renderManager.scene ? this.texModifierAlpha : -1;
                     if (uniforms.texModifierAlpha.value !== alpha) {
                         uniforms.texModifierAlpha.value = alpha;
                         (material as any).uniformsNeedUpdate = true;

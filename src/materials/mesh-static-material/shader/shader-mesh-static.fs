@@ -676,7 +676,7 @@ void main() {
         diffuseColor.rgb *= texelDiffuse.rgb;
         if (part.parameters.y > 0.0) diffuseColor.a *= texelDiffuse.a;
         if (part.maps.w >= 0.0) diffuseColor.a *= samplePawnTexture(int(part.maps.w), vUv).a;
-        if (texModifierAlpha < 0.0 && diffuseColor.a < part.parameters.x) discard;
+        if (diffuseColor.a < part.parameters.x) discard;
         vec3 outgoingLight = vLitColor * 2.0 * diffuseColor.rgb;
         if (part.parameters.z > 0.0) {
             vec2 uvSpecular = part.envMode == 1 ? vPawnWorldSpecularUv : vPawnSpecularUv;
@@ -802,15 +802,13 @@ void main() {
         gl_FragColor = vec4(0.0, 0.0, 0.0, diffuseColor.a);
         return;
     #endif
-    if (texModifierAlpha < 0.0) {
-        #ifdef USE_TERRAIN_DECORATION_FADE
-            diffuseColor.a *= vTerrainDecorationFade;
-        #endif
-        #include <alphatest_fragment>
-        #ifdef USE_ALPHATEST
-            if (alphaCeil > 0.0 && diffuseColor.a >= alphaCeil) discard;
-        #endif
-    }
+    #ifdef USE_TERRAIN_DECORATION_FADE
+        if (texModifierAlpha < 0.0) diffuseColor.a *= vTerrainDecorationFade;
+    #endif
+    #include <alphatest_fragment>
+    #ifdef USE_ALPHATEST
+        if (alphaCeil > 0.0 && diffuseColor.a >= alphaCeil) discard;
+    #endif
     #ifdef USE_PROJECTOR_RECEIVER
         gl_FragColor = getProjectorShadow();
         return;
@@ -929,29 +927,25 @@ void main() {
         outgoingLight *= texModifierColor;
     #endif
 
-    if (texModifierAlpha >= 0.0) {
-        #ifdef USE_PAWN_MATERIALS
-            bool masked = part.parameters.x > 0.0;
-        #else
-            #ifdef USE_ALPHATEST
-                bool masked = alphaTest > 0.0;
-            #else
-                bool masked = false;
-            #endif
-        #endif
-        diffuseColor.a = masked ? diffuseColor.a * texModifierAlpha : texModifierAlpha;
-        if (diffuseColor.a <= 0.0) discard;
-    }
-
     #include <opaque_fragment>
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
 
-    #ifdef USE_TERRAIN_DECORATION_FADE
-        if (texModifierAlpha >= 0.0) gl_FragColor.a *= vTerrainDecorationFade;
-    #endif
-
     #include <l2_fog_fragment>
+
+    if (texModifierAlpha >= 0.0) {
+        if (texModifierAlpha == 0.0) discard;
+        #ifdef PAWN_FADE_NEUTRAL
+            gl_FragColor = mix(vec4(PAWN_FADE_NEUTRAL), gl_FragColor, texModifierAlpha);
+        #elif defined(USE_PAWN_ALPHA_BLEND)
+            gl_FragColor.a *= texModifierAlpha;
+        #else
+            gl_FragColor.a = texModifierAlpha;
+        #endif
+        #ifdef USE_TERRAIN_DECORATION_FADE
+            gl_FragColor.a *= vTerrainDecorationFade;
+        #endif
+    }
 
     #include <premultiplied_alpha_fragment>
     #include <dithering_fragment>

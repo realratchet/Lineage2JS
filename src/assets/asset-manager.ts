@@ -342,14 +342,13 @@ export class AssetManager implements IEngineComponent<GameManager> {
         return progress.ready === progress.total;
     }
 
-    protected getRenderDistance(renderManager: RenderManager): number {
-        const preset = Number(this.gameManager.getComponent("ui").fogPreset);
+    protected getRenderDistance(renderManager: RenderManager, preset = Number(this.gameManager.getComponent("ui").fogPreset)): number {
         return renderManager.getEnvironment().getEnv().fog.ranges[preset - 1].y * 2048;
     }
 
-    public getAreaLoadProgress(renderManager: RenderManager, position: THREE.Vector3) {
+    public getAreaLoadProgress(renderManager: RenderManager, position: THREE.Vector3, fogPreset?: number) {
         const progress = { total: 0, decoded: 0, built: 0, ready: 0, building: 0 };
-        const renderDistance = this.getRenderDistance(renderManager);
+        const renderDistance = this.getRenderDistance(renderManager, fogPreset);
         const [sx, sy] = renderManager.getSectorId(position), ring = Math.ceil(renderDistance / SECTOR_WORLD_SIZE);
 
         for (let x = sx - ring; x <= sx + ring; x++) {

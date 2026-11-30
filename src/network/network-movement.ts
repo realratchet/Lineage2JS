@@ -26,6 +26,7 @@ type NetVehicle_T = { actor: Vehicle, actorReady: Promise<void>, objectId: numbe
 const VALIDATE_POSITION_INTERVAL = 1000;
 const STUCK_INTERVAL = 600;
 const STUCK_DISTANCE = 2;
+const USE_VERY_NARROW_FOG_FOR_TELEPORT = true;
 
 const tmpLocation: GamePackets.Location_T = { x: 0, y: 0, z: 0 };
 
@@ -393,7 +394,7 @@ export class NetworkMovement {
             render.setZoneMusicEnabled(false);
             this.network.ui.showLoading(true);
 
-            await waitForAreaLoad(asset, render, () => this.network.actors.inWorld && generation === this.network.actors.teleportGeneration);
+            await waitForAreaLoad(asset, render, () => this.network.actors.inWorld && generation === this.network.actors.teleportGeneration, USE_VERY_NARROW_FOG_FOR_TELEPORT ? 1 : undefined);
 
             if (!this.network.actors.inWorld || generation !== this.network.actors.teleportGeneration) return;
             if (isRecovering) this.network.actors.resumeWorld(render.getSector(render.player.position));
