@@ -399,7 +399,7 @@ export class NetworkManager implements IEngineComponent<GameManager> {
         const objectId = this.getActorObjectId(actor);
         if (!objectId) return false;
 
-        if (isCtrl) this.session.game.attackRequest(objectId, this.getPlayerLocation(), isShift);
+        if (isCtrl && !this.actors.objects.get(objectId)?.isDead) this.session.game.attackRequest(objectId, this.getPlayerLocation(), isShift);
         else this.session.game.action(objectId, this.getPlayerLocation(), isShift);
 
         return true;
@@ -447,7 +447,7 @@ export class NetworkManager implements IEngineComponent<GameManager> {
         const object = actor ? this.actors.findObjectByActor(actor) : null;
 
         if (actor && !object) return 0;
-        if (this.ui.getInputModifiers()[0]) return 1;
+        if (this.ui.getInputModifiers()[0] && !object?.isDead) return 1;
         if (!object || object.objectId !== this.getTargetId()) return 0;
 
         // shortcut: target relationship cursor overrides are not applied, add after tracing NWindow 0x1007d998..0x1007d9e1.

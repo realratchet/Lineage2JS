@@ -68,6 +68,7 @@ export type CollisionQuery_T = {
     ignoreBases?: boolean;
     ignoreCollision?: boolean;
     ignorePawns?: boolean;
+    includeDeadPawns?: boolean;
     onlyWorldGeometry?: boolean;
     zeroExtent?: boolean;
     traceWorld?: boolean;
@@ -961,7 +962,7 @@ export class CollisionWorld {
         return this.timedAnalyticalLineCheck(query, tmpTestDelta, testDistance, distance, zeroExtent);
     }
 
-    public rayCheck(origin: Vector3, direction: Vector3, maxDistance: number, sourceCollider?: RAPIER.Collider, sourceBody?: RAPIER.RigidBody, sourceIsPlayer: boolean = true, sourceActor?: CollisionQuery_T["sourceActor"]): RayCheckResult_T | null {
+    public rayCheck(origin: Vector3, direction: Vector3, maxDistance: number, sourceCollider?: RAPIER.Collider, sourceBody?: RAPIER.RigidBody, sourceIsPlayer: boolean = true, sourceActor?: CollisionQuery_T["sourceActor"], includeDeadPawns = false): RayCheckResult_T | null {
         this.stats.queries++;
         this.rayQuery.location = origin;
         this.rayQuery.delta = tmpRayDelta.copy(direction).multiplyScalar(maxDistance);
@@ -971,6 +972,7 @@ export class CollisionWorld {
         this.rayQuery.sourceIsPlayer = sourceIsPlayer;
         this.rayQuery.ignoredActors = null;
         this.rayQuery.ignoreBases = false;
+        this.rayQuery.includeDeadPawns = includeDeadPawns;
 
         return this.analyticalRayCheck(this.rayQuery, maxDistance);
     }
@@ -1542,8 +1544,8 @@ export class CollisionWorld {
             const controller = getTraceProperty(actor as ScriptHost_T, "Controller");
             if (typeof controller === "string") throw new Error(`Unresolved pawn Controller '${controller}'.`);
 
-            // APawn::ShouldTrace 0x8afa60..0x8afad1; ordinary traces omit the 0x10000 exception.
-            if (controller && getTraceProperty(controller, "bDead")) return true;
+            // APawn::ShouldTrace 0x8afa60..0x8afad1; 0x10000 admits dead pawns.
+            if (!query.includeDeadPawns && controller && getTraceProperty(controller, "bDead")) return true;
             if (source && (controller === source || getTraceProperty(source, "CanIngnoreCollision") && getTraceProperty(actor as ScriptHost_T, "CanBeIngnoredCollision"))) return true;
             if ((actor as BaseActor).checkLoadingResource()) return true;
         }

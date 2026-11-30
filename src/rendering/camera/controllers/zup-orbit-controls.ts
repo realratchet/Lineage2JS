@@ -830,6 +830,7 @@ export class ZUpOrbitControls extends EventDispatcher<{ change: {}, start: {}, e
         function onPointerDown(event: PointerEvent) {
 
             if (scope.enabled === false) return;
+            if (event.pointerType === "mouse" && (event.button === 0 || event.button === 2 && (event.ctrlKey || event.altKey || event.shiftKey || event.metaKey))) return;
 
             if (pointers.length === 0) {
 

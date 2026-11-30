@@ -1489,7 +1489,10 @@ export class InputManager implements IEngineComponent<GameManager> {
     }
 
     protected onHandleMouseDown(event: MouseEvent): void {
-        if (event.button === 2) { this.rightMouseDownTime = event.timeStamp; return; }
+        if (event.button === 2) {
+            this.rightMouseDownTime = event.ctrlKey || event.altKey || event.shiftKey || event.metaKey ? -Infinity : event.timeStamp;
+            return;
+        }
         if (event.button !== 0 || !this.isOrbitControls || this.isFreeCamera) return;
 
         this.isPrimaryMouseDown = true;
@@ -1525,14 +1528,14 @@ export class InputManager implements IEngineComponent<GameManager> {
             } else console.log(intersection.object.name, intersection);
         }
 
-        const physicsIntersection = this.traceMouse();
+        const network = this.manGame.getComponent("network");
+        const inWorld = network.isInWorld();
+        const physicsIntersection = this.traceMouse(inWorld && network.ui.isCorpseSelect());
         const pickDistance = this.mousePickDistance;
 
         renderManager.player.deleteLandmark(true);
 
-        const network = this.manGame.getComponent("network");
-
-        if (network.isInWorld()) {
+        if (inWorld) {
             const [isCtrl, isShift] = network.ui.getInputModifiers();
 
             if (network.requestPickup(this.raycaster, physicsIntersection ? physicsIntersection.distance : pickDistance, isShift)) return;
@@ -1618,7 +1621,7 @@ export class InputManager implements IEngineComponent<GameManager> {
         }
     }
 
-    protected traceMouse(): ReturnType<PhysicsManager["rayCheck"]> {
+    protected traceMouse(includeDeadPawns = false): ReturnType<PhysicsManager["rayCheck"]> {
         const player = this.renderManager.player;
 
         this.mousePickDistance = this.getPickDistance(this.raycaster.ray.origin, this.raycaster.ray.direction);
@@ -1631,7 +1634,8 @@ export class InputManager implements IEngineComponent<GameManager> {
             player.getCollider(),
             player.getRigidbody(),
             true,
-            this.manGame.getComponent("asset").playerController
+            this.manGame.getComponent("asset").playerController,
+            includeDeadPawns
         ) : null;
     }
 
@@ -1673,7 +1677,7 @@ export class InputManager implements IEngineComponent<GameManager> {
             tmpScreenPosition.set((this.mousePosition.x - bounds.left) / bounds.width * 2 - 1, 1 - (this.mousePosition.y - bounds.top) / bounds.height * 2);
             this.raycaster.setFromCamera(tmpScreenPosition, this.renderManager.camera);
 
-            const hit = this.traceMouse();
+            const hit = this.traceMouse(network.isInWorld() && network.ui.isCorpseSelect());
 
             pickup = network.getPickup(this.raycaster, hit ? hit.distance : this.mousePickDistance);
             if (!pickup && hit && hit.actor !== this.renderManager.player as ICollidable && network.getActorObjectId(hit.actor)) actor = hit.actor;
