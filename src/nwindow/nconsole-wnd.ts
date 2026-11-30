@@ -226,6 +226,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
     protected screen: Screen_T = null;
     protected inputCtrl = false;
     protected inputShift = false;
+    protected inputCorpseSelect = false;
     protected skillPointerDrag: SkillPointerDrag_T = null;
     protected readonly gauges = new Map<GamePackets.GaugeColor_T, { remaining: number, maximum: number, startedAt: number }>();
     protected readonly nameplates = new Map<BaseActor, Nameplate>();
@@ -298,7 +299,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         const render = this.manGame.getComponent("render");
 
         this.manNetwork = network;
-        this.options = { ...asset.userConfig, game: { ...asset.userConfig.game, invertMouseWheel: false, forceAttackKey: "ctrl", windowKeyBindings: getDefaultWindowKeyBindings(), titleStatus: true, titleStatusCp: false, titleStatusHp: true, titleStatusMp: true }, audio: { ...asset.userConfig.audio, backgroundAudio: "notices" }, display: { ...asset.userConfig.display } };
+        this.options = { ...asset.userConfig, game: { ...asset.userConfig.game, invertMouseWheel: false, forceAttackKey: "ctrl", corpseSelectKey: "shift", windowKeyBindings: getDefaultWindowKeyBindings(), titleStatus: true, titleStatusCp: false, titleStatusHp: true, titleStatusMp: true }, audio: { ...asset.userConfig.audio, backgroundAudio: "notices" }, display: { ...asset.userConfig.display } };
         this.manRender = render;
         this.nwindow = new NWindowManager(asset, this.skin.textures);
         this.layer = new NDomLayer(this.nwindow);
@@ -307,10 +308,11 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.strings = this.nwindow.strings;
         for (const type of ["keydown", "keyup", "mousedown", "mouseup", "mousemove"])
             window.addEventListener(type, (event: KeyboardEvent | MouseEvent) => {
-                const forceKey = this.options.game.forceAttackKey;
+                const { forceAttackKey, corpseSelectKey } = this.options.game;
 
-                this.inputCtrl = forceKey === "alt" ? event.altKey : forceKey === "shift" ? event.shiftKey : event.ctrlKey;
-                this.inputShift = forceKey === "shift" ? event.ctrlKey : event.shiftKey;
+                this.inputCtrl = event[`${forceAttackKey}Key`];
+                this.inputShift = forceAttackKey === "shift" ? event.ctrlKey : event.shiftKey;
+                this.inputCorpseSelect = event[`${corpseSelectKey}Key`] && (!this.inputCtrl || corpseSelectKey === forceAttackKey);
                 if (type === "mousedown" && (event as MouseEvent).button === 0) network.resetMacros();
                 if (type === "keydown" && !event.altKey && this.screen === "world" && this.chatWnd.isInputFocused()) {
                     const key = (event as KeyboardEvent).key;
@@ -388,7 +390,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         window.addEventListener("pointerup", event => this.onSkillPointerUp(event), true);
         window.addEventListener("pointercancel", event => this.onSkillPointerCancel(event), true);
         window.addEventListener("blur", () => {
-            this.inputCtrl = this.inputShift = false;
+            this.inputCtrl = this.inputShift = this.inputCorpseSelect = false;
             this.endSkillPointerDrag();
         });
         window.addEventListener("focus", () => this.updateTitle());
@@ -465,6 +467,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.summonedStatusWnd.resetGauge();
         this.nwindow.playWindowCloseSound();
     }
+    public isCorpseSelect() { return this.inputCorpseSelect; }
     public getInputModifiers() { return [this.inputCtrl, this.inputShift]; }
     public sendMacroText(text: string) { this.chatWnd.sendText(text, this.inputShift); }
 
@@ -2772,6 +2775,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
                     if (!Number.isInteger(value) || (value as number) < 0 || (value as number) > 4) throw new Error(`Invalid game option '${key}'.`);
                     break;
                 case "forceAttackKey":
+                case "corpseSelectKey":
                     if (value !== "ctrl" && value !== "alt" && value !== "shift") throw new Error(`Invalid game option '${key}'.`);
                     break;
                 case "windowKeyBindings":
@@ -2786,7 +2790,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
 
         const asset = this.manNetwork.getParent().getComponent("asset");
 
-        this.options.game = { ...asset.userConfig.game, staticMeshLod: asset.userConfig.game.staticMeshLod ?? false, skillEffectLighting: "pawnOnly", invertMouseWheel: false, forceAttackKey: "ctrl", titleStatus: true, titleStatusCp: false, titleStatusHp: true, titleStatusMp: true, ...options, windowKeyBindings: options.windowKeyBindings === undefined ? getDefaultWindowKeyBindings() : validateWindowKeyBindings(options.windowKeyBindings) };
+        this.options.game = { ...asset.userConfig.game, staticMeshLod: asset.userConfig.game.staticMeshLod ?? false, skillEffectLighting: "pawnOnly", invertMouseWheel: false, forceAttackKey: "ctrl", corpseSelectKey: "shift", titleStatus: true, titleStatusCp: false, titleStatusHp: true, titleStatusMp: true, ...options, windowKeyBindings: options.windowKeyBindings === undefined ? getDefaultWindowKeyBindings() : validateWindowKeyBindings(options.windowKeyBindings) };
         this.nwindow.setWindowKeyBindings(this.options.game.windowKeyBindings);
 
         for (const wnd of [this.inventoryWnd, this.menuWnd, this.mainWnd, this.systemMenuWnd]) {

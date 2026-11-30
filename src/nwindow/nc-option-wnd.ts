@@ -2,7 +2,7 @@ import { type default as NDomLayer, NDOM_SCROLL_TEXTURES, type NDomButton_T, typ
 import NCFrameCtrl from "./nc-frame-ctrl";
 import NCComboBox from "./nc-combo-box";
 import { FontType_T } from "./nwindow-canvas";
-import type { AudioConfig_T, BackgroundAudio_T, ForceAttackKey_T, GameConfig_T, GameOptions_T, SkillEffectLighting_T } from "../assets/unreal/conf-files/un-conf-system";
+import type { AudioConfig_T, BackgroundAudio_T, ModifierKey_T, GameConfig_T, GameOptions_T, SkillEffectLighting_T } from "../assets/unreal/conf-files/un-conf-system";
 import { SKIN_SLOTS } from "./skin-textures";
 import { GAMMA_STEPS } from "../rendering/display-gamma";
 import SysString_T from "./sys-string";
@@ -98,7 +98,8 @@ export class NCOptionWnd {
     protected readonly titleStatusMp: NDomCheckBox_T;
     protected readonly invertMouseWheel: NDomCheckBox_T;
     protected readonly forceAttackKey: NCComboBox;
-    protected readonly forceAttackKeys: ForceAttackKey_T[] = ["ctrl", "alt", "shift"];
+    protected readonly corpseSelectKey: NCComboBox;
+    protected readonly modifierKeys: ModifierKey_T[] = ["ctrl", "alt", "shift"];
     protected lootType = 0;
     protected lootEnabled = true;
 
@@ -344,19 +345,23 @@ export class NCOptionWnd {
             this.partyLooting.setSelected(this.lootType);
             this.partyLooting.setOpen(false);
         });
-        const forceText = layer.text(this.controls, "Forced attack", 0xffdcdcdc, FontType_T.SMALL, 0, 0);
-
         this.forceAttackKey = new NCComboBox(layer, this.controls, 0, 0, 125, 17);
-        this.forceAttackKey.setItems(["Ctrl", "Alt", "Shift"]);
-        this.forceAttackKey.element.tabIndex = 0;
-        this.forceAttackKey.element.setAttribute("role", "combobox");
-        this.forceAttackKey.element.setAttribute("aria-label", "Forced attack");
-        this.forceAttackKey.element.addEventListener("keydown", event => {
-            if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+        this.corpseSelectKey = new NCComboBox(layer, this.controls, 0, 0, 125, 17);
+        const modifierRows = [this.forceAttackKey, this.corpseSelectKey].map((combo, index) => {
+            const label = ["Forced attack", "Corpse select"][index];
 
-            event.preventDefault();
-            this.forceAttackKey.setSelected(Math.max(0, Math.min(2, this.forceAttackKey.getSelected() + (event.key === "ArrowDown" ? 1 : -1))));
-            this.forceAttackKey.setOpen(false);
+            combo.setItems(["Ctrl", "Alt", "Shift"]);
+            combo.element.tabIndex = 0;
+            combo.element.setAttribute("role", "combobox");
+            combo.element.setAttribute("aria-label", label);
+            combo.element.addEventListener("keydown", event => {
+                if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+
+                event.preventDefault();
+                combo.setSelected(Math.max(0, Math.min(this.modifierKeys.length - 1, combo.getSelected() + (event.key === "ArrowDown" ? 1 : -1))));
+                combo.setOpen(false);
+            });
+            return [layer.text(this.controls, label, 0xffdcdcdc, FontType_T.SMALL, 0, 0), combo.element];
         });
         layoutSections(this.video, [
             [[gammaText, this.gamma.element], [textureText, this.textureDetail.element]],
@@ -427,7 +432,7 @@ export class NCOptionWnd {
         this.bindingStatus = layer.text(null, "F1–F12 are reserved for shortcuts.");
         this.bindingStatus.classList.add("ndom-binding-status");
         this.bindingStatus.setAttribute("role", "status");
-        layoutSections(this.controls, [[[this.invertMouseWheel], [forceText, this.forceAttackKey.element]], [[bindingHelp], [headings], [bindings], [resetBindings], [this.bindingStatus]]]);
+        layoutSections(this.controls, [[[this.invertMouseWheel], ...modifierRows], [[bindingHelp], [headings], [bindings], [resetBindings], [this.bindingStatus]]]);
         resetBindings.parentElement.style.justifyContent = "center";
         this.updateKeyBindings();
         this.updateGMControls();
@@ -470,6 +475,7 @@ export class NCOptionWnd {
         this.skillEffectLighting.setOpen(false);
         this.partyLooting.setOpen(false);
         this.forceAttackKey.setOpen(false);
+        this.corpseSelectKey.setOpen(false);
         this.uiScale.setOpen(false);
         this.audioCombos.forEach(combo => combo.setOpen(false));
         this.backgroundAudio.setOpen(false);
@@ -523,7 +529,8 @@ export class NCOptionWnd {
             this.lootType = options.partyLooting;
             this.partyLooting.setSelected(this.lootType);
             this.invertMouseWheel.setChecked(options.invertMouseWheel);
-            this.forceAttackKey.setSelected(this.forceAttackKeys.indexOf(options.forceAttackKey));
+            this.forceAttackKey.setSelected(this.modifierKeys.indexOf(options.forceAttackKey));
+            this.corpseSelectKey.setSelected(this.modifierKeys.indexOf(options.corpseSelectKey));
             this.windowKeyBindings = { ...options.windowKeyBindings };
             this.updateKeyBindings();
             const audio = this.getAudioOptions();
@@ -664,6 +671,7 @@ export class NCOptionWnd {
         this.controls.hidden = index !== 3;
         this.partyLooting.setOpen(false);
         this.forceAttackKey.setOpen(false);
+        this.corpseSelectKey.setOpen(false);
         this.uiScale.setOpen(false);
         this.audioCombos.forEach(combo => combo.setOpen(false));
         this.backgroundAudio.setOpen(false);
@@ -746,7 +754,7 @@ export class NCOptionWnd {
             this.partyLooting.setSelected(this.lootType);
         }
         this.onApplyAudio({ ...Object.fromEntries(this.audioKeys.map((key, index) => [key, this.audioGains[this.audioCombos[index].getSelected()]])), backgroundAudio: this.backgroundAudioModes[this.backgroundAudio.getSelected()] } as AudioConfig_T);
-        this.onApply({ renderActorLimitOpt: 6 - this.pawnLimit.getSelected(), antiAliasing: this.antiAliasingLevels[this.antiAliasing.getSelected()], textureDetail: this.textureDetail.getSelected(), useTrilinear: this.useTrilinear.getChecked(), renderDeco: this.renderDeco.getChecked(), pawnShadow: this.pawnShadow.getChecked(), sortTransparent: this.sortTransparent.getChecked(), staticMeshLod: this.staticMeshLod.getChecked(), skillEffectLighting: this.skillEffectLightingModes[this.skillEffectLighting.getSelected()], ...Object.fromEntries(this.nameKeys.map((key, index) => [key, this.nameChecks[index].getChecked()])), autoTrackingPawn: this.autoTrackingPawn.getChecked(), useColorCursor: this.useColorCursor.getChecked(), arrowMode: this.arrowMode.getChecked(), showZoneTitle: this.showZoneTitle.getChecked(), enterChatting: this.enterChatting.getChecked(), oldChatting: this.oldChatting.getChecked(), transparencyMode: this.transparencyMode.getChecked(), systemMsgWnd: this.systemMsgWnd.getChecked(), systemMsgWndDamage: this.systemMsgWndDamage.getChecked(), systemMsgWndExpendableItem: this.systemMsgWndExpendableItem.getChecked(), partyLooting: this.lootType, invertMouseWheel: this.invertMouseWheel.getChecked(), forceAttackKey: this.forceAttackKeys[this.forceAttackKey.getSelected()], windowKeyBindings: { ...this.windowKeyBindings }, titleStatus: this.titleStatus.getChecked(), titleStatusCp: this.titleStatusCp.getChecked(), titleStatusHp: this.titleStatusHp.getChecked(), titleStatusMp: this.titleStatusMp.getChecked() } as GameOptions_T);
+        this.onApply({ renderActorLimitOpt: 6 - this.pawnLimit.getSelected(), antiAliasing: this.antiAliasingLevels[this.antiAliasing.getSelected()], textureDetail: this.textureDetail.getSelected(), useTrilinear: this.useTrilinear.getChecked(), renderDeco: this.renderDeco.getChecked(), pawnShadow: this.pawnShadow.getChecked(), sortTransparent: this.sortTransparent.getChecked(), staticMeshLod: this.staticMeshLod.getChecked(), skillEffectLighting: this.skillEffectLightingModes[this.skillEffectLighting.getSelected()], ...Object.fromEntries(this.nameKeys.map((key, index) => [key, this.nameChecks[index].getChecked()])), autoTrackingPawn: this.autoTrackingPawn.getChecked(), useColorCursor: this.useColorCursor.getChecked(), arrowMode: this.arrowMode.getChecked(), showZoneTitle: this.showZoneTitle.getChecked(), enterChatting: this.enterChatting.getChecked(), oldChatting: this.oldChatting.getChecked(), transparencyMode: this.transparencyMode.getChecked(), systemMsgWnd: this.systemMsgWnd.getChecked(), systemMsgWndDamage: this.systemMsgWndDamage.getChecked(), systemMsgWndExpendableItem: this.systemMsgWndExpendableItem.getChecked(), partyLooting: this.lootType, invertMouseWheel: this.invertMouseWheel.getChecked(), forceAttackKey: this.modifierKeys[this.forceAttackKey.getSelected()], corpseSelectKey: this.modifierKeys[this.corpseSelectKey.getSelected()], windowKeyBindings: { ...this.windowKeyBindings }, titleStatus: this.titleStatus.getChecked(), titleStatusCp: this.titleStatusCp.getChecked(), titleStatusHp: this.titleStatusHp.getChecked(), titleStatusMp: this.titleStatusMp.getChecked() } as GameOptions_T);
     }
 }
 

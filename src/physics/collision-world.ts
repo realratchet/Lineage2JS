@@ -1545,7 +1545,7 @@ export class CollisionWorld {
             if (typeof controller === "string") throw new Error(`Unresolved pawn Controller '${controller}'.`);
 
             // APawn::ShouldTrace 0x8afa60..0x8afad1; 0x10000 admits dead pawns.
-            if (controller && getTraceProperty(controller, "bDead") && !query.includeDeadPawns) return true;
+            if (!query.includeDeadPawns && controller && getTraceProperty(controller, "bDead")) return true;
             if (source && (controller === source || getTraceProperty(source, "CanIngnoreCollision") && getTraceProperty(actor as ScriptHost_T, "CanBeIngnoredCollision"))) return true;
             if ((actor as BaseActor).checkLoadingResource()) return true;
         }

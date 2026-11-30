@@ -1526,13 +1526,14 @@ export class InputManager implements IEngineComponent<GameManager> {
 
         const network = this.manGame.getComponent("network");
         const inWorld = network.isInWorld();
-        const [isCtrl, isShift] = inWorld ? network.ui.getInputModifiers() : [false, false];
-        const physicsIntersection = this.traceMouse(isShift && !isCtrl);
+        const physicsIntersection = this.traceMouse(inWorld && network.ui.isCorpseSelect());
         const pickDistance = this.mousePickDistance;
 
         renderManager.player.deleteLandmark(true);
 
         if (inWorld) {
+            const [isCtrl, isShift] = network.ui.getInputModifiers();
+
             if (network.requestPickup(this.raycaster, physicsIntersection ? physicsIntersection.distance : pickDistance, isShift)) return;
             if (physicsIntersection && network.requestAction(physicsIntersection.actor, isShift, isCtrl)) return;
 
@@ -1672,7 +1673,7 @@ export class InputManager implements IEngineComponent<GameManager> {
             tmpScreenPosition.set((this.mousePosition.x - bounds.left) / bounds.width * 2 - 1, 1 - (this.mousePosition.y - bounds.top) / bounds.height * 2);
             this.raycaster.setFromCamera(tmpScreenPosition, this.renderManager.camera);
 
-            const hit = this.traceMouse();
+            const hit = this.traceMouse(network.isInWorld() && network.ui.isCorpseSelect());
 
             pickup = network.getPickup(this.raycaster, hit ? hit.distance : this.mousePickDistance);
             if (!pickup && hit && hit.actor !== this.renderManager.player as ICollidable && network.getActorObjectId(hit.actor)) actor = hit.actor;
