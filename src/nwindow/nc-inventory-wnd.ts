@@ -109,7 +109,7 @@ export class NCInventoryWnd { // NCConsole 0x10060bc2, NCInventoryWnd::OnCreate 
     protected items: InventoryEntry_T[] = [];
     protected readonly arrBagOrder: number[][] = [[], []];
     protected orderKey: string = null;
-    protected shouldRestoreOrder = true;
+    protected isOrderRestored = false;
     protected hasDwarvenCraft = false;
     protected isCrystalVisible = true;
     protected isTrashVisible = false;
@@ -498,7 +498,7 @@ export class NCInventoryWnd { // NCConsole 0x10060bc2, NCInventoryWnd::OnCreate 
         if (key === this.orderKey) return;
 
         this.orderKey = key;
-        this.shouldRestoreOrder = true;
+        this.isOrderRestored = false;
     }
 
     public saveOrder(isForced: boolean = false) { // NWindow 0x100982c0 / 0x10098670 / 0x10098be0.
@@ -506,20 +506,21 @@ export class NCInventoryWnd { // NCConsole 0x10060bc2, NCInventoryWnd::OnCreate 
 
         const cacheItems = new Map(this.items.map(item => [item.objectId, item]));
 
-        const savedOrder = this.arrBagOrder[0].map(objectId => cacheItems.get(objectId)!.itemId);
-        localStorage.setItem(this.orderKey, JSON.stringify(savedOrder));
+        const arrSavedOrder = this.arrBagOrder[0].map(objectId => cacheItems.get(objectId)!.itemId);
+
+        localStorage.setItem(this.orderKey, JSON.stringify(arrSavedOrder));
     }
 
     protected restoreOrder() { // NWindow 0x10099010: search begins at savedIndex, not targetIndex.
-        const savedOrder: number[] = JSON.parse(localStorage.getItem(this.orderKey) || "[]");
+        const arrSavedOrder: number[] = JSON.parse(localStorage.getItem(this.orderKey) || "[]");
         const order = this.arrBagOrder[0], cacheItems = new Map(this.items.map(item => [item.objectId, item]));
         let targetIndex = 0;
 
-        if (!Array.isArray(savedOrder) || savedOrder.some(id => !Number.isInteger(id) || id < -2147483648 || id > 2147483647)) throw new Error(`Invalid inventory order '${this.orderKey}'.`);
-        while (targetIndex < order.length && !savedOrder.includes(cacheItems.get(order[targetIndex])!.itemId)) targetIndex++;
-        for (let i = 0; i < savedOrder.length; i++) {
+        if (!Array.isArray(arrSavedOrder) || arrSavedOrder.some(id => !Number.isInteger(id) || id < -2147483648 || id > 2147483647)) throw new Error(`Invalid inventory order '${this.orderKey}'.`);
+        while (targetIndex < order.length && !arrSavedOrder.includes(cacheItems.get(order[targetIndex])!.itemId)) targetIndex++;
+        for (let i = 0; i < arrSavedOrder.length; i++) {
             for (let j = i; j < order.length; j++) {
-                if (cacheItems.get(order[j])!.itemId !== savedOrder[i] || targetIndex >= order.length) continue;
+                if (cacheItems.get(order[j])!.itemId !== arrSavedOrder[i] || targetIndex >= order.length) continue;
 
                 const objectId = order[targetIndex];
 
@@ -545,29 +546,28 @@ export class NCInventoryWnd { // NCConsole 0x10060bc2, NCInventoryWnd::OnCreate 
     }
 
     public async setItems(items: InventoryEntry_T[], isFull: boolean = false) {
-        const restoreSavedOrder = isFull && this.shouldRestoreOrder && !!this.orderKey;
+        const shouldRestoreOrder = isFull && !this.isOrderRestored && this.orderKey !== null;
 
         if (isFull) {
             this.selection.clear();
-            this.arrBags.forEach((_bag, source) => {
+            for (let source = 0; source < this.arrBags.length; source++)
                 this.arrInput[source].pressed = this.arrInput[source].hovered = -1;
-            });
         }
         this.arrBagOrder.forEach((order, tab) => {
-            const bagItems = new Set<number>();
+            const objectIds = new Set<number>();
 
             for (const item of items)
-                if (item.slot < 0 && Number(item.isQuest) === tab) bagItems.add(item.objectId);
+                if (item.slot < 0 && Number(item.isQuest) === tab) objectIds.add(item.objectId);
 
-            if (restoreSavedOrder) order.length = 0;
+            if (shouldRestoreOrder) order.length = 0;
             for (let i = order.length - 1; i >= 0; i--)
-                if (!bagItems.delete(order[i])) order.splice(i, 1);
-            order.push(...bagItems);
+                if (!objectIds.delete(order[i])) order.splice(i, 1);
+            order.push(...objectIds);
         });
         this.items = items;
-        if (restoreSavedOrder) {
+        if (shouldRestoreOrder) {
             this.restoreOrder();
-            this.shouldRestoreOrder = false;
+            this.isOrderRestored = true;
         }
         const symbols = this.layer.getManager().strings.symbols;
 
@@ -578,7 +578,7 @@ export class NCInventoryWnd { // NCConsole 0x10060bc2, NCInventoryWnd::OnCreate 
 
         if (this.items !== items) return;
 
-        this.paintItems("ifValid", !isFull);
+        this.paintItems(false, !isFull);
     }
 
     protected paintTabs() {
@@ -590,7 +590,7 @@ export class NCInventoryWnd { // NCConsole 0x10060bc2, NCInventoryWnd::OnCreate 
         });
     }
 
-    protected paintItems(preserveScroll: boolean | "ifValid" = false, preserveTooltip: boolean = false) {
+    protected paintItems(preserveScroll: boolean = false, preserveTooltip: boolean = false) {
         this.equipment.replaceChildren();
         this.arrBags.forEach(bag => bag.content.replaceChildren());
         this.frames.clear();
@@ -627,13 +627,7 @@ export class NCInventoryWnd { // NCConsole 0x10060bc2, NCInventoryWnd::OnCreate 
             }
         }
 
-        this.arrBags.forEach((bag, tab) => {
-            const rows = Math.ceil(arrCounts[tab] / 6);
-            const visibleRows = Math.ceil(parseFloat(bag.style.height) / 35);
-            const keepScroll = preserveScroll === "ifValid" ? bag.getScroll() <= Math.max(0, rows - visibleRows) * 35 : preserveScroll;
-
-            bag.setContentHeight(rows * 35, keepScroll);
-        });
+        this.arrBags.forEach((bag, tab) => bag.setContentHeight(Math.ceil(arrCounts[tab] / 6) * 35, preserveScroll));
         this.search.refresh();
 
         const count = `(${this.items.filter(item => !item.isMoney).length}/${this.limit})`;
@@ -711,7 +705,13 @@ export class NCInventoryWnd { // NCConsole 0x10060bc2, NCInventoryWnd::OnCreate 
 
         if (x < 1 || x > 223 || y < 1 || y > rows * 35 + 1) return -1;
 
-        return (Math.trunc(this.arrBags[source].getScroll() / 35) + Math.min(rows - 1, Math.trunc((y - 1) / 35))) * 6 + Math.min(5, Math.trunc((x - 1) / 37));
+        return Math.min(rows - 1, Math.trunc((y - 1) / 35)) * 6 + Math.min(5, Math.trunc((x - 1) / 37));
+    }
+
+    protected getScrolledIndex(source: number, index: number) {
+        if (source === 2 || index < 0) return index;
+
+        return Math.trunc(this.arrBags[source].getScroll() / 35) * 6 + index;
     }
 
     protected getEquipSlot(item: InventoryEntry_T) { return item.bodyPart === SLOT_LR_HAND ? 5 : item.bodyPart === SLOT_FULL_ARMOR || item.bodyPart === SLOT_ALLDRESS ? 6 : item.slot; }
@@ -735,9 +735,9 @@ export class NCInventoryWnd { // NCConsole 0x10060bc2, NCInventoryWnd::OnCreate 
     protected getPressedItem(source: number) { return this.getInputItem(source, this.arrInput[source].pressed); }
 
     protected pressItem(source: number, event: MouseEvent) {
-        const input = this.arrInput[source], parent = this.getInputParent(source);
+        const input = this.arrInput[source], parent = this.getInputParent(source), index = this.hitItem(source, event);
 
-        input.pressed = this.hitItem(source, event);
+        input.pressed = this.getScrolledIndex(source, index);
         const item = this.getPressedItem(source);
 
         if (event.button === 2) {
@@ -757,7 +757,7 @@ export class NCInventoryWnd { // NCConsole 0x10060bc2, NCInventoryWnd::OnCreate 
             this.endDrag();
             return;
         }
-        input.hovered = input.pressed;
+        input.hovered = index;
         if (source === 2) {
             const equipped = this.items.filter(entry => entry.slot >= 0);
 
@@ -802,7 +802,7 @@ export class NCInventoryWnd { // NCConsole 0x10060bc2, NCInventoryWnd::OnCreate 
     }
 
     protected showInputTooltip(source: number) {
-        const pane = this.getInputPane(source), item = this.getInputItem(source, this.arrInput[source].hovered);
+        const pane = this.getInputPane(source), item = this.getInputItem(source, this.getScrolledIndex(source, this.arrInput[source].hovered));
 
         if (this.element.hidden || pane.hidden || !pane.matches(":hover") || !item) { this.hideTooltip(); return; }
 
