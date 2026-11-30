@@ -1488,7 +1488,10 @@ export class InputManager implements IEngineComponent<GameManager> {
     }
 
     protected onHandleMouseDown(event: MouseEvent): void {
-        if (event.button === 2) { this.rightMouseDownTime = event.timeStamp; return; }
+        if (event.button === 2) {
+            this.rightMouseDownTime = event.ctrlKey || event.altKey || event.shiftKey || event.metaKey ? -Infinity : event.timeStamp;
+            return;
+        }
         if (event.button !== 0 || !this.isOrbitControls || this.isFreeCamera) return;
 
         this.isPrimaryMouseDown = true;
