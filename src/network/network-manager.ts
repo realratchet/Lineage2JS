@@ -601,6 +601,7 @@ export class NetworkManager implements IEngineComponent<GameManager> {
         this.items.shortcuts.clear();
         this.items.autoSoulShots.clear();
         this.ui.clearShortCuts();
+        this.ui.setInventoryOrderOwner(null, 0);
         this.ui.setInventory([]);
         this.items.skills.clear();
         this.ui.setSkills([]);

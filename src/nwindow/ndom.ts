@@ -728,7 +728,7 @@ export class NDomLayer {
         const thumbCenter = this.tile(thumb, 0, 8, 15, 8, 0, 0, 15, 8, SKIN_SLOTS.scrollThumbCenter);
         const thumbBottom = this.tile(thumb, 0, 8, 15, 8, 0, 0, 15, 8, SKIN_SLOTS.scrollThumbBottom);
         let viewRows = visibleRows;
-        let scroll = 0, contentHeight = 0, thumbLen = 0;
+        let scroll = 0, contentHeight: number, thumbLen = 0;
 
         const update = () => {
             const sliderH = h - 30;
@@ -762,22 +762,26 @@ export class NDomLayer {
         element.style.overflow = "hidden";
         element.content = content;
         element.getScroll = () => scroll;
-        const setScroll = (position: number, isClamped = true) => {
+        const setScroll = (position: number, isClamped = true, isForced = true) => {
+            const previous = scroll;
+
             if (isPixel) {
                 if (!isClamped) scroll = position;
                 else if (position < scroll && scroll > 0) scroll = Math.max(0, position);
                 else if (position > scroll && scroll < contentHeight - h) scroll = Math.min(contentHeight - h, position);
             } else scroll = Math.max(0, isClamped ? Math.min(Math.ceil(position / step), Math.ceil(contentHeight / step) - viewRows) * step : Math.ceil(position / step) * step);
             content.style.top = `${-scroll}px`;
-            update();
+            if (isForced || scroll !== previous) update();
             element.dispatchEvent(new Event("scroll"));
         };
         element.setScroll = setScroll;
         element.setContentHeight = (height, preserveScroll = false) => {
+            const isChanged = height !== contentHeight;
+
             contentHeight = height;
             content.style.height = `${height}px`;
-            if (preserveScroll) update();
-            else setScroll(scroll);
+            if (!preserveScroll) setScroll(scroll, true, isChanged);
+            else if (isChanged) update();
         };
 
         pushButton(this.button(element, w - 15, 0, 15, 15, SKIN_SLOTS.scrollUp, SKIN_SLOTS.scrollUpDown, SKIN_SLOTS.scrollUp), -1);
