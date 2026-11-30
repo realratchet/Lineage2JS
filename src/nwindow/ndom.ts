@@ -295,6 +295,23 @@ export class NDomLayer {
 
     public cancelDrag() { if (this.stopDrag) this.stopDrag(); }
 
+    public bindResizeCursor(element: HTMLElement, index: number, fallback: "ns-resize" | "ew-resize", onStart: (event: MouseEvent) => (move: MouseEvent) => void) {
+        const manager = this.manager, cursor = manager.getCursor(index, fallback);
+
+        element.style.cursor = cursor;
+        element.style.setProperty("--nwindow-native-cursor", fallback);
+        element.addEventListener("mousedown", event => {
+            if (event.button !== 0) return;
+
+            const move = onStart(event);
+
+            if (!move) return;
+
+            this.beginDrag(move, () => manager.setCursor(""));
+            manager.setCursor(cursor, fallback);
+        });
+    }
+
     public dragWindow(element: HTMLElement, event: MouseEvent, place: (x: number, y: number) => void = (x, y) => this.place(element, x, y)) {
         const x = this.toUI(event.clientX) - element.offsetLeft;
         const y = this.toUI(event.clientY) - element.offsetTop;

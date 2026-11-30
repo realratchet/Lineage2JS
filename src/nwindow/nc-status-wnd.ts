@@ -25,7 +25,6 @@ export abstract class NCStatusWnd {
     protected width = MIN_WIDTH;
     protected height: number;
     protected sizeDelta = 0;
-    protected isSizing = false;
 
     public constructor(protected readonly layer: NDomLayer, protected readonly windowName: string, x: number, y: number, height: number, gripY = 0) {
         this.height = height;
@@ -41,23 +40,16 @@ export abstract class NCStatusWnd {
 
     protected abstract update(): void;
 
-    protected createSizeCtrl(y = 0) { // NCStatusSizeCtrl: 10 px grip on the right edge, cursor 6.
-        const layer = this.layer, manager = layer.getManager(), ctrl = layer.createWindow(0, y, 10, this.height - y, this.element);
+    protected createSizeCtrl(y = 0, overhang = 0) { // NCStatusSizeCtrl: 10 px grip on the right edge, cursor 6.
+        const layer = this.layer, ctrl = layer.createWindow(0, y, 10 + overhang, this.height - y, this.element);
 
-        ctrl.addEventListener("mouseenter", () => manager.setCursor(manager.getCursor(6)));
-        ctrl.addEventListener("mouseleave", () => { if (!this.isSizing) manager.setCursor(""); });
-        ctrl.addEventListener("mousedown", event => {
-            if (event.button !== 0 || event.detail > 1) return;
+        layer.bindResizeCursor(ctrl, 6, "ew-resize", event => {
+            if (event.detail > 1) return null;
 
             event.preventDefault();
-            this.isSizing = true;
-
             const grabX = layer.toUI(event.clientX) - parseFloat(this.element.style.left) - ctrl.offsetLeft;
 
-            layer.beginDrag(move => this.resize(Math.trunc(layer.toUI(move.clientX) - parseFloat(this.element.style.left) - ctrl.offsetLeft - grabX)), () => {
-                this.isSizing = false;
-                if (!ctrl.matches(":hover")) manager.setCursor("");
-            });
+            return move => this.resize(Math.trunc(layer.toUI(move.clientX) - parseFloat(this.element.style.left) - ctrl.offsetLeft - grabX));
         });
 
         this.sizeCtrl = ctrl;
@@ -104,7 +96,7 @@ export abstract class NCStatusWnd {
         layer.placeTile(this.arrBack[1], 28, 0, W - 28 - endOffset, height, 0, 0, 16, sourceHeight, back[1]);
         layer.placeTile(this.arrBack[2], W - endOffset, 0, endWidth, height, 0, 0, endWidth, sourceHeight, back[2]);
         layer.place(this.grip, 0, parseFloat(this.grip.style.top), 12, height - parseFloat(this.grip.style.top));
-        if (this.sizeCtrl) layer.place(this.sizeCtrl, W - 10, parseFloat(this.sizeCtrl.style.top), 10, height - parseFloat(this.sizeCtrl.style.top));
+        if (this.sizeCtrl) layer.place(this.sizeCtrl, W - 10, parseFloat(this.sizeCtrl.style.top), null, height - parseFloat(this.sizeCtrl.style.top));
     }
 
     protected setName(text: string, color: number, x: number, y: number, width: number, isCentered = false) {

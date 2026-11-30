@@ -301,10 +301,15 @@ export class NWindowManager {
 
     public getClassName(classId: number): string { return this.getSysString(classId >= 0 && classId < 88 ? SysString_T.HumanFighter + classId : CLASS_NAME_OFFSET + classId); } // 0x1006b250: class names are sysstrings 247+id below class 88, 1071+id above.
 
-    public getCursor(index: number) { return this.asset.getCursor(index); }
+    public getCursor(index: number, fallback = "default") {
+        const cursor = this.asset.getCursor(index);
 
-    public setCursor(cursor: string) {
+        return fallback === "default" ? cursor : cursor.replace(/default$/, fallback);
+    }
+
+    public setCursor(cursor: string, fallback = "") {
         document.documentElement.style.cursor = cursor;
+        document.documentElement.style.setProperty("--nwindow-drag-cursor", fallback);
         document.documentElement.classList.toggle("nwindow-cursor", !!cursor);
     }
 

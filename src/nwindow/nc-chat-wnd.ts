@@ -156,28 +156,18 @@ export class NCChatWnd { // NCChatWnd (vtable 0x101acbc8): NCConsole 0x10062948 
     }
 
     protected createResizeFrame() { // NCResizeFrame 0xf007 (0x1005aab6): drag feeds OnResizeWnd; dragging up grows the window.
-        const manager = this.layer.getManager(), frame = this.layer.createWindow(0, 0, 24, 10, this.element);
-        let isSizing = false;
+        const frame = this.layer.createWindow(0, -3, 24, 13, this.element);
 
-        frame.addEventListener("mouseenter", () => manager.setCursor(manager.getCursor(5)));
-        frame.addEventListener("mouseleave", () => { if (!isSizing) manager.setCursor(""); });
-        frame.addEventListener("mousedown", event => {
-            if (event.button !== 0) return;
-
+        this.layer.bindResizeCursor(frame, 5, "ns-resize", event => {
             event.preventDefault();
-            isSizing = true;
-
             let lastY = this.layer.toUI(event.clientY);
 
-            this.layer.beginDrag(move => {
+            return move => {
                 const y = this.layer.toUI(move.clientY);
 
                 this.onResizeWnd(lastY - y);
                 lastY = y;
-            }, () => {
-                isSizing = false;
-                if (!frame.matches(":hover")) manager.setCursor("");
-            });
+            };
         });
     }
 

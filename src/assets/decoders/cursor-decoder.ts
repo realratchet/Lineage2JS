@@ -2,6 +2,66 @@ import decodeResources from "./pe-resource-decoder";
 
 type CursorDecodeInfo_T = { data: Uint8Array<ArrayBuffer>, x: number, y: number };
 
+function trimCursor(source: CursorDecodeInfo_T, width: number, height: number): CursorDecodeInfo_T {
+    const { data, x, y } = source, dib = new DataView(data.buffer, 22);
+
+    if (dib.getUint16(14, true) !== 8 || dib.getUint32(16, true) !== 0) return source;
+
+    const pixels = 22 + 40 + (dib.getUint32(32, true) || 256) * 4;
+    const stride = (width + 3) & ~3, maskStride = ((width + 31) >> 5) * 4;
+    const mask = pixels + stride * height;
+
+    if (mask + maskStride * height > data.length) throw new Error(`Invalid cursor mask.`);
+
+    let left = x, right = x, top = y, bottom = y;
+
+    for (let row = 0; row < height; row++) {
+        const offset = mask + (height - 1 - row) * maskStride;
+
+        for (let col = 0; col < width; col++) {
+            if (data[offset + (col >> 3)] & (0x80 >> (col & 7))) continue;
+
+            left = Math.min(left, col);
+            right = Math.max(right, col);
+            top = Math.min(top, row);
+            bottom = Math.max(bottom, row);
+        }
+    }
+
+    const w = right - left + 1, h = bottom - top + 1;
+
+    if (w === width && h === height) return source;
+
+    const rowSize = (w + 3) & ~3, maskRowSize = ((w + 31) >> 5) * 4;
+    const croppedMask = pixels + rowSize * h, cropped = new Uint8Array(croppedMask + maskRowSize * h);
+    const cursor = new DataView(cropped.buffer);
+
+    cropped.set(data.subarray(0, pixels));
+    cropped[6] = w % 256;
+    cropped[7] = h % 256;
+    cursor.setUint16(10, x - left, true);
+    cursor.setUint16(12, y - top, true);
+    cursor.setUint32(14, cropped.length - 22, true);
+    cursor.setInt32(26, w, true);
+    cursor.setInt32(30, h * 2, true);
+    cursor.setUint32(42, rowSize * h, true);
+
+    for (let row = 0; row < h; row++) {
+        const sourceRow = height - 1 - bottom + row, offset = pixels + sourceRow * stride + left;
+        const sourceMaskRow = mask + sourceRow * maskStride, croppedMaskRow = croppedMask + row * maskRowSize;
+
+        cropped.set(data.subarray(offset, offset + w), pixels + row * rowSize);
+        for (let col = 0; col < w; col++) {
+            const sourceCol = left + col;
+
+            if (data[sourceMaskRow + (sourceCol >> 3)] & (0x80 >> (sourceCol & 7)))
+                cropped[croppedMaskRow + (col >> 3)] |= 0x80 >> (col & 7);
+        }
+    }
+
+    return { data: cropped, x: x - left, y: y - top };
+}
+
 function decodeCursors(buffer: ArrayBuffer): CursorDecodeInfo_T[] {
     const readResource = decodeResources(buffer);
 
@@ -29,7 +89,9 @@ function decodeCursors(buffer: ArrayBuffer): CursorDecodeInfo_T[] {
         cursor.setUint32(18, 22, true);
         data.set(image.subarray(4), 22);
 
-        return { data, x, y };
+        const source = { data, x, y };
+
+        return id === 130 || id === 131 ? trimCursor(source, width, height) : source;
     });
 }
 

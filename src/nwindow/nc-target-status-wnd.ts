@@ -56,7 +56,7 @@ export class NCTargetStatusWnd extends NCStatusWnd { // NCTargetStatusWnd: NCCon
         this.arrBars = [TEX_HPBAR_BACK, TEX_HPBAR, TEX_MPBAR_BACK, TEX_MPBAR].map(texture => layer.tile(this.element, 16, 0, 0, 6, 0, 0, 8, 6, texture));
         this.skills = layer.createWindow(0, 0, 0, HEIGHT_EXPANDED, this.element);
         this.skills.style.pointerEvents = "none";
-        this.createSizeCtrl();
+        this.createSizeCtrl(0, 3);
         this.closeButton = layer.button(this.element, 0, 6, 15, 15, TEX_CLOSE, TEX_CLOSE_DOWN, null, null, () => { if (this.onClose) this.onClose(); });
         this.infoButton = layer.button(this.element, 1, 6, 11, 13, TEX_INFO, TEX_INFO, TEX_INFO, null, () => this.toggleExpanded());
         this.update();

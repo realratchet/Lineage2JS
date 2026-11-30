@@ -49,20 +49,16 @@ export class NCAuthWnd { // NCAuthWnd: 256x108, OnCreate 0x1009f230, paint 0x100
         this.loginButton = layer.button(this.element, 31, 72, 96, 23, TEX_BUTTON, TEX_BUTTON_DOWN, null, manager.getSysString(SysString_T.LogIn), () => this.login());
         layer.button(this.element, 131, 72, 96, 23, TEX_BUTTON, TEX_BUTTON_DOWN, null, manager.getSysString(SysString_T.Exit), () => { if (this.onExit) this.onExit(); });
 
-        this.accountEdit.input.addEventListener("keydown", event => { // Tab links ID<->PW (0x1009f53b); only the password edit notifies Enter (0x100bf260).
-            if (event.key !== "Tab") return;
-
-            event.preventDefault();
-            this.passwordEdit.focus();
-        });
-        this.passwordEdit.input.addEventListener("keydown", event => {
-            if (event.key === "Tab") {
-                event.preventDefault();
-                this.accountEdit.focus();
-            } else if (event.key === "Enter") {
-                this.layer.getManager().playButtonSound(true);
-                this.login();
-            }
+        [this.accountEdit, this.passwordEdit].forEach(edit => {
+            edit.input.addEventListener("keydown", event => { // Retail Tab links ID<->PW (0x1009f53b); Enter is notified by PW (0x100bf260).
+                if (event.key === "Tab") {
+                    event.preventDefault();
+                    (edit === this.accountEdit ? this.passwordEdit : this.accountEdit).focus();
+                } else if (event.key === "Enter" && !event.isComposing) {
+                    manager.playButtonSound(true);
+                    this.login();
+                }
+            });
         });
 
         window.setInterval(() => { this.isSent = false; }, SEND_RESET_INTERVAL); // Timer 0xaff12013 (0x1009f25d) clears the sent flag [+0x110] every 1000 ms.

@@ -50,7 +50,7 @@ export class NCPlayerStatusWnd extends NCStatusWnd { // NCPlayerStatusWnd: NCCon
         layer.setAlpha(this.arrBars[8], 0x80);
         this.values = layer.createWindow(0, 0, 0, HEIGHT, this.element);
         this.values.style.pointerEvents = "none";
-        this.createSizeCtrl();
+        this.createSizeCtrl(0, 4);
         this.element.addEventListener("click", event => {
             if (event.button !== 0 || this.grip.contains(event.target as Node) || this.sizeCtrl.contains(event.target as Node)) return;
             if (this.onClick) this.onClick(event.shiftKey);

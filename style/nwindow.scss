@@ -1,5 +1,5 @@
 html { cursor: var(--game-cursor, default); }
-html.nwindow-default-cursor, html.nwindow-default-cursor * { cursor: default !important; }
+html.nwindow-default-cursor, html.nwindow-default-cursor * { cursor: var(--nwindow-drag-cursor, var(--nwindow-native-cursor, default)) !important; }
 
 .nwindow-canvas {
     position: fixed;
