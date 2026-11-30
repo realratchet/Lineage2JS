@@ -36,6 +36,8 @@ uniform float opacity;
     uniform bool pawnSilhouette;
 #endif
 #ifdef USE_TERRAIN_DECORATION_FADE
+    varying float vTerrainDecorationDistance;
+    uniform vec2 terrainDecorationDistanceRange;
     varying float vTerrainDecorationFade;
 #endif
 #ifndef FLAT_SHADED
@@ -633,6 +635,9 @@ vec3 getFadeColor(FadeData fade) {
 #endif
 
 void main() {
+    #ifdef USE_TERRAIN_DECORATION_FADE
+        if (vTerrainDecorationDistance < terrainDecorationDistanceRange.x || vTerrainDecorationDistance >= terrainDecorationDistanceRange.y) discard;
+    #endif
     #ifdef USE_STATIC_MESH_LOD
         discardStaticMeshLod();
     #endif

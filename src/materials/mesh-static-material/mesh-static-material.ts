@@ -476,6 +476,7 @@ export default class MeshStaticMaterial extends ShaderMaterial {
 
     public setTerrainDecoration() {
         this.defines["USE_TERRAIN_DECORATION_FADE"] = "";
+        this.uniforms.terrainDecorationDistanceRange = new Uniform(new Vector2(0, Infinity));
         this.transparent = true;
         this.depthWrite = false;
 

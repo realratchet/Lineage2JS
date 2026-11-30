@@ -1,7 +1,9 @@
 import Terrain from "./terrain";
-import { Box3, BufferGeometry, Camera, DynamicDrawUsage, InstancedBufferAttribute, InstancedBufferGeometry, InstancedMesh, Material, Scene, StaticDrawUsage, Vector3, WebGLRenderer } from "three";
+import { Box3, BufferGeometry, Camera, DynamicDrawUsage, InstancedBufferAttribute, InstancedBufferGeometry, InstancedMesh, Material, Scene, ShaderMaterial, StaticDrawUsage, Vector3, WebGLRenderer } from "three";
 import type { ITerrainDecorationDecodeInfo } from "@l2js/engine/contracts/terrain";
 import { ESortOrder_T } from "../assets/unreal/un-deco-layer";
+
+export type TerrainDecorationGroup_T = THREE.GeometryGroup & { decorationNear: number, decorationFar: number };
 
 const tmpVec = new Vector3();
 let tmpSortKeys = new Float64Array(0);
@@ -200,14 +202,19 @@ export class TerrainDecoration extends InstancedMesh {
         }
     }
 
-    public onBeforeRender = (_renderer: WebGLRenderer, _scene: Scene, _camera: Camera, _geometry: BufferGeometry, material: Material) => {
-        const uniforms = (material as any).uniforms;
-        const uniform = uniforms && uniforms.terrainDecorationFadeRange;
+    public onBeforeRender = (_renderer: WebGLRenderer, _scene: Scene, _camera: Camera, _geometry: BufferGeometry, material: Material, group: unknown) => {
+        const shader = material as ShaderMaterial, uniforms = shader.uniforms;
+        if (!uniforms?.terrainDecorationDistanceRange) return;
 
-        if (uniform) {
-            if (this.forceRender) uniform.value.set(1e20, 1e20);
-            else uniform.value.fromArray(this.fadeoutRadius);
-        }
+        const fade = uniforms.terrainDecorationFadeRange.value, depth = uniforms.terrainDecorationDistanceRange.value;
+        const start = this.forceRender ? 1e20 : this.fadeoutRadius[0], end = this.forceRender ? 1e20 : this.fadeoutRadius[1];
+        const range = group as TerrainDecorationGroup_T;
+        const near = range?.decorationNear ?? 0, far = range?.decorationFar ?? Infinity;
+        if (fade.x === start && fade.y === end && depth.x === near && depth.y === far) return;
+
+        fade.set(start, end);
+        depth.set(near, far);
+        shader.uniformsNeedUpdate = true;
     };
 }
 

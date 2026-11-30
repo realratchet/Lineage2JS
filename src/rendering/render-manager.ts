@@ -3,6 +3,7 @@ import { disposeStaticLighting, pollStaticLighting } from "./static-lighting";
 import ParticleRefraction, { type RefractionMaterial_T } from "./particle-refraction";
 import NameplateDepth from "./nameplate-depth";
 import TranslucentRenderList from "./translucent-render-list";
+import TerrainDecorationRenderList from "./terrain-decoration-render-list";
 import PortalVisibility from "./portal-visibility";
 import MeshBounds from "./mesh-bounds";
 import BatchAngleVisibility from "./batch-angle-visibility";
@@ -439,6 +440,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
     protected readonly shadowProjector = new ShadowProjector();
     protected readonly projectorRenderer = new ProjectorRenderer(this.shadowProjector);
     protected readonly meshBounds = new MeshBounds(this.shadowProjector);
+    protected readonly terrainDecorationRenderList = new TerrainDecorationRenderList(this.meshBounds);
     protected readonly portalVisibility = new PortalVisibility(this.meshBounds);
     protected readonly batchAngleVisibility = new BatchAngleVisibility(this.meshBounds);
     protected readonly sectorOcclusion: SectorOcclusion;
@@ -624,6 +626,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
                     this.batchAngleVisibility.filter(worldList.transparent, camera);
                 }
             }
+            this.terrainDecorationRenderList.sort(worldList.transparent, this.sortTransparent ? this.worldCamera as PerspectiveCamera : null);
             this.sectorOcclusion.sort(worldList.opaque);
         };
         this.renderer.info.autoReset = false;
