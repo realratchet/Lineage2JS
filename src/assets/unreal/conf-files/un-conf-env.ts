@@ -2,7 +2,7 @@ import type { ANativePackage, APackage, EnginePackage_T } from "@l2js/core";
 import { EEnvCycle } from "../env-consts";
 import BaseConfigFile from "./un-base-config";
 import UConfigTimeEnv from "./un-conf-timeenv";
-import { consumeNextValue, consumeTuple, findSection, skipToNextToken } from "./conf-parser";
+import { consumeNextValue, consumeTuple, findSection, parseConfigFile, skipToNextToken } from "./conf-parser";
 import type { UMaterial } from "../un-material";
 import type { Vector2Arr, ColorArr } from "../library-types";
 import type { IL2NEnvLightDecodeInfo } from "../un-l2env";
@@ -23,6 +23,7 @@ export type ILNEnvSetupDecodeInfo = {
 
 export type IL2NEnvDecodeInfo = {
     envSetup: ILNEnvSetupDecodeInfo,
+    postProcess: PostProcessPreset_T[],
     fog: {
         ranges: Vector2Arr[];
         fogSpeed: number;
@@ -84,25 +85,15 @@ type EnvWaterVolume = {
     cellophaneColor: ColorArr;
 };
 
-type EnvGlowEffect = {
-    glowType: number;
-    luminance: number;
-    middleGray: number;
-    whiteCutoff: number;
-    threshold: number;
-
-    rgbCutoff: number;
-    bloomScale: number;
-
-    finalBlendOpacity: number;
-    finalBlendBlurType: number;
-};
+type GlowPreset_T = { rgbCutoff: number; bloomScale: number; finalBlendOpacity: number };
+type HDRPreset_T = { gray: number; finalCoef: number; expBase: number; expCoef: number; clampMin: number; clampMax: number };
+export type PostProcessPreset_T = { glow: GlowPreset_T | null; hdr: HDRPreset_T | null };
 
 export class UConfigEnv extends BaseConfigFile {
     declare protected envSetup: EnvSetup;
     declare protected fog: EnvFog;
     declare protected waterVolume: EnvWaterVolume;
-    declare protected glowEffect: EnvGlowEffect;
+    declare protected postProcess: PostProcessPreset_T[];
 
     public async load(pkgNative: ANativePackage, pkgEngine: EnginePackage_T, pkgL2Skies: APackage): Promise<this> {
         const fileContents = this.decodeConfig();
@@ -116,8 +107,7 @@ export class UConfigEnv extends BaseConfigFile {
         // Parse [WaterVolume]
         this.loadWaterVolume(fileContents);
 
-        // // Parse [GlowEffect]
-        // this.loadGlowEffect(fileContents);
+        this.loadPostProcessPresets(fileContents);
 
         // Parse TimeEnvFileName and load them
         await this.loadTimeEnvs(fileContents, pkgNative, pkgEngine);
@@ -143,7 +133,7 @@ export class UConfigEnv extends BaseConfigFile {
             envSetup: this.envSetup.getDecodeInfo(),
             fog: this.fog,
             waterVolume: this.waterVolume,
-            // glowEffect: this.glowEffect
+            postProcess: this.postProcess
         };
     }
 
@@ -266,36 +256,29 @@ export class UConfigEnv extends BaseConfigFile {
         this.waterVolume = water as EnvWaterVolume;
     }
 
-    protected loadGlowEffect(fileContents: string): void {
-        let readOffset = findSection(fileContents, "GlowEffect");
-        const glow: Partial<EnvGlowEffect> = {};
+    protected loadPostProcessPresets(fileContents: string): void {
+        const sections = parseConfigFile(fileContents);
+        this.postProcess = [null];
 
-        while (true) {
-            readOffset = skipToNextToken(fileContents, readOffset);
-            if (readOffset >= fileContents.length || fileContents[readOffset] === "[") break;
+        for (let i = 1; i <= 5; i++) {
+            const values = new Map((sections.get(`s${i}`) || []).map(([key, value]) => [key.toLowerCase(), value.trim()]));
+            // UGlowEffect::UpdateGlowEffectParms 0x7dc6a0 and UHDREffect::UpdateParams 0x7dc430.
+            const glow = values.get("glow")?.toLowerCase() === "true" ? {
+                rgbCutoff: getPostProcessNumber(values, "rgbcutoff", 0.8),
+                bloomScale: getPostProcessNumber(values, "bloomscale", 1.5),
+                finalBlendOpacity: getPostProcessNumber(values, "finalblendopacity", 85) / 255
+            } : null;
+            const hdr = values.get("hdr")?.toLowerCase() === "true" ? {
+                gray: getPostProcessNumber(values, "gray", 0.6),
+                finalCoef: getPostProcessNumber(values, "finalcoef", 3.5),
+                expBase: getPostProcessNumber(values, "expbase", 0.98),
+                expCoef: getPostProcessNumber(values, "expcoef", 30),
+                clampMin: getPostProcessNumber(values, "clampmin", 0.25),
+                clampMax: getPostProcessNumber(values, "clampmax", 0.75)
+            } : null;
 
-            let nameMax: string, nameVal: string, readContent: number;
-
-            try {
-                [nameMax, nameVal, readContent] = consumeNextValue(fileContents, readOffset);
-            } catch { break; }
-
-            readOffset += readContent;
-
-            switch (nameMax.toLowerCase()) {
-                case "glowtype": glow.glowType = parseFloat(nameVal); break;
-                case "luminance": glow.luminance = parseFloat(nameVal); break;
-                case "middlegray": glow.middleGray = parseFloat(nameVal); break;
-                case "whitecutoff": glow.whiteCutoff = parseFloat(nameVal); break;
-                case "threshold": glow.threshold = parseFloat(nameVal); break;
-                case "rgbcutoff": glow.rgbCutoff = parseFloat(nameVal); break;
-                case "bloomscale": glow.bloomScale = parseFloat(nameVal); break;
-                case "finalblendopacity": glow.finalBlendOpacity = parseFloat(nameVal); break;
-                case "finalblendblurtype": glow.finalBlendBlurType = parseFloat(nameVal); break;
-            }
+            this.postProcess.push(glow || hdr ? { glow, hdr } : null);
         }
-
-        this.glowEffect = glow as EnvGlowEffect;
     }
 
     private async loadTimeEnvs(fileContents: string, pkgNative: ANativePackage, pkgEngine: EnginePackage_T): Promise<void> {
@@ -327,6 +310,15 @@ export class UConfigEnv extends BaseConfigFile {
             }
         }
     }
+}
+
+function getPostProcessNumber(values: Map<string, string>, key: string, defaultValue: number): number {
+    const value = values.get(key);
+    if (value === undefined) return defaultValue;
+
+    const number = parseFloat(value);
+    if (!Number.isFinite(number)) throw new Error(`Invalid post-process setting '${key}=${value}'.`);
+    return number;
 }
 
 export default UConfigEnv;

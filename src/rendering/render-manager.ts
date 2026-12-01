@@ -1,53 +1,51 @@
+import ScreenFadeComponent from "./components/screen-fade-component";
+import ViewShakeComponent from "./components/view-shake-component";
 import SkillLightProbe from "./skill-light-probe";
-import { disposeStaticLighting, pollStaticLighting } from "./static-lighting";
+import { disposeStaticLighting } from "./static-lighting";
 import ParticleRefraction, { type RefractionMaterial_T } from "./particle-refraction";
 import NameplateDepth from "./nameplate-depth";
 import TranslucentRenderList from "./translucent-render-list";
 import TerrainDecorationRenderList from "./terrain-decoration-render-list";
-import PortalVisibility from "./portal-visibility";
-import MeshBounds from "./mesh-bounds";
-import BatchAngleVisibility from "./batch-angle-visibility";
-import SectorOcclusion from "./sector-occlusion";
-import ProgramVariants from "./program-variants";
+import WorldVisibilityComponent from "./components/world-visibility-component";
+import SectorWarmupComponent, { collectMaterialTextures, setLightingGate, setReversedDepth } from "./components/sector-warmup-component";
 import { ENetMode_T } from "../assets/unreal/un-level-info";
-import { EDrawType_T } from "../assets/unreal/un-aactor";
 import "./ue2-conventions";
 import { setTerrainTextureUnits } from "../materials/mesh-terrain-material/mesh-terrain-material";
 import "../materials/shader-chunks/register-chunks";
-import { ColorManagement, WebGLRenderer, LinearSRGBColorSpace, PerspectiveCamera, Vector2, Scene, Mesh, type InstancedBufferGeometry, BoxGeometry, Vector3, Frustum, Matrix4, Object3D, Box3, MeshBasicMaterial, Camera, Color, Sprite, NormalBlending, AnimationClip, CameraHelper, Fog, MathUtils, WebGLRenderTarget, RGBAFormat, LinearFilter, Sphere, Group, Quaternion, DepthTexture, FloatType, WebGLCoordinateSystem } from "three";
-import { UGlowPass } from "./postprocessing/uglow-pass";
-import GLOBAL_UNIFORMS, { getLocalUniforms } from "../materials/global-uniforms";
-import Player from "../player";
+import { ColorManagement, WebGLRenderer, LinearSRGBColorSpace, PerspectiveCamera, Vector2, Scene, Mesh, type InstancedBufferGeometry, BoxGeometry, Vector3, Frustum, Matrix4, Object3D, Box3, Camera, Color, NormalBlending, AnimationClip, CameraHelper, Fog, MathUtils, WebGLRenderTarget, RGBAFormat, LinearFilter, Sphere, Quaternion, DepthTexture, FloatType, WebGLCoordinateSystem } from "three";
+import PostProcessingComponent from "./components/post-processing-component";
+import type { AmbientOcclusionMode_T } from "../assets/unreal/conf-files/un-conf-system";
+import GLOBAL_UNIFORMS from "../materials/global-uniforms";
+import type Player from "../player";
+import LocalPlayerComponent from "./components/local-player-component";
 import type BaseActor from "../base-actor";
 import type CollidingMesh from "../objects/colliding-mesh";
-import Visualizer, { VisualizerMode, LeafVisualizerDetail, EmitterDebugInfo_T } from "./visualizer";
-import L2Environment, { CLIPPING_RANGE_SCALE, FogBlendState, interpolateFogInfoColor, interpolateFogInfoSkyColor, interpolateFogInfoHazeColor, interpolateFogInfoCloudColor, interpolateFogInfoHazeColors } from "./l2-env";
+import { VisualizerMode, type LeafVisualizerDetail, type EmitterDebugInfo_T, type default as Visualizer } from "./visualizer";
+import RenderDebugComponent from "./components/render-debug-component";
+import L2Environment, { CLIPPING_RANGE_SCALE } from "./l2-env";
+import EnvironmentPresentationComponent from "./components/environment-presentation-component";
 import SkyRenderer from "./sky-renderer";
 import Terrain from "../objects/terrain";
 import { ColorByte } from "../utils/color-byte";
 import EnvInfo from "./env-info";
-import AudioManager from "../audio/audio-manager";
+import type AudioManager from "../audio/audio-manager";
 import { getMintedSoundUri } from "../assets/sound-uris";
 import { retainSharedTextureBuffer } from "../assets/decoders/texture-decoder";
 import { setUseTrilinear, setTextureDetail } from "../materials/texture-settings";
 import InstancedSpriteBatcher from "../objects/emitters/instanced-sprite-batcher";
 import type MovableObject from "../objects/movable-object";
 import type AgitStaticMeshActor from "../objects/agit-static-mesh-actor";
-import DisplayGammaPass from "./display-gamma";
 import ColliderOverlay from "./collider-overlay";
 import type PhysicsManager from "../physics/physics-manager";
 import LitSkinnedMesh from "../objects/lit-skinned-mesh";
 import SkeletalAnimationMixer from "../objects/skeletal-animation-mixer";
-import LocalSpaceSkeleton from "../objects/local-space-skeleton";
 import type GroundPickup from "../objects/ground-pickup";
-import ShadowProjector, { isInShadowRange, SHADOW_RANGE } from "../objects/shadow-projector";
-import ProjectorRenderer from "./projector-renderer";
-import PawnCrowd from "../objects/pawn-crowd";
-import boneAtlas from "../objects/bone-atlas";
+import ProjectorComponent from "./components/projector-component";
+import PawnCrowdComponent from "./components/pawn-crowd-component";
 import type PawnMesh from "../objects/pawn-mesh";
 import type DynamicLight from "../objects/dynamic-light";
 import { ALPHA_CORE_REF, NUM_ACTOR_LIGHTS, usesAlphaCore, type default as MeshStaticMaterial } from "../materials/mesh-static-material/mesh-static-material";
-import type { ZoneObject, SectorObject, FogInfoObject } from "../objects/zone-object";
+import type { SectorObject } from "../objects/zone-object";
 import { sortTerrainDecorations, type default as TerrainDecoration } from "../objects/terrain-decoration";
 import { IEngineComponent, IObject } from "../game/components";
 import type GameManager from "../game/game-manager";
@@ -58,7 +56,6 @@ import EffectLifetimeComponent from "./components/effect-lifetime-component";
 import PawnRenderableComponent from "./components/pawn-renderable-component";
 import type ActorMeshComponent from "./components/actor-mesh-component";
 import type { ScriptComponent } from "../game/script-component";
-import type AnimationComponent from "../objects/components/animation-component";
 import type NpcLifecycleComponent from "../objects/components/npc-lifecycle-component";
 import { getProperty, setProperty, unregisterLevelActor, type ScriptHost_T, type ScriptValue_T } from "../ue-script/vm";
 import ActorOwnershipComponent from "../objects/components/actor-ownership-component";
@@ -70,24 +67,15 @@ import AmbientSoundComponent from "../audio/components/ambient-sound-component";
 import type HairSimulationComponent from "../objects/components/hair-simulation-component";
 import type { INpcDefinition, INpcEquipment } from "@l2js/engine/contracts/pawn";
 import type { IAnimationViewShakeNotifyDecodeInfo, IAnimationScreenFadeNotifyDecodeInfo } from "@l2js/engine/contracts/anim-notify";
-import Radar from "./radar";
-import OverHeadAlarm from "./over-head-alarm";
-import WideScreenBars from "./wide-screen-bars";
-import QuestArrow from "./quest-arrow";
+import HudComponent from "./components/hud-component";
+import QuestArrowComponent from "./components/quest-arrow-component";
 import ViewportWindow from "./viewport-window";
 import type PawnFishingComponent from "../objects/components/pawn-fishing-component";
-
-const MIN_SCREEN_FADE_ALPHA = Math.fround(0.0001);
-const MIN_ACTOR_DELTA = Math.fround(0.0005);
-const MAX_ACTOR_DELTA = Math.fround(0.4);
 
 export type HTMLViewportElement_T = HTMLDivElement;
 
 // const tmpBox = new Box3();
-const tmpShaderCompileGroup = new Scene();
-const tmpShaderCompileFog = new Fog(0);
 const tmpCamDir = new Vector3();
-const tmpSize = new Vector2();
 const tmpFarPoint = new Vector3();
 const tmpPawnWorldPos = new Vector3();
 const tmpPawnViewOrigin = new Vector3();
@@ -98,11 +86,6 @@ const arrSectorIndex: [number, number] = [0, 0];
 const arrPawnLights: DynamicLight[] = [];
 const arrLightingObjects: THREE.Object3D[] = [];
 const arrPawnEffects: Object3D[] = [];
-const tmpShadowDirection = new Vector3(0, 0, -1);
-const arrShadowCasters: THREE.Object3D[] = [];
-const tmpViewShakePosition = new Vector3();
-const tmpViewShakeQuaternion = new Quaternion();
-const tmpViewShakeDirection = new Vector3();
 const tmpL2EventPosition = new Vector3();
 const tmpBillboardUp = new Vector3();
 const tmpBillboardFront = new Vector3();
@@ -114,30 +97,12 @@ const arrBSPGroups: Object3D[] = [];
 const arrBSPIntersections: THREE.Intersection[] = [];
 const tmpColorByte = new ColorByte();
 const tmpHardwareSun = { color: new Color(), attenuation: new Vector2(), cone: 0 };
-const tmpColorByte_2 = new ColorByte();
-const tmpColorByte_3 = new ColorByte();
-const tmpColorByte_4 = new ColorByte();
-const tmpColorByte_5 = new ColorByte();
 
 const DEFAULT_FAR = 65536; // Core.dll FAR_CLIPPING_PLANE 0x101cff8c.
 const SECTOR_FADE_MS = 1000;
 const DEFAULT_CLEAR_COLOR = 0x0c0c0c;
 const DEFAULT_HORIZONTAL_FOV = 60; // Matches user.ini DefaultFOV/DesiredFOV (was 90 from l2.ini)
 
-type ViewShakeState_T = {
-    type: IAnimationViewShakeNotifyDecodeInfo["shakeType"];
-    direction: Vector3;
-    remainingTime: number;
-    target: number;
-    savedTarget: number;
-    phase: number;
-    rate: number;
-    repeats: number;
-    countLimit: number;
-    requiresRotationFrequency: boolean;
-    requiresPositionFrequency: boolean;
-    requiresRotationScale: boolean;
-};
 const PAWN_LIGHTING_MOVE_DISTANCE_SQ = 144;
 
 type PawnLightingState_T = {
@@ -162,31 +127,7 @@ type PawnLightingState_T = {
     lights: DynamicLight[]
 };
 type Disposable_T = { dispose(): void };
-const SWITCH_SKILL_LIGHTS = 1;
-
-type SwitchedMaterial_T = THREE.ShaderMaterial & { shaderSwitches?: number, isStaticMeshMaterial?: boolean, isTerrainMaterial?: boolean };
-type SectorMaterialBinding_T = { object: THREE.Mesh, material: THREE.Material, materialIndex: number, textureQueue: THREE.Texture[], program?: { isReady(): boolean }, shadowPrograms?: { isReady(): boolean }[] };
-type SectorWarmup_T = {
-    sector: SectorObject,
-    root: THREE.Object3D,
-    materialQueue: SectorMaterialBinding_T[],
-    warmedTextures: Set<THREE.Texture>,
-    lightingQueue: any[],
-    fallbackMaterials: Set<THREE.Material>,
-    releaseEmitters: boolean
-};
-
 const frozenUpdateMatrixWorld = function () { };
-
-function resetDynamicActorFilter(pawn: BaseActor): boolean {
-    const script = pawn.findComponent<ScriptComponent>("script");
-
-    if (!script || !script.getVM().isA(pawn, "Pawn")) return false;
-    // RenderLevel 0x1064ee01; ProcessLeaf 0x1064b0e0 / 0x1064b44d.
-    if (getProperty(pawn, "DrawType") === EDrawType_T.DT_Mesh && !getProperty(pawn, "bIgnoredRange"))
-        setProperty(pawn, "bDynamicActorFilterState", false);
-    return true;
-}
 
 function updateEmitterRenderState(scene: Object3D, emitters: ReadonlySet<any>): void {
     for (const emitter of emitters)
@@ -203,27 +144,6 @@ function unfreezeAncestors(node: THREE.Object3D): void {
     for (let n = node.parent; n; n = n.parent)
         if (n.updateMatrixWorld === frozenUpdateMatrixWorld)
             n.updateMatrixWorld = Object3D.prototype.updateMatrixWorld;
-}
-
-function findVisibleMaterialBinding(bindings: SectorMaterialBinding_T[], cacheVisibleMaterials: WeakMap<THREE.Mesh, Set<number>>, visibleOnly = true): number {
-    for (let i = bindings.length - 1; i >= 0; i--) {
-        const binding = bindings[i];
-        if (binding.program && !binding.program.isReady()) continue;
-        if (!visibleOnly) return i;
-        if (!binding.object.visible) continue;
-        if (binding.materialIndex < 0) return i;
-
-        let visibleMaterials = cacheVisibleMaterials.get(binding.object);
-
-        if (!visibleMaterials) {
-            visibleMaterials = new Set(binding.object.geometry.groups.map(group => group.materialIndex));
-            cacheVisibleMaterials.set(binding.object, visibleMaterials);
-        }
-
-        if (visibleMaterials.has(binding.materialIndex)) return i;
-    }
-
-    return -1;
 }
 
 function freezeStaticSubtree(node: THREE.Object3D): boolean {
@@ -248,218 +168,135 @@ function freezeStaticSubtree(node: THREE.Object3D): boolean {
     return allChildrenFrozen;
 }
 
-function checkViewShake(state: ViewShakeState_T): void {
-    const crossed = state.target > 0 ? state.phase >= state.target : state.phase <= state.target;
-
-    if (!crossed) return;
-
-    state.phase = state.target;
-
-    if (state.repeats <= 1) {
-        state.target = 0;
-        state.phase = 0;
-        state.rate = 0;
-        return;
-    }
-
-    if (state.target <= 0) state.target *= -1;
-    else switch (state.type) {
-        case "damage": state.target *= 1 / (state.countLimit - state.repeats) - 1; break;
-        case "down": state.target *= 1 / state.repeats - 1; break;
-        case "up":
-        case "upDown": state.target *= -1.1; break;
-    }
-
-    state.repeats -= 1;
-    state.rate *= -1;
-}
-
-function updateViewShake(state: ViewShakeState_T, deltaTime: number): boolean {
-    if (deltaTime === 0 || state.remainingTime === 0) return false;
-
-    state.remainingTime -= deltaTime;
-
-    if (state.remainingTime <= 0.0001) return false;
-
-    // FNViewShake::Update (0x7bf7e9..0x7bf893) rejects zero vector channels with zero scalar rates.
-    if ((state.requiresRotationFrequency && state.rate === 0) || (state.requiresPositionFrequency && state.repeats === 0) || (state.requiresRotationScale && state.target === 0)) return false;
-
-    if (state.rate !== 0) {
-        state.phase = (Math.trunc(state.phase) + Math.trunc(deltaTime * state.rate)) & 0xffff;
-        // FNViewShake::Update 0x7bf8d4..0x7bf8ed retains exactly 32768; only greater values wrap.
-        if (state.phase > 0x8000) state.phase -= 0x10000;
-
-        if (state.type === "upDown" && state.target > state.savedTarget) {
-            // FNViewShake::Update 0x7bf922..0x7bf956: VST_UPDOWN becomes VST_DOWN at the saved threshold.
-            state.type = "down";
-            state.target = state.savedTarget;
-            state.countLimit = Math.trunc(state.repeats + 2);
-        }
-
-        if (state.type === "damage" || state.type === "up" || state.type === "down" || state.type === "upDown") checkViewShake(state);
-    }
-
-    return true;
-}
-
 export class RenderManager implements IEngineComponent<GameManager> {
     public readonly renderer: THREE.WebGLRenderer;
-    protected readonly programVariants: ProgramVariants;
     public readonly viewport: HTMLViewportElement_T;
-    public getDomElement() { return this.renderer.domElement; }
-    public readonly camera = new PerspectiveCamera(DEFAULT_HORIZONTAL_FOV, 1, 0.1, DEFAULT_FAR);
-    protected horizontalFov = DEFAULT_HORIZONTAL_FOV;
-    protected fovMaxAspect = Infinity;
-    public readonly cameraTarget = new Vector3(-87086.51708877791, 239936.94718888338, -3685.930229617832);
-    public readonly scene = new Scene();
-    public readonly nameplateScene = new Scene();
-    protected readonly translucentRenderList = new TranslucentRenderList();
-    protected readonly cacheSectorResources = new WeakMap<THREE.Object3D, Set<Disposable_T>>();
-    protected readonly arrAlphaCores: any[] = [];
-    protected alphaCoreCount = 0;
-    protected worldCamera: Camera = null;
-    public readonly objectGroup = new Object3D();
     public readonly lastSize = new Vector2();
-    public needsUpdate: boolean = true;
-    public isPersistentRendering: boolean = true;
-    public keepMinFrameRate: boolean = false; // GL2KeepMinFrameRate.
-    public readonly mixer = new SkeletalAnimationMixer(this.scene);
-    public readonly skyRenderer = new SkyRenderer();
 
-    protected uGlowPass: UGlowPass;
-    protected mainRenderTarget: WebGLRenderTarget;
-    protected displayGammaPass: DisplayGammaPass;
-    protected displayGammaEnabled: boolean = false;
-    protected displayGamma = 0;
-
+    public readonly camera = new PerspectiveCamera(DEFAULT_HORIZONTAL_FOV, 1, 0.1, DEFAULT_FAR);
+    public readonly cameraTarget = new Vector3(-87086.51708877791, 239936.94718888338, -3685.930229617832);
     public bspHelperCamera: PerspectiveCamera | null = null;
     public bspHelperCameraHelper: CameraHelper | null = null;
     public bspHelperActive: boolean = false;
-    protected usePawnCullingCamera = false;
+    public get visualizer(): Visualizer { return this.renderDebug.getVisualizer(); }
+
+    public readonly scene = new Scene();
+    public readonly objectGroup = new Object3D();
+    public readonly mixer = new SkeletalAnimationMixer(this.scene);
+    public readonly skyRenderer = new SkyRenderer();
+    public get globalSky() { return this.skyRenderer.globalSky; }
+    public readonly skillLightProbe = new SkillLightProbe();
+
+    public get player(): Player { return this.localPlayer.getPlayer(); }
+    public readonly questArrow = new QuestArrowComponent(this);
+    public get nameplateScene() { return this.nameplateDepth.scene; }
+    public get radar() { return this.hud.radar; }
+    public get overHeadAlarm() { return this.hud.overHeadAlarm; }
+
+    public get audioManager(): AudioManager { return this.manGame.getComponent("audio"); }
+
+    public needsUpdate: boolean = true;
+    public isPersistentRendering: boolean = true;
+    public get keepMinFrameRate() { return this.projectors.keepMinFrameRate; }
+    public set keepMinFrameRate(enabled: boolean) { this.projectors.keepMinFrameRate = enabled; }
     public frustumCullingEnabled: boolean = true;
-    public readonly visualizer: Visualizer;
-    public readonly radar = new Radar();
-    public readonly overHeadAlarm = new OverHeadAlarm();
-    protected readonly wideScreenBars = new WideScreenBars();
-    protected readonly fogBlend = new FogBlendState();
-    protected shaderSwitches = 0;
-    protected fogSource: L2Environment | ZoneObject | FogInfoObject | null = null;
-    protected readonly skyColors: ColorByte[] = [];
-    protected readonly prevSkyColors: ColorByte[] = [];
-    public readonly questArrow = new QuestArrow(this);
+    public enableZoneCulling = true;
+
+    protected manGame: GameManager;
+    protected manPhysics: PhysicsManager = null;
+    protected manUI: UIManager = null;
+    protected manInput: InputManager = null;
+
+    protected pixelRatio: number = global.devicePixelRatio;
     protected viewportWindow: ViewportWindow = null;
     protected viewportSceneCanvas: HTMLCanvasElement = null;
-    protected readonly manuallyHiddenEmitterUuids: Set<string> = new Set();
-    protected readonly particleBatcher = new InstancedSpriteBatcher();
-    protected readonly pawnCrowd: PawnCrowd;
-    protected readonly visibleWorldBatchEmitters: any[] = [];
+
+    protected isRendering = false;
+    protected isRenderingFrame = false;
     protected lastObjectUpdateTime = -1;
-    protected readonly arrViewportBatchEmitters: any[] = [];
-    protected readonly particleRefraction = new ParticleRefraction();
-    protected readonly nameplateDepth: NameplateDepth;
-    protected readonly neighborVisibilitySectors: SectorObject[] = [];
-    protected neighborVisibilityCursor = 0;
-    protected sectorFadeTime = 0;
-    protected isCameraCut = false;
-    protected readonly deferredMixerOperations: (() => void)[] = [];
-    protected readonly pawnRenderables = new Set<PawnRenderableComponent>();
-    protected pawnRange: number = null;
-    protected pawnLimit = 10000;
-    protected readonly arrVisiblePawns: PawnRenderableComponent[] = [];
-    protected readonly largeShadowCasters = new Set<BaseActor>();
-    protected pawnShadow = true;
-    protected pawnRelightDistanceSq = 0; // retail relights on any root bone movement
-    protected pawnShadowLimited = false;
-    protected pawnShadowFrameTime = 1000 / 60;
-    protected pawnShadowLowFrameRateTime = 0;
-    protected pawnShadowRecoveryTime = 0;
-    protected pawnShadowLastTickTime = 0;
-    public readonly skillLightProbe = new SkillLightProbe();
-    protected readonly skillLightFocus = new Vector3();
-    protected sortTransparent = true;
-    protected staticMeshLod = false;
-    protected renderDeco = true;
-    protected readonly pawnFishing = new Set<PawnFishingComponent>();
-    protected readonly actorMeshes = new Set<ActorMeshComponent>();
-    protected readonly pickups = new Set<GroundPickup>();
-    protected readonly transientResources = new WeakMap<Object3D, Set<Disposable_T>>();
-    protected readonly retainedSkillVisuals = new Map<SkillVisualEffect, { effects: Object3D[], caster: BaseActor }>();
-    protected readonly hairSimulations = new Set<HairSimulationComponent>();
-    protected isUpdatingMixer = false;
-    protected pawnLightingStates = new WeakMap<THREE.Object3D, PawnLightingState_T>();
 
-    protected environment: L2Environment;
-    protected activeFogId: string | null = null;
+    protected horizontalFov = DEFAULT_HORIZONTAL_FOV;
+    protected fovMaxAspect = Infinity;
+    protected worldCamera: Camera = null;
+    protected readonly viewShake = new ViewShakeComponent(this.camera);
+    protected usePawnCullingCamera = false;
+    protected readonly frustum = new Frustum();
+    protected readonly lastProjectionScreenMatrix = new Matrix4();
 
+    protected readonly worldVisibility: WorldVisibilityComponent;
     protected readonly sectors = new Map<number, Map<number, SectorObject>>();
     protected level: SectorObject = null;
     protected levelTimeSeconds = 0;
     protected readonly arrLoadedSectors: SectorObject[] = [];
     protected readonly arrSceneSectors: SectorObject[] = [];
+    protected sectorBounds = new Array<THREE.Box3>();
+    protected readonly neighborVisibilitySectors: SectorObject[] = [];
+    protected neighborVisibilityCursor = 0;
+    protected sectorFadeTime = 0;
+    protected readonly cacheSectorResources = new WeakMap<THREE.Object3D, Set<Disposable_T>>();
+    protected readonly arrL2EventActors: { actor: Object3D & ScriptHost_T, sector: SectorObject }[] = [];
 
-    protected readonly pendingSectorWarmups: SectorWarmup_T[] = [];
-    protected readonly pendingShaderCompiles = new Set<THREE.Object3D>();
+    protected environment: L2Environment;
+    protected readonly environmentPresentation: EnvironmentPresentationComponent;
 
-    // deferred shader link/compile error reporting, see processShaderDiagnostics
-    protected readonly pendingShaderChecks: any[] = [];
-    protected readonly seenPrograms = new WeakSet<object>();
-    protected parallelShaderCompileExt: any = undefined; // resolved lazily, null if unsupported
-    protected isRendering = false;
-    protected isRenderingFrame = false;
+    protected readonly sectorWarmup: SectorWarmupComponent;
+    protected readonly postProcessing: PostProcessingComponent;
+    protected postProcessPending = false;
+    protected mainRenderTarget: WebGLRenderTarget;
+
+    protected readonly projectors = new ProjectorComponent(this.scene, position => this.getSector(position), () => this.manGame.getComponent("gui"));
+    protected readonly meshBounds = this.projectors.meshBounds;
+    protected readonly terrainDecorationRenderList = new TerrainDecorationRenderList(this.meshBounds);
+    protected readonly translucentRenderList = new TranslucentRenderList();
+    protected readonly arrAlphaCores: any[] = [];
+    protected alphaCoreCount = 0;
+    protected sortTransparent = true;
+    protected staticMeshLod = false;
+    protected renderDeco = true;
+
+    protected readonly localPlayer = new LocalPlayerComponent(this, this.scene, () => this.manGame.getComponent("asset").playerController);
+    protected readonly crowd: PawnCrowdComponent;
+    protected get pawnRenderables() { return this.crowd.pawnRenderables; }
+    protected readonly actorMeshes = new Set<ActorMeshComponent>();
+    protected readonly pickups = new Set<GroundPickup>();
+    protected pawnRelightDistanceSq = 0; // retail relights on any root bone movement
+    protected pawnLightingStates = new WeakMap<THREE.Object3D, PawnLightingState_T>();
+
+    protected isUpdatingMixer = false;
+    protected readonly deferredMixerOperations: (() => void)[] = [];
+    protected readonly hairSimulations = new Set<HairSimulationComponent>();
+    protected readonly pawnFishing = new Set<PawnFishingComponent>();
+
+    protected readonly particleBatcher = new InstancedSpriteBatcher();
+    protected readonly visibleWorldBatchEmitters: any[] = [];
+    protected readonly arrViewportBatchEmitters: any[] = [];
+    protected readonly particleRefraction = new ParticleRefraction();
+    protected readonly retainedSkillVisuals = new Map<SkillVisualEffect, { effects: Object3D[], caster: BaseActor }>();
+    protected readonly transientResources = new WeakMap<Object3D, Set<Disposable_T>>();
+
+    protected readonly hud = new HudComponent();
+    protected readonly nameplateDepth: NameplateDepth;
+    protected readonly screenFade: ScreenFadeComponent;
+
+    protected activeMusicId: number = -1;
+    protected isZoneMusicEnabled = true;
     protected readonly lastListenerPos = new Vector3(Infinity, Infinity, Infinity);
     protected readonly lastListenerQuat = new Quaternion(0, 0, 0, 0);
-    protected pixelRatio: number = global.devicePixelRatio;
-    protected readonly frustum = new Frustum();
-    protected readonly lastProjectionScreenMatrix = new Matrix4();
-    protected readonly viewShakeStates: ViewShakeState_T[] = [];
-    protected readonly arrL2EventActors: { actor: Object3D & ScriptHost_T, sector: SectorObject }[] = [];
-    protected viewShakeDelta = 1 / 60;
-    protected readonly screenFadeElement = document.createElement("div");
-    protected screenFadeStartedAt = -1;
-    protected screenFadeOutDuration = 0;
-    protected screenBlackOutDuration = 0;
-    protected screenFadeInDuration = 0;
-    protected screenFadeColorAlpha = 1;
-    protected screenFadeDone: () => void = null;
-    protected screenFadeElapsed = 0;
-    protected screenFadeLastTime = 0;
-    protected manPhysics: PhysicsManager = null;
-    protected manUI: UIManager = null;
-    protected manInput: InputManager = null;
 
-    public player = new Player(this);
-    public getWaterEffects(): WaterEffectsComponent { return this.player.getComponent<WaterEffectsComponent>("waterEffects"); }
-
-    public setPlayer(player: Player): void {
-        this.getWaterEffects().underWaterEffect.removeFromParent();
-        this.player.deleteLandmark();
-        this.player = player;
-        this.manGame.getComponent("asset").playerController.setPawn(player);
-        this.scene.add(this.getWaterEffects().underWaterEffect);
-    }
-    protected readonly shadowProjector = new ShadowProjector();
-    protected readonly projectorRenderer = new ProjectorRenderer(this.shadowProjector);
-    protected readonly meshBounds = new MeshBounds(this.shadowProjector);
-    protected readonly terrainDecorationRenderList = new TerrainDecorationRenderList(this.meshBounds);
-    protected readonly portalVisibility = new PortalVisibility(this.meshBounds);
-    protected readonly batchAngleVisibility = new BatchAngleVisibility(this.meshBounds);
-    protected readonly sectorOcclusion: SectorOcclusion;
+    protected readonly renderDebug: RenderDebugComponent;
+    protected static readonly EMITTER_DEBUG_MAX = 80;
+    protected readonly manuallyHiddenEmitterUuids: Set<string> = new Set();
     protected readonly colliderOverlay = new ColliderOverlay();
     protected showColliders = false;
 
-    protected readonly sun: THREE.Mesh;
-    protected readonly sunCam: THREE.Camera;
+    public getDomElement() { return this.renderer.domElement; }
+
+    public getWaterEffects(): WaterEffectsComponent { return this.localPlayer.getWaterEffects(); }
+    public setPlayer(player: Player): void { this.localPlayer.setPlayer(player); }
 
     public getPhysicsManager(): PhysicsManager { return this.manPhysics || (this.manPhysics = this.manGame.getComponent("physics")); }
     public getInputManager(): InputManager { return this.manInput || (this.manInput = this.manGame.getComponent("input")); }
-    protected sectorBounds = new Array<THREE.Box3>();
-    protected currentSectorIndex: THREE.Vector2 | null = null;
-    public readonly globalSky = new Group();
-    public readonly audioManager: AudioManager = new AudioManager();
-    protected activeMusicId: number = -1;
-    protected isZoneMusicEnabled = true;
 
-    protected manGame: GameManager;
     public setParent(parent: GameManager): this {
         this.manGame = parent;
         this.manUI = parent.getComponent("ui");
@@ -492,52 +329,62 @@ export class RenderManager implements IEngineComponent<GameManager> {
             throw error;
         }
 
-        this.programVariants = new ProgramVariants(this.renderer);
         (this.camera as any)._reversedDepth = this.renderer.capabilities.reversedDepthBuffer;
         this.camera.updateProjectionMatrix();
         const render = this.renderer.render;
-        this.pawnCrowd = new PawnCrowd(this.renderer);
+        this.crowd = new PawnCrowdComponent(this.renderer, this.scene, this.projectors, this.sectors, actor => this.resolvePawnLocation(actor), () => this.manGame.getComponent("asset").userConfig.clippingRange.pawn);
         this.renderer.render = (scene, camera) => {
             setReversedDepth(this.renderer, camera.reversedDepth);
-            this.shaderSwitches = this.skillLightProbe.mode === "all" ? SWITCH_SKILL_LIGHTS : 0;
+            this.skillLightProbe.beginRender();
             if (scene !== this.scene) {
                 render.call(this.renderer, scene, camera);
                 return;
             }
 
             this.worldCamera = camera;
-            this.pawnCrowd.begin();
+            this.crowd.begin();
             try {
-                this.projectorRenderer.prepare(this.arrSceneSectors, this.scene);
+                this.projectors.prepare(this.arrSceneSectors);
                 render.call(this.renderer, scene, camera);
             } finally {
-                this.projectorRenderer.finish();
+                this.projectors.finish();
             }
         };
+        this.environmentPresentation = new EnvironmentPresentationComponent(this.renderer, this.scene, this.camera, this.skyRenderer, DEFAULT_FAR, {
+            getPawnFogPosition: () => this.manGame.getComponent("network")?.isInWorld() && this.getInputManager().isFollowingPlayer() && this.getInputManager().isUsingOrbitControls() ? this.player.position : null,
+            getFogPreset: () => this.manUI.fogPreset,
+            getSector: position => this.getSector(position),
+            getSectorByCoords: (x, y) => this.getSectorByCoords(x, y),
+            isStreaming: () => this.manGame.getComponent("asset").getStreaming(),
+            isAreaLoaded: position => this.manGame.getComponent("asset").isAreaLoaded(this, position),
+            setUnderwater: (volume, cellophane) => {
+                this.getWaterEffects().underWaterEffect.setVolume(volume, cellophane);
+                this.audioManager.setUnderwater(!!volume);
+            }
+        });
         this.nameplateDepth = new NameplateDepth(this.renderer);
-        this.sectorOcclusion = new SectorOcclusion(this.renderer, this.meshBounds);
+        this.worldVisibility = new WorldVisibilityComponent(this.renderer, this.meshBounds);
+        this.sectorWarmup = new SectorWarmupComponent(this.renderer, this.scene, this.camera, this.particleBatcher, this.projectors, {
+            applyShaderSwitches: material => this.skillLightProbe.applyWorldShaderSwitch(material),
+            getBudget: () => this.manGame.getComponent("network").isWorldLoading() ? 8 : this.manGame.getBackgroundBudget(),
+            releaseEmitters: sector => this.getPhysicsManager().setEmitterWarmupGate(sector, true),
+            onSectorReady: sector => this.worldVisibility.addSector(sector)
+        });
         this.renderer.domElement.addEventListener("webglcontextrestored", () => {
-            this.projectorRenderer.resetUploads();
-            for (const job of this.pendingSectorWarmups)
-                for (const binding of job.materialQueue) binding.program = null;
+            this.projectors.onContextRestored();
+            this.postProcessing.onContextRestored();
+            this.sectorWarmup.onContextRestored();
+            this.installWorldRenderListSort();
+            this.needsUpdate = true;
         });
         this.setBatchAngleCulling(5);
         this.setPortalCulling(true);
         const renderBufferDirect = this.renderer.renderBufferDirect;
         this.renderer.renderBufferDirect = (camera, scene, geometry, material, object, group) => {
             if (group && group.count === 0) return;
-            if ((object as PawnMesh).isPawnMesh) {
-                if (scene === this.scene && this.pawnCrowd.accept(object as PawnMesh, material.transparent)) return;
-                if (!boneAtlas.upload(this.renderer)) return;
-            } else if (scene === this.scene &&
-                (object as LitSkinnedMesh).isLitSkinnedMesh &&
-                (object as LitSkinnedMesh).actorRenderable &&
-                this.pawnCrowd.acceptPart(object as LitSkinnedMesh, material as MeshStaticMaterial, group)) return;
+            if (!this.crowd.prepareDraw(scene, object, material, group)) return;
 
-            if (!(object as PawnMesh).isPawnMesh && (object as LitSkinnedMesh).skeleton && ((object as LitSkinnedMesh).skeleton as LocalSpaceSkeleton).isAtlasPacked)
-                ((object as LitSkinnedMesh).skeleton as LocalSpaceSkeleton).resolveMatrices();
-
-            this.applyShaderSwitches(material);
+            this.skillLightProbe.applyWorldShaderSwitch(material);
             if (scene === this.scene || scene === this.nameplateScene) this.nameplateDepth.beforeRender(material, object); // a fading pawn in the shadow pass made it copy the 256x256 shadow depth
             if ((material as RefractionMaterial_T).refractionMask && scene === this.scene) {
                 if ((geometry as InstancedBufferGeometry).instanceCount === 0) return;
@@ -549,19 +396,25 @@ export class RenderManager implements IEngineComponent<GameManager> {
                     refract.uniforms.refractionScene.value = null;
                 }
             } else renderBufferDirect.call(this.renderer, camera, scene, geometry, material, object, group);
-            this.sectorOcclusion.afterRender(camera, scene, geometry, material, object, group);
+            if (scene === this.scene && material.transparent && (object as LitSkinnedMesh).isLitSkinnedMesh)
+                this.nameplateDepth.drawHairDepth(renderBufferDirect, camera, this.scene, geometry, material, object as LitSkinnedMesh, group);
+            this.worldVisibility.afterRender(camera, scene, geometry, material, object, group);
         };
 
         const dispose = this.renderer.dispose;
         this.renderer.dispose = () => {
             this.skillLightProbe.dispose();
             this.particleBatcher.dispose();
-            this.pawnCrowd.dispose();
-            this.projectorRenderer.dispose();
+            this.crowd.dispose();
+            this.projectors.dispose();
             disposeStaticLighting(this.renderer);
             this.nameplateDepth.dispose();
+            this.postProcessing.dispose();
+            this.skyRenderer.dispose();
+            this.hud.dispose();
+            this.mainRenderTarget.dispose();
             this.particleRefraction.dispose();
-            this.sectorOcclusion.dispose();
+            this.worldVisibility.dispose();
             dispose.call(this.renderer);
         };
 
@@ -578,57 +431,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
 
             return a.groupOrder - b.groupOrder || a.renderOrder - b.renderOrder || b.z - a.z || a.id - b.id;
         });
-        const worldList = this.renderer.renderLists.get(this.scene, 0), sortWorldList = worldList.sort;
-        worldList.sort = (opaque, transparent) => {
-            (sortWorldList as (a: typeof opaque, b: typeof transparent) => void)(opaque, transparent);
-            // Engine 0x1065238d draws opaque actors before the translucent world list.
-            let count = 0, coreCount = 0;
-            for (const item of worldList.transparent) {
-                const material = item.material as MeshStaticMaterial;
-                if (!material.isStaticMeshMaterial) continue;
-                if ((item.object as TerrainDecoration).isTerrainDecoration ? ALPHA_CORE_REF.value <= 0 || !material.transparent || material.blending !== NormalBlending : !(item.object as CollidingMesh).isStaticMeshActor || !usesAlphaCore(material)) continue;
-
-                const core = this.arrAlphaCores[coreCount] || (this.arrAlphaCores[coreCount] = {});
-                Object.assign(core, item);
-                core.material = material.getAlphaCore();
-                item.material = material.getAlphaFringe();
-                let index = coreCount++;
-                while (index && this.arrAlphaCores[index - 1].material.id > core.material.id) {
-                    this.arrAlphaCores[index] = this.arrAlphaCores[index - 1];
-                    index--;
-                }
-                this.arrAlphaCores[index] = core;
-            }
-            for (let i = 0; i < coreCount; i++) worldList.opaque.push(this.arrAlphaCores[i]);
-            for (let i = coreCount; i < this.alphaCoreCount; i++) {
-                const core = this.arrAlphaCores[i];
-                core.object = core.geometry = core.material = core.group = null;
-            }
-            this.alphaCoreCount = coreCount;
-            for (const item of worldList.transparent) {
-                const actor = (item.object as LitSkinnedMesh).actorRenderable;
-                if (actor && actor.isOpaque() && item.material.blending === NormalBlending && item.material.depthWrite) worldList.opaque.push(item);
-                else worldList.transparent[count++] = item;
-            }
-            worldList.transparent.length = count;
-            if (this.sortTransparent) this.translucentRenderList.sort(worldList.transparent, this.worldCamera, this.arrSceneSectors);
-            if (this.portalVisibility.enabled || this.batchAngleVisibility.angle > 0) {
-                const camera = this.worldCamera === this.camera && this.bspHelperCamera && this.bspHelperActive ? this.bspHelperCamera : this.worldCamera;
-                const sector = this.getSector(camera.position);
-                if (this.portalVisibility.prepare(camera, sector)) {
-                    this.portalVisibility.filter(worldList.opaque, sector);
-                    this.portalVisibility.filter(worldList.transmissive, sector);
-                    this.portalVisibility.filter(worldList.transparent, sector);
-                }
-                if (this.batchAngleVisibility.prepare(camera)) {
-                    this.batchAngleVisibility.filter(worldList.opaque, camera);
-                    this.batchAngleVisibility.filter(worldList.transmissive, camera);
-                    this.batchAngleVisibility.filter(worldList.transparent, camera);
-                }
-            }
-            this.terrainDecorationRenderList.sort(worldList.transparent, this.sortTransparent ? this.worldCamera as PerspectiveCamera : null);
-            this.sectorOcclusion.sort(worldList.opaque);
-        };
+        this.installWorldRenderListSort();
         this.renderer.info.autoReset = false;
         this.renderer.debug.checkShaderErrors = false; // profiled at ~90ms/sector; processShaderDiagnostics polls KHR_parallel_shader_compile instead
 
@@ -641,10 +444,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
         this.mainRenderTarget.texture.name = "RenderManager.mainTarget";
         if (this.camera.reversedDepth) this.mainRenderTarget.depthTexture = new DepthTexture(256, 256, FloatType);
 
-        this.uGlowPass = new UGlowPass(new Vector2(256, 256));
-        this.uGlowPass.renderToScreen = true;
-
-        this.displayGammaPass = new DisplayGammaPass(256, 256, this.renderer.capabilities.isWebGL2 ? 4 : 0, this.camera.reversedDepth);
+        this.postProcessing = new PostProcessingComponent(this.nameplateDepth, this.renderer.capabilities.isWebGL2 ? 4 : 0, this.camera.reversedDepth);
         setTerrainTextureUnits(this.renderer.capabilities.maxTextures);
 
         this.renderer.autoClear = false;
@@ -661,9 +461,9 @@ export class RenderManager implements IEngineComponent<GameManager> {
 
         this.objectGroup.name = "SectorGroup"
         this.scene.add(this.objectGroup);
-        this.scene.add(this.pawnCrowd);
+        this.crowd.attach();
         this.scene.add(this.colliderOverlay);
-        this.scene.add(this.getWaterEffects().underWaterEffect);
+        this.localPlayer.attachWaterEffects();
         this.objectGroup.add(this.particleBatcher.root);
         this.mixer.addEventListener("finished", (event: any) => {
             let object = event.action.getRoot() as Object3D;
@@ -672,9 +472,14 @@ export class RenderManager implements IEngineComponent<GameManager> {
             if (object) (object as BaseActor).onAnimationFinished(event.action);
         });
 
-        this.visualizer = new Visualizer(this.scene);
-        this.wireEmitterVisibilityHandlers();
-        this.wireAudioMuteHandlers();
+        this.renderDebug = new RenderDebugComponent(this.scene, {
+            setEmitterVisible: (uuid, visible) => this.setEmitterVisible(uuid, visible),
+            setAllEmittersVisible: visible => this.setAllEmittersVisible(visible),
+            setAmbientSoundMuted: (id, muted) => this.audioManager.setAmbientSoundMuted(id, muted),
+            setAllAmbientSoundsMuted: muted => this.audioManager.setAllAmbientSoundsMuted(muted),
+            attach: visualizer => this.getParent().getComponent("ui").attachVisualizerDebugElements(visualizer),
+            collectEmitters: () => this.collectEmitterDebugInfo()
+        });
 
         // lightmapped water
         // this.camera.position.set(2187.089541437192, -1232.1649850535432, 110751.03244741965);
@@ -841,25 +646,57 @@ export class RenderManager implements IEngineComponent<GameManager> {
         this.camera.lookAt(this.cameraTarget);
 
         viewport.appendChild(this.renderer.domElement);
+        this.screenFade = new ScreenFadeComponent(viewport, () => this.manGame.getCurrentTime());
 
-        Object.assign(this.screenFadeElement.style, {
-            position: "fixed",
-            inset: "0px",
-            pointerEvents: "none",
-            opacity: "0",
-            zIndex: "9999"
-        });
-        viewport.appendChild(this.screenFadeElement);
-
-        this.scene.add(this.player);
-        this.player.name = "Player";
-        // this.player.visible = false;
-        // this.player.position.set(-87063.33997244012, -3257.2213744465607, 239964.66910649382);   // outside village
-        // this.player.position.set(-87063.33997244012, -3637.2213744465607, 239964.66910649382);   // outside village
-        this.player.position.set(-87063.33997244012, 239964.66910649382, -3637.2213744465607);   // outside village
-        // this.player.position.set(-85824.17160558623, -2420.568413807578+100, 247100.09013224754); // on the hill
+        this.localPlayer.attachPlayer();
 
         addResizeListeners(this);
+    }
+
+    protected installWorldRenderListSort(): void {
+        const worldList = this.renderer.renderLists.get(this.scene, 0), sortWorldList = worldList.sort;
+        worldList.sort = (opaque, transparent) => {
+            (sortWorldList as (a: typeof opaque, b: typeof transparent) => void)(opaque, transparent);
+            // Engine 0x1065238d draws opaque actors before the translucent world list.
+            let count = 0, coreCount = 0;
+            for (const item of worldList.transparent) {
+                const material = item.material as MeshStaticMaterial;
+                if (!material.isStaticMeshMaterial) continue;
+                if ((item.object as TerrainDecoration).isTerrainDecoration ? ALPHA_CORE_REF.value <= 0 || !material.transparent || material.blending !== NormalBlending : !(item.object as CollidingMesh).isStaticMeshActor || !usesAlphaCore(material)) continue;
+
+                const core = this.arrAlphaCores[coreCount] || (this.arrAlphaCores[coreCount] = {});
+                Object.assign(core, item);
+                core.material = material.getAlphaCore();
+                item.material = material.getAlphaFringe();
+                let index = coreCount++;
+                while (index && this.arrAlphaCores[index - 1].material.id > core.material.id) {
+                    this.arrAlphaCores[index] = this.arrAlphaCores[index - 1];
+                    index--;
+                }
+                this.arrAlphaCores[index] = core;
+            }
+            for (let i = 0; i < coreCount; i++) worldList.opaque.push(this.arrAlphaCores[i]);
+            for (let i = coreCount; i < this.alphaCoreCount; i++) {
+                const core = this.arrAlphaCores[i];
+                core.object = core.geometry = core.material = core.group = null;
+            }
+            this.alphaCoreCount = coreCount;
+            for (const item of worldList.transparent) {
+                const actor = (item.object as LitSkinnedMesh).actorRenderable;
+                if (actor && actor.isOpaque() && item.material.blending === NormalBlending && item.material.depthWrite) worldList.opaque.push(item);
+                else worldList.transparent[count++] = item;
+            }
+            worldList.transparent.length = count;
+            if (this.sortTransparent) this.translucentRenderList.sort(worldList.transparent, this.worldCamera, this.arrSceneSectors);
+            if (this.worldVisibility.needsFiltering()) {
+                const camera = this.worldCamera === this.camera && this.bspHelperCamera && this.bspHelperActive ? this.bspHelperCamera : this.worldCamera;
+                this.worldVisibility.filter(worldList, camera, this.getSector(camera.position));
+            }
+            this.terrainDecorationRenderList.sort(worldList.transparent, this.sortTransparent ? this.worldCamera as PerspectiveCamera : null);
+            this.worldVisibility.sort(worldList.opaque);
+            if (this.postProcessing.hasWorldPasses() && this.worldCamera === this.camera && this.renderer.getRenderTarget() === this.postProcessing.getWorldTarget())
+                this.postProcessing.insertWorldPasses(worldList.opaque, this.camera);
+        };
     }
 
     public setEnv(env: EnvInfo): this {
@@ -905,38 +742,9 @@ export class RenderManager implements IEngineComponent<GameManager> {
         this.refreshVisualizer(true);
     }
 
-    protected refreshVisualizer(leavesOnly: boolean = false): void {
-        const currentSector = this.getSector(this.camera.position);
-
-        if (!currentSector || !this.visualizer.isEnabled()) return;
-        if (leavesOnly && this.visualizer.getMode() !== VisualizerMode.Leaves) return;
-
-        const cameraPos = this.bspHelperActive && this.bspHelperCamera ? this.bspHelperCamera.position : this.camera.position;
-        const cameraFrustum = this.bspHelperActive && this.bspHelperCamera
-            ? new Frustum().setFromProjectionMatrix(new Matrix4().multiplyMatrices(this.bspHelperCamera.projectionMatrix, this.bspHelperCamera.matrixWorldInverse), WebGLCoordinateSystem, this.bspHelperCamera.reversedDepth)
-            : this.frustum;
-        const currentSectorMap = new Map<number, Map<number, SectorObject>>();
-
-        if (currentSector.index) {
-            const sectorXMap = new Map<number, SectorObject>();
-
-            sectorXMap.set(currentSector.index.y, currentSector);
-            currentSectorMap.set(currentSector.index.x, sectorXMap);
-        }
-
-        if (leavesOnly) this.visualizer.updateLeaves(currentSectorMap, cameraPos, cameraFrustum, this.frustumCullingEnabled);
-        else {
-            switch (this.visualizer.getMode()) {
-                case VisualizerMode.Portals: this.visualizer.updatePortals(currentSectorMap, cameraPos); break;
-                case VisualizerMode.Zones: this.visualizer.updateZones(currentSectorMap, cameraPos); break;
-                case VisualizerMode.Leaves: this.visualizer.updateLeaves(currentSectorMap, cameraPos, cameraFrustum, this.frustumCullingEnabled); break;
-                case VisualizerMode.Fogs: this.visualizer.updateFogs(currentSectorMap, this.activeFogId || undefined); break;
-            }
-
-            if (this.visualizer.getMode() !== VisualizerMode.Fogs) this.visualizer.updateFogs(currentSectorMap, this.activeFogId || undefined);
-        }
-
-        this.needsUpdate = true;
+    protected refreshVisualizer(leavesOnly = false): void {
+        const helperCamera = this.bspHelperActive ? this.bspHelperCamera : null;
+        this.renderDebug.refresh(this.getSector(this.camera.position), this.camera, this.frustum, helperCamera, this.frustumCullingEnabled, leavesOnly, this.environmentPresentation.activeFogId);
     }
 
     public getActiveMusicId(): number { return this.activeMusicId; }
@@ -946,7 +754,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
         this.audioManager.cancelMusic();
     }
 
-    public cutCamera(): void { this.isCameraCut = true; }
+    public cutCamera(): void { this.environmentPresentation.isCameraCut = true; }
 
     public setZoneMusicEnabled(isEnabled: boolean): void {
         this.isZoneMusicEnabled = isEnabled;
@@ -1031,105 +839,34 @@ export class RenderManager implements IEngineComponent<GameManager> {
         const rtHeight = height * pixelRatio;
 
         this.mainRenderTarget.setSize(rtWidth, rtHeight);
-        this.uGlowPass.setSize(rtWidth, rtHeight);
-        this.displayGammaPass.setSize(rtWidth, rtHeight);
+        this.postProcessing.setSize(rtWidth, rtHeight);
         this.getDomElement().style.display = oldStyle;
         this.needsUpdate = true;
     }
 
-    public enableZoneCulling = true;
-
     public screenFadeOut(duration: number, color: readonly number[], done: () => void = null): boolean {
-        if (this.screenFadeStartedAt >= 0) return false;
+        if (!this.screenFade.screenFadeOut(duration, color, done)) return false;
 
-        this.screenFadeBlink({ fadeOutDuration: duration, blackOutDuration: Infinity, fadeInDuration: 0, fadeOutColor: [color[0], color[1], color[2], 255] } as IAnimationScreenFadeNotifyDecodeInfo);
-        this.screenFadeElement.style.zIndex = "9";
-        this.screenFadeDone = done;
-        this.screenFadeElapsed = 0;
-        this.screenFadeLastTime = this.screenFadeStartedAt;
+        this.needsUpdate = true;
         return true;
     }
 
     public resetScreenFade(): void {
-        this.screenFadeStartedAt = -1;
-        this.screenFadeDone = null;
-        this.screenFadeElement.style.opacity = "0";
+        this.screenFade.resetScreenFade();
         this.needsUpdate = true;
     }
 
     public screenFadeBlink(info: IAnimationScreenFadeNotifyDecodeInfo): void {
-        // UGameEngine::ScreenFadeBlink (L2.exe 0x825650) rejects a blink while either fade state is active.
-        if (this.screenFadeStartedAt >= 0) return;
-
-        const color = info.fadeOutColor;
-
-        this.screenFadeOutDuration = Math.max(0, info.fadeOutDuration);
-        this.screenBlackOutDuration = Math.max(0, info.blackOutDuration);
-        this.screenFadeInDuration = Math.max(0, info.fadeInDuration);
-        this.screenFadeColorAlpha = color[3] / 255;
-        this.screenFadeElement.style.zIndex = "9999";
-        this.screenFadeElement.style.backgroundColor = `rgb(${color[0]}, ${color[1]}, ${color[2]})`;
-        this.screenFadeStartedAt = this.manGame.getCurrentTime();
-        this.needsUpdate = true;
+        if (this.screenFade.screenFadeBlink(info)) this.needsUpdate = true;
     }
 
     public addViewShake(actor: BaseActor, info: IAnimationViewShakeNotifyDecodeInfo): void {
-        const direction = new Vector3().fromArray(info.shakeVector);
-
-        if (direction.lengthSq() === 0) direction.set(Math.random(), Math.random(), 0);
-        direction.normalize();
-        direction.z = 0;
-        direction.normalize();
-
-        const sourcePosition = actor.getWorldPosition(new Vector3());
-        const distance = this.player.position.distanceTo(sourcePosition);
-        const intensity = sourcePosition.lengthSq() !== 0 && info.shakeRange !== 0 ? info.shakeIntensity / Math.cosh(distance / info.shakeRange) : info.shakeIntensity;
-        const frameRate = 1 / this.viewShakeDelta;
-        const frameScale = frameRate < 30 ? frameRate / 30 : 1;
-        const repeats = info.shakeCount * frameScale;
-        const target = info.shakeType === "upDown" ? 1 : intensity;
-
-        this.viewShakeStates.push({
-            type: info.shakeType,
-            direction,
-            remainingTime: 5 + info.shakeCount * this.viewShakeDelta,
-            target,
-            savedTarget: intensity,
-            phase: 0,
-            rate: info.shakeIntensity * 50,
-            repeats,
-            countLimit: Math.trunc(Math.max(direction.x * frameScale, direction.y * frameScale, direction.z * frameScale, repeats) + 2),
-            requiresRotationFrequency: false,
-            requiresPositionFrequency: false,
-            requiresRotationScale: false
-        });
+        this.viewShake.addViewShake(actor, this.player.position, info);
         this.needsUpdate = true;
     }
 
-    // ALineagePlayerController::AddViewShakeState (0x809d10), VST_DAMAGE/VST_UPDOWN.
     public addViewShakeState(duration: number, rotationScale: number, rotationFrequency: number, positionFrequency: number, rotationAmplitude: Vector3, rotationVelocity: Vector3, positionAmplitude: Vector3, position: Vector3, strength: number, range: number, type: "damage" | "upDown" = "damage"): void {
-        // PlayerCalcView (0x80cedb..0x80ceee) stores the prior camera location at controller+0x1bc.
-        const intensity = position.lengthSq() !== 0 && range !== 0 ? strength / Math.cosh(this.camera.position.distanceTo(position) / range) : strength;
-        const frameRate = 1 / this.viewShakeDelta;
-        const frameScale = frameRate < 30 ? frameRate / 30 : 1;
-        const repeats = positionFrequency * frameScale;
-
-        // FVector::SafeNormal (Core.dll 0x1014fc40) zeros squared lengths below 1e-8.
-        this.viewShakeStates.unshift({
-            type,
-            direction: rotationAmplitude.lengthSq() < 1e-8 ? new Vector3() : rotationAmplitude.clone().normalize(),
-            remainingTime: duration,
-            // Engine.dll 0x809f4d..0x809f5c: VST_UPDOWN saves the attenuated threshold and starts at 1.
-            target: type === "upDown" ? 1 : rotationScale * intensity,
-            savedTarget: rotationScale * intensity,
-            phase: 0,
-            rate: rotationFrequency,
-            repeats,
-            countLimit: Math.trunc(Math.max(positionAmplitude.x * frameScale, positionAmplitude.y * frameScale, positionAmplitude.z * frameScale, repeats) + 2),
-            requiresRotationFrequency: rotationVelocity.x === 0 && rotationVelocity.y === 0 && rotationVelocity.z === 0,
-            requiresPositionFrequency: positionAmplitude.x * frameScale === 0 && positionAmplitude.y * frameScale === 0 && positionAmplitude.z * frameScale === 0,
-            requiresRotationScale: rotationAmplitude.x * intensity === 0 && rotationAmplitude.y * intensity === 0 && rotationAmplitude.z * intensity === 0
-        });
+        this.viewShake.addViewShakeState(duration, rotationScale, rotationFrequency, positionFrequency, rotationAmplitude, rotationVelocity, positionAmplitude, position, strength, range, type);
         this.needsUpdate = true;
     }
 
@@ -1179,93 +916,6 @@ export class RenderManager implements IEngineComponent<GameManager> {
         }
     }
 
-    protected updateScreenFade(currentTime: number): void {
-        if (this.screenFadeStartedAt < 0) return;
-
-        let time = currentTime - this.screenFadeStartedAt;
-        let opacity: number;
-        let done: () => void = null;
-
-        if (this.screenFadeDone) {
-            const elapsed = this.screenFadeElapsed + Math.fround((currentTime - this.screenFadeLastTime) / 1000) * 1000;
-
-            this.screenFadeElapsed = Math.fround(elapsed);
-            this.screenFadeLastTime = currentTime;
-            time = this.screenFadeOutDuration > 0 ? Math.max(MIN_SCREEN_FADE_ALPHA, Math.min(1, Math.fround(elapsed / this.screenFadeOutDuration))) * this.screenFadeOutDuration : 0;
-        }
-
-        if (time < this.screenFadeOutDuration) {
-            opacity = this.screenFadeOutDuration > 0 ? time / this.screenFadeOutDuration : 1;
-        } else {
-            time -= this.screenFadeOutDuration;
-
-            if (time < this.screenBlackOutDuration) {
-                opacity = 1;
-                if (this.screenBlackOutDuration === Infinity) {
-                    this.screenFadeStartedAt = -1;
-                    done = this.screenFadeDone;
-                    this.screenFadeDone = null;
-                }
-            } else {
-                time -= this.screenBlackOutDuration;
-
-                if (time < this.screenFadeInDuration) opacity = this.screenFadeInDuration > 0 ? 1 - time / this.screenFadeInDuration : 0;
-                else {
-                    opacity = 0;
-                    this.screenFadeStartedAt = -1;
-                }
-            }
-        }
-
-        this.screenFadeElement.style.opacity = `${opacity * this.screenFadeColorAlpha}`;
-        if (done) done();
-    }
-
-    protected applyViewShake(_currentTime: number): boolean {
-        if (this.viewShakeStates.length === 0) return false;
-
-        tmpViewShakePosition.copy(this.camera.position);
-        tmpViewShakeQuaternion.copy(this.camera.quaternion);
-
-        let pitch = 0, yaw = 0;
-
-        for (let i = this.viewShakeStates.length - 1; i >= 0; i--) {
-            const state = this.viewShakeStates[i];
-
-            if (!updateViewShake(state, this.viewShakeDelta)) {
-                this.viewShakeStates.splice(i, 1);
-                continue;
-            }
-
-            // FNViewShake::Update 0x7bf8a4 bypasses rotation output when its frequency is zero.
-            if (state.rate === 0) continue;
-
-            pitch += Math.trunc(Math.abs(state.direction.y) * state.phase);
-            yaw += Math.trunc(Math.abs(state.direction.x) * state.phase);
-        }
-
-        tmpViewShakeDirection.set(0, 0, -1).applyQuaternion(this.camera.quaternion);
-
-        const currentYaw = Math.atan2(tmpViewShakeDirection.y, tmpViewShakeDirection.x);
-        const currentPitch = Math.atan2(tmpViewShakeDirection.z, Math.hypot(tmpViewShakeDirection.x, tmpViewShakeDirection.y));
-        const nextYaw = currentYaw + yaw / 32768 * Math.PI;
-        const nextPitch = currentPitch + pitch / 32768 * Math.PI;
-        const cosPitch = Math.cos(nextPitch);
-
-        tmpViewShakeDirection.set(Math.cos(nextYaw) * cosPitch, Math.sin(nextYaw) * cosPitch, Math.sin(nextPitch)).add(this.camera.position);
-        this.camera.lookAt(tmpViewShakeDirection);
-
-        this.camera.updateMatrixWorld();
-
-        return true;
-    }
-
-    protected restoreViewShake(): void {
-        this.camera.position.copy(tmpViewShakePosition);
-        this.camera.quaternion.copy(tmpViewShakeQuaternion);
-        this.camera.updateMatrixWorld();
-    }
-
     public getSectorId(position: THREE.Vector3, target: [number, number] = [0, 0]): [number, number] {
         const sectorSize = 256 * 128;
         // UGameEngine::GetSWMapXY 0x824ba0 truncates FVector components before map conversion.
@@ -1289,8 +939,8 @@ export class RenderManager implements IEngineComponent<GameManager> {
         return sector && sector.hasFinishedLoading ? sector : this.level;
     }
 
-    public areProgramsReady(): boolean { return this.programVariants.isReady(); }
-    public isSectorWarm(sector: SectorObject): boolean { return !this.pendingSectorWarmups.some(job => job.sector === sector); }
+    public areProgramsReady(): boolean { return this.sectorWarmup.areProgramsReady(); }
+    public isSectorWarm(sector: SectorObject): boolean { return this.sectorWarmup.isSectorWarm(sector); }
 
     public isSectorCollisionReady(position: THREE.Vector3): boolean {
         const sector = this.getSector(position);
@@ -1301,8 +951,6 @@ export class RenderManager implements IEngineComponent<GameManager> {
     public getSectorByCoords(sectorX: number, sectorY: number): SectorObject | null {
         return this.sectors.get(sectorX)?.get(sectorY) ?? null;
     }
-
-    protected static readonly EMITTER_DEBUG_MAX = 80;
 
     public collectEmitterDebugInfo(): EmitterDebugInfo_T[] {
         const cameraPosition = this.camera.position;
@@ -1364,7 +1012,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
     public setLevelVisible(visible: boolean): void { this.objectGroup.visible = visible; }
 
     public onFollowPlayerChanged(follow: boolean): void {
-        if (!follow) this.viewShakeStates.length = 0;
+        if (!follow) this.viewShake.clear();
         this.needsUpdate = true;
     }
 
@@ -1377,20 +1025,34 @@ export class RenderManager implements IEngineComponent<GameManager> {
     }
 
     public setDisplayGamma(display: any, value: unknown): void {
-        this.displayGamma = display.gamma = parseFloat(value as any);
-        this.displayGammaEnabled = display.gamma !== 0;
-
-        if (this.displayGammaEnabled) this.displayGammaPass.setRamp(display);
+        this.postProcessing.setDisplayGamma(display, value);
 
         this.needsUpdate = true;
     }
 
-    public getDisplayGamma() { return this.displayGamma; }
+    public getDisplayGamma() { return this.postProcessing.getDisplayGamma(); }
+
+    public setPostProcessType(type: number): void {
+        if (type === this.postProcessing.postProcessType) return;
+
+        this.postProcessing.postProcessType = type;
+        this.needsUpdate = true;
+    }
+
+    public setAmbientOcclusion(mode: AmbientOcclusionMode_T) {
+        this.postProcessing.ambientOcclusionMode = mode;
+        this.needsUpdate = true;
+    }
+
+    public setLightShafts(enabled: boolean) {
+        this.postProcessing.lightShaftsEnabled = enabled;
+        this.needsUpdate = true;
+    }
 
     public getAntiAliasingLevels() { return [0, 1, 2].filter(level => level * 2 <= this.renderer.capabilities.maxSamples); }
 
     public setAntiAliasing(level: number) {
-        const target = this.displayGammaPass.getTarget(), samples = Math.min(level * 2, this.renderer.capabilities.maxSamples);
+        const target = this.postProcessing.getWorldTarget(), samples = Math.min(level * 2, this.renderer.capabilities.maxSamples);
         if (target.samples === samples) return;
 
         target.dispose();
@@ -1402,24 +1064,10 @@ export class RenderManager implements IEngineComponent<GameManager> {
         this.needsUpdate = true;
     }
 
-    protected wireEmitterVisibilityHandlers(): void {
-        this.visualizer.setEmitterVisibilityHandlers(
-            (uuid, visible) => this.setEmitterVisible(uuid, visible),
-            (visible) => this.setAllEmittersVisible(visible)
-        );
-    }
-
-    protected wireAudioMuteHandlers(): void {
-        this.visualizer.setAudioMuteHandlers(
-            (id, muted) => this.audioManager.setAmbientSoundMuted(id, muted),
-            muted => this.audioManager.setAllAmbientSoundsMuted(muted)
-        );
-    }
-
     public getLevel(): SectorObject { return this.level; }
     public setLevel(level: SectorObject, netMode: ENetMode_T = ENetMode_T.NM_Standalone, resetTime: boolean = true): void {
         this.level = level;
-        this.fogSource = null;
+        this.environmentPresentation.resetFogSource();
         if (level) {
             level.levelInfoActor.setUnrealScriptProperty("NetMode", netMode);
             for (const sector of this.arrSceneSectors) sector.levelInfoActor.setUnrealScriptProperty("NetMode", netMode);
@@ -1658,19 +1306,16 @@ export class RenderManager implements IEngineComponent<GameManager> {
     }
 
     public registerPawnRenderable(component: PawnRenderableComponent): void { this.pawnRenderables.add(component); }
-    public releasePawnParts(mesh: LitSkinnedMesh): void { this.pawnCrowd.unregisterParts(mesh); }
-    public joinPawnParts(mesh: LitSkinnedMesh): void { this.pawnCrowd.joinParts(mesh); }
-    public joinPawnBatch(mesh: PawnMesh): void { this.pawnCrowd.join(mesh); }
-    public getPawnRange(): number { return this.pawnRange ?? this.manGame.getComponent("asset").userConfig.clippingRange.pawn; }
+    public releasePawnParts(mesh: LitSkinnedMesh): void { this.crowd.releasePawnParts(mesh); }
+    public joinPawnParts(mesh: LitSkinnedMesh): void { this.crowd.joinPawnParts(mesh); }
+    public joinPawnBatch(mesh: PawnMesh): void { this.crowd.joinPawnBatch(mesh); }
+    public getPawnRange(): number { return this.crowd.getPawnRange(); }
     public setPawnRange(range: number): void {
-        if (!Number.isFinite(range) || range <= 0) throw new Error(`Invalid pawn range '${range}'.`);
-        this.pawnRange = range;
+        this.crowd.setPawnRange(range);
         this.needsUpdate = true;
     }
     public setPawnLimit(limit: number) {
-        if (!Number.isInteger(limit) || limit < 1) throw new Error(`Invalid pawn limit '${limit}'.`);
-
-        this.pawnLimit = limit;
+        this.crowd.setPawnLimit(limit);
         this.needsUpdate = true;
     }
     public unregisterPawnRenderable(component: PawnRenderableComponent): void { this.pawnRenderables.delete(component); }
@@ -1683,112 +1328,18 @@ export class RenderManager implements IEngineComponent<GameManager> {
     public unregisterActorMesh(component: ActorMeshComponent): void { this.actorMeshes.delete(component); }
     public registerHairSimulation(component: HairSimulationComponent): void { this.hairSimulations.add(component); }
     public unregisterHairSimulation(component: HairSimulationComponent): void { this.hairSimulations.delete(component); }
-    public queueShaderCompile(root: THREE.Object3D): void { this.pendingShaderCompiles.add(root); }
+    public queueShaderCompile(root: THREE.Object3D): void { this.sectorWarmup.queueShaderCompile(root); }
 
     protected updatePawnPresentation(currentTime: number, deltaTime: number): void {
         const timeDilation = this.level ? this.level.levelInfoActor.getUnrealScriptProperty("TimeDilation") as number : 1;
-        const actorDelta = Math.fround(Math.max(MIN_ACTOR_DELTA, Math.min(MAX_ACTOR_DELTA, Math.fround(Math.fround(deltaTime / 1000) * timeDilation))));
-
-        for (const component of this.pawnRenderables) {
-            const pawn = component.getParent();
-            if (pawn !== this.player && !pawn.isInteractive()) continue;
-            if (pawn.isInStasis(currentTime)) continue;
-
-            component.tickActorView(actorDelta);
-
-            if (!pawn.visible && !(pawn as any).isPlayer && !pawn.findComponent("npcSimulation")) {
-                const animation = pawn.findComponent<AnimationComponent>("animation");
-                const attack = pawn.findComponent<PawnAttackComponent>("pawnAttack");
-                const lifecycle = pawn.findComponent<NpcLifecycleComponent>("npcLifecycle");
-                const script = pawn.findComponent<ScriptComponent>("script");
-
-                if (script) script.onUpdate(currentTime, actorDelta);
-
-                if (animation) animation.onUpdate(currentTime, actorDelta);
-                if (attack) attack.onUpdate(currentTime, actorDelta);
-                if (lifecycle) lifecycle.onUpdate(currentTime, actorDelta);
-                continue;
-            }
-
-            pawn.updatePresentation(currentTime, actorDelta);
-        }
+        this.crowd.updatePawnPresentation(this.player, currentTime, deltaTime, timeDilation);
     }
 
-    protected getViewTarget(): THREE.Object3D {
-        const controller = this.manGame.getComponent("asset").playerController;
-        const target = getProperty(controller, "ViewTarget");
-        return !target || target === controller ? this.player : target as unknown as THREE.Object3D;
-    }
+    protected getViewTarget(): THREE.Object3D { return this.localPlayer.getViewTarget(); }
 
     protected updatePawnVisibility(frustum = this.frustum, origin = this.getViewTarget().getWorldPosition(tmpPawnViewOrigin)): void {
-        const network = this.manGame.getComponent("network"), inWorld = network.isInWorld(), isObserving = network.isObserving();
-        const range = Math.fround(this.getPawnRange()) * CLIPPING_RANGE_SCALE;
-        const originX = Math.fround(origin.x), originY = Math.fround(origin.y);
-        const limit = inWorld ? this.pawnLimit : 10000;
-
-        this.arrVisiblePawns.length = 0;
-        this.largeShadowCasters.clear();
-        for (const component of this.pawnRenderables) {
-            const pawn = component.getParent();
-            const filterPawn = resetDynamicActorFilter(pawn);
-            const state = this.resolvePawnLocation(pawn);
-            const dx = Math.fround(state.position.x) - originX, dy = Math.fround(state.position.y) - originY;
-            const inRange = inWorld ? component.updateActorView(Math.sqrt(dx * dx + dy * dy), range) : component.prepareActorView();
-
-            if (!state.sector || !state.sector.staticMeshGroup) {
-                pawn.visible = false;
-                continue;
-            }
-
-            pawn.visible = !pawn.getUnrealScriptProperty("bHidden") && (pawn !== this.player || !isObserving) && inRange;
-            if (pawn.visible) {
-                let leafVisible = false;
-                if (pawn.findComponent("script")) {
-                    const leaves = component.getAmbientZone(state.sector).leaves;
-
-                    for (let i = 0; i < leaves.length; i++)
-                        if (state.sector.visibleLeaves.has(leaves[i])) {
-                            leafVisible = true;
-                            break;
-                        }
-                    if (leafVisible && state.sector.hasActiveAntiPortals && state.sector.isPawnOccluded(component.getRenderBox(), leaves)) leafVisible = false;
-                } else leafVisible = state.leafIndex !== null && state.sector.visibleLeaves.has(state.leafIndex);
-
-                pawn.visible = leafVisible;
-                if (leafVisible) {
-                    const sphere = component.getRenderSphere();
-                    const largeShadow = this.pawnShadow && sphere.radius > SHADOW_RANGE && isInShadowRange(state.position, this.player.position);
-                    pawn.visible = !this.frustumCullingEnabled || frustum.intersectsSphere(sphere);
-                    if (pawn.visible && filterPawn) setProperty(pawn, "bDynamicActorFilterState", true);
-                    if ((pawn.visible || largeShadow) && pawn.checkLoadingResource(false)) pawn.visible = false;
-                    else if (largeShadow) this.largeShadowCasters.add(pawn);
-                }
-            }
-            if (pawn.visible) {
-                if (limit < 10000 && pawn !== this.player) this.arrVisiblePawns.push(component);
-                else component.createSkin();
-            }
-        }
-        if (this.arrVisiblePawns.length > limit)
-            this.arrVisiblePawns.sort((a, b) => a.getParent().position.distanceToSquared(origin) - b.getParent().position.distanceToSquared(origin));
-        this.arrVisiblePawns.forEach((component, index) => {
-            component.getParent().visible = index < limit;
-            if (index < limit) component.createSkin();
-            else this.largeShadowCasters.delete(component.getParent());
-        });
-
-        this.sectors.forEach(row => row.forEach(sector => {
-            for (const pawn of sector.pawns.children) {
-                const state = this.resolvePawnLocation(pawn);
-
-                if (!state.sector || !state.sector.staticMeshGroup) {
-                    pawn.visible = false;
-                    continue;
-                }
-
-                pawn.visible = state.leafIndex !== null && state.sector.visibleLeaves.has(state.leafIndex);
-            }
-        }));
+        const network = this.manGame.getComponent("network");
+        this.crowd.updatePawnVisibility(this.player, frustum, origin, this.frustumCullingEnabled, network.isInWorld(), network.isObserving());
     }
 
     // USkeletalMeshInstance::Render, UnSkeletalMesh.cpp line 4908: zone ambient plus hardware lights.
@@ -1800,7 +1351,8 @@ export class RenderManager implements IEngineComponent<GameManager> {
                 for (const pawn of sector.pawns.children)
                     if (pawn.visible) this.updateActorLighting(pawn, sunAmbient);
 
-        if (updateShadow) this.updatePawnShadow();
+        if (updateShadow)
+            this.projectors.updatePawnShadow(this.renderer, this.camera, this.player, this.pawnRenderables, this.environment.getTimeOfDay(), this.manGame.getComponent("network").isInWorld());
 
         for (const component of this.pawnRenderables)
             if (component.getParent().visible) this.updateActorLighting(component.getParent(), sunAmbient);
@@ -1819,8 +1371,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
         }
     }
 
-    // AShadowProjector::UpdateLightInfo 0x9363d0: daylight sun or straight down, never actor lights.
-    public setPawnShadow(enabled: boolean) { this.pawnShadow = enabled; }
+    public setPawnShadow(enabled: boolean) { this.projectors.setPawnShadow(enabled); }
 
     public setPawnRelightDistance(distance: number) {
         if (!Number.isFinite(distance) || distance < 0) throw new Error(`Invalid pawn relight distance '${distance}'.`);
@@ -1857,66 +1408,9 @@ export class RenderManager implements IEngineComponent<GameManager> {
         this.needsUpdate = true;
     }
 
-    protected applyShaderSwitches(material: THREE.Material | THREE.Material[]) {
-        if (Array.isArray(material)) {
-            for (const value of material) this.applyShaderSwitches(value);
-            return;
-        }
-
-        const switched = material as SwitchedMaterial_T, defines = switched.defines;
-        if (switched.shaderSwitches === this.shaderSwitches) return;
-
-        switched.shaderSwitches = this.shaderSwitches; // alpha core and fringe share one defines object, so the defines alone cannot tell who is stale
-        if (!defines) return;
-
-        const hasSkillLights = (switched.isStaticMeshMaterial || switched.isTerrainMaterial) && defines.USE_ACTOR_LIGHTS === undefined;
-        if (!hasSkillLights && defines.USE_WORLD_SKILL_LIGHTS === undefined) return;
-        if (hasSkillLights && this.shaderSwitches & SWITCH_SKILL_LIGHTS) defines.USE_WORLD_SKILL_LIGHTS = "";
-        else delete defines.USE_WORLD_SKILL_LIGHTS;
-        material.needsUpdate = true;
-    }
-
     public setRenderDeco(enabled: boolean) {
         this.renderDeco = enabled;
         this.arrSceneSectors.forEach(sector => sector.setRenderDeco(enabled));
-    }
-
-    protected updatePawnShadow(): void {
-        const timeOfDay = this.environment.getTimeOfDay();
-        const focus = this.manGame.getComponent("network").isInWorld() || this.player.visible ? this.player : this.camera; // AShadowProjector::execCheckVisible 0x93dd0f..0x93dd31: the controller's Pawn, else the controller
-
-        focus.getWorldPosition(tmpPawnWorldPos);
-
-        const sector = this.getSector(tmpPawnWorldPos);
-        let sun: DynamicLight = null;
-
-        if (sector && timeOfDay >= 7 && timeOfDay < 23)
-            for (const light of sector.lightList)
-                if (light.isSunlight) {
-                    sun = light;
-                    break;
-                }
-
-        if (sun) tmpShadowDirection.copy(sun.lightDirection).normalize();
-        else tmpShadowDirection.set(-0, -0, -1);
-
-        const minVertical = Math.abs(tmpShadowDirection.x) * 0.5;
-
-        if (minVertical >= Math.abs(tmpShadowDirection.z))
-            tmpShadowDirection.z = tmpShadowDirection.z < 0 ? -minVertical : minVertical;
-
-        arrShadowCasters.length = 0;
-        if (this.pawnShadow) arrShadowCasters.push(this.player);
-
-        if (this.pawnShadow && !this.pawnShadowLimited) {
-            const gui = this.manGame.getComponent("gui");
-            for (const component of this.pawnRenderables) {
-                const pawn = component.getParent();
-                if (pawn !== this.player && (gui.getScreen() !== "world" || this.largeShadowCasters.has(pawn) || gui.hasNameplate(pawn))) arrShadowCasters.push(pawn);
-            }
-        }
-
-        this.shadowProjector.update(this.renderer, focus, arrShadowCasters, tmpShadowDirection, this.largeShadowCasters);
     }
 
     public invalidatePawnLighting(actor: THREE.Object3D): void {
@@ -1997,7 +1491,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
         const ambientChanged = state.envVersion !== envVersion || renderLeavesChanged || state.ambientR !== sunAmbient.r || state.ambientG !== sunAmbient.g || state.ambientB !== sunAmbient.b;
         const pawnLights = (actor as BaseActor).isActor ? (actor as BaseActor).findComponent<NPawnLightComponent>("nPawnLight") : null;
         const pawnLightVersion = pawnLights ? pawnLights.version : -1;
-        const skillLights = renderable && (actor === this.player || !this.pawnShadowLimited && isInShadowRange(state.position, this.skillLightFocus)) && (!pawnLights || !pawnLights.getLights().length) ? this.skillLightProbe.sample(actor, lightingSphere) : null;
+        const skillLights = renderable ? this.skillLightProbe.sampleWorldPawn(actor, lightingSphere, pawnLights, state.position, this.player, this.projectors.isPawnShadowLimited()) : null;
         const skillLightVersion = skillLights ? this.skillLightProbe.version : -1;
         let relevantLightsChanged = false;
         let relevantLightUpdated = false;
@@ -2099,7 +1593,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
         const emitterCullDistSq = emitterCullDist * emitterCullDist;
 
         const activeSector = this.getSector(bspCullingPosition);
-        const hasExteriorView = !this.frustumCullingEnabled || !this.portalVisibility.prepare(camera, activeSector) || this.portalVisibility.hasExteriorView();
+        const hasExteriorView = !this.frustumCullingEnabled || this.worldVisibility.hasExteriorView(camera, activeSector);
 
         if (!auxiliary) {
             this.getPhysicsManager().setTriggerPosition(this.usePawnCullingCamera ? this.player.position : this.camera.position);
@@ -2107,7 +1601,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
 
         const fadeStep = auxiliary
             ? 0
-            : this.isCameraCut
+            : this.environmentPresentation.isCameraCut
                 ? Infinity
                 : (this.manGame.getCurrentTime() - this.sectorFadeTime) / SECTOR_FADE_MS;
         const viewOrigin = this.getViewTarget().getWorldPosition(tmpPawnViewOrigin);
@@ -2121,8 +1615,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
             const isInRange = !sector.isRetired && (isCameraInSector || fogSphere.intersectsBox(sector.worldBounds));
 
             if (!auxiliary && sector.updateFade(!isInRange ? -fadeStep : isCameraInSector ? Infinity : fadeStep)) {
-                for (const job of this.pendingSectorWarmups)
-                    if (job.sector === sector) job.fallbackMaterials.forEach(material => { if (!material.transparent) material.opacity = job.root === sector ? sector.fade : sector.meshFade; });
+                this.sectorWarmup.updateSectorFade(sector);
                 this.needsUpdate = true;
             }
 
@@ -2245,11 +1738,10 @@ export class RenderManager implements IEngineComponent<GameManager> {
             (GLOBAL_UNIFORMS.staticMeshHardwareSunDirection.value as Vector3).copy(sunLight.lightDirection);
         }
 
-        this.overHeadAlarm.clear();
+        this.hud.clearOverHeadAlarms();
         this.manGame.getComponent("gui").updateNameplates();
         const focus = this.manGame.getComponent("network").isInWorld() || this.player.visible ? this.player : this.camera;
-        focus.getWorldPosition(this.skillLightFocus);
-        this.skillLightProbe.update(this.renderer, this.skillLightFocus);
+        this.skillLightProbe.update(this.renderer, focus);
         this.updatePawnLighting(true, currentTime);
 
         for (const emitter of this.getPhysicsManager().getParticleEmitters()) {
@@ -2326,379 +1818,15 @@ export class RenderManager implements IEngineComponent<GameManager> {
         this.updateEnvironment();
     }
 
-    protected blendSkyColor(color: ColorByte, index: number, update: boolean) {
-        let current = this.skyColors[index];
-
-        if (!current) {
-            current = this.skyColors[index] = color.clone();
-            this.prevSkyColors[index] = color.clone();
-        } else if (update) {
-            current.copy(this.prevSkyColors[index]).lerp(color, 1 - this.fogBlend.remainingTime / this.fogBlend.totalTime);
-        }
-
-        color.copy(current);
-    }
-
-    protected updateEnvironment(camera = this.camera, updateAudio = true) {
-        const env = this.environment;
-        if (!env) return;
-        const followsPawn = camera === this.camera && this.manGame.getComponent("network")?.isInWorld() && this.getInputManager().isFollowingPlayer() && this.getInputManager().isUsingOrbitControls();
-        const fogCamera = camera === this.camera && this.bspHelperCamera && this.bspHelperActive ? this.bspHelperCamera : camera;
-        const fogPosition = followsPawn ? this.player.position : fogCamera.position;
-
-        const targetSkyColor = env.getSkyColor(tmpColorByte);
-
-        const presetIndex = parseInt(String(this.manUI.fogPreset).split(" ")[0]);
-        const range = env.getEnv().fog.ranges[presetIndex - 1]; // 0-based array
-
-        let targetFogStart = 2000;
-        let targetFogEnd = 8000;
-
-        if (range) {
-            targetFogStart = range.x * 2048;
-            targetFogEnd = range.y * 2048;
-        } else {
-            const defRange = env.getEnv().fog.ranges[0];
-            if (defRange) {
-                targetFogStart = defRange.x * 2048;
-                targetFogEnd = defRange.y * 2048;
-            }
-        }
-
-        let targetFogColor = env.getHazeColor(tmpColorByte_2);
-        let fogSource: L2Environment | ZoneObject | FogInfoObject = env;
-
-        // targetFogStart = 1;
-        // targetFogEnd = 10
-
-        const sector = this.getSector(fogPosition);
-        const blendedHazeColors: ColorByte[] = env.getHazeGradient();
-        let skyVisibility = 1.0;
-        let isIndoor = false;
-
-        const targetCloudColors: ColorByte[] = [
-            env.getCloudColor(0, new ColorByte()),
-            env.getCloudColor(1, new ColorByte()),
-            env.getCloudColor(2, new ColorByte())
-        ];
-
-        if (sector) {
-            const zoneIndex = sector.findPositionZone(fogPosition);
-            const zone = sector.zones.children[zoneIndex] as ZoneObject;
-
-            isIndoor = zoneIndex !== 0 && !!zone && !zone.isSunAffected;
-
-            // FLevelSceneNode::Render: direct zone fog (0x8f327c); outdoor world fog (0x8f3077-0x8f31b2).
-            if (zone && zone.fog && (!zone.isSunAffected || !this.manGame.getComponent("asset").getStreaming())) {
-                fogSource = zone;
-                targetFogStart = zone.fog.near;
-                targetFogEnd = zone.fog.far;
-                targetFogColor.set(zone.fog.color.r * 255, zone.fog.color.g * 255, zone.fog.color.b * 255);
-            } else if (zone && !zone.isSunAffected) {
-                fogSource = zone;
-                targetFogStart = DEFAULT_FAR;
-                targetFogEnd = DEFAULT_FAR + 1;
-            }
-
-            let accSkyR = 0, accSkyG = 0, accSkyB = 0, totalSkyWeight = 0;
-            let accHazeR = 0, accHazeG = 0, accHazeB = 0, totalHazeWeight = 0;
-            let accCloudR = [0, 0, 0], accCloudG = [0, 0, 0], accCloudB = [0, 0, 0], totalCloudWeight = [0, 0, 0];
-
-            let accStart = 0, accEnd = 0, accR = 0, accG = 0, accB = 0, totalFogWeight = 0;
-
-            let accHArrR: number[] = [], accHArrG: number[] = [], accHArrB: number[] = [];
-
-            let totalHArrWeight = 0;
-
-            const presetIndex = this.manUI.fogPreset;
-            const timeOfDay = env.getTimeOfDay();
-
-            const fogInfosAll: any[] = [];
-            const sectorSize = 256 * 128;
-            const currentX = Math.floor(fogPosition.x / sectorSize) + 20;
-            const currentY = Math.floor(fogPosition.y / sectorSize) + 18;
-
-            for (let dx = -1; dx <= 1; dx++) {
-                for (let dy = -1; dy <= 1; dy++) {
-                    const s = this.getSectorByCoords(currentX + dx, currentY + dy);
-                    if (s && s.fogInfos) {
-                        for (const fi of s.fogInfos) {
-                            if (!fogInfosAll.includes(fi)) {
-                                fogInfosAll.push(fi);
-                            }
-                        }
-                    }
-                }
-            }
-            const fogInfos = fogInfosAll;
-
-            this.activeFogId = null;
-            let minFogDist = Infinity;
-            const fogRefPosition = fogPosition;
-
-            let maxHArrLen = 0;
-            const activeInfos: { fogInfo: any, weight: number, hArr: ColorByte[] }[] = [];
-
-            // FLevelSceneNode::Render (0x8f2e20): nearest in-range fog, independent of BSP zone.
-            fogInfos.forEach(fogInfo => {
-                const affectRange = fogInfo.affectRange;
-                if (!affectRange) return;
-
-                const outer = Math.max(affectRange.A, affectRange.B);
-                const dist = fogRefPosition.distanceTo(fogInfo.position);
-
-                if (dist <= outer) {
-                    if (dist < minFogDist) {
-                        minFogDist = dist;
-                        this.activeFogId = fogInfo.uuid;
-                    }
-                }
-            });
-
-            fogInfos.forEach(fogInfo => {
-                const isActive = fogInfo.uuid === this.activeFogId;
-                if (!isActive) return;
-
-                const weight = 1.0;
-                const timeOfDay = env.getTimeOfDay();
-
-                const hArr = interpolateFogInfoHazeColors(timeOfDay, fogInfo.colors);
-                if (hArr.length > 0) {
-                    maxHArrLen = Math.max(maxHArrLen, hArr.length);
-                }
-
-                activeInfos.push({ fogInfo, weight, hArr });
-            });
-
-            activeInfos.forEach(({ fogInfo, weight, hArr }) => {
-                let range = (fogInfo as any)[`fogRange${presetIndex}`] as { A: number, B: number };
-                if (!range || (range.A === 0 && range.B === 0)) {
-                    range = fogInfo.fogRange1;
-                }
-                if (!range) return;
-
-                const fogColor = interpolateFogInfoColor(timeOfDay, fogInfo.colors, tmpColorByte);
-                const skyColor = interpolateFogInfoSkyColor(timeOfDay, fogInfo.colors, tmpColorByte_3);
-                const hazeColor = interpolateFogInfoHazeColor(timeOfDay, fogInfo.colors, tmpColorByte_4);
-                const cloudColors = [
-                    interpolateFogInfoCloudColor(timeOfDay, fogInfo.colors, tmpColorByte_5, 0),
-                    interpolateFogInfoCloudColor(timeOfDay, fogInfo.colors, new ColorByte(), 1),
-                    interpolateFogInfoCloudColor(timeOfDay, fogInfo.colors, new ColorByte(), 2)
-                ];
-
-                accStart += range.A * weight;
-                accEnd += range.B * weight;
-                accR += fogColor.r * weight;
-                accG += fogColor.g * weight;
-                accB += fogColor.b * weight;
-                totalFogWeight += weight;
-
-                const skyAlpha = skyColor.a === 0 ? 255 : skyColor.a;
-                const skyWeight = weight * (skyAlpha / 255);
-                accSkyR += skyColor.r * skyWeight;
-                accSkyG += skyColor.g * skyWeight;
-                accSkyB += skyColor.b * skyWeight;
-                totalSkyWeight += skyWeight;
-
-                const hAlpha = hazeColor.a === 0 ? 255 : hazeColor.a;
-                const hazeWeight = weight * (hAlpha / 255);
-                accHazeR += hazeColor.r * hazeWeight;
-                accHazeG += hazeColor.g * hazeWeight;
-                accHazeB += hazeColor.b * hazeWeight;
-                totalHazeWeight += hazeWeight;
-
-                cloudColors.forEach((c, idx) => {
-                    if (!c) return;
-                    const cAlpha = c.a === 0 ? 255 : c.a;
-                    const weightC = weight * (cAlpha / 255);
-                    accCloudR[idx] += c.r * weightC;
-                    accCloudG[idx] += c.g * weightC;
-                    accCloudB[idx] += c.b * weightC;
-                    totalCloudWeight[idx] += weightC;
-                });
-
-                if (hArr.length > 0) {
-                    for (let i = 0; i < maxHArrLen; i++) {
-                        const color = hArr[i] || hArr[hArr.length - 1];
-                        accHArrR[i] = (accHArrR[i] || 0) + color.r * weight;
-                        accHArrG[i] = (accHArrG[i] || 0) + color.g * weight;
-                        accHArrB[i] = (accHArrB[i] || 0) + color.b * weight;
-                    }
-                    totalHArrWeight += weight;
-                }
-            });
-
-            skyVisibility = 1.0;
-            activeInfos.forEach(({ fogInfo, weight }) => {
-                if ((fogInfo as any).useFogColorClear) {
-                    skyVisibility = Math.max(0, skyVisibility - weight);
-                }
-            });
-
-            if (this.activeFogId) {
-                fogSource = activeInfos[0].fogInfo;
-                targetFogStart = accStart / totalFogWeight;
-                targetFogEnd = accEnd / totalFogWeight;
-                targetFogColor.set(
-                    accR / totalFogWeight,
-                    accG / totalFogWeight,
-                    accB / totalFogWeight,
-                    255
-                );
-            }
-
-            if (totalSkyWeight > 0 && this.activeFogId) {
-                targetSkyColor.set(
-                    accSkyR / totalSkyWeight,
-                    accSkyG / totalSkyWeight,
-                    accSkyB / totalSkyWeight,
-                    255
-                );
-            }
-
-            targetCloudColors.forEach((tc, idx) => {
-                const baseCloud = env.getCloudColor(idx, new ColorByte());
-                tc.copy(baseCloud);
-                if (this.activeFogId && totalCloudWeight[idx] > 0) {
-                    const r = accCloudR[idx] / totalCloudWeight[idx];
-                    const g = accCloudG[idx] / totalCloudWeight[idx];
-                    const b = accCloudB[idx] / totalCloudWeight[idx];
-                    tc.set(r, g, b, 255);
-                }
-            });
-
-            if (totalHArrWeight > 0) {
-                const haW = totalHArrWeight >= 0.95 ? 1.0 : Math.min(totalHArrWeight, 1.0);
-                for (let i = 0; i < blendedHazeColors.length; i++) {
-                    const baseColor = blendedHazeColors[i];
-                    if (accHArrR[i] !== undefined) {
-                        baseColor.set(
-                            MathUtils.lerp(baseColor.r, accHArrR[i] / totalHArrWeight, haW),
-                            MathUtils.lerp(baseColor.g, accHArrG[i] / totalHArrWeight, haW),
-                            MathUtils.lerp(baseColor.b, accHArrB[i] / totalHArrWeight, haW),
-                            baseColor.a
-                        );
-                    }
-                }
-            }
-
-            if (totalHazeWeight > 0) {
-                const hW = totalHazeWeight >= 0.95 ? 1.0 : Math.min(totalHazeWeight, 1.0);
-                tmpColorByte_4.set(
-                    MathUtils.lerp(255, accHazeR / totalHazeWeight, hW), // 255 is base (White) assumption if no fog color used
-                    MathUtils.lerp(255, accHazeG / totalHazeWeight, hW),
-                    MathUtils.lerp(255, accHazeB / totalHazeWeight, hW),
-                    255
-                );
-            } else tmpColorByte_4.set(255, 255, 255, 255);
-        }
-
-        if (camera === this.camera) {
-            if (updateAudio) {
-                if (!this.fogSource || this.isCameraCut) {
-                    this.fogBlend.snapToTarget(targetFogColor, targetFogStart, targetFogEnd);
-                    this.skyColors.length = this.prevSkyColors.length = 0;
-                    this.isCameraCut = this.isCameraCut && !this.manGame.getComponent("asset").isAreaLoaded(this, fogCamera.position);
-                } else if (fogSource !== this.fogSource) {
-                    this.prevSkyColors.forEach((color, index) => color.copy(this.skyColors[index]));
-                    this.fogBlend.setTarget(targetFogColor, targetFogStart, targetFogEnd);
-                } else {
-                    this.fogBlend.targetColor.copy(targetFogColor);
-                    this.fogBlend.targetStart = targetFogStart;
-                    this.fogBlend.targetEnd = targetFogEnd;
-                }
-                this.fogSource = fogSource;
-                this.fogBlend.update(this.viewShakeDelta);
-            }
-            if (this.fogSource) {
-                targetFogColor.copy(this.fogBlend.currentColor);
-                targetFogStart = this.fogBlend.currentStart;
-                targetFogEnd = this.fogBlend.currentEnd;
-                this.blendSkyColor(targetSkyColor, 0, updateAudio);
-                this.blendSkyColor(tmpColorByte_4, 1, updateAudio);
-                for (let i = 0; i < targetCloudColors.length; i++) this.blendSkyColor(targetCloudColors[i], i + 2, updateAudio);
-                for (let i = 0; i < blendedHazeColors.length; i++) this.blendSkyColor(blendedHazeColors[i], i + 5, updateAudio);
-            }
-        }
-
-        const waterSector = this.getSector(fogCamera.position);
-        const waterVolume = waterSector ? waterSector.getWaterVolumeAt(fogCamera.position) : null;
-
-        if (updateAudio) {
-            this.getWaterEffects().underWaterEffect.setVolume(waterVolume, env.getEnv().waterVolume.cellophaneColor);
-            this.audioManager.setUnderwater(!!waterVolume);
-        }
-
-        if (waterVolume) {
-            if (waterVolume.fog) {
-                targetFogColor.set(waterVolume.fog.color[0], waterVolume.fog.color[1], waterVolume.fog.color[2], 255);
-                targetFogStart = waterVolume.fog.start;
-                targetFogEnd = waterVolume.fog.end;
-            } else {
-                const waterEnv = env.getEnv().waterVolume;
-
-                targetFogColor.copy(waterEnv.fogColor);
-                targetFogStart = waterEnv.fogStart;
-                targetFogEnd = waterEnv.fogEnd;
-            }
-
-            skyVisibility = 0;
-        }
-
-        const targetClearColor = targetSkyColor.clone();
-
-        if (skyVisibility < 1.0)
-            targetClearColor.lerp(targetFogColor, 1.0 - skyVisibility);
-
-        this.skyRenderer.update(camera, env, targetSkyColor, tmpColorByte_4, blendedHazeColors, targetCloudColors, targetFogColor, targetFogStart, targetFogEnd, sector, targetClearColor, skyVisibility);
-
-        const clearColorThree = new Color().setRGB(targetClearColor.r / 255, targetClearColor.g / 255, targetClearColor.b / 255);
-        this.renderer.setClearColor(clearColorThree);
-
-        const fogColorThree = new Color().setRGB(targetFogColor.r / 255, targetFogColor.g / 255, targetFogColor.b / 255);
-        if (!this.scene.fog || !(this.scene.fog as any).isFog) {
-            this.scene.fog = new Fog(fogColorThree, targetFogStart, targetFogEnd);
-        } else {
-            const sceneFog = this.scene.fog as Fog;
-            sceneFog.color.copy(fogColorThree);
-            sceneFog.near = targetFogStart;
-            sceneFog.far = targetFogEnd;
-        }
-
-        GLOBAL_UNIFORMS.fogColor.value.copy(fogColorThree);
-        if (GLOBAL_UNIFORMS.fogNear) GLOBAL_UNIFORMS.fogNear.value = targetFogStart;
-        if (GLOBAL_UNIFORMS.fogFar) GLOBAL_UNIFORMS.fogFar.value = targetFogEnd;
-        GLOBAL_UNIFORMS.clippingSphere.value.set(fogPosition.x, fogPosition.y, fogPosition.z, targetFogEnd - fogCamera.position.distanceTo(fogPosition)); // stays inside the culling camera's range
-        GLOBAL_UNIFORMS.indoorRangeIgnored.value = isIndoor ? 1 : 0;
+    protected updateEnvironment(camera = this.camera, updateAudio = true): void {
+        const helperCamera = this.bspHelperActive ? this.bspHelperCamera : null;
+        this.environmentPresentation.update(this.environment, camera, helperCamera, this.viewShake.viewShakeDelta, updateAudio);
     }
 
     public onBeforeEngineTick(currentTime: number, deltaTime: number): void {
         const tickTime = performance.now();
-        const frameTime = this.pawnShadowLastTickTime > 0 ? tickTime - this.pawnShadowLastTickTime : 0;
-        this.pawnShadowLastTickTime = tickTime;
         this.updateLevelTime(deltaTime);
-        if (this.manGame.getComponent("network").isInWorld() && frameTime > 0) {
-            this.pawnShadowFrameTime += (Math.min(frameTime, 100) - this.pawnShadowFrameTime) * Math.min(frameTime / 500, 1);
-            this.pawnShadowLowFrameRateTime = !this.pawnShadowLimited && frameTime > 1000 / 30 ? this.pawnShadowLowFrameRateTime + Math.min(frameTime, 100) : 0;
-            if (!this.pawnShadowLimited && this.pawnShadowLowFrameRateTime >= 3000) {
-                this.pawnShadowLimited = true;
-                this.keepMinFrameRate = true;
-                this.pawnShadowRecoveryTime = 0;
-            } else if (this.pawnShadowLimited && this.pawnShadowFrameTime < 1000 / 45) {
-                this.pawnShadowRecoveryTime += frameTime;
-                if (this.pawnShadowRecoveryTime >= 5000) {
-                    this.pawnShadowLimited = false;
-                    this.keepMinFrameRate = false;
-                    this.pawnShadowRecoveryTime = 0;
-                }
-            } else this.pawnShadowRecoveryTime = 0;
-        } else {
-            this.pawnShadowLimited = false;
-            this.keepMinFrameRate = false;
-            this.pawnShadowFrameTime = 1000 / 60;
-            this.pawnShadowLowFrameRateTime = 0;
-            this.pawnShadowRecoveryTime = 0;
-        }
+        this.projectors.updateFrameRate(tickTime, this.manGame.getComponent("network").isInWorld());
         for (const [visual, { effects }] of this.retainedSkillVisuals) {
             visual.update(currentTime);
             if (visual.hasActiveEffects() || effects.some(effect => effect.parent && (effect as Object3D & IObject).findComponent("nProjectile"))) continue;
@@ -2712,48 +1840,17 @@ export class RenderManager implements IEngineComponent<GameManager> {
         if (!this.isRenderingFrame) return;
 
         this.manUI.beginFrame();
-        this.updateScreenFade(currentTime);
+        this.screenFade.update(currentTime);
 
         this.manGame.getComponent("asset").tick(this);
 
         const start = performance.now();
 
-        this.programVariants.update(this.manGame.isWorldLoading());
-        this.processSectorWarmups();
-        for (const root of this.pendingShaderCompiles) {
-            if (!root.parent) continue;
-            root.traverse(object => { // compile() rebuilds the cache key of every material it is handed, 25 ms for a warmed sector
-                const material = (object as THREE.Mesh).material;
-
-                if (material && (Array.isArray(material) ? material : [material]).some(value => !(this.renderer.properties.get(value) as { currentProgram: unknown }).currentProgram))
-                    tmpShaderCompileGroup.children.push(object);
-            });
-            this.particleBatcher.prepare(root, tmpShaderCompileGroup);
-        }
-
-        tmpShaderCompileGroup.fog = this.scene.fog || tmpShaderCompileFog;
-        for (const object of tmpShaderCompileGroup.children)
-            if ((object as THREE.Mesh).material) this.applyShaderSwitches((object as THREE.Mesh).material);
-        if (tmpShaderCompileGroup.children.length) {
-            const reversed = this.renderer.state.buffers.depth.getReversed();
-            setReversedDepth(this.renderer, this.camera.reversedDepth);
-            try {
-                this.renderer.compileAsync(tmpShaderCompileGroup, this.camera); // the world has no three lights, so only fog has to match the real scene; roots stay parented where they are
-            } finally {
-                this.particleBatcher.finishPrepare();
-                setReversedDepth(this.renderer, reversed);
-            }
-        }
-        tmpShaderCompileGroup.children.length = 0;
-        this.pendingShaderCompiles.clear();
-        this.processShaderDiagnostics();
+        this.sectorWarmup.update(this.environment, this.manGame.isWorldLoading());
         this.manGame.addBackgroundTime(performance.now() - start);
-        this.viewShakeDelta = deltaTime / 1000;
+        this.viewShake.viewShakeDelta = deltaTime / 1000;
 
-        for (const component of this.pawnRenderables) {
-            const pawn = component.getParent(), animation = pawn.findComponent<AnimationComponent>("animation");
-            if (animation) animation.setSimulationEnabled((pawn === this.player || pawn.isInteractive()) && !pawn.isInStasis(currentTime));
-        }
+        this.crowd.updateAnimationSimulation(this.player, currentTime);
 
         for (const simulation of this.hairSimulations)
             if (simulation.getParent().isInteractive() && !simulation.getParent().isInStasis(currentTime)) simulation.restorePose();
@@ -2786,9 +1883,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
 
         const timeOfDay = this.environment.getTimeOfDay();
 
-        // UL2NEnvManager::IsDay (L2.exe 0x7b7320): 6.0 <= time <= 24.0.
-        this.getWaterEffects().setUnderWaterState(this.camera.position, timeOfDay >= 6 && timeOfDay <= 24);
-        this.getWaterEffects().underWaterEffect.updatePresentation(this.camera);
+        this.localPlayer.updateWaterPresentation(this.camera, timeOfDay);
 
         this.getInputManager().updateCamera();
 
@@ -2880,7 +1975,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
     public setViewportWindowParam(location: Vector3, rotation: Quaternion, screenWidth: number) {
         this.clearViewportWindowParam();
         this.viewportWindow = new ViewportWindow(screenWidth);
-        this.viewportWindow.target.samples = this.displayGammaPass.getTarget().samples;
+        this.viewportWindow.target.samples = this.postProcessing.getWorldTarget().samples;
         this.modifyViewportWindowParam(location, rotation);
         return this.viewportWindow.target;
     }
@@ -2911,8 +2006,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
         if (!viewport) return;
 
         const renderer = this.renderer;
-        const mainFogId = this.activeFogId;
-        const shadowActive = GLOBAL_UNIFORMS.shadowActive.value;
+        const mainFogId = this.environmentPresentation.activeFogId;
         viewport.capture(renderer, this.scene);
         try {
             this.updateEnvironment(viewport.camera, false);
@@ -2936,9 +2030,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
             renderer.autoClear = false;
             setReversedDepth(renderer, viewport.camera.reversedDepth);
             renderer.clear(true, true, true);
-            GLOBAL_UNIFORMS.shadowActive.value = 0;
             this.skyRenderer.render(renderer);
-            GLOBAL_UNIFORMS.shadowActive.value = shadowActive;
             renderer.clearDepth();
             this.arrViewportBatchEmitters.length = 0;
             this.scene.traverseVisible(object => {
@@ -2950,6 +2042,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
             });
             this.particleBatcher.update(this.arrViewportBatchEmitters, viewport.camera);
             renderer.render(this.scene, viewport.camera);
+            if (this.skyRenderer.renderSunFlare(renderer, this.getSector(viewport.camera.position), this.getPhysicsManager())) this.postProcessPending = true;
             if (this.viewportSceneCanvas) {
                 const canvas = this.viewportSceneCanvas, ratio = renderer.getPixelRatio(), scale = Math.max(1, Math.floor(ratio));
                 const width = 252 * scale, height = 254 * scale;
@@ -2960,7 +2053,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
                 }
                 renderer.setRenderTarget(null);
                 renderer.setViewport(0, 0, width / ratio, height / ratio);
-                this.displayGammaPass.render(renderer, viewport.target.texture, this.displayGammaEnabled);
+                this.postProcessing.present(renderer, viewport.target.texture);
                 const context = canvas.getContext("2d");
                 context.globalCompositeOperation = "copy";
                 context.drawImage(renderer.domElement, 0, renderer.domElement.height - height, width, height, 0, 0, width, height);
@@ -2969,7 +2062,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
             try {
                 this.updateEnvironment(this.camera, false);
             } finally {
-                this.activeFogId = mainFogId;
+                this.environmentPresentation.activeFogId = mainFogId;
                 try {
                     this.particleBatcher.update(this.visibleWorldBatchEmitters, this.camera);
                 } finally {
@@ -2981,208 +2074,93 @@ export class RenderManager implements IEngineComponent<GameManager> {
         }
     }
 
-    public onEngineTick(currentTime: number, _deltaTime: number): void {
+    public onEngineTick(currentTime: number, deltaTime: number): void {
         if (!this.isRenderingFrame || document.hidden) return;
 
         this.renderer.info.reset();
+        this.postProcessPending = false;
         this.drawCameraSceneNode();
 
-        const viewShakeActive = this.applyViewShake(currentTime);
+        const viewShakeActive = this.viewShake.apply();
         if (viewShakeActive) {
             this.updateViewBillboards(this.camera);
             this.particleBatcher.update(this.visibleWorldBatchEmitters, this.camera);
         }
 
-        // // Redirect to Main Target for Bloom
-        // i think bloom pass is only enabled when shader rendering used which is off by default
-        // this.renderer.setRenderTarget(this.mainRenderTarget);
-
-        const worldRenderTarget = this.displayGammaPass.getTarget();
-        const renderToTarget = this.camera.reversedDepth || this.displayGammaEnabled || worldRenderTarget.samples > 0 || this.nameplateScene.children.some(object => object.visible && (object as Sprite).material.visible);
+        const worldRenderTarget = this.postProcessing.getWorldTarget();
+        const postProcessNeedsTarget = this.postProcessing.prepareFrame(this.renderer, this.environment, this.skyRenderer, this.camera, this.scene.fog as Fog);
+        const renderToTarget = postProcessNeedsTarget || this.camera.reversedDepth || worldRenderTarget.samples > 0 || this.nameplateDepth.hasVisibleLabels();
         setReversedDepth(this.renderer, this.camera.reversedDepth);
         this.renderer.setRenderTarget(renderToTarget ? worldRenderTarget : null);
 
         // Render Sky (Background)
         this.renderer.clear();
 
-        // bProjectActor=False - the sky pass shares the global projector uniforms, mute it for the pass
-        const shadowActive = GLOBAL_UNIFORMS.shadowActive.value;
-
-        GLOBAL_UNIFORMS.shadowActive.value = 0;
         this.skyRenderer.render(this.renderer);
-        GLOBAL_UNIFORMS.shadowActive.value = shadowActive;
 
         this.renderer.clearDepth();
 
         const currentSector = this.getSector(this.camera.position);
-        if (currentSector) {
-            const sectorIndex = currentSector.index;
-            if (this.currentSectorIndex === null ||
-                !sectorIndex.equals(this.currentSectorIndex)) {
-                const wasEnabled = this.visualizer.isEnabled();
-                const currentMode = this.visualizer.getMode();
-
-                this.visualizer.destroy();
-                this.scene.remove(this.visualizer.getGroup());
-                this.scene.remove(this.visualizer.getFogGroup());
-                this.scene.remove(this.visualizer.getEmitterLabelGroup());
-
-                (this as any).visualizer = new Visualizer(this.scene);
-                this.wireEmitterVisibilityHandlers();
-                this.wireAudioMuteHandlers();
-                this.getParent().getComponent("ui").attachVisualizerDebugElements(this.visualizer);
-
-                this.visualizer.setMode(currentMode);
-                if (wasEnabled && !this.visualizer.isEnabled()) {
-                    this.visualizer.toggle();
-                } else if (!wasEnabled && this.visualizer.isEnabled()) {
-                    this.visualizer.toggle();
-                }
-
-                this.currentSectorIndex = sectorIndex.clone();
-            }
-        } else if (this.currentSectorIndex !== null) this.currentSectorIndex = null;
-
-        if (currentSector) {
-            const cameraPos = this.bspHelperActive && this.bspHelperCamera ? this.bspHelperCamera.position : this.camera.position;
-
-            const currentSectorMap = new Map<number, Map<number, SectorObject>>();
-            if (currentSector.index) {
-                const sectorXMap = new Map<number, SectorObject>();
-                sectorXMap.set(currentSector.index.y, currentSector);
-                currentSectorMap.set(currentSector.index.x, sectorXMap);
-            }
-
-            if (this.visualizer.isEnabled()) {
-                const cameraFrustum = this.bspHelperActive && this.bspHelperCamera
-                    ? new Frustum().setFromProjectionMatrix(new Matrix4().multiplyMatrices(this.bspHelperCamera.projectionMatrix, this.bspHelperCamera.matrixWorldInverse), WebGLCoordinateSystem, this.bspHelperCamera.reversedDepth)
-                    : this.frustum;
-
-                if (this.visualizer.getMode() === VisualizerMode.Portals) {
-                    this.visualizer.updatePortals(currentSectorMap, cameraPos);
-                } else if (this.visualizer.getMode() === VisualizerMode.Zones) {
-                    this.visualizer.updateZones(currentSectorMap, cameraPos);
-                } else if (this.visualizer.getMode() === VisualizerMode.Leaves) {
-                    this.visualizer.updateLeaves(currentSectorMap, cameraPos, cameraFrustum, this.frustumCullingEnabled);
-                } else if (this.visualizer.getMode() === VisualizerMode.Fogs) {
-                    this.visualizer.updateFogs(currentSectorMap, this.activeFogId || undefined);
-                }
-            }
-        }
-
-        // Always update HUD in Fogs/Audio mode to prevent stale data when transitioning between sectors or leaving them
-        if (this.visualizer.isEnabled()) {
-            // Capture raw source colors from the active fog if available
-            let activeFogColors: import("./visualizer").FogSourceColors_T | undefined;
-            if (this.activeFogId) {
-                const s = this.getSector(this.camera.position);
-                const fogInfo = s?.fogInfos?.find(fi => fi.uuid === this.activeFogId);
-                if (fogInfo) {
-                    const timeOfDay = this.environment.getTimeOfDay();
-                    activeFogColors = {
-                        fog: interpolateFogInfoColor(timeOfDay, fogInfo.colors, new ColorByte()),
-                        sky: interpolateFogInfoSkyColor(timeOfDay, fogInfo.colors, new ColorByte()),
-                        cloud: interpolateFogInfoCloudColor(timeOfDay, fogInfo.colors, new ColorByte(), 0),
-                        haze: interpolateFogInfoHazeColor(timeOfDay, fogInfo.colors, new ColorByte())
-                    };
-                }
-            }
-            // Capture global environment colors
-            const globalEnvColors: import("./visualizer").GlobalEnvColors_T = {
-                fog: this.environment.getFogColor(new ColorByte()),
-                sky: this.environment.getSkyColor(new ColorByte()),
-                cloud1: this.environment.getCloudColor(0, new ColorByte()),
-                cloud2: this.environment.getCloudColor(1, new ColorByte()),
-                cloud3: this.environment.getCloudColor(2, new ColorByte()),
-                sun: this.environment.getSunColor(new ColorByte()),
-                haze: this.environment.getHazeColor(new ColorByte())
-            };
-
-            // Capture active zone fog data
-            let zoneFogData: import("./visualizer").ZoneFogData_T | undefined;
-            const sector = this.getSector(this.camera.position);
-            if (sector) {
-                const zoneIndex = sector.findPositionZone(this.camera.position);
-                if (zoneIndex !== null && sector.bspZones && sector.bspZones[zoneIndex]) {
-                    const zoneData = sector.bspZones[zoneIndex];
-                    const zi = zoneData.zoneInfo;
-                    if (zi) {
-                        zoneFogData = {
-                            isFogZone: !!zi.isFogZone,
-                            color: zi.fog ? new ColorByte().set(zi.fog.color[0] * 255, zi.fog.color[1] * 255, zi.fog.color[2] * 255, 255) : new ColorByte().set(0, 0, 0, 0),
-                            start: zi.fog ? zi.fog.start : 0,
-                            end: zi.fog ? zi.fog.end : 0
-                        };
-                    }
-                }
-            }
-
-            if (this.visualizer.getMode() === VisualizerMode.Fogs) {
-                this.visualizer.updateHUD(activeFogColors, globalEnvColors, zoneFogData);
-            } else if (this.visualizer.getMode() === VisualizerMode.Audio) {
-                const musicState = this.audioManager.getMusicState();
-                const ambientSounds = this.audioManager.getAmbientSounds();
-                this.visualizer.updateAudioHUD(musicState, ambientSounds, currentTime, this.lastListenerPos);
-            } else if (this.visualizer.getMode() === VisualizerMode.Emitters) {
-                this.visualizer.updateEmitters(this.collectEmitterDebugInfo());
-            }
-        }
+        const helperCamera = this.bspHelperActive ? this.bspHelperCamera : null;
+        this.renderDebug.update(currentSector, this.camera, this.frustum, helperCamera, this.frustumCullingEnabled, this.environment, this.environmentPresentation.activeFogId, this.audioManager, this.lastListenerPos, currentTime);
 
         this.renderer.autoClear = false;
 
         // Render World
-        updateEmitterRenderState(this.scene, this.getPhysicsManager().getParticleEmitters());
+        const physics = this.getPhysicsManager();
+        updateEmitterRenderState(this.scene, physics.getParticleEmitters());
         this.drawWorld();
+        if (this.skyRenderer.renderSunFlare(this.renderer, currentSector, physics)) this.postProcessPending = true;
         this.questArrow.draw();
 
         this.getWaterEffects().underWaterEffect.renderCellophane(this.renderer);
-        this.renderer.getSize(tmpSize);
-        if (this.getInputManager().isRenderingWide()) this.wideScreenBars.render(this.renderer, tmpSize);
-        this.overHeadAlarm.draw(this.renderer, this.nameplateDepth.getTexture(), this.camera.reversedDepth);
-        this.radar.render(this.renderer, this.camera, this.player.position, tmpSize.x, tmpSize.y);
 
-        // // Apply Native Bloom (Sun/Glow) -> Screen
-        // this.uGlowPass.render(this.renderer, null, this.mainRenderTarget);
+        let output = worldRenderTarget;
+        if (this.postProcessing.hasPreset()) {
+            if (this.postProcessing.render(this.renderer, this.mainRenderTarget, deltaTime / 1000, this.camera.reversedDepth)) output = this.mainRenderTarget;
+            else {
+                this.postProcessPending = true;
+                this.renderer.setRenderTarget(worldRenderTarget);
+            }
+        }
 
-        // this.renderer.setRenderTarget(null);
+        this.hud.draw(this.renderer, this.camera, this.player.position, this.getInputManager().isRenderingWide(), this.nameplateDepth.getTexture());
 
-        if (renderToTarget) this.displayGammaPass.render(this.renderer, undefined, this.displayGammaEnabled);
-        this.nameplateDepth.render(this.nameplateScene, this.camera);
+        if (renderToTarget) this.postProcessing.present(this.renderer, output.texture);
+        this.nameplateDepth.draw(this.camera);
 
-        if (viewShakeActive) this.restoreViewShake();
+        if (viewShakeActive) this.viewShake.restore();
     }
 
     public setPortalCulling(enabled: boolean): void {
-        this.portalVisibility.enabled = enabled;
+        this.worldVisibility.setPortalCulling(enabled);
         this.needsUpdate = true;
     }
 
     public setSectorOcclusionCulling(enabled: boolean): void {
-        this.sectorOcclusion.enabled = enabled;
-        this.sectorOcclusion.invalidate();
+        this.worldVisibility.setSectorOcclusionCulling(enabled);
         this.needsUpdate = true;
     }
 
     public setBatchAngleCulling(degrees: number): void {
-        this.batchAngleVisibility.setAngle(degrees);
+        this.worldVisibility.setBatchAngleCulling(degrees);
         this.needsUpdate = true;
     }
 
     protected drawWorld() {
-        const frame = LocalSpaceSkeleton.renderFrame;
-        LocalSpaceSkeleton.renderFrame = ++LocalSpaceSkeleton.nextRenderFrame;
-        this.nameplateDepth.begin(this.nameplateScene);
+        const frame = this.crowd.beginRenderFrame();
+        this.nameplateDepth.begin();
         try {
             const camera = this.bspHelperCamera && this.bspHelperActive ? this.bspHelperCamera : this.camera;
-            this.sectorOcclusion.begin(this.camera, camera, this.getSector(camera.position));
+            this.worldVisibility.begin(this.camera, camera, this.getSector(camera.position));
             this.renderer.render(this.scene, this.camera);
             this.nameplateDepth.finishWorld();
         } catch (error) {
             this.nameplateDepth.end();
             throw error;
         } finally {
-            this.sectorOcclusion.end();
-            LocalSpaceSkeleton.renderFrame = frame;
+            this.worldVisibility.end();
+            this.crowd.endRenderFrame(frame);
         }
     }
 
@@ -3190,7 +2168,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
         if (!this.isRenderingFrame) return;
 
         this.manUI.endFrame();
-        if (!document.hidden) this.needsUpdate = this.viewShakeStates.length > 0 || this.screenFadeStartedAt >= 0 || this.staticMeshLod && this.arrSceneSectors.some(sector => sector.visible && sector.lodTransitioning);
+        if (!document.hidden) this.needsUpdate = this.postProcessPending || this.postProcessing.hasPendingWorldPasses() || this.viewShake.isActive() || this.screenFade.isActive() || this.staticMeshLod && this.arrSceneSectors.some(sector => sector.visible && sector.lodTransitioning);
         this.isRenderingFrame = false;
     }
 
@@ -3291,9 +2269,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
             for (const info of sector.ambientSounds)
                 sector.addComponent(new AmbientSoundComponent(this.audioManager, info));
 
-        this.shadowProjector.attachReceivers(sector);
-        this.projectorRenderer.attach(sector, this.scene);
-        this.projectorRenderer.attachStaticMeshes(sector, this.scene);
+        this.projectors.attachSector(sector);
         this.updateClanHallDecorations(sector);
         retainSectorResources(sector, sector, this.cacheSectorResources.get(sector));
         this.pawnLightingStates = new WeakMap();
@@ -3312,7 +2288,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
             this.getPhysicsManager().setEmitterWarmupGate(sector, false);
         }
 
-        this.queueSectorWarmup(sector, sector, !!sector.staticMeshGroup);
+        this.sectorWarmup.queueSectorWarmup(sector, sector, !!sector.staticMeshGroup);
 
         sector.updateMatrixWorld(true);
         freezeStaticSubtree(sector);
@@ -3320,202 +2296,11 @@ export class RenderManager implements IEngineComponent<GameManager> {
         if (!this.arrSceneSectors.includes(sector)) return;
 
         this.stitchTerrains();
-        this.sectorOcclusion.add(sector);
+        this.worldVisibility.addSector(sector);
 
-        const currentSector = this.getSector(this.camera.position);
-        if (currentSector && this.visualizer.isEnabled()) {
-            const cameraPos = this.bspHelperActive && this.bspHelperCamera ? this.bspHelperCamera.position : this.camera.position;
-            const cameraFrustum = this.bspHelperActive && this.bspHelperCamera
-                ? new Frustum().setFromProjectionMatrix(new Matrix4().multiplyMatrices(this.bspHelperCamera.projectionMatrix, this.bspHelperCamera.matrixWorldInverse), WebGLCoordinateSystem, this.bspHelperCamera.reversedDepth)
-                : this.frustum;
-
-            const currentSectorMap = new Map<number, Map<number, SectorObject>>();
-            if (currentSector.index) {
-                const sectorXMap = new Map<number, SectorObject>();
-                sectorXMap.set(currentSector.index.y, currentSector);
-                currentSectorMap.set(currentSector.index.x, sectorXMap);
-            }
-
-            if (this.visualizer.getMode() === VisualizerMode.Portals) {
-                this.visualizer.updatePortals(currentSectorMap, cameraPos);
-            } else if (this.visualizer.getMode() === VisualizerMode.Zones) {
-                this.visualizer.updateZones(currentSectorMap, cameraPos);
-            } else if (this.visualizer.getMode() === VisualizerMode.Leaves) {
-                this.visualizer.updateLeaves(currentSectorMap, cameraPos, cameraFrustum, this.frustumCullingEnabled);
-            }
-        }
+        const helperCamera = this.bspHelperActive ? this.bspHelperCamera : null;
+        this.renderDebug.updateWorldOverlays(this.getSector(this.camera.position), this.camera, this.frustum, helperCamera, this.frustumCullingEnabled);
         if (sector.staticMeshGroup) sector.finishLoading();
-    }
-
-    protected processSectorWarmups() {
-        pollStaticLighting();
-        let jobIndex = -1;
-        let jobDistance = Infinity;
-        const cacheVisibleMaterials = new WeakMap<THREE.Mesh, Set<number>>();
-
-        for (let i = 0; i < this.pendingSectorWarmups.length; i++) {
-            if (this.pendingSectorWarmups[i].sector.isRetired) continue;
-            if (findVisibleMaterialBinding(this.pendingSectorWarmups[i].materialQueue, cacheVisibleMaterials) < 0) continue;
-
-            const distance = this.pendingSectorWarmups[i].sector.worldBounds.distanceToPoint(this.camera.position);
-
-            if (distance >= jobDistance) continue;
-
-            jobIndex = i;
-            jobDistance = distance;
-        }
-
-        const visibleOnly = jobIndex >= 0;
-
-        if (!visibleOnly) {
-            for (let i = 0; i < this.pendingSectorWarmups.length; i++) {
-                if (this.pendingSectorWarmups[i].sector.isRetired) continue;
-                const distance = this.pendingSectorWarmups[i].sector.worldBounds.distanceToPoint(this.camera.position);
-
-                if (distance >= jobDistance) continue;
-
-                jobIndex = i;
-                jobDistance = distance;
-            }
-        }
-
-        const job = jobIndex < 0 ? null : this.pendingSectorWarmups[jobIndex];
-        if (!job) return;
-
-        const deadline = performance.now() + (this.manGame.getComponent("network").isWorldLoading() ? 8 : this.manGame.getBackgroundBudget());
-        while (job.materialQueue.length > 0) {
-            const bindingIndex = findVisibleMaterialBinding(job.materialQueue, cacheVisibleMaterials, visibleOnly);
-            if (bindingIndex < 0) return;
-
-            const binding = job.materialQueue[bindingIndex];
-
-            while (binding.textureQueue.length > 0) {
-                const texture = binding.textureQueue.pop();
-
-                if (job.warmedTextures.has(texture)) continue;
-
-                this.renderer.initTexture(texture);
-                job.warmedTextures.add(texture);
-
-                if (binding.textureQueue.length > 0 && performance.now() >= deadline) return;
-            }
-
-            if (!binding.program) this.compileSectorMaterial(binding);
-            if (!binding.program.isReady() || binding.shadowPrograms.some(program => !program.isReady())) {
-                if (performance.now() >= deadline) return;
-                continue;
-            }
-
-            job.materialQueue.splice(bindingIndex, 1);
-            if (binding.materialIndex < 0) binding.object.material = binding.material;
-            else (binding.object.material as THREE.Material[])[binding.materialIndex] = binding.material;
-
-            if (performance.now() >= deadline) return;
-        }
-
-        if (job.materialQueue.length > 0) return;
-
-        for (let i = job.lightingQueue.length - 1; i >= 0; i--) {
-            const object = job.lightingQueue[i];
-
-            object.lightingGate = true;
-            if (object.needsInitialLighting()) object.update(job.sector, this.environment, this.renderer);
-            if (!object.needsInitialLighting()) job.lightingQueue.splice(i, 1);
-            if (performance.now() >= deadline) return;
-        }
-
-        if (job.lightingQueue.length > 0) return;
-
-        this.pendingSectorWarmups.splice(jobIndex, 1);
-        job.fallbackMaterials.forEach(material => material.dispose());
-
-        this.queueShaderCompile(job.sector);
-
-        if (job.releaseEmitters)
-            this.getPhysicsManager().setEmitterWarmupGate(job.sector, true);
-
-        job.sector.invalidateDoorPortals();
-        this.sectorOcclusion.add(job.sector);
-    }
-
-    protected compileSectorMaterial(binding: SectorMaterialBinding_T): void {
-        const object = binding.object, material = object.material;
-        object.material = binding.material;
-        this.applyShaderSwitches(binding.material);
-
-        const reversed = this.renderer.state.buffers.depth.getReversed();
-        tmpShaderCompileGroup.fog = this.scene.fog || tmpShaderCompileFog;
-        tmpShaderCompileGroup.children.push(object);
-        setReversedDepth(this.renderer, this.camera.reversedDepth);
-        try {
-            this.renderer.compile(tmpShaderCompileGroup, this.camera);
-            binding.program = (this.renderer.properties.get(binding.material) as { currentProgram: SectorMaterialBinding_T["program"] }).currentProgram;
-            if (!binding.program) throw new Error(`Missing warmed shader program for '${object.name}'.`);
-            binding.shadowPrograms = this.shadowProjector.compileReceiver(this.renderer, tmpShaderCompileGroup, this.camera, object);
-        } finally {
-            tmpShaderCompileGroup.children.length = 0;
-            setReversedDepth(this.renderer, reversed);
-            object.material = material;
-        }
-    }
-
-    protected queueSectorWarmup(sector: SectorObject, root: THREE.Object3D, releaseEmitters: boolean) {
-        const job = stageSectorWarmup(sector, root, releaseEmitters);
-
-        if (job.materialQueue.length > 0 || job.lightingQueue.length > 0) {
-            this.pendingSectorWarmups.push(job);
-            return;
-        }
-
-        setLightingGate(root, true);
-        if (releaseEmitters) this.getPhysicsManager().setEmitterWarmupGate(sector, true);
-
-        this.queueShaderCompile(root);
-    }
-
-    // polls COMPLETION_STATUS_KHR instead of gl.getProgramInfoLog directly - see checkShaderErrors above
-    protected processShaderDiagnostics() {
-        const gl = this.renderer.getContext() as WebGL2RenderingContext;
-
-        if (this.parallelShaderCompileExt === undefined)
-            this.parallelShaderCompileExt = this.renderer.extensions.get("KHR_parallel_shader_compile") ?? null;
-
-        for (const program of (this.renderer.info as any).programs ?? []) {
-            if (this.seenPrograms.has(program)) continue;
-
-            this.seenPrograms.add(program);
-            this.pendingShaderChecks.push(program);
-
-            const destroy = program.destroy;
-
-            program.destroy = () => {
-                const index = this.pendingShaderChecks.indexOf(program);
-
-                // Three's WebGLProgram.destroy deletes the handle needed by deferred diagnostics.
-                if (index >= 0) {
-                    this.pendingShaderChecks.splice(index, 1);
-                    reportShaderErrors(gl, program);
-                }
-                destroy.call(program);
-            };
-        }
-
-        if (this.pendingShaderChecks.length === 0) return;
-
-        const ext = this.parallelShaderCompileExt;
-        if (!ext) return; // no non-blocking way to know when it's safe to check - leave queued
-
-        const deadline = performance.now() + 1;
-        for (let i = this.pendingShaderChecks.length - 1; i >= 0; i--) {
-            const program = this.pendingShaderChecks[i];
-
-            if (!gl.getProgramParameter(program.program, ext.COMPLETION_STATUS_KHR)) continue; // still compiling, retry next frame
-
-            this.pendingShaderChecks.splice(i, 1);
-            reportShaderErrors(gl, program);
-            program.getUniforms();
-            if (performance.now() >= deadline) return;
-        }
     }
 
     public *prepareSector(sector: SectorObject, root: THREE.Object3D): Generator<void, void> {
@@ -3528,8 +2313,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
 
     // repeats addSector's staticMeshGroup-scoped bookkeeping once decodeSectorStaticMeshes runs
     public attachStaticMeshGroup(sector: SectorObject) {
-        this.shadowProjector.attachReceivers(sector.staticMeshGroup);
-        this.projectorRenderer.attachStaticMeshes(sector, this.scene);
+        this.projectors.attachStaticMeshes(sector);
         this.updateClanHallDecorations(sector.staticMeshGroup);
         retainSectorResources(sector, sector.staticMeshGroup, this.cacheSectorResources.get(sector.staticMeshGroup));
 
@@ -3539,10 +2323,10 @@ export class RenderManager implements IEngineComponent<GameManager> {
         this.getPhysicsManager().registerSimulationObjects(sector.staticMeshGroup);
         this.updateColliderOverlay();
         if (!freezeStaticSubtree(sector.staticMeshGroup)) unfreezeAncestors(sector.staticMeshGroup);
-        this.sectorOcclusion.add(sector);
+        this.worldVisibility.addSector(sector);
 
         setLightingGate(sector.staticMeshGroup, false);
-        this.queueSectorWarmup(sector, sector.staticMeshGroup, true);
+        this.sectorWarmup.queueSectorWarmup(sector, sector.staticMeshGroup, true);
         sector.finishLoading();
     }
 
@@ -3551,7 +2335,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
         sector.traverse(object => {
             if ("cancelPendingLighting" in object) (object as any).cancelPendingLighting();
         });
-        this.sectorOcclusion.remove(sector);
+        this.worldVisibility.removeSector(sector);
         this.pawnLightingStates = new WeakMap();
 
         for (let i = this.arrL2EventActors.length - 1; i >= 0; i--)
@@ -3580,13 +2364,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
         this.objectGroup.remove(sector);
         this.stitchTerrains();
 
-        for (let i = this.pendingSectorWarmups.length - 1; i >= 0; i--) {
-            const job = this.pendingSectorWarmups[i];
-            if (job.sector !== sector) continue;
-
-            restoreSectorMaterials(job);
-            this.pendingSectorWarmups.splice(i, 1);
-        }
+        this.sectorWarmup.removeSector(sector);
     }
 
     public disposeSector(sector: SectorObject) {
@@ -3681,9 +2459,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
     }
 
     public setGlobalSkyObject(sky: THREE.Group) {
-        this.globalSky.clear();
-        this.globalSky.add(sky);
-        this.globalSky.updateMatrixWorld(true);
+        this.skyRenderer.setGlobalSkyObject(sky);
     }
 
     public stitchTerrains() {
@@ -3711,7 +2487,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
             sectors.add(owners.get(terrain));
         }
 
-        for (const sector of sectors) this.sectorOcclusion.add(sector);
+        for (const sector of sectors) this.worldVisibility.addSector(sector);
 
         this.updateColliderOverlay();
     }
@@ -3795,6 +2571,7 @@ function collectCelestialResources(sector: SectorObject, target: Set<Disposable_
 function retainSectorResources(sector: SectorObject, root: THREE.Object3D, resources = collectSectorResources(root, new Set())) {
     if (root === sector) {
         collectCelestialResources(sector, resources);
+        for (const flare of sector.lensFlares) resources.add(flare.texture);
         for (const projector of sector.projectors) resources.add(projector.texture);
     }
 
@@ -3813,141 +2590,4 @@ function releaseSectorResources(sector: SectorObject) {
 }
 
 // procedural maps nest several levels deep (uniforms.shDiffuse.value.map.texture), needs a real walk
-function collectTexturesDeep(value: any, textures: Set<THREE.Texture>, seen: WeakSet<object>): void {
-    if (!value || typeof value !== "object" || ArrayBuffer.isView(value) || value instanceof ArrayBuffer) return;
-    if (value.isTexture) {
-        textures.add(value);
-        return;
-    }
-    if (seen.has(value)) return;
-
-    seen.add(value);
-
-    for (const nested of Object.values(value)) collectTexturesDeep(nested, textures, seen);
-}
-
-function collectMaterialTextures(material: THREE.Material, textures: Set<THREE.Texture>, seen: WeakSet<object>): void {
-    for (const value of Object.values(material)) {
-        if ((value as THREE.Texture)?.isTexture) textures.add(value as THREE.Texture);
-    }
-
-    if ((material as any).uniforms) collectTexturesDeep(getLocalUniforms((material as any).uniforms), textures, seen);
-    if ((material as any).sprites) collectTexturesDeep((material as any).sprites, textures, seen);
-    if ((material as any).arrLightmaps) collectTexturesDeep((material as any).arrLightmaps, textures, seen);
-}
-
-function setReversedDepth(renderer: WebGLRenderer, reversedDepth: boolean) {
-    const depth = renderer.state.buffers.depth;
-    depth.setReversed(reversedDepth);
-    depth.setClear(1);
-}
-
-function stageSectorWarmup(sector: SectorObject, root: THREE.Object3D, releaseEmitters: boolean): SectorWarmup_T {
-    const materialQueue: SectorMaterialBinding_T[] = [];
-    const lightingQueue: any[] = [];
-    const fallbackCache = new Map<string, MeshBasicMaterial>();
-    const cacheMaterialTextures = new Map<THREE.Material, THREE.Texture[]>();
-
-    root.traverse(child => {
-        if ("computeLighting" in child) lightingQueue.push(child);
-
-        if ((child as any).isTerrainBatch) {
-            for (const terrainSector of (child as any).sectors ?? [])
-                lightingQueue.push(terrainSector);
-        }
-
-        const mesh = child as THREE.Mesh;
-
-        if (!(mesh as any).isMesh) return;
-
-        for (let parent = child.parent; parent && parent !== root.parent; parent = parent.parent)
-            if ((parent as any).particlePool) return;
-
-        const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-        const materialTextures = new Array<THREE.Texture[]>(materials.length);
-
-        for (let i = 0; i < materials.length; i++) {
-            const material = materials[i];
-            if (!material) continue;
-
-            let textures = cacheMaterialTextures.get(material);
-
-            if (!textures) {
-                const collected = new Set<THREE.Texture>();
-                collectMaterialTextures(material, collected, new WeakSet());
-                cacheMaterialTextures.set(material, textures = Array.from(collected));
-            }
-            if (textures.length === 0) continue;
-
-            materialTextures[i] = textures.slice();
-        }
-
-        if (!materialTextures.some(Boolean)) return;
-
-        const vertexColors = !!mesh.geometry?.getAttribute("color");
-        const fallback = materials.map((material, materialIndex) => {
-            if (!material || !materialTextures[materialIndex]) return material;
-
-            const key = [material.visible, material.side, material.transparent, material.depthTest, material.depthWrite, material.blending, vertexColors].join(":");
-            let fallbackMaterial = fallbackCache.get(key);
-
-            if (!fallbackMaterial) {
-                fallbackMaterial = new MeshBasicMaterial({ color: 0x777777, side: material.side, transparent: material.transparent, alphaHash: !material.transparent, opacity: material.transparent ? 0.5 : 1, depthTest: material.depthTest, depthWrite: material.depthWrite, vertexColors });
-                fallbackMaterial.visible = material.visible;
-                fallbackMaterial.blending = material.blending;
-                (fallbackMaterial as any).isSectorFallbackMaterial = true;
-                fallbackCache.set(key, fallbackMaterial);
-            }
-
-            return fallbackMaterial;
-        });
-
-        if (Array.isArray(mesh.material)) {
-            for (let i = 0; i < materials.length; i++)
-                if (fallback[i] !== materials[i])
-                    materialQueue.push({ object: mesh, material: materials[i], materialIndex: i, textureQueue: materialTextures[i] });
-        } else if (fallback[0] !== materials[0]) {
-            materialQueue.push({ object: mesh, material: materials[0], materialIndex: -1, textureQueue: materialTextures[0] });
-        }
-
-        mesh.material = Array.isArray(mesh.material) ? fallback : fallback[0];
-    });
-
-    return { sector, root, materialQueue, warmedTextures: new Set(), lightingQueue, fallbackMaterials: new Set(fallbackCache.values()), releaseEmitters };
-}
-
-function restoreSectorMaterials(job: SectorWarmup_T): void {
-    for (const binding of job.materialQueue) {
-        if (binding.materialIndex < 0) binding.object.material = binding.material;
-        else (binding.object.material as THREE.Material[])[binding.materialIndex] = binding.material;
-    }
-
-    job.materialQueue.length = 0;
-    job.fallbackMaterials.forEach(material => material.dispose());
-}
-
-// merged Terrain sectors aren't in the scene graph anymore, so isTerrainBatch's .sectors needs gating directly
-function setLightingGate(root: THREE.Object3D, allowed: boolean) {
-    root.traverse(child => {
-        if ("computeLighting" in child) (child as any).lightingGate = allowed;
-
-        if ((child as any).isTerrainBatch) {
-            for (const terrainSector of (child as any).sectors ?? [])
-                terrainSector.lightingGate = allowed;
-        }
-    });
-}
-
-// mirrors the check three's WebGLProgram itself does behind renderer.debug.checkShaderErrors
-function reportShaderErrors(gl: WebGL2RenderingContext, program: any) {
-    if (gl.getProgramParameter(program.program, gl.LINK_STATUS)) return;
-
-    console.error(
-        `[shader] link error in '${program.name}' (cacheKey=${program.cacheKey}):\n` +
-        `Program Info Log: ${gl.getProgramInfoLog(program.program)}\n` +
-        `Vertex Shader Log: ${gl.getShaderInfoLog(program.vertexShader)}\n` +
-        `Fragment Shader Log: ${gl.getShaderInfoLog(program.fragmentShader)}`
-    );
-}
-
 export default RenderManager;

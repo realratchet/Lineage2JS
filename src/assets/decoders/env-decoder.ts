@@ -21,7 +21,7 @@ export function decodeEnv(props: IL2NEnvDecodeInfo): EnvInfo {
         cellophaneColor: new ColorByte(...props.waterVolume.cellophaneColor)
     };
 
-    return new EnvInfo(setup, fog, waterVolume);
+    return new EnvInfo(setup, fog, waterVolume, props.postProcess);
 }
 
 export default decodeEnv;

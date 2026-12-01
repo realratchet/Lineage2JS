@@ -1,9 +1,12 @@
-import { Scene, PerspectiveCamera, Vector3, WebGLRenderer, Mesh, MeshBasicMaterial, DoubleSide, CustomBlending, OneFactor, SrcAlphaFactor, PlaneGeometry, Group, BufferAttribute, Fog, Color } from "three";
+import { Scene, PerspectiveCamera, Vector3, WebGLRenderer, Mesh, MeshBasicMaterial, DoubleSide, CustomBlending, OneFactor, SrcAlphaFactor, PlaneGeometry, Group, BufferAttribute, Fog, Color, MathUtils, type Vector2 } from "three";
 import L2Environment from "./l2-env";
 import { ColorByte } from "../utils/color-byte";
 import { SectorObject, ZoneObject } from "../objects/zone-object";
 import EnvInfo from "./env-info";
 import { EEnvCycle } from "@l2js/engine/env-consts";
+import SunFlare from "./sun-flare";
+import type PhysicsManager from "../physics/physics-manager";
+import GLOBAL_UNIFORMS from "../materials/global-uniforms";
 
 const DEG2RAD = Math.PI / 180;
 const HALF_PI = Math.PI / 2;
@@ -66,14 +69,18 @@ class Celestial extends Mesh {
     }
 }
 
-export default class SkyRenderer {
+export class SkyRenderer {
     protected envInfo: EnvInfo;
 
+    public readonly globalSky = new Group();
     protected celestialScene = new Scene();
+    protected readonly sunFlare = new SunFlare();
     public sun: Celestial = new Celestial();
     protected camera: PerspectiveCamera | null = null;
     protected skyZone: ZoneObject = null;
     protected skyZoneCloudsVisible = false;
+    protected skyVisibility = 0;
+    protected sunFlareVisible = false;
     protected readonly skyCamera = new PerspectiveCamera();
 
     protected sunData: any = null;
@@ -257,6 +264,7 @@ export default class SkyRenderer {
 
         // retail keeps drawing the dome underwater, just fogged to solid water color - which is the clear color
         this.celestialScene.visible = skyVisibility > 0;
+        this.skyVisibility = skyVisibility;
 
         const fogColorThree = tmpFogColor.setRGB(_fogColor.r / 255, _fogColor.g / 255, _fogColor.b / 255);
         if (!this.celestialScene.fog) {
@@ -357,6 +365,7 @@ export default class SkyRenderer {
     }
 
     protected updateSun(timeOfDay: number, camera: PerspectiveCamera, env: L2Environment, fogColor: ColorByte, fogStart: number, fogEnd: number) {
+        this.sunFlareVisible = timeOfDay >= 6; // RenderSunFlare 0x8EBF11 excludes the midnight-to-dawn phase (0x7B868F..0x7B8726).
         if (!this.sunData || !this.config.celestials) {
             this.sun.visible = false;
             return;
@@ -422,9 +431,45 @@ export default class SkyRenderer {
         });
     }
 
+    public getLightShaftSource(timeOfDay: number, camera: PerspectiveCamera, target: Vector2): number {
+        if (this.camera !== camera || this.skyZone || this.skyVisibility <= 0 || !this.config.celestials) return 0;
+
+        const night = timeOfDay < 7 || timeOfDay >= 23;
+        const source = night ? this.moonActors.find(actor => actor.mesh.visible)?.mesh : this.sun;
+        if (!source || !source.visible) return 0;
+
+        const offset = TMP_VEC3.subVectors(source.position, camera.position);
+        const elevation = offset.z / offset.length();
+        if (elevation <= 0) return 0;
+
+        const position = TMP_VEC3.copy(source.position).applyMatrix4(camera.matrixWorldInverse);
+        if (position.z >= -camera.near) return 0;
+
+        position.applyMatrix4(camera.projectionMatrix);
+        const fade = 1 - MathUtils.smoothstep(Math.max(Math.abs(position.x), Math.abs(position.y)), 0.82, 1);
+        if (fade <= 0) return 0;
+
+        const time = night && timeOfDay < 7 ? timeOfDay + 24 : timeOfDay;
+        const phase = night ? Math.min(time - 23, 31 - time) : Math.min(time - 7, 23 - time);
+        target.set(position.x * 0.5 + 0.5, position.y * 0.5 + 0.5);
+
+        return (night ? -1 : 1) * this.skyVisibility * fade * MathUtils.smoothstep(elevation, 0, 0.12) * MathUtils.smoothstep(phase, 0, 0.5);
+    }
+
     public render(renderer: WebGLRenderer) {
         if (!this.camera) return;
 
+        // bProjectActor=False - the sky pass shares the global projector uniforms, mute it for the pass
+        const shadowActive = GLOBAL_UNIFORMS.shadowActive.value;
+        GLOBAL_UNIFORMS.shadowActive.value = 0;
+        try {
+            this.drawSky(renderer);
+        } finally {
+            GLOBAL_UNIFORMS.shadowActive.value = shadowActive;
+        }
+    }
+
+    protected drawSky(renderer: WebGLRenderer): void {
         if (this.skyZone) {
             (this.skyCamera as any)._reversedDepth = this.camera.reversedDepth;
             this.skyCamera.copy(this.camera, false);
@@ -437,6 +482,23 @@ export default class SkyRenderer {
         }
 
         renderer.render(this.celestialScene, this.camera);
+    }
+
+    public renderSunFlare(renderer: WebGLRenderer, sector: SectorObject | null, physics: PhysicsManager): boolean {
+        if (!sector || !sector.lensFlares.length || !this.camera || this.skyZone || this.skyVisibility <= 0 || !this.sun.visible || !this.sunFlareVisible) return false;
+
+        return this.sunFlare.render(renderer, this.camera, this.sun.position, sector.lensFlares, physics);
+    }
+
+    public dispose(): void {
+        this.sunFlare.dispose();
+        (this.sun.material as MeshBasicMaterial).dispose();
+    }
+
+    public setGlobalSkyObject(sky: Group): void {
+        this.globalSky.clear();
+        this.globalSky.add(sky);
+        this.globalSky.updateMatrixWorld(true);
     }
 
     public setSkyZoneCloudsVisible(visible: boolean) { this.skyZoneCloudsVisible = visible; }
@@ -475,3 +537,5 @@ export default class SkyRenderer {
         });
     }
 }
+
+export default SkyRenderer;

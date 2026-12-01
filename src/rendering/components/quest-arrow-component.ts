@@ -1,10 +1,10 @@
 import { Object3D, Vector3 } from "three";
-import { EPhysics_T } from "../assets/unreal/un-aactor";
-import type RenderManager from "./render-manager";
+import { EPhysics_T } from "../../assets/unreal/un-aactor";
+import type RenderManager from "../render-manager";
 
 const tmpLocation = new Vector3();
 
-export class QuestArrow {
+export class QuestArrowComponent {
     public canDraw: () => boolean = null;
     public getDestination: () => { x: number, y: number, z: number } = null;
     public onArrival: () => void = null;
@@ -67,4 +67,4 @@ export class QuestArrow {
     }
 }
 
-export default QuestArrow;
+export default QuestArrowComponent;

@@ -7,7 +7,8 @@ const BOTTOM_BAR_START = Math.fround(0.9);
 const tmpScissor = new Vector4();
 
 export class WideScreenBars { // FPlayerSceneNode::Render 0x1062611a: bRenderWide draws FSolidColorTexture(0,0,0,0xc0) through FinalBlend FB_AlphaBlend as tiles (0,0,X,Y*0.1) and (0,Y*0.9,X,Y)
-    protected readonly quad = new FullScreenQuad(new MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0xc0 / 255, depthTest: false, depthWrite: false }));
+    protected readonly material = new MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0xc0 / 255, depthTest: false, depthWrite: false });
+    protected readonly quad = new FullScreenQuad(this.material);
 
     public render(renderer: WebGLRenderer, size: Vector2) {
         const target = renderer.getRenderTarget(), scale = target ? target.width / size.x : 1, height = size.y * scale;
@@ -23,6 +24,8 @@ export class WideScreenBars { // FPlayerSceneNode::Render 0x1062611a: bRenderWid
         this.quad.render(renderer);
         this.setScissor(renderer, tmpScissor.x, tmpScissor.y, tmpScissor.z, tmpScissor.w, isScissorTest);
     }
+
+    public dispose(): void { this.material.dispose(); }
 
     protected setScissor(renderer: WebGLRenderer, x: number, y: number, w: number, h: number, isScissor: boolean) {
         const target = renderer.getRenderTarget();

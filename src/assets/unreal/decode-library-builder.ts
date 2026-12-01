@@ -24,6 +24,7 @@ import type { ATerrainInfo } from "./un-terrain-info";
 import type { ULevel } from "./un-level";
 import type { UAActor } from "./un-aactor";
 import type { UNSun } from "./un-nsun";
+import type { USkyZoneInfo } from "./un-sky-zone-info";
 import type { UNMoon } from "./un-nmoon";
 import type { FZoneInfo } from "./un-zone-info";
 import type { UL2FogInfo } from "./un-fog-info";
@@ -502,12 +503,16 @@ export class DecodeLibraryBuilder {
 
         this.pullModel(model, levelInfo, this.settings.loadBaseModel !== false);
         const zoneActors = new Set<FZoneInfo>([levelInfo]);
+        let skyZone: FZoneInfo = null;
 
         for (let i = 0; i < this.library.bspZones.length; i++) {
             const actor = model.getZoneActor(i).loadSelf();
             this.setScriptClass(actor, this.library.bspZones[i].zoneInfo);
             zoneActors.add(actor);
+            if (!skyZone && actor.skyZone) skyZone = actor.skyZone.loadSelf();
         }
+
+        if ((skyZone as USkyZoneInfo)?.isSkyZoneInfo) this.library.lensFlares = (skyZone as USkyZoneInfo).getLensFlareDecodeInfo(this);
 
         this.pullActors(level);
         this.pullScriptDumps(level.getActors(), level.getAmbientActors(), zoneActors, physicsVolume ? [physicsVolume] : []);

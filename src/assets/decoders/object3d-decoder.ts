@@ -1,6 +1,6 @@
 import StaticMeshLod from "../../objects/static-mesh-lod";
 import { Group, Object3D, Mesh, Uint16BufferAttribute, BufferGeometry, Sphere, Box3, MeshBasicMaterial, Color, LineBasicMaterial, LineSegments, Uint8BufferAttribute, Uint32BufferAttribute, BufferAttribute, Box3Helper, Vector2, Bone, KeyframeTrack, VectorKeyframeTrack, QuaternionKeyframeTrack, AnimationClip } from "three";
-import decodeMaterial, { canonicalizeStaticMeshMaterials, decodeStaticMeshMaterial } from "./material-decoder";
+import decodeMaterial, { canonicalizeStaticMeshMaterials, decodeStaticMeshMaterial, fetchTexture } from "./material-decoder";
 import ZoneObject, { SectorObject, FogInfoObject } from "../../objects/zone-object";
 import decodeTexture from "./texture-decoder";
 import computePointNormals from "./point-normals";
@@ -472,6 +472,14 @@ export function* decodeSectorCoreSteps(library: DecodeLibrary, vm: UnScriptVM = 
     sector.levelActorUuids = library.levelActorUuids;
     sector.scriptVM = vm;
     sector.decodeLibrary = library;
+
+    for (const { texture, offset, scale } of library.lensFlares) {
+        const info = library.materials[texture] as ITextureDecodeInfo;
+        if (info?.materialType !== "texture") throw new Error(`Invalid lens flare texture '${texture}' in '${library.name}'.`);
+
+        sector.lensFlares.push({ texture: fetchTexture(library, info).texture, offset, scale });
+    }
+
     yield* vm.registerLibrarySteps(library);
     vm.initializeLevel(sector, library);
 

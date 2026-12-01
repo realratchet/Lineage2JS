@@ -1,4 +1,4 @@
-import { CustomBlending, DepthTexture, DoubleSide, OneFactor, ShaderMaterial, Vector2, WebGLRenderTarget, ZeroFactor, type Camera, type Scene, type WebGLRenderer } from "three";
+import { CustomBlending, DepthTexture, DoubleSide, OneFactor, ShaderMaterial, UnsignedByteType, Vector2, WebGLRenderTarget, ZeroFactor, type Camera, type Scene, type WebGLRenderer } from "three";
 import FRAGMENT_SHADER from "../materials/particle-material/shader/shader-particle-refraction.fs";
 
 export type RefractionMaterial_T = ShaderMaterial & { refractionMask: ShaderMaterial };
@@ -43,10 +43,11 @@ export class ParticleRefraction {
         const gl = renderer.getContext() as WebGL2RenderingContext, source = renderer.getRenderTarget();
         const width = source ? source.width : gl.drawingBufferWidth, height = source ? source.height : gl.drawingBufferHeight;
         const stencil = source ? source.stencilBuffer : true;
+        const type = source ? source.texture.type : UnsignedByteType;
         const depth = source?.depthTexture;
-        if (!this.target || this.target.stencilBuffer !== stencil || this.target.depthTexture?.type !== depth?.type) {
+        if (!this.target || this.target.texture.type !== type || this.target.stencilBuffer !== stencil || this.target.depthTexture?.type !== depth?.type) {
             this.dispose();
-            this.target = new WebGLRenderTarget(width, height, { stencilBuffer: stencil });
+            this.target = new WebGLRenderTarget(width, height, { stencilBuffer: stencil, type });
             if (depth) {
                 this.target.depthTexture = new DepthTexture(width, height, depth.type);
                 this.target.depthTexture.format = depth.format;

@@ -5,6 +5,7 @@ import type { IBoxDecodeInfo } from "./un-box";
 import type { IBSPLeafDecodeInfo_T } from "./un-leaf";
 import type { IBSPZoneDecodeInfo_T } from "./un-zone-properties";
 import type { IBaseZoneDecodeInfo } from "./un-zone-info";
+import type { LensFlareDecodeInfo_T } from "./un-sky-zone-info";
 import type { IBSPSectionDecodeInfo_T } from "./model/un-model";
 import type { IBaseMaterialDecodeInfo, IMaterialModifier } from "./un-material";
 import type { ISkinnedMeshObjectDecodeInfo } from "./skeletal-mesh/un-skeletal-mesh";
@@ -194,6 +195,7 @@ export class DecodeLibrary {
     public heroAuraMesh: string = null;
     public npcScriptClassId: string = null;
     public readonly skyZoneInfos: any[] = []; // Stores SkyZoneInfo actors
+    public lensFlares: LensFlareDecodeInfo_T[] = [];
     public isSkyLevel = false;
     public readonly skyLevel: {
         skybox: string;

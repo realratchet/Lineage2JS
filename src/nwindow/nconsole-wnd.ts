@@ -2,7 +2,7 @@ import { loginExitUrl } from "../build-settings";
 import { setLoadingProgress, hideLoadingProgress, loadingTexts } from "../loading-progress";
 import * as GamePackets from "../network/game-packets";
 import { EDrawType_T } from "../assets/unreal/un-aactor";
-import type { AudioConfig_T, GameOptions_T } from "../assets/unreal/conf-files/un-conf-system";
+import { SHADER_OPTIONS, getAmbientOcclusionMode, type AudioConfig_T, type GameOptions_T } from "../assets/unreal/conf-files/un-conf-system";
 import { WINDOW_ACTIONS, getDefaultWindowKeyBindings, getWindowKeyChord, validateWindowKeyBindings } from "../game/window-key-bindings";
 import { Vector3 } from "three";
 import { GAMMA_STEPS } from "../rendering/display-gamma";
@@ -2740,6 +2740,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
                 case "renderDeco":
                 case "pawnShadow":
                 case "staticMeshLod":
+                case "lightShafts":
                 case "sortTransparent":
                 case "useColorCursor":
                 case "autoTrackingPawn":
@@ -2781,6 +2782,12 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
                 case "windowKeyBindings":
                     validateWindowKeyBindings(value as GameOptions_T["windowKeyBindings"]);
                     break;
+                case "postProcessType":
+                    if (!Object.values(SHADER_OPTIONS).some(mode => mode === value)) throw new Error(`Invalid game option '${key}'.`);
+                    break;
+                case "ambientOcclusion":
+                    options.ambientOcclusion = getAmbientOcclusionMode(value);
+                    break;
                 case "skillEffectLighting":
                     if (value !== "all" && value !== "pawnOnly" && value !== "none") throw new Error(`Invalid game option '${key}'.`);
                     break;
@@ -2803,6 +2810,8 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.manRender.setPawnLimit(PAWN_LIMITS[this.options.game.renderActorLimitOpt - 1]);
         this.manRender.setPawnShadow(this.options.game.pawnShadow);
         this.manRender.setStaticMeshLod(this.options.game.staticMeshLod);
+        this.manRender.setAmbientOcclusion(this.options.game.ambientOcclusion);
+        this.manRender.setLightShafts(this.options.game.lightShafts);
         this.manRender.setSortTransparent(this.options.game.sortTransparent);
 
         this.manRender.skillLightProbe.mode = this.options.game.skillEffectLighting;
@@ -2811,6 +2820,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.manRender.setUseTrilinear(this.options.game.useTrilinear);
         this.manRender.setTextureDetail(this.options.game.textureDetail);
         this.manRender.setAntiAliasing(this.options.game.antiAliasing);
+        this.manRender.setPostProcessType(this.options.game.postProcessType);
 
         document.documentElement.classList.toggle("nwindow-default-cursor", !this.options.game.useColorCursor);
 

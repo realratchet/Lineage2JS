@@ -1,4 +1,5 @@
 import { DECODE_CACHE_VERSION } from "../assets/decode-version";
+import AudioManager from "../audio/audio-manager";
 import GameManager from "../game/game-manager";
 import PhysicsManager from "../physics/physics-manager";
 import SkillViewerAssetManager from "./skill-viewer-asset-manager";
@@ -24,8 +25,8 @@ export class SkillViewerGame extends GameManager {
 
         game.manAsset = new SkillViewerAssetManager(loadSettings, assets, characterPoolSize);
         game.manRender = new SkillViewerRenderManager(viewport);
-        game.manAudio = game.manRender.audioManager;
         game.manPhysics = new PhysicsManager();
+        game.manAudio = new AudioManager();
 
         game.attach(game.manPhysics);
         game.attach(game.manRender);

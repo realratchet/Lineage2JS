@@ -3243,7 +3243,7 @@ export class DecodeEngine {
 
         const cacheSettings = { cache: settings.cache };
         const key = names ? `character_groups_${names.join("_")}` : "character_groups";
-        let cached = await DecodeCache.loadCachedLibrary("character_groups", cacheSettings);
+        let cached: { groups: ICharacterGroup[]; hairPieces: Map<number, CharacterHairPieces_T> } = await DecodeCache.loadCachedLibrary("character_groups", cacheSettings);
         if (cached) this.cacheCharGroups = cached.groups;
         else if (names) cached = await DecodeCache.loadCachedLibrary(key, cacheSettings);
 
