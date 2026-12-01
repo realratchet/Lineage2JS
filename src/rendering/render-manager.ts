@@ -2168,7 +2168,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
         if (!this.isRenderingFrame) return;
 
         this.manUI.endFrame();
-        if (!document.hidden) this.needsUpdate = this.postProcessPending || this.viewShake.isActive() || this.screenFade.isActive() || this.staticMeshLod && this.arrSceneSectors.some(sector => sector.visible && sector.lodTransitioning);
+        if (!document.hidden) this.needsUpdate = this.postProcessPending || this.postProcessing.hasPendingWorldPasses() || this.viewShake.isActive() || this.screenFade.isActive() || this.staticMeshLod && this.arrSceneSectors.some(sector => sector.visible && sector.lodTransitioning);
         this.isRenderingFrame = false;
     }
 

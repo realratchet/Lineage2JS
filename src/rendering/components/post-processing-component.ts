@@ -33,6 +33,7 @@ export class PostProcessingComponent {
     protected lightShaftsCanReuseDepth = false;
     public lightShaftsEnabled = false;
     protected lightShaftStrength = 0;
+    protected worldPassPending = false;
     protected preset: PostProcessPreset_T = null;
     protected displayGamma = 0;
     protected readonly displayGammaPass: DisplayGammaPass;
@@ -55,6 +56,7 @@ export class PostProcessingComponent {
     }
 
     public prepareFrame(renderer: WebGLRenderer, environment: L2Environment, skyRenderer: SkyRenderer, camera: PerspectiveCamera, fog: Fog): boolean {
+        this.worldPassPending = false;
         const postProcess = this.preset = this.postProcessType ? environment.getEnv().postProcess[this.postProcessType] : null;
         this.displayGammaPass.setPostProcess(renderer, !!postProcess?.hdr, !!postProcess?.glow);
         if (!postProcess?.hdr) this.uGlowPass?.resetExposure();
@@ -71,6 +73,8 @@ export class PostProcessingComponent {
     }
 
     public hasWorldPasses() { return this.ambientOcclusionMode !== "off" || this.lightShaftStrength !== 0; }
+
+    public hasPendingWorldPasses() { return this.worldPassPending; }
 
     public hasPreset() { return !!this.preset; }
 
@@ -147,8 +151,10 @@ export class PostProcessingComponent {
             if (renderer.getRenderTarget() !== this.worldTarget) return;
 
             const depth = this.nameplateDepth.captureWorldDepth(this.ambientOcclusionCanReuseDepth);
-            if (this.ambientOcclusionMode !== "off") ambientOcclusion.render(renderer, scene as Scene, camera as PerspectiveCamera, depth, this.ambientOcclusionMode);
-            if (this.lightShaftsShareAmbientOcclusionDepth) this.lightShafts.render(renderer, scene as Scene, camera as PerspectiveCamera, depth, this.lightShaftStrength);
+            if (this.ambientOcclusionMode !== "off" && !ambientOcclusion.render(renderer, scene as Scene, camera as PerspectiveCamera, depth, this.ambientOcclusionMode))
+                this.worldPassPending = true;
+            if (this.lightShaftsShareAmbientOcclusionDepth && !this.lightShafts.render(renderer, scene as Scene, camera as PerspectiveCamera, depth, this.lightShaftStrength))
+                this.worldPassPending = true;
         };
         return ambientOcclusion;
     }
@@ -159,7 +165,8 @@ export class PostProcessingComponent {
             if (renderer.getRenderTarget() !== this.worldTarget) return;
 
             const depth = this.nameplateDepth.captureWorldDepth(this.lightShaftsCanReuseDepth);
-            lightShafts.render(renderer, scene as Scene, camera as PerspectiveCamera, depth, this.lightShaftStrength);
+            if (!lightShafts.render(renderer, scene as Scene, camera as PerspectiveCamera, depth, this.lightShaftStrength))
+                this.worldPassPending = true;
         };
         return lightShafts;
     }

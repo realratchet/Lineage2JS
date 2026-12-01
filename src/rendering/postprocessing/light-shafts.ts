@@ -31,7 +31,7 @@ export class LightShafts {
         this.geometry.setDrawRange(0, 3);
     }
 
-    public render(renderer: WebGLRenderer, scene: Scene, camera: PerspectiveCamera, depth: DepthTexture, strength: number) {
+    public render(renderer: WebGLRenderer, scene: Scene, camera: PerspectiveCamera, depth: DepthTexture, strength: number): boolean {
         const worldTarget = renderer.getRenderTarget();
         const width = worldTarget.width, height = worldTarget.height;
         const projection = camera.projectionMatrix.elements;
@@ -45,13 +45,18 @@ export class LightShafts {
         if (strength > 0) this.composite.uniforms.tint.value.set(0.42, 0.33, 0.22).multiplyScalar(strength);
         else this.composite.uniforms.tint.value.set(0.11, 0.16, 0.27).multiplyScalar(-strength);
 
+        const calls = renderer.info.render.calls;
         try {
             renderer.setRenderTarget(this.target);
             renderer.renderBufferDirect(camera, scene, this.geometry, this.material, this.mesh, null);
         } finally {
             renderer.setRenderTarget(worldTarget);
         }
+        const compositeCalls = renderer.info.render.calls;
+        if (compositeCalls === calls) return false;
+
         renderer.renderBufferDirect(camera, scene, this.geometry, this.composite, this.mesh, null);
+        return renderer.info.render.calls !== compositeCalls;
     }
 
     public dispose() {

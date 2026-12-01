@@ -41,7 +41,7 @@ export class AmbientOcclusion {
         this.geometry.setDrawRange(0, 3);
     }
 
-    public render(renderer: WebGLRenderer, scene: Scene, camera: PerspectiveCamera, depth: DepthTexture, mode: Exclude<AmbientOcclusionMode_T, "off">) {
+    public render(renderer: WebGLRenderer, scene: Scene, camera: PerspectiveCamera, depth: DepthTexture, mode: Exclude<AmbientOcclusionMode_T, "off">): boolean {
         const worldTarget = renderer.getRenderTarget();
         const width = worldTarget.width, height = worldTarget.height;
         const aoWidth = mode === "half" ? Math.ceil(width / 2) : width, aoHeight = mode === "half" ? Math.ceil(height / 2) : height;
@@ -56,13 +56,18 @@ export class AmbientOcclusion {
         this.depthUniforms.aoSize.value.set(aoWidth, aoHeight);
         this.material.uniforms.projection.value.set(projection[0], projection[5], projection[8], projection[9]);
 
+        const calls = renderer.info.render.calls;
         try {
             renderer.setRenderTarget(this.target);
             renderer.renderBufferDirect(camera, scene, this.geometry, this.material, this.mesh, null);
         } finally {
             renderer.setRenderTarget(worldTarget);
         }
+        const compositeCalls = renderer.info.render.calls;
+        if (compositeCalls === calls) return false;
+
         renderer.renderBufferDirect(camera, scene, this.geometry, this.composite, this.mesh, null);
+        return renderer.info.render.calls !== compositeCalls;
     }
 
     public dispose() {
