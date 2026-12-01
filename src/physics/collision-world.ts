@@ -72,9 +72,9 @@ export type CollisionQuery_T = {
     onlyWorldGeometry?: boolean;
     zeroExtent?: boolean;
     traceWorld?: boolean;
-    traceLevel?: boolean;
     traceActors?: boolean;
     traceMovers?: boolean;
+    traceShadowCast?: boolean;
     traceMaterial?: boolean;
 };
 
@@ -1245,7 +1245,7 @@ export class CollisionWorld {
         if (!sweptIntersectsBox(this.analyticalStart, this.analyticalEnd, this.analyticalExtent, entry.bounds)) return;
         if (this.shouldIgnoreActor(entry.actor, this.analyticalQuery)) return;
         const records = (entry.actor as any).collisionActors;
-        const individual = records && records.length && (this.analyticalMoveHits || this.hasIgnoredCollisionActors(entry.actor));
+        const individual = records && records.length && (this.analyticalMoveHits || this.analyticalQuery.traceShadowCast || this.hasIgnoredCollisionActors(entry.actor));
 
         if (!individual &&
             !(this.analyticalMoveHits ? this.shouldTraceActor(entry.actor, this.analyticalQuery, this.analyticalZeroExtent) : this.shouldBlockActor(entry.actor, this.analyticalQuery, this.analyticalZeroExtent))) return;
@@ -1308,6 +1308,7 @@ export class CollisionWorld {
         if (!this.analyticalMoveHits && (time > this.analyticalBestTime || time === this.analyticalBestTime && entry.order >= this.analyticalBestOrder)) return;
         const records = (entry.actor as any).collisionActors;
         const actor = records && records.length ? (entry.actor as any).getCollisionActor(actorItem) : (entry.actor as any).scriptActor || entry.actor;
+        if (this.analyticalQuery.traceShadowCast && !getTraceProperty(actor, "bShadowCast")) return;
         if (this.analyticalMoveHits) {
             if (!(actor.getCollisionProfile ? actor.getCollisionProfile() || defaultProfile : defaultProfile).worldGeometry) this.analyticalMoveHits.push({ actor, time });
             if (!this.shouldBlockActor(actor, this.analyticalQuery, this.analyticalZeroExtent)) return;
@@ -1528,7 +1529,6 @@ export class CollisionWorld {
         const profile = actor.getCollisionProfile ? actor.getCollisionProfile() || defaultProfile : defaultProfile;
         const isLevel = (actor as any).isTerrain || entry && entry.primitive.kind === "bsp" && !entry.dynamic && !(actor as any).isVolume;
 
-        if (isLevel && query.traceLevel === false) return true;
         if (profile.isPawn && !profile.collideActors) return true;
 
         // ActorLineCheck 0x7c2d10/0x8996d8 excludes the source Owner chain; level models are traced separately.
