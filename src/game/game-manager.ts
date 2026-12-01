@@ -44,14 +44,15 @@ export class GameManager implements IEngineComponent<GameManager> {
 
         game.manAsset = new AssetManager(loadSettings, assets);
         game.manRender = new RenderManager(viewport);
-        game.manAudio = game.manRender.audioManager;
         game.manPhysics = new PhysicsManager();
         game.manUI = new UIManager();
         game.manInput = new InputManager();
         game.manNetwork = new NetworkManager();
         game.manGUI = await game.createGUI();
+        game.scriptVM = new UnScriptVM();
+        game.manAudio = new AudioManager();
 
-        game.scriptVM = game.attach(new UnScriptVM());
+        game.attach(game.scriptVM);
         game.attach(game.manPhysics);
         game.attach(game.manRender);
         game.attach(game.manInput);
@@ -97,7 +98,6 @@ export class GameManager implements IEngineComponent<GameManager> {
         this.components.push(comp.setParent(this));
         return comp;
     }
-
     public getComponent(component: "script"): UnScriptVM;
     public getComponent(component: "asset"): AssetManager;
     public getComponent(component: "render"): RenderManager;

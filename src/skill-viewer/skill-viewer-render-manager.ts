@@ -51,9 +51,9 @@ export class SkillViewerRenderManager extends RenderManager {
 
         if (!this.isRenderingFrame) return;
 
-        this.updateScreenFade(currentTime);
-        this.processShaderDiagnostics();
-        this.viewShakeDelta = deltaTime / 1000;
+        this.screenFade.update(currentTime);
+        this.sectorWarmup.processShaderDiagnostics();
+        this.viewShake.viewShakeDelta = deltaTime / 1000;
 
         for (const simulation of this.hairSimulations) simulation.restorePose();
 
@@ -101,8 +101,7 @@ export class SkillViewerRenderManager extends RenderManager {
         this.getPhysicsManager().setTriggerPosition(this.camera.position);
         this.updatePawnVisibility();
 
-        this.camera.getWorldPosition(this.skillLightFocus);
-        this.skillLightProbe.update(this.renderer, this.skillLightFocus);
+        this.skillLightProbe.update(this.renderer, this.camera);
 
         for (const component of this.pawnRenderables) this.updateViewerLighting(component.getParent());
         for (const component of this.actorMeshes) this.updateViewerLighting(component.getParent());
@@ -155,7 +154,7 @@ export class SkillViewerRenderManager extends RenderManager {
 
         const renderable = (actor as BaseActor).isActor ? (actor as BaseActor).findComponent<PawnRenderableComponent>("pawnRenderable") : null;
         const sphere = renderable && (pawnLights || this.skillLightProbe.hasLights) ? renderable.getLightingSphere() : null;
-        const skillLights = renderable && (!pawnLights || !pawnLights.getLights().length) ? this.skillLightProbe.sample(actor, sphere) : null;
+        const skillLights = renderable ? this.skillLightProbe.sample(actor, sphere, pawnLights) : null;
 
         if (pawnLights) pawnLights.updateLighting(sphere);
 
@@ -189,17 +188,17 @@ export class SkillViewerRenderManager extends RenderManager {
         for (const resource of resources) resource.dispose();
     }
 
-    public onEngineTick(currentTime: number, _deltaTime: number): void {
+    public onEngineTick(_currentTime: number, _deltaTime: number): void {
         if (!this.isRenderingFrame || document.hidden) return;
 
-        const viewShakeActive = this.applyViewShake(currentTime);
+        const viewShakeActive = this.viewShake.apply();
 
         this.renderer.autoClear = false;
         this.renderer.clear();
         this.scene.traverseVisible(object => { if ((object as any).particlePool) (object as any).onRender(); });
         this.renderer.render(this.scene, this.camera);
 
-        if (viewShakeActive) this.restoreViewShake();
+        if (viewShakeActive) this.viewShake.restore();
     }
 
     public onAfterEngineTick(_currentTime: number, _deltaTime: number): void {

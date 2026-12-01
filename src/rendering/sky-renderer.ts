@@ -6,6 +6,7 @@ import EnvInfo from "./env-info";
 import { EEnvCycle } from "@l2js/engine/env-consts";
 import SunFlare from "./sun-flare";
 import type PhysicsManager from "../physics/physics-manager";
+import GLOBAL_UNIFORMS from "../materials/global-uniforms";
 
 const DEG2RAD = Math.PI / 180;
 const HALF_PI = Math.PI / 2;
@@ -68,9 +69,10 @@ class Celestial extends Mesh {
     }
 }
 
-export default class SkyRenderer {
+export class SkyRenderer {
     protected envInfo: EnvInfo;
 
+    public readonly globalSky = new Group();
     protected celestialScene = new Scene();
     protected readonly sunFlare = new SunFlare();
     public sun: Celestial = new Celestial();
@@ -457,6 +459,17 @@ export default class SkyRenderer {
     public render(renderer: WebGLRenderer) {
         if (!this.camera) return;
 
+        // bProjectActor=False - the sky pass shares the global projector uniforms, mute it for the pass
+        const shadowActive = GLOBAL_UNIFORMS.shadowActive.value;
+        GLOBAL_UNIFORMS.shadowActive.value = 0;
+        try {
+            this.drawSky(renderer);
+        } finally {
+            GLOBAL_UNIFORMS.shadowActive.value = shadowActive;
+        }
+    }
+
+    protected drawSky(renderer: WebGLRenderer): void {
         if (this.skyZone) {
             (this.skyCamera as any)._reversedDepth = this.camera.reversedDepth;
             this.skyCamera.copy(this.camera, false);
@@ -477,7 +490,16 @@ export default class SkyRenderer {
         return this.sunFlare.render(renderer, this.camera, this.sun.position, sector.lensFlares, physics);
     }
 
-    public disposeSunFlare() { this.sunFlare.dispose(); }
+    public dispose(): void {
+        this.sunFlare.dispose();
+        (this.sun.material as MeshBasicMaterial).dispose();
+    }
+
+    public setGlobalSkyObject(sky: Group): void {
+        this.globalSky.clear();
+        this.globalSky.add(sky);
+        this.globalSky.updateMatrixWorld(true);
+    }
 
     public setSkyZoneCloudsVisible(visible: boolean) { this.skyZoneCloudsVisible = visible; }
 
@@ -515,3 +537,5 @@ export default class SkyRenderer {
         });
     }
 }
+
+export default SkyRenderer;

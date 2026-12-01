@@ -1,10 +1,13 @@
-import { Color, Object3D, ShaderMaterial, Sphere, Texture, Vector3, WebGLRenderer, WebGLRenderTarget, NoBlending } from "three";
+import { Color, type Material, type Object3D, ShaderMaterial, type Sphere, type Texture, Vector3, type WebGLRenderer, WebGLRenderTarget, NoBlending } from "three";
 import { FullScreenQuad } from "three/examples/jsm/postprocessing/Pass";
 import type BaseActor from "../base-actor";
 import type BaseEmitter from "../objects/emitters/base-emitter";
+import { isInShadowRange } from "../objects/shadow-projector";
 import NPawnLightComponent from "./components/pawn-light-component";
 import GLOBAL_UNIFORMS, { NUM_SKILL_LIGHTS } from "../materials/global-uniforms";
 import type { SkillEffectLighting_T } from "../assets/unreal/conf-files/un-conf-system";
+import VERTEX_SHADER from "./shader/skill-light-probe.vs";
+import FRAGMENT_SHADER from "./shader/skill-light-probe.fs";
 
 const tmpPosition = new Vector3();
 const tmpColor = new Color();
@@ -13,11 +16,14 @@ const tmpLightColor = new Color();
 const arrWhite = [1, 1, 1];
 
 type EffectLight_T = { emitters: BaseEmitter[], position: Vector3, color: Color, radius: number, distance: number };
+type SwitchedMaterial_T = ShaderMaterial & { shaderSwitches?: number, isStaticMeshMaterial?: boolean, isTerrainMaterial?: boolean };
 
 export class SkillLightProbe {
     public mode: SkillEffectLighting_T = "pawnOnly";
     public version = 0;
     public hasLights = false;
+    protected readonly focus = new Vector3();
+    protected worldShaderSwitch = 0;
     protected lastTime = 0;
     protected readonly effects = new Map<Object3D, EffectLight_T>();
     protected readonly arrLights: EffectLight_T[] = [];
@@ -27,8 +33,8 @@ export class SkillLightProbe {
     protected readonly target = new WebGLRenderTarget(8, 8, { depthBuffer: false });
     protected readonly material = new ShaderMaterial({
         uniforms: { map: { value: null } }, blending: NoBlending, depthTest: false, depthWrite: false,
-        vertexShader: "varying vec2 texCoord; void main() { texCoord = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }",
-        fragmentShader: "uniform sampler2D map; varying vec2 texCoord; void main() { gl_FragColor = texture2D(map, texCoord); }"
+        vertexShader: VERTEX_SHADER,
+        fragmentShader: FRAGMENT_SHADER
     });
     protected readonly quad = new FullScreenQuad(this.material);
 
@@ -43,7 +49,29 @@ export class SkillLightProbe {
 
     public remove(effect: Object3D): void { this.effects.delete(effect); }
 
-    public update(renderer: WebGLRenderer, focus: Vector3): void {
+    public beginRender(): void { this.worldShaderSwitch = this.mode === "all" ? 1 : 0; }
+
+    public applyWorldShaderSwitch(material: Material | Material[]): void {
+        if (Array.isArray(material)) {
+            for (const value of material) this.applyWorldShaderSwitch(value);
+            return;
+        }
+
+        const switched = material as SwitchedMaterial_T, defines = switched.defines;
+        if (switched.shaderSwitches === this.worldShaderSwitch) return;
+
+        switched.shaderSwitches = this.worldShaderSwitch; // alpha core and fringe share one defines object, so the defines alone cannot tell who is stale
+        if (!defines) return;
+
+        const hasSkillLights = (switched.isStaticMeshMaterial || switched.isTerrainMaterial) && defines.USE_ACTOR_LIGHTS === undefined;
+        if (!hasSkillLights && defines.USE_WORLD_SKILL_LIGHTS === undefined) return;
+        if (hasSkillLights && this.worldShaderSwitch) defines.USE_WORLD_SKILL_LIGHTS = "";
+        else delete defines.USE_WORLD_SKILL_LIGHTS;
+        material.needsUpdate = true;
+    }
+
+    public update(renderer: WebGLRenderer, view: Object3D): void {
+        view.getWorldPosition(this.focus);
         const now = performance.now();
         const dt = this.lastTime ? Math.min(0.1, (now - this.lastTime) / 1000) : 0;
 
@@ -115,7 +143,7 @@ export class SkillLightProbe {
                 continue;
             }
             if (light.radius > 0) {
-                light.distance = Math.max(0, light.position.distanceTo(focus) - light.radius);
+                light.distance = Math.max(0, light.position.distanceTo(this.focus) - light.radius);
                 this.arrLights.push(light);
             }
         }
@@ -132,8 +160,15 @@ export class SkillLightProbe {
         }
     }
 
-    public sample(actor: Object3D, sphere: Sphere): NPawnLightComponent | null {
+    public sampleWorldPawn(actor: Object3D, sphere: Sphere, pawnLights: NPawnLightComponent, position: Vector3, player: Object3D, pawnShadowLimited: boolean): NPawnLightComponent | null {
+        if (actor !== player && (pawnShadowLimited || !isInShadowRange(position, this.focus))) return null;
+
+        return this.sample(actor, sphere, pawnLights);
+    }
+
+    public sample(actor: Object3D, sphere: Sphere, pawnLights: NPawnLightComponent = null): NPawnLightComponent | null {
         if (this.mode === "none" || !this.hasLights || !sphere) return null;
+        if (pawnLights && pawnLights.getLights().length) return null;
 
         let total = 0, radius = 0;
 
