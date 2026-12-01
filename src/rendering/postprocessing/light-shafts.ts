@@ -1,0 +1,65 @@
+import { BufferGeometry, CustomBlending, Mesh, OneFactor, RedFormat, ShaderMaterial, Vector2, Vector3, WebGLRenderTarget, ZeroFactor } from "three";
+import type { DepthTexture, PerspectiveCamera, Scene, WebGLRenderer } from "three";
+import VERTEX_SHADER from "./shader/fullscreen-triangle.vs";
+import DEPTH_SHADER from "./shader/light-shafts-depth.glsl";
+import FRAGMENT_SHADER from "./shader/light-shafts.fs";
+import COMPOSITE_SHADER from "./shader/light-shafts-composite.fs";
+
+export class LightShafts {
+    public readonly source = new Vector2();
+    protected readonly target = new WebGLRenderTarget(1, 1, { format: RedFormat, depthBuffer: false });
+    protected readonly geometry = new BufferGeometry();
+    protected readonly depthUniforms = { tDepth: { value: null as DepthTexture }, reversedDepth: { value: false } };
+    protected readonly material = new ShaderMaterial({
+        depthTest: false, depthWrite: false,
+        uniforms: { ...this.depthUniforms, source: { value: this.source }, aspect: { value: 1 }, texel: { value: new Vector2() } },
+        vertexShader: VERTEX_SHADER,
+        fragmentShader: DEPTH_SHADER + FRAGMENT_SHADER
+    });
+    protected readonly composite = new ShaderMaterial({
+        depthTest: false, depthWrite: false,
+        blending: CustomBlending, blendSrc: OneFactor, blendDst: OneFactor,
+        blendSrcAlpha: ZeroFactor, blendDstAlpha: OneFactor,
+        uniforms: { ...this.depthUniforms, tShafts: { value: this.target.texture }, tint: { value: new Vector3() }, depthParams: { value: new Vector3() } },
+        vertexShader: VERTEX_SHADER,
+        fragmentShader: DEPTH_SHADER + COMPOSITE_SHADER
+    });
+    protected readonly mesh = new Mesh(this.geometry, this.material);
+    public readonly item = { object: this.mesh, geometry: this.geometry, material: this.material, group: { count: 0 } };
+
+    public constructor() {
+        this.geometry.setDrawRange(0, 3);
+    }
+
+    public render(renderer: WebGLRenderer, scene: Scene, camera: PerspectiveCamera, depth: DepthTexture, strength: number) {
+        const worldTarget = renderer.getRenderTarget();
+        const width = worldTarget.width, height = worldTarget.height;
+        const projection = camera.projectionMatrix.elements;
+
+        this.target.setSize(Math.ceil(width / 4), Math.ceil(height / 4));
+        this.depthUniforms.tDepth.value = depth;
+        this.depthUniforms.reversedDepth.value = camera.reversedDepth;
+        this.material.uniforms.aspect.value = width / height;
+        this.material.uniforms.texel.value.set(1 / width, 1 / height);
+        this.composite.uniforms.depthParams.value.set(projection[10], projection[14], Math.log2(camera.far + 1));
+        if (strength > 0) this.composite.uniforms.tint.value.set(0.42, 0.33, 0.22).multiplyScalar(strength);
+        else this.composite.uniforms.tint.value.set(0.11, 0.16, 0.27).multiplyScalar(-strength);
+
+        try {
+            renderer.setRenderTarget(this.target);
+            renderer.renderBufferDirect(camera, scene, this.geometry, this.material, this.mesh, null);
+        } finally {
+            renderer.setRenderTarget(worldTarget);
+        }
+        renderer.renderBufferDirect(camera, scene, this.geometry, this.composite, this.mesh, null);
+    }
+
+    public dispose() {
+        this.target.dispose();
+        this.geometry.dispose();
+        this.material.dispose();
+        this.composite.dispose();
+    }
+}
+
+export default LightShafts;

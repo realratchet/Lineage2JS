@@ -1,4 +1,4 @@
-import { DepthFormat, DepthStencilFormat, DepthTexture, FloatType, NormalBlending, Scene, UnsignedInt248Type, UnsignedIntType, UnsignedShortType, WebGLRenderer, Material, Object3D, Camera } from "three";
+import { DepthFormat, DepthStencilFormat, DepthTexture, FloatType, NormalBlending, Scene, UnsignedInt248Type, UnsignedIntType, UnsignedShortType, WebGLRenderer, Material, Object3D, Camera, type BufferGeometry, type GeometryGroup } from "three";
 import type LitSkinnedMesh from "../objects/lit-skinned-mesh";
 import Nameplate from "./nameplate";
 
@@ -42,8 +42,20 @@ export class NameplateDepth {
             const actor = (object as LitSkinnedMesh).actorRenderable;
             if (actor && actor.isOpaque() && material.blending === NormalBlending) return;
 
-            this.capture();
-            this.copied = true;
+            this.captureWorldDepth();
+        }
+    }
+
+    public drawHairDepth(draw: WebGLRenderer["renderBufferDirect"], camera: Camera, scene: Scene, geometry: BufferGeometry, material: Material, object: LitSkinnedMesh, group: GeometryGroup): void {
+        if (!this.active || !this.copied || !material.depthTest || !material.depthWrite || material.blending !== NormalBlending || !object.actorRenderable || !/_(?:ah|bh)$/i.test(object.name)) return;
+
+        const gl = this.gl, source = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING);
+
+        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.framebuffer);
+        try {
+            draw.call(this.renderer, camera, scene, geometry, material, object, group);
+        } finally {
+            gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, source);
         }
     }
 
@@ -104,8 +116,13 @@ export class NameplateDepth {
     public finishWorld() {
         if (!this.active || this.copied) return;
 
+        this.captureWorldDepth();
+    }
+
+    public captureWorldDepth(complete = true) {
         this.capture();
-        this.copied = true;
+        this.copied = complete;
+        return this.texture;
     }
 
     public getTexture() { return this.copied ? this.texture : null; }

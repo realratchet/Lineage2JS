@@ -7,6 +7,7 @@ import type { DecodeLibrary, IBaseObjectDecodeInfo, IBaseObjectOrInstanceDecodeI
 import type { ColorArr, Vector2Arr, Vector3Arr } from "./library-types";
 import type { IBoxDecodeInfo } from "./un-box";
 import type { PhysicsVolumeDecodeInfo_T } from "./un-physics-volume";
+import type { UTexture } from "./un-texture";
 
 export type IInfo = { getDecodeInfo(library: DecodeLibrary): IBaseZoneDecodeInfo; };
 export type IZoneDecodeInfo = IBaseZoneDecodeInfo & { type: "Zone" };
@@ -58,14 +59,14 @@ export abstract class FZoneInfo extends AInfo implements IInfo {
 
     declare public readonly zoneTag: string;
 
-    declare public readonly lensFlare: any[];
-    declare public readonly lensFlareOffset: any[];
-    declare public readonly lensFlareScale: any[];
+    declare public readonly lensFlare: UTexture[];
+    declare public readonly lensFlareOffset: number[];
+    declare public readonly lensFlareScale: number[];
 
     declare public readonly panSpeedU: number;
     declare public readonly panSpeedV: number;
 
-    declare public skyZone: any;
+    declare public skyZone: FZoneInfo;
     declare public readonly locationName: any;
     declare public readonly distanceFogBlendTime: any;
     declare public readonly environmentMap: any;

@@ -495,6 +495,8 @@ type StaticMeshActorDecodeInfo_T = {
     };
 }
 
+export type LensFlare_T = { texture: THREE.Texture, offset: number, scale: number };
+
 export class ZoneObject extends Object3D {
     public fog: Fog = null;
     public isFogZone: boolean = false;
@@ -602,6 +604,7 @@ export class SectorObject extends GameObject {
     public bspLeaves: BSPLeafData[];
     public index: THREE.Vector2;
     public sunTexture: any; // MapData_T - texture with size info
+    public readonly lensFlares: LensFlare_T[] = [];
     public celestials: { type: string; sprite: any; material: Material | Material[]; data: any }[] = []; // Decoded celestial data with textures
     public brightness: number = 1.0;
     public lastZoneMask: bigint = 0n;

@@ -11,7 +11,7 @@ export abstract class ULevelInfo extends FZoneInfo implements IInfo {
     public setLevel(level: ULevel) { this.level = level; }
     public getLevel() { return this.level; }
 
-    public setSkyZoneInfo(skyZone: any) { this.skyZone = skyZone; }
+    public setSkyZoneInfo(skyZone: FZoneInfo) { this.skyZone = skyZone; }
     public getSkyZoneInfo() { return this.skyZone; }
 
     public getDecodeInfo(_library: DecodeLibrary): IBaseZoneDecodeInfo {

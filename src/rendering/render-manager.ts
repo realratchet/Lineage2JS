@@ -15,7 +15,10 @@ import "./ue2-conventions";
 import { setTerrainTextureUnits } from "../materials/mesh-terrain-material/mesh-terrain-material";
 import "../materials/shader-chunks/register-chunks";
 import { ColorManagement, WebGLRenderer, LinearSRGBColorSpace, PerspectiveCamera, Vector2, Scene, Mesh, type InstancedBufferGeometry, BoxGeometry, Vector3, Frustum, Matrix4, Object3D, Box3, MeshBasicMaterial, Camera, Color, Sprite, NormalBlending, AnimationClip, CameraHelper, Fog, MathUtils, WebGLRenderTarget, RGBAFormat, LinearFilter, Sphere, Group, Quaternion, DepthTexture, FloatType, WebGLCoordinateSystem } from "three";
-import { UGlowPass } from "./postprocessing/uglow-pass";
+import UGlowPass from "./postprocessing/uglow-pass";
+import AmbientOcclusion from "./postprocessing/ambient-occlusion";
+import type { AmbientOcclusionMode_T } from "../assets/unreal/conf-files/un-conf-system";
+import LightShafts from "./postprocessing/light-shafts";
 import GLOBAL_UNIFORMS, { getLocalUniforms } from "../materials/global-uniforms";
 import Player from "../player";
 import type BaseActor from "../base-actor";
@@ -326,7 +329,17 @@ export class RenderManager implements IEngineComponent<GameManager> {
     public readonly mixer = new SkeletalAnimationMixer(this.scene);
     public readonly skyRenderer = new SkyRenderer();
 
-    protected uGlowPass: UGlowPass;
+    protected readonly uGlowPass = new UGlowPass();
+    protected postProcessType = 0;
+    protected postProcessPending = false;
+    protected readonly ambientOcclusion = new AmbientOcclusion();
+    protected ambientOcclusionMode: AmbientOcclusionMode_T = "off";
+    protected ambientOcclusionCanReuseDepth = false;
+    protected readonly lightShafts = new LightShafts();
+    protected lightShaftsShareAmbientOcclusionDepth = false;
+    protected lightShaftsCanReuseDepth = false;
+    protected lightShaftsEnabled = false;
+    protected lightShaftStrength = 0;
     protected mainRenderTarget: WebGLRenderTarget;
     protected displayGammaPass: DisplayGammaPass;
     protected displayGammaEnabled: boolean = false;
@@ -515,9 +528,24 @@ export class RenderManager implements IEngineComponent<GameManager> {
             }
         };
         this.nameplateDepth = new NameplateDepth(this.renderer);
+        this.ambientOcclusion.item.object.onBeforeRender = (renderer, scene, camera) => {
+            if (renderer.getRenderTarget() !== this.displayGammaPass.getTarget()) return;
+
+            const depth = this.nameplateDepth.captureWorldDepth(this.ambientOcclusionCanReuseDepth);
+            if (this.ambientOcclusionMode !== "off") this.ambientOcclusion.render(renderer, scene as Scene, camera as PerspectiveCamera, depth, this.ambientOcclusionMode);
+            if (this.lightShaftsShareAmbientOcclusionDepth) this.lightShafts.render(renderer, scene as Scene, camera as PerspectiveCamera, depth, this.lightShaftStrength);
+        };
+        this.lightShafts.item.object.onBeforeRender = (renderer, scene, camera) => {
+            if (renderer.getRenderTarget() !== this.displayGammaPass.getTarget()) return;
+
+            const depth = this.nameplateDepth.captureWorldDepth(this.lightShaftsCanReuseDepth);
+            this.lightShafts.render(renderer, scene as Scene, camera as PerspectiveCamera, depth, this.lightShaftStrength);
+        };
         this.sectorOcclusion = new SectorOcclusion(this.renderer, this.meshBounds);
         this.renderer.domElement.addEventListener("webglcontextrestored", () => {
             this.projectorRenderer.resetUploads();
+            this.uGlowPass.resetExposure();
+            this.displayGammaPass.resetHDRSamples();
             for (const job of this.pendingSectorWarmups)
                 for (const binding of job.materialQueue) binding.program = null;
         });
@@ -549,6 +577,8 @@ export class RenderManager implements IEngineComponent<GameManager> {
                     refract.uniforms.refractionScene.value = null;
                 }
             } else renderBufferDirect.call(this.renderer, camera, scene, geometry, material, object, group);
+            if (scene === this.scene && material.transparent && (object as LitSkinnedMesh).isLitSkinnedMesh)
+                this.nameplateDepth.drawHairDepth(renderBufferDirect, camera, this.scene, geometry, material, object as LitSkinnedMesh, group);
             this.sectorOcclusion.afterRender(camera, scene, geometry, material, object, group);
         };
 
@@ -560,6 +590,11 @@ export class RenderManager implements IEngineComponent<GameManager> {
             this.projectorRenderer.dispose();
             disposeStaticLighting(this.renderer);
             this.nameplateDepth.dispose();
+            this.ambientOcclusion.dispose();
+            this.lightShafts.dispose();
+            this.skyRenderer.disposeSunFlare();
+            this.uGlowPass.dispose();
+            this.mainRenderTarget.dispose();
             this.particleRefraction.dispose();
             this.sectorOcclusion.dispose();
             dispose.call(this.renderer);
@@ -579,6 +614,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
             return a.groupOrder - b.groupOrder || a.renderOrder - b.renderOrder || b.z - a.z || a.id - b.id;
         });
         const worldList = this.renderer.renderLists.get(this.scene, 0), sortWorldList = worldList.sort;
+        const arrDeferredOpaque: typeof worldList.opaque = [];
         worldList.sort = (opaque, transparent) => {
             (sortWorldList as (a: typeof opaque, b: typeof transparent) => void)(opaque, transparent);
             // Engine 0x1065238d draws opaque actors before the translucent world list.
@@ -628,6 +664,44 @@ export class RenderManager implements IEngineComponent<GameManager> {
             }
             this.terrainDecorationRenderList.sort(worldList.transparent, this.sortTransparent ? this.worldCamera as PerspectiveCamera : null);
             this.sectorOcclusion.sort(worldList.opaque);
+            if ((this.ambientOcclusionMode !== "off" || this.lightShaftStrength) && this.worldCamera === this.camera && this.renderer.getRenderTarget() === this.displayGammaPass.getTarget()) {
+                const items = worldList.opaque;
+                let ambientOcclusionIndex = -1;
+                this.lightShaftsShareAmbientOcclusionDepth = false;
+                if (this.ambientOcclusionMode !== "off") {
+                    let index = 0;
+                    for (const item of items) {
+                        if (isAmbientOcclusionStatic(item.object)) items[index++] = item;
+                        else arrDeferredOpaque.push(item);
+                    }
+                    if (index > 0) {
+                        ambientOcclusionIndex = index;
+                        this.ambientOcclusionCanReuseDepth = arrDeferredOpaque.length === 0;
+                        this.ambientOcclusion.item.object.layers.mask = this.worldCamera.layers.mask;
+                        items[index++] = this.ambientOcclusion.item as typeof items[number];
+                    }
+                    for (const item of arrDeferredOpaque) items[index++] = item;
+                    arrDeferredOpaque.length = 0;
+                }
+                if (!this.lightShaftStrength) return;
+
+                let index = items.length;
+                while (index > 0) {
+                    const { material, object } = items[index - 1];
+                    if (!material.transparent || !material.depthWrite || material.blending !== NormalBlending || !(object as LitSkinnedMesh).actorRenderable) break;
+                    index--;
+                }
+
+                if (ambientOcclusionIndex >= 0 && index === ambientOcclusionIndex + 1) {
+                    this.lightShaftsShareAmbientOcclusionDepth = true;
+                    return;
+                }
+
+                this.lightShaftsCanReuseDepth = index === items.length;
+                this.lightShafts.item.object.layers.mask = this.worldCamera.layers.mask;
+                for (let i = items.length; i > index; i--) items[i] = items[i - 1];
+                items[index] = this.lightShafts.item as typeof items[number];
+            }
         };
         this.renderer.info.autoReset = false;
         this.renderer.debug.checkShaderErrors = false; // profiled at ~90ms/sector; processShaderDiagnostics polls KHR_parallel_shader_compile instead
@@ -640,9 +714,6 @@ export class RenderManager implements IEngineComponent<GameManager> {
         });
         this.mainRenderTarget.texture.name = "RenderManager.mainTarget";
         if (this.camera.reversedDepth) this.mainRenderTarget.depthTexture = new DepthTexture(256, 256, FloatType);
-
-        this.uGlowPass = new UGlowPass(new Vector2(256, 256));
-        this.uGlowPass.renderToScreen = true;
 
         this.displayGammaPass = new DisplayGammaPass(256, 256, this.renderer.capabilities.isWebGL2 ? 4 : 0, this.camera.reversedDepth);
         setTerrainTextureUnits(this.renderer.capabilities.maxTextures);
@@ -1386,6 +1457,23 @@ export class RenderManager implements IEngineComponent<GameManager> {
     }
 
     public getDisplayGamma() { return this.displayGamma; }
+
+    public setPostProcessType(type: number): void {
+        if (type === this.postProcessType) return;
+
+        this.postProcessType = type;
+        this.needsUpdate = true;
+    }
+
+    public setAmbientOcclusion(mode: AmbientOcclusionMode_T) {
+        this.ambientOcclusionMode = mode;
+        this.needsUpdate = true;
+    }
+
+    public setLightShafts(enabled: boolean) {
+        this.lightShaftsEnabled = enabled;
+        this.needsUpdate = true;
+    }
 
     public getAntiAliasingLevels() { return [0, 1, 2].filter(level => level * 2 <= this.renderer.capabilities.maxSamples); }
 
@@ -2950,6 +3038,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
             });
             this.particleBatcher.update(this.arrViewportBatchEmitters, viewport.camera);
             renderer.render(this.scene, viewport.camera);
+            if (this.skyRenderer.renderSunFlare(renderer, this.getSector(viewport.camera.position), this.getPhysicsManager())) this.postProcessPending = true;
             if (this.viewportSceneCanvas) {
                 const canvas = this.viewportSceneCanvas, ratio = renderer.getPixelRatio(), scale = Math.max(1, Math.floor(ratio));
                 const width = 252 * scale, height = 254 * scale;
@@ -2981,10 +3070,11 @@ export class RenderManager implements IEngineComponent<GameManager> {
         }
     }
 
-    public onEngineTick(currentTime: number, _deltaTime: number): void {
+    public onEngineTick(currentTime: number, deltaTime: number): void {
         if (!this.isRenderingFrame || document.hidden) return;
 
         this.renderer.info.reset();
+        this.postProcessPending = false;
         this.drawCameraSceneNode();
 
         const viewShakeActive = this.applyViewShake(currentTime);
@@ -2993,12 +3083,17 @@ export class RenderManager implements IEngineComponent<GameManager> {
             this.particleBatcher.update(this.visibleWorldBatchEmitters, this.camera);
         }
 
-        // // Redirect to Main Target for Bloom
-        // i think bloom pass is only enabled when shader rendering used which is off by default
-        // this.renderer.setRenderTarget(this.mainRenderTarget);
-
         const worldRenderTarget = this.displayGammaPass.getTarget();
-        const renderToTarget = this.camera.reversedDepth || this.displayGammaEnabled || worldRenderTarget.samples > 0 || this.nameplateScene.children.some(object => object.visible && (object as Sprite).material.visible);
+        const postProcess = this.postProcessType ? this.environment.getEnv().postProcess[this.postProcessType] : null;
+        this.displayGammaPass.setPostProcess(this.renderer, !!postProcess?.hdr, !!postProcess?.glow);
+        if (!postProcess?.hdr) this.uGlowPass.resetExposure();
+        this.lightShaftStrength = this.lightShaftsEnabled ? this.skyRenderer.getLightShaftSource(this.environment.getTimeOfDay(), this.camera, this.lightShafts.source) : 0;
+        if (this.lightShaftStrength && this.scene.fog) {
+            const fog = this.scene.fog as Fog;
+            const fogAmount = MathUtils.clamp((5000 - fog.near) / Math.max(1, fog.far - fog.near), 0, 1);
+            this.lightShaftStrength *= 1 + 2 * fogAmount;
+        }
+        const renderToTarget = !!postProcess || this.ambientOcclusionMode !== "off" || this.lightShaftStrength !== 0 || this.camera.reversedDepth || this.displayGammaEnabled || worldRenderTarget.samples > 0 || this.nameplateScene.children.some(object => object.visible && (object as Sprite).material.visible);
         setReversedDepth(this.renderer, this.camera.reversedDepth);
         this.renderer.setRenderTarget(renderToTarget ? worldRenderTarget : null);
 
@@ -3131,22 +3226,29 @@ export class RenderManager implements IEngineComponent<GameManager> {
         this.renderer.autoClear = false;
 
         // Render World
-        updateEmitterRenderState(this.scene, this.getPhysicsManager().getParticleEmitters());
+        const physics = this.getPhysicsManager();
+        updateEmitterRenderState(this.scene, physics.getParticleEmitters());
         this.drawWorld();
+        if (this.skyRenderer.renderSunFlare(this.renderer, currentSector, physics)) this.postProcessPending = true;
         this.questArrow.draw();
 
         this.getWaterEffects().underWaterEffect.renderCellophane(this.renderer);
+
+        let output = worldRenderTarget;
+        if (postProcess) {
+            if (this.uGlowPass.render(this.renderer, worldRenderTarget, this.mainRenderTarget, postProcess, deltaTime / 1000, this.camera.reversedDepth)) output = this.mainRenderTarget;
+            else {
+                this.postProcessPending = true;
+                this.renderer.setRenderTarget(worldRenderTarget);
+            }
+        }
+
         this.renderer.getSize(tmpSize);
         if (this.getInputManager().isRenderingWide()) this.wideScreenBars.render(this.renderer, tmpSize);
         this.overHeadAlarm.draw(this.renderer, this.nameplateDepth.getTexture(), this.camera.reversedDepth);
         this.radar.render(this.renderer, this.camera, this.player.position, tmpSize.x, tmpSize.y);
 
-        // // Apply Native Bloom (Sun/Glow) -> Screen
-        // this.uGlowPass.render(this.renderer, null, this.mainRenderTarget);
-
-        // this.renderer.setRenderTarget(null);
-
-        if (renderToTarget) this.displayGammaPass.render(this.renderer, undefined, this.displayGammaEnabled);
+        if (renderToTarget) this.displayGammaPass.render(this.renderer, output.texture, this.displayGammaEnabled);
         this.nameplateDepth.render(this.nameplateScene, this.camera);
 
         if (viewShakeActive) this.restoreViewShake();
@@ -3190,7 +3292,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
         if (!this.isRenderingFrame) return;
 
         this.manUI.endFrame();
-        if (!document.hidden) this.needsUpdate = this.viewShakeStates.length > 0 || this.screenFadeStartedAt >= 0 || this.staticMeshLod && this.arrSceneSectors.some(sector => sector.visible && sector.lodTransitioning);
+        if (!document.hidden) this.needsUpdate = this.postProcessPending || this.viewShakeStates.length > 0 || this.screenFadeStartedAt >= 0 || this.staticMeshLod && this.arrSceneSectors.some(sector => sector.visible && sector.lodTransitioning);
         this.isRenderingFrame = false;
     }
 
@@ -3795,6 +3897,7 @@ function collectCelestialResources(sector: SectorObject, target: Set<Disposable_
 function retainSectorResources(sector: SectorObject, root: THREE.Object3D, resources = collectSectorResources(root, new Set())) {
     if (root === sector) {
         collectCelestialResources(sector, resources);
+        for (const flare of sector.lensFlares) resources.add(flare.texture);
         for (const projector of sector.projectors) resources.add(projector.texture);
     }
 
@@ -3834,6 +3937,11 @@ function collectMaterialTextures(material: THREE.Material, textures: Set<THREE.T
     if ((material as any).uniforms) collectTexturesDeep(getLocalUniforms((material as any).uniforms), textures, seen);
     if ((material as any).sprites) collectTexturesDeep((material as any).sprites, textures, seen);
     if ((material as any).arrLightmaps) collectTexturesDeep((material as any).arrLightmaps, textures, seen);
+}
+
+function isAmbientOcclusionStatic(object: any): boolean {
+    return (object.isBSPSection || object.isTerrain || object.isTerrainBatch || object.isTerrainDecoration || object.isStaticMeshActor)
+        && !object.actorRenderable && !object.isSkinnedMesh && !object.isMovableObject && !object.isRotatingObject && !object.isVehicleMesh && !object.isAgitStaticMeshActor;
 }
 
 function setReversedDepth(renderer: WebGLRenderer, reversedDepth: boolean) {

@@ -168,7 +168,7 @@ export function decodeStaticMeshMaterial(library: DecodeLibrary, info: MaterialC
 
 let emptyMapData: MapData_T;
 
-function fetchTexture(library: DecodeLibrary, info: ITextureDecodeInfo): MapData_T {
+export function fetchTexture(library: DecodeLibrary, info: ITextureDecodeInfo): MapData_T {
     if (!info || (info as any).materialType === "empty") {
         if (!emptyMapData) {
             emptyMapData = {

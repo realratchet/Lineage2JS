@@ -12,6 +12,7 @@ import type GameManager from "./game-manager";
 import type { ICharacterArmorSelection } from "@l2js/engine/contracts/pawn";
 import { WeaponType } from "../assets/unreal/un-pawn";
 import type NDomLayer from "../nwindow/ndom";
+import { AMBIENT_OCCLUSION_OPTIONS, SHADER_OPTIONS, getAmbientOcclusionMode } from "../assets/unreal/conf-files/un-conf-system";
 
 type DebugTab = "controls" | "environment" | "bsp" | "statistics" | "inspect" | VisualizerMode.Fogs | VisualizerMode.Audio | VisualizerMode.Emitters;
 type GraphSeries_T = { label: string, color: string, values: number[] };
@@ -720,7 +721,29 @@ export class UIManager implements IEngineComponent<GameManager> {
     public addClippingRangeControls(): void {
         const asset = this.manGame.getComponent("asset"), render = this.manGame.getComponent("render");
         const clippingRange = asset.userConfig.clippingRange;
-        const lod = JSON.parse(localStorage.getItem("option:*") || "{}").staticMeshLod === true;
+        const options = JSON.parse(localStorage.getItem("option:*") || "{}");
+        const postProcessType = options.postProcessType ?? asset.userConfig.game.postProcessType;
+        render.setPostProcessType(postProcessType);
+        this.addSelect(this.qualitySection, "Shader", SHADER_OPTIONS, String(postProcessType), value => {
+            const postProcessType = Number(value), options = JSON.parse(localStorage.getItem("option:*") || "{}");
+            localStorage.setItem("option:*", JSON.stringify({ ...options, postProcessType }));
+            render.setPostProcessType(postProcessType);
+        });
+        const lod = options.staticMeshLod === true, ambientOcclusion = getAmbientOcclusionMode(options.ambientOcclusion);
+        render.setAmbientOcclusion(ambientOcclusion);
+        this.addSelect(this.qualitySection, "Ambient occlusion", AMBIENT_OCCLUSION_OPTIONS, ambientOcclusion, value => {
+            const mode = getAmbientOcclusionMode(value);
+            const options = JSON.parse(localStorage.getItem("option:*") || "{}");
+            localStorage.setItem("option:*", JSON.stringify({ ...options, ambientOcclusion: mode }));
+            render.setAmbientOcclusion(mode);
+        });
+        const lightShafts = options.lightShafts === true;
+        render.setLightShafts(lightShafts);
+        this.addCheckbox(this.qualitySection, "Light shafts", lightShafts, value => {
+            const options = JSON.parse(localStorage.getItem("option:*") || "{}");
+            localStorage.setItem("option:*", JSON.stringify({ ...options, lightShafts: value }));
+            render.setLightShafts(value);
+        });
         render.setStaticMeshLod(lod);
         this.addCheckbox(this.qualitySection, "Static mesh LOD", lod, value => {
             const options = JSON.parse(localStorage.getItem("option:*") || "{}");

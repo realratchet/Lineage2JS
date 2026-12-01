@@ -72,6 +72,7 @@ export type CollisionQuery_T = {
     onlyWorldGeometry?: boolean;
     zeroExtent?: boolean;
     traceWorld?: boolean;
+    traceLevel?: boolean;
     traceActors?: boolean;
     traceMovers?: boolean;
     traceMaterial?: boolean;
@@ -1527,6 +1528,7 @@ export class CollisionWorld {
         const profile = actor.getCollisionProfile ? actor.getCollisionProfile() || defaultProfile : defaultProfile;
         const isLevel = (actor as any).isTerrain || entry && entry.primitive.kind === "bsp" && !entry.dynamic && !(actor as any).isVolume;
 
+        if (isLevel && query.traceLevel === false) return true;
         if (profile.isPawn && !profile.collideActors) return true;
 
         // ActorLineCheck 0x7c2d10/0x8996d8 excludes the source Owner chain; level models are traced separately.
