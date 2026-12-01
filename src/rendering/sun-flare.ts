@@ -13,7 +13,7 @@ export default class SunFlare {
     protected readonly meshes: Mesh<PlaneGeometry, MeshBasicMaterial>[] = [];
     protected readonly trace: CollisionQuery_T = {
         location: new Vector3(), delta: new Vector3(), extent: new Vector3(),
-        sourceIsPlayer: false, onlyWorldGeometry: true, traceLevel: false, traceMovers: false, ignorePawns: true
+        sourceIsPlayer: false, onlyWorldGeometry: true, traceMovers: false, ignorePawns: true
     };
 
     public render(renderer: WebGLRenderer, camera: PerspectiveCamera, position: Vector3, flares: LensFlare_T[], physics: PhysicsManager): boolean {

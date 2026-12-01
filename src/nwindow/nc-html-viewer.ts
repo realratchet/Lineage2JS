@@ -44,7 +44,7 @@ const VALIGN_CSS = ["top", "middle", "top", "bottom"];
 type HtmlSegment_T = { text: string, color: number };
 type HtmlWord_T = { element: HTMLSpanElement, segments: HtmlSegment_T[], space: Text, last: HTMLDivElement, advance: number };
 type HtmlToken_T = { tag: string, isOpen: boolean, attrs: Record<string, string>, segments: HtmlSegment_T[] };
-type HtmlBlock_T = { element: HTMLElement, paragraph: HTMLDivElement, paragraphAlign: number, width: number, minimumWidth: number, tables: HtmlTable_T[] };
+type HtmlBlock_T = { element: HTMLElement, paragraph: HTMLDivElement, paragraphAlign: number, width: number, textWidth: number, minimumWidth: number, tables: HtmlTable_T[] };
 type HtmlCell_T = { element: HTMLTableCellElement, block: HtmlBlock_T, fixedWidth: number };
 type HtmlTable_T = { table: HTMLTableElement, frame: SVGSVGElement, row: HTMLTableRowElement, cell: HTMLTableCellElement, border: number, padding: number, spacing: number, width: number, height: number, isPercentage: boolean, rows: HtmlCell_T[][], columns: number[], naturalWidth: number, minimumWidth: number };
 type HtmlLink_T = { target: string, isUnderlined: boolean, msg: string };
@@ -61,10 +61,13 @@ function measureHtmlTable(table: HtmlTable_T) { // NWindow 0x1003e2e2..0x1003e47
             block.width = Math.max(block.width, nested.naturalWidth);
             block.minimumWidth = Math.max(block.minimumWidth, nested.minimumWidth);
         }
-        const width = cell.fixedWidth > 0 ? cell.fixedWidth : block.width;
+        const textWidth = cell.fixedWidth > 0 ? 0 : block.textWidth;
+        const width = cell.fixedWidth > 0 ? cell.fixedWidth : Math.max(block.width, textWidth);
 
         if (i === table.columns.length) {
-            table.columns.push(width - 2 * table.padding);
+            const columnWidth = width - 2 * table.padding;
+
+            table.columns.push(textWidth > 0 ? Math.max(columnWidth, textWidth) : columnWidth);
             minimums.push(block.minimumWidth - 2 * table.padding);
         } else {
             table.columns[i] = Math.max(table.columns[i], width);
@@ -597,7 +600,7 @@ export class NCHtmlViewer { // NCHtmlViewer (vtable 0x101a8a18) on NCScrollWnd: 
     }
 
     protected build(tokens: HtmlToken_T[]) {
-        const blocks: HtmlBlock_T[] = [{ element: this.content, paragraph: null, paragraphAlign: 0, width: 0, minimumWidth: 0, tables: [] }];
+        const blocks: HtmlBlock_T[] = [{ element: this.content, paragraph: null, paragraphAlign: 0, width: 0, textWidth: 0, minimumWidth: 0, tables: [] }];
         const aligns: number[] = [];
         const tables: HtmlTable_T[] = [], root = blocks[0];
         this.arrTextLayouts = [];
@@ -803,7 +806,7 @@ export class NCHtmlViewer { // NCHtmlViewer (vtable 0x101a8a18) on NCScrollWnd: 
 
                     cell.appendChild(inner);
                     table.cell = cell;
-                    const block: HtmlBlock_T = { element: inner, paragraph: null, paragraphAlign: 0, width: attrs.WIDTH && !attrs.WIDTH.endsWith("%") ? Math.max(0, atoi(attrs.WIDTH)) : 0, minimumWidth: 0, tables: [] };
+                    const block: HtmlBlock_T = { element: inner, paragraph: null, paragraphAlign: 0, width: attrs.WIDTH && !attrs.WIDTH.endsWith("%") ? Math.max(0, atoi(attrs.WIDTH)) : 0, textWidth: 0, minimumWidth: 0, tables: [] };
 
                     table.rows[table.rows.length - 1].push({ element: cell, block, fixedWidth: atoi(attrs.FIXWIDTH) });
                     blocks.push(block);
@@ -855,7 +858,7 @@ export class NCHtmlViewer { // NCHtmlViewer (vtable 0x101a8a18) on NCScrollWnd: 
         }
 
         const paragraph = block.paragraph, layer = this.layer;
-        block.width = Math.max(block.width, layer.measureText(segments.map(segment => segment.text).join("")));
+        block.textWidth = Math.max(block.textWidth, layer.measureText(segments.map(segment => segment.text).join("")));
         block.minimumWidth = Math.max(block.minimumWidth, layer.measureText("A"));
         const arrWords: HtmlWord_T[] = [], arrTexts: HTMLDivElement[] = [];
         let word: HTMLSpanElement = null;
@@ -864,6 +867,7 @@ export class NCHtmlViewer { // NCHtmlViewer (vtable 0x101a8a18) on NCScrollWnd: 
             const element = layer.text(parent, text, color, FontType_T.SMALL, null, null, !!link && link.isUnderlined);
 
             arrTexts.push(element);
+            element.style.width = `${layer.measureText(text)}px`;
             element.style.marginBottom = `${LINE_SPACING}px`;
 
             return element;
