@@ -1,5 +1,5 @@
 import { Material, NormalBlending, Texture } from "three";
-import { COMPONENT_EVENT_NOT_HANDLED, GameObject, ObjectComponent } from "../../game/components";
+import { COMPONENT_EVENT_NOT_HANDLED, GameObject, ObjectComponent, type ComponentEventResult_T } from "../../game/components";
 import type BaseActor from "../../base-actor";
 import type { DecodeLibrary } from "@l2js/engine";
 import ActorMeshComponent from "../../rendering/components/actor-mesh-component";
@@ -213,7 +213,7 @@ export class PawnEquipmentComponent extends ObjectComponent<BaseActor> {
             if (item.animation) item.animation.playOwnerAnimation(name, tween, rate, loop, restart);
     }
 
-    public onEvent(type: string) {
+    public onEvent(type: string): ComponentEventResult_T<void> {
         if (type !== PAWN_TELEPORTED_EVENT) return COMPONENT_EVENT_NOT_HANDLED;
 
         for (const item of this.items)

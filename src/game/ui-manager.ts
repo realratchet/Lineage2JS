@@ -9,7 +9,7 @@ import type RenderManager from "../rendering/render-manager";
 import type BaseActor from "../base-actor";
 import type { PawnAttackSelection_T } from "../objects/components/pawn-attack-component";
 import type GameManager from "./game-manager";
-import type { ICharacterArmorSelection } from "@l2js/engine/contracts/pawn";
+import type { ICharacterArmorOptions, ICharacterArmorSelection } from "@l2js/engine/contracts/pawn";
 import { WeaponType } from "../assets/unreal/un-pawn";
 import type NDomLayer from "../nwindow/ndom";
 import { AMBIENT_OCCLUSION_OPTIONS, SHADER_OPTIONS, getAmbientOcclusionMode } from "../assets/unreal/conf-files/un-conf-system";
@@ -603,7 +603,7 @@ export class UIManager implements IEngineComponent<GameManager> {
 
         const applyCharacter = (): Promise<void> => asset.loadCharacter(render, this.characterGroup, this.characterFace, this.characterHair, this.characterHairColour, this.characterArmor);
         const addArmorControls = (group: typeof groups[number]): void => {
-            for (const slot of Object.keys(this.characterArmor) as (keyof ICharacterArmorSelection)[]) {
+            for (const slot of Object.keys(group.armor) as (keyof ICharacterArmorOptions)[]) {
                 const options: Record<string, number> = { None: 0 };
                 for (const item of group.armor[slot]) options[item.label] = item.id;
                 this.addSelect(variants, slot[0].toUpperCase() + slot.slice(1), options, String(this.characterArmor[slot]), async value => {

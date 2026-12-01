@@ -75,6 +75,11 @@ export class DisplayGammaPass {
         renderer.setRenderTarget(null);
         this.fsQuad.render(renderer);
     }
+
+    public dispose(): void {
+        this.material.dispose();
+        this.target.dispose();
+    }
 }
 
 export default DisplayGammaPass;
