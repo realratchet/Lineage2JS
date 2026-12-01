@@ -2007,7 +2007,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
         if (this.viewportSceneCanvas) this.viewportSceneCanvas.getContext("2d").clearRect(0, 0, this.viewportSceneCanvas.width, this.viewportSceneCanvas.height);
     }
 
-    protected drawCameraSceneNode() {
+    protected drawCameraSceneNode(sunFlareDistance: number) {
         const viewport = this.viewportWindow;
         if (!viewport) return;
 
@@ -2048,7 +2048,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
             });
             this.particleBatcher.update(this.arrViewportBatchEmitters, viewport.camera);
             renderer.render(this.scene, viewport.camera);
-            if (this.skyRenderer.renderSunFlare(renderer, this.getSector(viewport.camera.position), this.getPhysicsManager())) this.postProcessPending = true;
+            if (this.skyRenderer.renderSunFlare(renderer, this.getSector(viewport.camera.position), this.getPhysicsManager(), sunFlareDistance)) this.postProcessPending = true;
             if (this.viewportSceneCanvas) {
                 const canvas = this.viewportSceneCanvas, ratio = renderer.getPixelRatio(), scale = Math.max(1, Math.floor(ratio));
                 const width = 252 * scale, height = 254 * scale;
@@ -2085,7 +2085,8 @@ export class RenderManager implements IEngineComponent<GameManager> {
 
         this.renderer.info.reset();
         this.postProcessPending = false;
-        this.drawCameraSceneNode();
+        const sunFlareDistance = this.manGame.getComponent("asset").userConfig.clippingRange.staticMesh * CLIPPING_RANGE_SCALE;
+        this.drawCameraSceneNode(sunFlareDistance);
 
         const viewShakeActive = this.viewShake.apply();
         if (viewShakeActive) {
@@ -2116,7 +2117,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
         const physics = this.getPhysicsManager();
         updateEmitterRenderState(this.scene, physics.getParticleEmitters());
         this.drawWorld();
-        if (this.skyRenderer.renderSunFlare(this.renderer, currentSector, physics)) this.postProcessPending = true;
+        if (this.skyRenderer.renderSunFlare(this.renderer, currentSector, physics, sunFlareDistance)) this.postProcessPending = true;
         this.questArrow.draw();
 
         this.getWaterEffects().underWaterEffect.renderCellophane(this.renderer);

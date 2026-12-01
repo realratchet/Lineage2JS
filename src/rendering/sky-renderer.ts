@@ -19,6 +19,7 @@ const DEFAULT_CELESTIAL_RADIUS = 15000;
 const PF_TwoSided = 0x100;
 
 const TMP_VEC3 = new Vector3();
+const tmpSunFlareDelta = new Vector3();
 const CELESTIAL_TILT_AXIS = new Vector3(1, 0, 0);
 const tmpColorByte = new ColorByte();
 const tmpModifierColorByte = new ColorByte();
@@ -75,6 +76,7 @@ export class SkyRenderer {
     public readonly globalSky = new Group();
     protected celestialScene = new Scene();
     protected readonly sunFlare = new SunFlare();
+    protected readonly sunFlareDirection = new Vector3();
     public sun: Celestial = new Celestial();
     protected camera: PerspectiveCamera | null = null;
     protected skyZone: ZoneObject = null;
@@ -353,9 +355,7 @@ export class SkyRenderer {
     protected calculateCelestialOffset(timeOfDay: number, celestialType: "sun" | "moon", radius: number): Vector3 {
         const lat = this.getCelestialLatitude(timeOfDay, celestialType);
         if (lat === NEG_PI) return TMP_VEC3.set(0, 0, 0);
-        const spherical = TMP_VEC3.set(radius * Math.sin(lat) * Math.cos(PI), radius * Math.sin(lat) * Math.sin(PI), radius * Math.cos(lat));
-        spherical.applyAxisAngle(CELESTIAL_TILT_AXIS, X_ROTATION_ANGLE);
-        return spherical;
+        return TMP_VEC3.set(radius * Math.sin(lat) * Math.cos(PI), radius * Math.sin(lat) * Math.sin(PI), radius * Math.cos(lat));
     }
 
     protected calculateCelestialScale(celestialType: "sun" | "moon", baseScale: number, actorDrawScale: number, env: L2Environment): number {
@@ -374,7 +374,9 @@ export class SkyRenderer {
         if (lat !== NEG_PI) {
             this.sun.visible = true;
             const radius = this.sunData.radius || DEFAULT_CELESTIAL_RADIUS;
-            this.sun.position.copy(camera.position).add(this.calculateCelestialOffset(timeOfDay, "sun", radius));
+            const offset = this.calculateCelestialOffset(timeOfDay, "sun", radius);
+            this.sunFlareDirection.copy(offset).divideScalar(radius); // ANSun::Tick 0x869150..0x869219 builds the trace endpoint from the untilted angles.
+            this.sun.position.copy(camera.position).add(offset.applyAxisAngle(CELESTIAL_TILT_AXIS, X_ROTATION_ANGLE));
             const scale = this.calculateCelestialScale("sun", this.sunData.celestialScale ?? 1.0, this.sunData.drawScale ?? 1.0, env);
             this.sun.scale.setScalar(scale);
             this.sun.lookAt(camera.position);
@@ -423,7 +425,7 @@ export class SkyRenderer {
             actor.mesh.visible = true;
 
             const radius = actor.data.radius || DEFAULT_CELESTIAL_RADIUS;
-            const offset = this.calculateCelestialOffset(timeOfDay, "moon", radius);
+            const offset = this.calculateCelestialOffset(timeOfDay, "moon", radius).applyAxisAngle(CELESTIAL_TILT_AXIS, X_ROTATION_ANGLE);
             actor.mesh.position.copy(camera.position).add(offset);
             const scale = this.calculateCelestialScale("moon", actor.data.celestialScale ?? 1.0, actor.data.drawScale ?? 1.0, env);
             actor.mesh.scale.setScalar(scale);
@@ -484,10 +486,11 @@ export class SkyRenderer {
         renderer.render(this.celestialScene, this.camera);
     }
 
-    public renderSunFlare(renderer: WebGLRenderer, sector: SectorObject | null, physics: PhysicsManager): boolean {
+    public renderSunFlare(renderer: WebGLRenderer, sector: SectorObject | null, physics: PhysicsManager, distance: number): boolean {
         if (!sector || !sector.lensFlares.length || !this.camera || this.skyZone || this.skyVisibility <= 0 || !this.sun.visible || !this.sunFlareVisible) return false;
 
-        return this.sunFlare.render(renderer, this.camera, this.sun.position, sector.lensFlares, physics);
+        tmpSunFlareDelta.copy(this.sunFlareDirection).multiplyScalar(distance);
+        return this.sunFlare.render(renderer, this.camera, this.sun.position, tmpSunFlareDelta, sector.lensFlares, physics);
     }
 
     public dispose(): void {

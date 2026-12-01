@@ -16,7 +16,7 @@ export default class SunFlare {
         sourceIsPlayer: false, onlyWorldGeometry: true, traceMovers: false, ignorePawns: true
     };
 
-    public render(renderer: WebGLRenderer, camera: PerspectiveCamera, position: Vector3, flares: LensFlare_T[], physics: PhysicsManager): boolean {
+    public render(renderer: WebGLRenderer, camera: PerspectiveCamera, position: Vector3, delta: Vector3, flares: LensFlare_T[], physics: PhysicsManager): boolean {
         tmpPosition.copy(position).applyMatrix4(camera.matrixWorldInverse);
         if (tmpPosition.z >= -camera.near) return false;
 
@@ -29,7 +29,7 @@ export default class SunFlare {
         if (distance >= radius) return false;
 
         this.trace.location.copy(camera.position);
-        this.trace.delta.subVectors(position, camera.position);
+        this.trace.delta.copy(delta);
         if (physics.singleLineCheck(this.trace)) return false;
 
         // RenderSunFlare 0x8EC2D5: FB_Translucent quads sized by distance from the viewport center.
