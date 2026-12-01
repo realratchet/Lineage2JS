@@ -1,7 +1,8 @@
-import { Box3, CustomBlending, DstColorFactor, Material, Matrix4, Mesh, NormalBlending, Sphere, SrcAlphaFactor, Vector3 } from "three";
+import { Box3, CustomBlending, DstColorFactor, Material, Matrix4, Mesh, NormalBlending, Sphere, SrcAlphaFactor, Vector3, type Object3D } from "three";
 import { COMPONENT_EVENT_NOT_HANDLED, ComponentEventResult_T, ObjectComponent } from "../../game/components";
 import { MESHES_CHANGED_EVENT, MESH_SCALE_CHANGED_EVENT } from "../../objects/components/animation-component";
 import { PAWN_COLLISION_SIZE_CHANGED_EVENT, type PawnMovementComponent } from "../../physics/components/pawn-movement-component";
+import type { CollisionQuery_T } from "../../physics/collision-world";
 import type BaseActor from "../../base-actor";
 import type RenderManager from "../render-manager";
 import GLOBAL_UNIFORMS from "../../materials/global-uniforms";
@@ -14,6 +15,8 @@ import { EActorViewType_T } from "../../assets/unreal/un-aactor";
 import MeshStaticMaterial from "../../materials/mesh-static-material/mesh-static-material";
 
 const HALF_PI = Math.PI / 2;
+const SUNLIGHT_UPDATE_TIME = 350;
+const SUNLIGHT_CHECK_DISTANCE_SQ = 512 * 512;
 
 export const EQUIPMENT_MESHES_CHANGED_EVENT = "equipmentMeshesChanged";
 
@@ -25,6 +28,11 @@ const tmpOrigin = new Matrix4();
 const tmpVec = new Vector3();
 const tmpActorCenter = new Vector3();
 const tmpWhite = new Vector3(1, 1, 1);
+const tmpViewPosition = new Vector3();
+const tmpSunlightTrace: CollisionQuery_T = {
+    location: new Vector3(), delta: new Vector3(), extent: new Vector3(),
+    sourceIsPlayer: false, traceWorld: true, traceShadowCast: true, ignorePawns: true
+};
 
 function transformBox(box: Box3, e: ArrayLike<number>, target: Box3): Box3 {
     if (box.isEmpty()) return target.copy(box);
@@ -59,6 +67,10 @@ export class PawnRenderableComponent extends ObjectComponent<BaseActor> {
     protected readonly predictedBox = new Box3();
     protected ambientSector: SectorObject = null;
     protected readonly ambientZone = { isSunAffected: false, ambient: [0, 0, 0], leaves: [] as number[], permeatingLights: [] as string[], version: 0 };
+    protected sunlightSector: SectorObject = null;
+    protected sunlightTraceTime = -Infinity;
+    protected sunlightVisible = false;
+    protected lastSunlightVisible = false;
     protected meshes: Mesh[] = [];
     protected equipmentMeshes: Mesh[] = [];
     protected batches: PawnMesh[] = [];
@@ -478,6 +490,47 @@ export class PawnRenderableComponent extends ObjectComponent<BaseActor> {
     public getRenderBox(): Box3 {
         this.updateBounds();
         return this.worldBox;
+    }
+
+    public isSunlightVisible(sector: SectorObject, position: Vector3, viewTarget: Object3D, currentTime: number): boolean {
+        const pawn = this.getParent();
+        if (!pawn.getUnrealScriptProperty("bUnlitCheck")) return true;
+
+        if (this.sunlightSector !== sector) {
+            if (this.sunlightSector) pawn.setUnrealScriptProperty("bCulledSunlight", false);
+            this.sunlightSector = sector;
+            this.sunlightTraceTime = -Infinity;
+            this.sunlightVisible = this.lastSunlightVisible = false;
+        }
+
+        if (currentTime - this.sunlightTraceTime < SUNLIGHT_UPDATE_TIME) return this.sunlightVisible || this.lastSunlightVisible;
+
+        // GetRelevantLights 0x9191bb..0x91949b retains bCulledSunlight while velocity is zero.
+        let culled = !!pawn.getUnrealScriptProperty("bCulledSunlight");
+        if (pawn.getComponent<PawnMovementComponent>("pawnMovement").getVelocity().lengthSq() > 0) {
+            culled = this.ambientZone.leaves.some(index => !sector.bspZones[sector.bspLeaves[index].zone].zoneInfo.isSunAffected);
+            const sun = sector.getSunLight();
+            if (!culled && sun) {
+                viewTarget.getWorldPosition(tmpViewPosition);
+                const dx = position.x - tmpViewPosition.x, dy = position.y - tmpViewPosition.y;
+                if (dx * dx + dy * dy <= SUNLIGHT_CHECK_DISTANCE_SQ) {
+                    tmpSunlightTrace.location.copy(position).z += pawn.getCollisionHeight();
+                    tmpSunlightTrace.delta.copy(sun.lightDirection).multiplyScalar(-65536);
+                    tmpSunlightTrace.sourceActor = pawn;
+                    try {
+                        culled = !!this.renderManager.getPhysicsManager().singleLineCheck(tmpSunlightTrace);
+                    } finally {
+                        tmpSunlightTrace.sourceActor = null;
+                    }
+                }
+            }
+            pawn.setUnrealScriptProperty("bCulledSunlight", culled);
+        }
+
+        this.sunlightTraceTime = currentTime;
+        this.lastSunlightVisible = this.sunlightVisible;
+        this.sunlightVisible = !culled;
+        return this.sunlightVisible || this.lastSunlightVisible;
     }
 
     public getAmbientZone(sector: SectorObject) {

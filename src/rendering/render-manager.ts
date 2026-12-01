@@ -115,6 +115,7 @@ type PawnLightingState_T = {
     leafIndex: number | null,
     lightingLeafIndex: number | null,
     lightingSpecialLit: boolean,
+    lightingSunlight: boolean,
     zoneIndex: number | null,
     lightingZoneIndex: number | null,
     envVersion: number,
@@ -1345,17 +1346,18 @@ export class RenderManager implements IEngineComponent<GameManager> {
     // USkeletalMeshInstance::Render, UnSkeletalMesh.cpp line 4908: zone ambient plus hardware lights.
     protected updatePawnLighting(updateShadow = true, currentTime = 0): void {
         const sunAmbient = this.environment.getAmbientPlaneActorLightHalved(tmpPawnSunAmbient);
+        const viewTarget = this.getViewTarget();
 
         for (const row of this.sectors.values())
             for (const sector of row.values())
                 for (const pawn of sector.pawns.children)
-                    if (pawn.visible) this.updateActorLighting(pawn, sunAmbient);
+                    if (pawn.visible) this.updateActorLighting(pawn, sunAmbient, viewTarget);
 
         if (updateShadow)
             this.projectors.updatePawnShadow(this.renderer, this.camera, this.player, this.pawnRenderables, this.environment.getTimeOfDay(), this.manGame.getComponent("network").isInWorld());
 
         for (const component of this.pawnRenderables)
-            if (component.getParent().visible) this.updateActorLighting(component.getParent(), sunAmbient);
+            if (component.getParent().visible) this.updateActorLighting(component.getParent(), sunAmbient, viewTarget);
 
         for (const component of this.actorMeshes) {
             let parent = component.getParent().parent;
@@ -1432,6 +1434,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
             leafIndex: null,
             lightingLeafIndex: null,
             lightingSpecialLit: false,
+            lightingSunlight: false,
             zoneIndex: null,
             lightingZoneIndex: null,
             envVersion: -1,
@@ -1466,7 +1469,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
         return state;
     }
 
-    protected updateActorLighting(actor: THREE.Object3D, sunAmbient: ColorByte): void {
+    protected updateActorLighting(actor: THREE.Object3D, sunAmbient: ColorByte, viewTarget?: Object3D): void {
         const state = this.resolvePawnLocation(actor);
         const sector = state.sector;
 
@@ -1483,6 +1486,8 @@ export class RenderManager implements IEngineComponent<GameManager> {
         const rootChanged = state.lightingRootPosition.distanceToSquared(lightingSphere ? lightingSphere.center : center) > this.pawnRelightDistanceSq;
         const isSpecialLit = (actor as BaseActor).isActor && !!(actor as BaseActor).getUnrealScriptProperty("bSpecialLit");
         const specialLitChanged = state.lightingSpecialLit !== isSpecialLit;
+        const allowSunlight = !!(ambientZone || zoneInfo)?.isSunAffected &&
+            (!ambientZone || renderable.isSunlightVisible(sector, state.position, viewTarget || this.getViewTarget(), this.manGame.getCurrentTime()));
         const moved = state.lightingPosition.distanceToSquared(center) >= PAWN_LIGHTING_MOVE_DISTANCE_SQ;
         const boundsChanged = state.lightingRadius !== radius;
         const locationChanged = state.lightingSector !== sector || state.lightingLeafIndex !== state.leafIndex || state.lightingZoneIndex !== state.zoneIndex;
@@ -1499,10 +1504,10 @@ export class RenderManager implements IEngineComponent<GameManager> {
         for (const light of state.lights)
             relevantLightUpdated = relevantLightUpdated || light.needsUpdate;
 
-        if (moved || boundsChanged || locationChanged || specialLitChanged || renderLeavesChanged) {
+        if (moved || boundsChanged || locationChanged || specialLitChanged || renderLeavesChanged || state.lightingSunlight !== allowSunlight) {
             const permeatingLights = ambientZone ? ambientZone.permeatingLights : state.leafIndex === null ? null : sector.bspLeaves[state.leafIndex].permeatingLights;
 
-            sector.getRelevantLights(center, radius, arrPawnLights, NUM_ACTOR_LIGHTS, !!(ambientZone || zoneInfo)?.isSunAffected, permeatingLights, isSpecialLit);
+            sector.getRelevantLights(center, radius, arrPawnLights, NUM_ACTOR_LIGHTS, allowSunlight, permeatingLights, isSpecialLit);
             relevantLightsChanged = state.lights.length !== arrPawnLights.length;
 
             for (let i = 0, len = arrPawnLights.length; i < len; i++) {
@@ -1519,6 +1524,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
             state.lightingLeafIndex = state.leafIndex;
             state.lightingZoneIndex = state.zoneIndex;
             state.lightingSpecialLit = isSpecialLit;
+            state.lightingSunlight = allowSunlight;
         }
 
         if (!moved &&
