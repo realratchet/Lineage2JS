@@ -79,13 +79,13 @@ void main() {
     vec3 center = viewPosition(pixel, depth);
     vec3 dx = viewTangent(pixel, ivec2(1, 0), center, depth);
     vec3 dy = viewTangent(pixel, ivec2(0, 1), center, depth);
-    vec3 normal = normalize(cross(dx, dy));
+    vec3 normal = normalize(cross(dx, dy)) * sign(projection.x * projection.y);
     float fade = 1.0 - smoothstep(2200.0, 4800.0, depth);
     if (gtao) {
-        gl_FragColor = vec4(groundTruthAO(center, normal * sign(projection.x * projection.y), depth) * fade);
+        gl_FragColor = vec4(groundTruthAO(center, normal, depth) * fade);
         return;
     }
-    vec2 stepUv = min(projection.xy * radius / (2.0 * depth), 48.0 / ceil(depthSize * 0.5));
+    vec2 stepUv = sign(projection.xy) * min(abs(projection.xy) * radius / (2.0 * depth), 48.0 / ceil(depthSize * 0.5));
     float angle = 0.261799;
     float occlusion = 0.0;
 

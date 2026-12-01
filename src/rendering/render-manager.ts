@@ -374,6 +374,8 @@ export class RenderManager implements IEngineComponent<GameManager> {
             this.projectors.onContextRestored();
             this.postProcessing.onContextRestored();
             this.sectorWarmup.onContextRestored();
+            this.installWorldRenderListSort();
+            this.needsUpdate = true;
         });
         this.setBatchAngleCulling(5);
         this.setPortalCulling(true);
@@ -429,49 +431,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
 
             return a.groupOrder - b.groupOrder || a.renderOrder - b.renderOrder || b.z - a.z || a.id - b.id;
         });
-        const worldList = this.renderer.renderLists.get(this.scene, 0), sortWorldList = worldList.sort;
-        worldList.sort = (opaque, transparent) => {
-            (sortWorldList as (a: typeof opaque, b: typeof transparent) => void)(opaque, transparent);
-            // Engine 0x1065238d draws opaque actors before the translucent world list.
-            let count = 0, coreCount = 0;
-            for (const item of worldList.transparent) {
-                const material = item.material as MeshStaticMaterial;
-                if (!material.isStaticMeshMaterial) continue;
-                if ((item.object as TerrainDecoration).isTerrainDecoration ? ALPHA_CORE_REF.value <= 0 || !material.transparent || material.blending !== NormalBlending : !(item.object as CollidingMesh).isStaticMeshActor || !usesAlphaCore(material)) continue;
-
-                const core = this.arrAlphaCores[coreCount] || (this.arrAlphaCores[coreCount] = {});
-                Object.assign(core, item);
-                core.material = material.getAlphaCore();
-                item.material = material.getAlphaFringe();
-                let index = coreCount++;
-                while (index && this.arrAlphaCores[index - 1].material.id > core.material.id) {
-                    this.arrAlphaCores[index] = this.arrAlphaCores[index - 1];
-                    index--;
-                }
-                this.arrAlphaCores[index] = core;
-            }
-            for (let i = 0; i < coreCount; i++) worldList.opaque.push(this.arrAlphaCores[i]);
-            for (let i = coreCount; i < this.alphaCoreCount; i++) {
-                const core = this.arrAlphaCores[i];
-                core.object = core.geometry = core.material = core.group = null;
-            }
-            this.alphaCoreCount = coreCount;
-            for (const item of worldList.transparent) {
-                const actor = (item.object as LitSkinnedMesh).actorRenderable;
-                if (actor && actor.isOpaque() && item.material.blending === NormalBlending && item.material.depthWrite) worldList.opaque.push(item);
-                else worldList.transparent[count++] = item;
-            }
-            worldList.transparent.length = count;
-            if (this.sortTransparent) this.translucentRenderList.sort(worldList.transparent, this.worldCamera, this.arrSceneSectors);
-            if (this.worldVisibility.needsFiltering()) {
-                const camera = this.worldCamera === this.camera && this.bspHelperCamera && this.bspHelperActive ? this.bspHelperCamera : this.worldCamera;
-                this.worldVisibility.filter(worldList, camera, this.getSector(camera.position));
-            }
-            this.terrainDecorationRenderList.sort(worldList.transparent, this.sortTransparent ? this.worldCamera as PerspectiveCamera : null);
-            this.worldVisibility.sort(worldList.opaque);
-            if (this.postProcessing.hasWorldPasses() && this.worldCamera === this.camera && this.renderer.getRenderTarget() === this.postProcessing.getWorldTarget())
-                this.postProcessing.insertWorldPasses(worldList.opaque, this.camera);
-        };
+        this.installWorldRenderListSort();
         this.renderer.info.autoReset = false;
         this.renderer.debug.checkShaderErrors = false; // profiled at ~90ms/sector; processShaderDiagnostics polls KHR_parallel_shader_compile instead
 
@@ -691,6 +651,52 @@ export class RenderManager implements IEngineComponent<GameManager> {
         this.localPlayer.attachPlayer();
 
         addResizeListeners(this);
+    }
+
+    protected installWorldRenderListSort(): void {
+        const worldList = this.renderer.renderLists.get(this.scene, 0), sortWorldList = worldList.sort;
+        worldList.sort = (opaque, transparent) => {
+            (sortWorldList as (a: typeof opaque, b: typeof transparent) => void)(opaque, transparent);
+            // Engine 0x1065238d draws opaque actors before the translucent world list.
+            let count = 0, coreCount = 0;
+            for (const item of worldList.transparent) {
+                const material = item.material as MeshStaticMaterial;
+                if (!material.isStaticMeshMaterial) continue;
+                if ((item.object as TerrainDecoration).isTerrainDecoration ? ALPHA_CORE_REF.value <= 0 || !material.transparent || material.blending !== NormalBlending : !(item.object as CollidingMesh).isStaticMeshActor || !usesAlphaCore(material)) continue;
+
+                const core = this.arrAlphaCores[coreCount] || (this.arrAlphaCores[coreCount] = {});
+                Object.assign(core, item);
+                core.material = material.getAlphaCore();
+                item.material = material.getAlphaFringe();
+                let index = coreCount++;
+                while (index && this.arrAlphaCores[index - 1].material.id > core.material.id) {
+                    this.arrAlphaCores[index] = this.arrAlphaCores[index - 1];
+                    index--;
+                }
+                this.arrAlphaCores[index] = core;
+            }
+            for (let i = 0; i < coreCount; i++) worldList.opaque.push(this.arrAlphaCores[i]);
+            for (let i = coreCount; i < this.alphaCoreCount; i++) {
+                const core = this.arrAlphaCores[i];
+                core.object = core.geometry = core.material = core.group = null;
+            }
+            this.alphaCoreCount = coreCount;
+            for (const item of worldList.transparent) {
+                const actor = (item.object as LitSkinnedMesh).actorRenderable;
+                if (actor && actor.isOpaque() && item.material.blending === NormalBlending && item.material.depthWrite) worldList.opaque.push(item);
+                else worldList.transparent[count++] = item;
+            }
+            worldList.transparent.length = count;
+            if (this.sortTransparent) this.translucentRenderList.sort(worldList.transparent, this.worldCamera, this.arrSceneSectors);
+            if (this.worldVisibility.needsFiltering()) {
+                const camera = this.worldCamera === this.camera && this.bspHelperCamera && this.bspHelperActive ? this.bspHelperCamera : this.worldCamera;
+                this.worldVisibility.filter(worldList, camera, this.getSector(camera.position));
+            }
+            this.terrainDecorationRenderList.sort(worldList.transparent, this.sortTransparent ? this.worldCamera as PerspectiveCamera : null);
+            this.worldVisibility.sort(worldList.opaque);
+            if (this.postProcessing.hasWorldPasses() && this.worldCamera === this.camera && this.renderer.getRenderTarget() === this.postProcessing.getWorldTarget())
+                this.postProcessing.insertWorldPasses(worldList.opaque, this.camera);
+        };
     }
 
     public setEnv(env: EnvInfo): this {
