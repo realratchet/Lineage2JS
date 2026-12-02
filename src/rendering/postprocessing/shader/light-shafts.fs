@@ -1,6 +1,7 @@
 uniform vec2 source;
 uniform float aspect;
 uniform vec2 texel;
+uniform float hazeFalloff;
 
 float visibility(vec2 uv) {
     return 0.25 * (
@@ -13,7 +14,7 @@ float visibility(vec2 uv) {
 void main() {
     vec2 delta = source - vUv;
     float radiusSquared = dot(delta * vec2(aspect, 1.0), delta * vec2(aspect, 1.0));
-    float haze = exp2(-radiusSquared * 13.0);
+    float haze = exp2(-radiusSquared * hazeFalloff);
     if (haze < 0.004) {
         gl_FragColor = vec4(0.0);
         return;

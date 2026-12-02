@@ -64,10 +64,9 @@ export class PostProcessingComponent {
         if (this.lightShaftStrength) {
             if (!this.lightShafts) this.lightShafts = this.createLightShafts();
             this.lightShafts.source.copy(tmpLightShaftSource);
-            if (fog) {
-                const fogAmount = MathUtils.clamp((5000 - fog.near) / Math.max(1, fog.far - fog.near), 0, 1);
-                this.lightShaftStrength *= 1 + 2 * fogAmount;
-            }
+            const fogAmount = fog ? MathUtils.clamp((5000 - fog.near) / Math.max(1, fog.far - fog.near), 0, 1) : 0;
+            this.lightShafts.setFogAmount(this.lightShaftStrength > 0 ? fogAmount : 0);
+            this.lightShaftStrength *= 1 + 2 * fogAmount;
         }
         return !!postProcess || this.displayGamma !== 0 || this.hasWorldPasses();
     }

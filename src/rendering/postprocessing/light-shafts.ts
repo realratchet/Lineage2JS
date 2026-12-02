@@ -12,7 +12,7 @@ export class LightShafts {
     protected readonly depthUniforms = { tDepth: { value: null as DepthTexture }, reversedDepth: { value: false } };
     protected readonly material = new ShaderMaterial({
         depthTest: false, depthWrite: false,
-        uniforms: { ...this.depthUniforms, source: { value: this.source }, aspect: { value: 1 }, texel: { value: new Vector2() } },
+        uniforms: { ...this.depthUniforms, source: { value: this.source }, aspect: { value: 1 }, texel: { value: new Vector2() }, hazeFalloff: { value: 13 } },
         vertexShader: VERTEX_SHADER,
         fragmentShader: DEPTH_SHADER + FRAGMENT_SHADER
     });
@@ -31,6 +31,8 @@ export class LightShafts {
         this.geometry.setDrawRange(0, 3);
     }
 
+    public setFogAmount(amount: number): void { this.material.uniforms.hazeFalloff.value = 13 - 8 * amount; }
+
     public render(renderer: WebGLRenderer, scene: Scene, camera: PerspectiveCamera, depth: DepthTexture, strength: number): boolean {
         const worldTarget = renderer.getRenderTarget();
         const width = worldTarget.width, height = worldTarget.height;
@@ -42,7 +44,7 @@ export class LightShafts {
         this.material.uniforms.aspect.value = width / height;
         this.material.uniforms.texel.value.set(1 / width, 1 / height);
         this.composite.uniforms.depthParams.value.set(projection[10], projection[14], Math.log2(camera.far + 1));
-        if (strength > 0) this.composite.uniforms.tint.value.set(0.42, 0.33, 0.22).multiplyScalar(strength);
+        if (strength > 0) this.composite.uniforms.tint.value.set(0.63, 0.495, 0.33).multiplyScalar(strength);
         else this.composite.uniforms.tint.value.set(0.11, 0.16, 0.27).multiplyScalar(-strength);
 
         const calls = renderer.info.render.calls;
