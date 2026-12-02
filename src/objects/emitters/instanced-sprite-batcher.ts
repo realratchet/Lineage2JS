@@ -1,3 +1,4 @@
+import { SpriteBuffers } from "three-wasm/Particles";
 import { isOrderIndependentAdditive } from "../../materials/particle-blending";
 import { Camera, StreamDrawUsage, Group, InstancedBufferAttribute, InstancedBufferGeometry, Matrix3, Matrix4, Mesh, Object3D, PlaneGeometry, ShaderMaterial, Vector3 } from "three";
 import { copyShaderMaterial } from "../../materials/global-uniforms";
@@ -64,6 +65,7 @@ class SpriteParticleBatch {
     public readonly mesh: SpriteParticleBatchMesh;
     public readonly sourceMaterial: ShaderMaterial;
     protected capacity = 0;
+    protected spriteBuffers: SpriteBuffers | null = null;
     protected readonly fixedNormal: boolean;
     protected positionAttr: InstancedBufferAttribute;
     protected rightAttr: InstancedBufferAttribute;
@@ -83,7 +85,7 @@ class SpriteParticleBatch {
     protected readonly localRight = new Vector3();
     protected readonly sortCenter = new Vector3();
 
-    public constructor(sourceMaterial: ShaderMaterial, renderOrder: number) {
+    public constructor(sourceMaterial: ShaderMaterial, renderOrder: number, protected readonly useWasm = false) {
         this.sourceMaterial = sourceMaterial;
         const fixedNormal = sourceMaterial.defines?.USE_FIXED_NORMAL !== undefined;
         const geometry = new InstancedBufferGeometry();
@@ -107,7 +109,7 @@ class SpriteParticleBatch {
         this.mesh.renderOrder = renderOrder;
         this.fixedNormal = fixedNormal;
 
-        this.ensureCapacity(1);
+        if (!this.useWasm) this.ensureCapacity(1);
     }
 
     public reset() {
@@ -123,6 +125,7 @@ class SpriteParticleBatch {
         geometry.deleteAttribute("uv");
         geometry.setIndex(null);
         geometry.dispose();
+        if (this.spriteBuffers) this.spriteBuffers.dispose();
         if (!keepMaterial) this.mesh.material.dispose();
     }
 
@@ -171,9 +174,14 @@ class SpriteParticleBatch {
                 baseRight.copy(cameraRight).transformDirection(tmpRotation).negate();
                 baseUp.copy(cameraUp).transformDirection(tmpRotation).negate();
             }
-            tmpMatrix.setFromMatrix4(mesh.matrixWorld);
-
             const particleLimit = Math.min(emitter.maxActiveParticles, emitter.activeParticles);
+            if (this.spriteBuffers && emitter.spriteParticles) {
+                count = emitter.spriteParticles.writeWorld(this.spriteBuffers, particleLimit, count, mesh.matrixWorld, baseRight, baseUp, sortCenter,
+                    emitter.isSpinning || emitter.spinParticles, emitter.texSubdivU, emitter.texSubdivV, emitter.subdivStart, emitter.subdivEnd);
+                continue;
+            }
+
+            tmpMatrix.setFromMatrix4(mesh.matrixWorld);
             for (let i = 0; i < particleLimit; i++) {
                 const settings = emitter.particles[i];
                 if (!(settings.flags & EParticleFlags_T.PTF_Active)) continue;
@@ -244,8 +252,8 @@ class SpriteParticleBatch {
         }
     }
 
-    protected makeAttribute(size: number): InstancedBufferAttribute {
-        return new InstancedBufferAttribute(new Float32Array(this.capacity * size), size).setUsage(StreamDrawUsage);
+    protected makeAttribute(size: number, index: number): InstancedBufferAttribute {
+        return new InstancedBufferAttribute(this.spriteBuffers ? this.spriteBuffers.attributes[index] : new Float32Array(this.capacity * size), size).setUsage(StreamDrawUsage);
     }
 
     protected markUpdated(attribute: InstancedBufferAttribute, count: number) {
@@ -260,12 +268,26 @@ class SpriteParticleBatch {
         this.capacity = Math.pow(2, Math.ceil(Math.log2(required)));
         const geometry = this.mesh?.geometry;
 
-        this.positionAttr = this.makeAttribute(3);
-        this.rightAttr = this.makeAttribute(3);
-        this.upAttr = this.makeAttribute(3);
-        this.colorAttr = this.makeAttribute(4);
-        this.uvAttr = this.makeAttribute(4);
-        if (this.mesh.material.defines.USE_SUBDIVISION_BLEND !== undefined) this.uvBlendAttr = this.makeAttribute(3);
+        const blend = this.mesh.material.defines.USE_SUBDIVISION_BLEND !== undefined;
+        if (this.useWasm) {
+            if (this.spriteBuffers) {
+                geometry.deleteAttribute("position");
+                geometry.deleteAttribute("uv");
+                geometry.setIndex(null);
+                geometry.dispose();
+                this.spriteBuffers.dispose();
+                geometry.setIndex(baseGeometry.index);
+                geometry.setAttribute("position", baseGeometry.attributes.position);
+                geometry.setAttribute("uv", baseGeometry.attributes.uv);
+            }
+            this.spriteBuffers = SpriteBuffers.create(this.capacity, true, blend);
+        }
+        this.positionAttr = this.makeAttribute(3, 0);
+        this.rightAttr = this.makeAttribute(3, 1);
+        this.upAttr = this.makeAttribute(3, 2);
+        this.colorAttr = this.makeAttribute(4, 3);
+        this.uvAttr = this.makeAttribute(4, 4);
+        if (blend) this.uvBlendAttr = this.makeAttribute(3, 5);
 
         if (geometry) {
             // WebGLBindingStates only computes _maxInstanceCount while it is undefined - a stale one clamps every later draw to the original capacity
@@ -415,7 +437,7 @@ export class InstancedSpriteBatcher {
 
             let batch = this.batches.get(key);
             if (!batch) {
-                batch = new SpriteParticleBatch(group.material, group.renderOrder);
+                batch = new SpriteParticleBatch(group.material, group.renderOrder, group.emitters.some(emitter => emitter.spriteParticles));
                 this.retainMaterial(group.material);
                 batch.mesh.emitterActor = group.actor;
                 this.batches.set(key, batch);

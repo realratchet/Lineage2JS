@@ -1,5 +1,7 @@
 import { Box3, Color, Texture, Matrix3, Matrix4, Object3D, Quaternion, Vector3, Vector4 } from "three";
 import { clamp, lerp, mapLinear } from "three/src/math/MathUtils";
+import { SpriteParticles } from "three-wasm/Particles";
+import { bindSpriteParticle } from "./sprite-particle-state";
 import InstancedSpriteMesh from "./instanced-sprite-mesh";
 import type InstancedMeshParticles from "./instanced-mesh-particles";
 import { isOrderIndependentAdditive } from "../../materials/particle-blending";
@@ -191,6 +193,7 @@ export abstract class BaseEmitter extends Object3D {
     protected coordinateSystem: CoordinateSystem_T;
     protected isIndependentSprayAccel: boolean;
     protected particles: Particle_T[];
+    public spriteParticles: SpriteParticles | null;
     protected isRespawningDeadParticles: boolean;
     protected forcedLifeTime: boolean = false;
     protected forcedFade: boolean = false;
@@ -1136,7 +1139,43 @@ export abstract class BaseEmitter extends Object3D {
         return newLeftover;
     }
 
+    protected initSpriteParticles() {
+        this.spriteParticles = null;
+        if (!this.isSpriteEmitter || !this.instancedMesh
+            || this.skeletalMeshActor || this.isUsingCollision || this.isUsingRevolution || this.isUsingRevolutionScale
+            || this.isUsingVelocityScale || this.scaleSizeXByVelocity || this.scaleSizeYByVelocity || this.scaleSizeZByVelocity
+            || (this.isFadingIn && !this.fadeInFactor) || (this.isFadingOut && !this.fadeOutFactor))
+            return;
+
+        const spriteParticles = this.spriteParticles = SpriteParticles.create(this.particles.length,
+            this.isUsingSizeScale && !this.isScaleSizeRegular ? this.sizeScale : [],
+            this.isUsingColorScale ? this.colorScale : []);
+        if (!spriteParticles) return;
+
+        this.particles.forEach((particle, index) => bindSpriteParticle(particle, spriteParticles, index));
+
+        const geometry = this.instancedMesh.geometry;
+        const dispose = () => {
+            geometry.removeEventListener("dispose", dispose);
+            spriteParticles.dispose();
+            this.spriteParticles = null;
+        };
+        geometry.addEventListener("dispose", dispose);
+    }
+
+    protected respawnParticle(index: number) {
+        const particle = this.particles[index];
+        let time = particle.time - particle.maxLifetime + randRange(this.initialTimeRange.min, this.initialTimeRange.max);
+        time = particle.maxLifetime > 0 ? time % particle.maxLifetime : 0;
+        this.spawnParticle(index, time);
+        // Engine.dll 0x8a03c5..0x8a03c8: respawn skips this frame's physics after advancing by NewTime.
+        particle.flags |= EParticleFlags_T.PTF_InitialSpawn;
+    }
+
     protected updateParticles(deltaTime: number) {
+        if (this.spriteParticles === undefined && this.currentTime !== undefined) this.initSpriteParticles();
+        const spriteParticles = this.spriteParticles;
+
         const owner = this.parent || this; // Fallback to self (identity) for warmup
 
         // debugger;
@@ -1163,19 +1202,22 @@ export abstract class BaseEmitter extends Object3D {
 
             if (this.hasOldSprayMatrix && !this.oldSprayMatrix.equals(this.matrixWorld)) {
                 tmpSprayTransform.copy(this.matrixWorld).invert().multiply(this.oldSprayMatrix);
-                tmpSprayVelocityTransform.setFromMatrix4(tmpSprayTransform);
+                if (spriteParticles) spriteParticles.rebase(this.activeParticles, tmpSprayTransform);
+                else {
+                    tmpSprayVelocityTransform.setFromMatrix4(tmpSprayTransform);
 
-                for (let i = 0; i < this.activeParticles; i++) {
-                    const particle = this.particles[i];
+                    for (let i = 0; i < this.activeParticles; i++) {
+                        const particle = this.particles[i];
 
-                    if (!(particle.flags & EParticleFlags_T.PTF_Active)) continue;
+                        if (!(particle.flags & EParticleFlags_T.PTF_Active)) continue;
 
-                    particle.position.applyMatrix4(tmpSprayTransform);
-                    particle.oldLocation.applyMatrix4(tmpSprayTransform);
-                    particle.startLocation.applyMatrix4(tmpSprayTransform);
-                    particle.revolutionCenter.applyMatrix4(tmpSprayTransform);
-                    particle.velocity.applyMatrix3(tmpSprayVelocityTransform);
-                    particle.acceleration.applyMatrix3(tmpSprayVelocityTransform);
+                        particle.position.applyMatrix4(tmpSprayTransform);
+                        particle.oldLocation.applyMatrix4(tmpSprayTransform);
+                        particle.startLocation.applyMatrix4(tmpSprayTransform);
+                        particle.revolutionCenter.applyMatrix4(tmpSprayTransform);
+                        particle.velocity.applyMatrix3(tmpSprayVelocityTransform);
+                        particle.acceleration.applyMatrix3(tmpSprayVelocityTransform);
+                    }
                 }
             }
 
@@ -1253,7 +1295,11 @@ export abstract class BaseEmitter extends Object3D {
         }
 
 
-        for (let index = 0; index < Math.min(this.maxActiveParticles, this.activeParticles); index++) {
+        if (spriteParticles) {
+            deadParticles = spriteParticles.age(Math.min(this.maxActiveParticles, this.activeParticles), deltaTime, this.isRespawningDeadParticles);
+            const expired = spriteParticles.expired;
+            for (let i = 0, count = spriteParticles.expiredCount; i < count; i++) this.respawnParticle(expired[i]);
+        } else for (let index = 0; index < Math.min(this.maxActiveParticles, this.activeParticles); index++) {
             let particle = this.particles[index];
 
             if (!(particle.flags & EParticleFlags_T.PTF_Active)) {
@@ -1273,17 +1319,7 @@ export abstract class BaseEmitter extends Object3D {
                     continue;
                 }
 
-                // UE2 Spawn with NewTime randomization
-                let newTime = particle.time - particle.maxLifetime + randRange(this.initialTimeRange.min, this.initialTimeRange.max);
-                if (particle.maxLifetime > 0) {
-                    newTime %= particle.maxLifetime;
-                } else {
-                    newTime = 0;
-                }
-
-                this.spawnParticle(index, newTime);
-                // Engine.dll 0x8a03c5..0x8a03c8: respawn skips this frame's physics after advancing by NewTime.
-                particle.flags |= EParticleFlags_T.PTF_InitialSpawn;
+                this.respawnParticle(index);
             }
         }
 
@@ -1334,7 +1370,22 @@ export abstract class BaseEmitter extends Object3D {
         const particleGeometryRadius = this.particleGeometryRadius;
         const realVelocityLossRange = this.realVelocityLossRange, minSquaredVelocity = this.minSquaredVelocity;
 
-        for (let index = 0; index < Math.min(this.maxActiveParticles, this.activeParticles); index++) {
+        if (spriteParticles) {
+            const config = spriteParticles.config;
+            maxAbsVelocity.toArray(config, 0);
+            realVelocityLossRange.min.toArray(config, 3);
+            realVelocityLossRange.max.toArray(config, 6);
+            if (isFadingIn) fadeInFactor.toArray(config, 9);
+            if (isFadingOut) fadeOutFactor.toArray(config, 13);
+            const style = drawStyle === "normal" ? 0 : drawStyle === "alpha" ? 1 : drawStyle === "modulate" ? 2 : drawStyle === "alphaModulate" ? 3 : -1;
+            const sizeMode = isUsingSizeScale ? isScaleSizeRegular ? 1 : useAbsoluteTimeForSizeScale ? 3 : 2 : 0;
+            maxParticleExtent = spriteParticles.tick(Math.min(this.maxActiveParticles, this.activeParticles), deltaTime, currentAcceleration,
+                coordinateSystem === "independent" ? ownerOffset : ZERO_VECTOR3, coordinateSystem === "relative", coordinateSystem === "spray",
+                particleGeometryRadius, opacity, fadeFactor, style, !this.isRespawningDeadParticles && this.generalSettings.particlesPerSecond === 0 && this.initialParticlesPerSecond === 0,
+                isFadingIn, isFadingOut, fadeOutStartTime, fadeInEndTime, sizeMode, sizeScaleRepeats + 1, colorScaleRepeats + 1);
+            boundsMin.fromArray(config, 17);
+            boundsMax.fromArray(config, 20);
+        } else for (let index = 0; index < Math.min(this.maxActiveParticles, this.activeParticles); index++) {
             let particle = this.particles[index];
 
             if (!(particle.flags & EParticleFlags_T.PTF_Active))
@@ -1881,7 +1932,9 @@ export abstract class BaseEmitter extends Object3D {
     protected syncInstances(currentTime: number): void {
         const isSpinning = this.isSpinning || this.spinParticles;
 
-        for (let i = 0; i < this.particles.length; i++) {
+        const wroteInstances = this.spriteParticles && (this.instancedMesh as InstancedSpriteMesh).writeParticles(this.spriteParticles, isSpinning, this.texSubdivU, this.texSubdivV, this.subdivStart, this.subdivEnd);
+
+        if (!wroteInstances) for (let i = 0; i < this.particles.length; i++) {
             const settings = this.particles[i];
 
             if ((settings.flags & EParticleFlags_T.PTF_Active) === 0) {

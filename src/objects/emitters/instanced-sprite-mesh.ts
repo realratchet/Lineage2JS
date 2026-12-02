@@ -1,10 +1,12 @@
 import { CustomBlending, StreamDrawUsage, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, OneFactor, PlaneGeometry, Vector3, ZeroFactor, type Vector4, type Event, type Camera, type Scene, type WebGLRenderer } from "three";
+import { SpriteBuffers, type SpriteParticles } from "three-wasm/Particles";
 import InstancedParticleMaterial from "../../materials/particle-material/instanced-particle-material";
 
 // shared per-vertex quad data - only instance attributes differ per emitter
 const baseGeometry = new PlaneGeometry(2, 2);
 
 const tmpDirection = new Vector3();
+const emptyAttribute = new Float32Array(0);
 
 export class InstancedSpriteMesh extends Mesh<InstancedBufferGeometry, InstancedParticleMaterial> {
     public readonly isWorldBatchCandidate: boolean;
@@ -16,6 +18,7 @@ export class InstancedSpriteMesh extends Mesh<InstancedBufferGeometry, Instanced
     protected readonly uvBlendAttr: InstancedBufferAttribute;
     protected readonly directionAttr: InstancedBufferAttribute;
     protected renderCount = 0;
+    protected spriteBuffers: SpriteBuffers | null;
 
     public constructor(material: InstancedParticleMaterial, capacity: number) {
         const geometry = new InstancedBufferGeometry();
@@ -66,6 +69,30 @@ export class InstancedSpriteMesh extends Mesh<InstancedBufferGeometry, Instanced
     }
 
     public withCapacity(capacity: number): InstancedSpriteMesh { return new InstancedSpriteMesh(this.material, capacity); }
+
+    public writeParticles(particles: SpriteParticles, spin: boolean, tilesU: number, tilesV: number, first: number, end: number): boolean {
+        if (this.spriteBuffers === undefined) {
+            const spriteBuffers = this.spriteBuffers = SpriteBuffers.create(this.positionAttr.count, false, !!this.uvBlendAttr, !!this.directionAttr);
+            if (spriteBuffers) {
+                const attributes = [this.positionAttr, this.scaleAttr, this.spinAttr, this.colorAttr, this.uvAttr];
+                if (this.uvBlendAttr) attributes.push(this.uvBlendAttr);
+                if (this.directionAttr) attributes.push(this.directionAttr);
+                for (let i = 0; i < attributes.length; i++) attributes[i].array = spriteBuffers.attributes[i];
+
+                const dispose = () => {
+                    this.geometry.removeEventListener("dispose", dispose);
+                    for (const attribute of attributes) attribute.array = emptyAttribute;
+                    spriteBuffers.dispose();
+                    this.spriteBuffers = null;
+                };
+                this.geometry.addEventListener("dispose", dispose);
+            }
+        }
+        if (!this.spriteBuffers) return false;
+
+        this.renderCount = particles.writeInstances(this.spriteBuffers, spin, tilesU, tilesV, first, end);
+        return true;
+    }
 
     public getUsesDirection(): boolean { return !!this.directionAttr; }
 
