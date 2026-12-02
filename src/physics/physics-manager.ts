@@ -745,6 +745,9 @@ class EmitterSimulation {
 
     protected readonly emitters = new Set<any>();
     protected readonly actors = new Set<any>();
+    protected readonly actorsByPhase = Array.from({ length: EmitterSimulation.PHASES }, () => new Set<any>());
+    protected readonly standalone = new Set<Object3D>();
+    protected readonly onEmitterParentChanged = (event: { target: Object3D }) => this.updateStandalone(event.target);
     protected nextPhase = 0;
 
     public getSize(): number { return this.emitters.size + this.actors.size; }
@@ -752,17 +755,41 @@ class EmitterSimulation {
     public syncParticles(): void { for (const emitter of this.emitters) emitter.syncParticles(); }
 
     public add(emitter: Object3D): void {
-        const emitters = (emitter as any).isEmitterActor ? this.actors : this.emitters;
+        const actor = (emitter as any).isEmitterActor;
+        const emitters = actor ? this.actors : this.emitters;
+        if (emitters.has(emitter)) return;
 
-        if (!emitters.has(emitter)) {
-            (emitter as any).simulationSlot = undefined; // a revived sector's emitters must not step over the time they were away
-            if (!(emitter.parent as any)?.isEmitterActor) (emitter as any).simulationPhase = this.nextPhase++ % EmitterSimulation.INACTIVE_PHASES;
-        }
+        (emitter as any).simulationSlot = undefined; // a revived sector's emitters must not step over the time they were away
+        if (!(emitter.parent as any)?.isEmitterActor) (emitter as any).simulationPhase = this.nextPhase++ % EmitterSimulation.INACTIVE_PHASES;
         emitters.add(emitter);
+
+        if (actor) {
+            this.actorsByPhase[(emitter as any).simulationPhase % EmitterSimulation.PHASES].add(emitter);
+            for (const child of emitter.children) this.updateStandalone(child);
+        } else {
+            emitter.addEventListener("added", this.onEmitterParentChanged);
+            emitter.addEventListener("removed", this.onEmitterParentChanged);
+            this.updateStandalone(emitter);
+        }
     }
+
     public remove(emitter: Object3D): void {
-        this.emitters.delete(emitter);
-        this.actors.delete(emitter);
+        if (this.emitters.delete(emitter)) {
+            emitter.removeEventListener("added", this.onEmitterParentChanged);
+            emitter.removeEventListener("removed", this.onEmitterParentChanged);
+            this.standalone.delete(emitter);
+        }
+        if (this.actors.delete(emitter)) {
+            this.actorsByPhase[(emitter as any).simulationPhase % EmitterSimulation.PHASES].delete(emitter);
+            for (const child of emitter.children) this.updateStandalone(child);
+        }
+    }
+
+    protected updateStandalone(emitter: Object3D): void {
+        if (!this.emitters.has(emitter)) return;
+
+        if (this.actors.has(emitter.parent)) this.standalone.delete(emitter);
+        else this.standalone.add(emitter);
     }
 
     public static setWarmupGate(root: Object3D, allowed: boolean): void {
@@ -791,7 +818,7 @@ class EmitterSimulation {
     }
 
     public tick(currentTime: number, deltaTime: number, slot: number, renderManager?: RenderManager): void {
-        for (const actor of this.actors) {
+        for (const actor of this.actorsByPhase[slot % EmitterSimulation.PHASES]) {
             const steps = this.getSteps(actor, slot);
 
             if (steps > 0 && actor.updateEmitters(currentTime, Math.fround(deltaTime * steps))) {
@@ -799,6 +826,8 @@ class EmitterSimulation {
                 renderManager.removeTransientEffect(actor);
             }
         }
+
+        if (this.standalone.size === 0) return;
 
         for (const emitter of this.emitters) {
             if (this.actors.has(emitter.parent)) continue;

@@ -306,10 +306,8 @@ export class ProjectorRenderer {
             if (mesh.isBatch) {
                 const entries = mesh.visibleBatchGroups;
                 if (entries) {
-                    let offset = 0;
                     for (const entry of entries) {
-                        const start = mesh.batchIndices ? offset : entry.start;
-                        offset += entry.count;
+                        const start = mesh.batchIndices ? entry.packedStart : entry.start;
                         this.drawStaticElement(renderer, scene, camera, mesh, material, projector, mesh.batchElements[entry.elementIndex], group, entry.materialIndex, start, entry.count, projectOnUnlit, tag);
                     }
                 } else for (const element of mesh.batchElements)

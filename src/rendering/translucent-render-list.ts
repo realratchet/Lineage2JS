@@ -38,13 +38,11 @@ type State_T = {
     cursor: number,
     cullBackfaces: boolean
 };
-type BatchRange_T = { starts: Uint32Array, stamp: number };
 type DynamicOwner_T = { owner: Owner_T, state: State_T, stamp: number, distance: number, key: number, items: any[] };
 
 export class TranslucentRenderList {
     protected readonly cacheStates = new WeakMap<SectorObject, State_T>();
     protected readonly cacheObjects = new WeakMap<THREE.Object3D, State_T>();
-    protected readonly cacheBatchRanges = new WeakMap<THREE.Object3D, BatchRange_T>();
     protected readonly cacheActors = new WeakMap<THREE.Object3D, DynamicOwner_T>();
     protected readonly arrStates: State_T[] = [];
     protected readonly arrParts: Part_T[] = [];
@@ -55,24 +53,6 @@ export class TranslucentRenderList {
     protected partCount = 0;
     protected previousOutputCount = 0;
     protected stamp = 0;
-
-    protected getBatchStarts(object: any): Uint32Array {
-        const groups = object.visibleBatchGroups;
-        let range = this.cacheBatchRanges.get(object);
-        if (!range || range.starts.length < groups.length) {
-            range = { starts: new Uint32Array(groups.length), stamp: -1 };
-            this.cacheBatchRanges.set(object, range);
-        }
-        if (range.stamp !== this.stamp) {
-            let offset = 0;
-            for (let i = 0; i < groups.length; i++) {
-                range.starts[i] = offset;
-                offset += groups[i].count;
-            }
-            range.stamp = this.stamp;
-        }
-        return range.starts;
-    }
 
     protected makeState(sector: SectorObject): State_T {
         const library = (sector as any).decodeLibrary, manifest = library.staticMeshBatches;
@@ -295,15 +275,15 @@ export class TranslucentRenderList {
             }
             const owners = state && state.meshes.get(object);
             if (owners && object.isBatch) {
-                const groups = object.visibleBatchGroups, starts = this.getBatchStarts(object), limit = item.group.start + item.group.count;
+                const groups = object.visibleBatchGroups, limit = item.group.start + item.group.count;
                 let firstGroup = 0, lastGroup = groups.length;
                 while (firstGroup < lastGroup) {
                     const middle = (firstGroup + lastGroup) >>> 1;
-                    if (starts[middle] + groups[middle].count <= item.group.start) firstGroup = middle + 1;
+                    if (groups[middle].packedStart + groups[middle].count <= item.group.start) firstGroup = middle + 1;
                     else lastGroup = middle;
                 }
-                for (let i = firstGroup; i < groups.length && starts[i] < limit; i++) {
-                    const group = groups[i], start = starts[i];
+                for (let i = firstGroup; i < groups.length && groups[i].packedStart < limit; i++) {
+                    const group = groups[i], start = group.packedStart;
                     const first = Math.max(start, item.group.start), end = Math.min(start + group.count, limit);
                     if (end <= first) continue;
 
@@ -391,13 +371,7 @@ export class TranslucentRenderList {
             else items[worldCount++] = item;
         }
         // Engine.dll RVA 0x3524f1..0x352c36 defers DT_Particle until after world translucency and decorations.
-        for (let i = this.arrDeferred.length - 1; i >= 0; i--) {
-            const emitter = this.arrDeferred[i];
-            let index = 0;
-            while (index < this.arrSortedDeferred.length && this.arrSortedDeferred[index].distance > emitter.key) index++;
-            for (let j = this.arrSortedDeferred.length; j > index; j--) this.arrSortedDeferred[j] = this.arrSortedDeferred[j - 1];
-            this.arrSortedDeferred[index] = emitter;
-        }
+        this.sortDeferred();
         for (const emitter of this.arrSortedDeferred) for (const item of emitter.items) items[worldCount++] = item;
         for (const item of this.arrNameplates) items[worldCount++] = item;
         this.arrDeferred.length = this.arrSortedDeferred.length = this.arrNameplates.length = 0;
@@ -411,6 +385,30 @@ export class TranslucentRenderList {
             part.item = part.state = part.actor = part.emitter = part.bounds = null;
         }
         this.previousOutputCount = count;
+    }
+
+    protected sortDeferred(): void {
+        let first = 0, last = this.arrDeferred.length;
+        for (const emitter of this.arrDeferred) {
+            if (Number.isNaN(emitter.key)) break;
+
+            if (emitter.distance > emitter.key) this.arrSortedDeferred[--last] = emitter;
+            else this.arrSortedDeferred[first++] = emitter;
+        }
+        if (first === last) {
+            // The original insertion compares the previous double to a float, reversing only ties above that float.
+            this.arrSortedDeferred.sort((a, b) => b.key - a.key || Number(b.distance > b.key) - Number(a.distance > a.key));
+            return;
+        }
+
+        this.arrSortedDeferred.length = 0;
+        for (let i = this.arrDeferred.length - 1; i >= 0; i--) {
+            const emitter = this.arrDeferred[i];
+            let index = 0;
+            while (index < this.arrSortedDeferred.length && this.arrSortedDeferred[index].distance > emitter.key) index++;
+            for (let j = this.arrSortedDeferred.length; j > index; j--) this.arrSortedDeferred[j] = this.arrSortedDeferred[j - 1];
+            this.arrSortedDeferred[index] = emitter;
+        }
     }
 }
 

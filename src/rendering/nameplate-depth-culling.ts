@@ -71,7 +71,7 @@ export class NameplateDepthCulling {
             batch = { bounds, groups: [], pool: [], geometry: object.geometry, original: null };
             this.cacheBatches.set(object, batch);
         }
-        let offset = 0, count = 0;
+        let count = 0;
         for (const group of object.visibleBatchGroups) {
             const bounds = batch.bounds.get(group.start);
             if (!bounds) throw new Error(`Batch '${object.name}' has no bounds for group ${group.start}.`);
@@ -81,6 +81,7 @@ export class NameplateDepthCulling {
                 bounds.visible = this.frustum.intersectsBox(bounds.box);
             }
             if (bounds.visible) {
+                const offset = group.packedStart;
                 const last = count ? batch.groups[count - 1] : null;
                 if (last && last.materialIndex === group.materialIndex && last.start + last.count === offset) last.count += group.count;
                 else {
@@ -92,7 +93,6 @@ export class NameplateDepthCulling {
                     batch.groups[count++] = entry;
                 }
             }
-            offset += group.count;
         }
         batch.groups.length = count;
         batch.original = batch.geometry.groups;

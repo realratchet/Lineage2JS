@@ -1736,7 +1736,27 @@ export abstract class BaseEmitter extends Object3D {
     public onRender(): void { if (!this.isDisabled) this.inactive = false; }
     public isInactive(): boolean { return this.isDisabled || this.inactive && this.inactiveTime > 1; }
 
-    public getRenderBounds(target: Box3): Box3 { return target.copy(this.boundingBox).applyMatrix4(this.matrixWorld); }
+    public getRenderBounds(target: Box3): Box3 {
+        const bounds = this.boundingBox, matrix = this.matrixWorld, m = matrix.elements;
+        if (bounds.isEmpty()) return target.copy(bounds);
+        if (m[3] !== 0 || m[7] !== 0 || m[11] !== 0 || m[15] !== 1) return target.copy(bounds).applyMatrix4(matrix);
+
+        const min = bounds.min, max = bounds.max;
+        const xx = m[0], xy = m[4], xz = m[8], yx = m[1], yy = m[5], yz = m[9], zx = m[2], zy = m[6], zz = m[10];
+        target.min.set(
+            xx * (xx >= 0 ? min.x : max.x) + xy * (xy >= 0 ? min.y : max.y) + xz * (xz >= 0 ? min.z : max.z) + m[12],
+            yx * (yx >= 0 ? min.x : max.x) + yy * (yy >= 0 ? min.y : max.y) + yz * (yz >= 0 ? min.z : max.z) + m[13],
+            zx * (zx >= 0 ? min.x : max.x) + zy * (zy >= 0 ? min.y : max.y) + zz * (zz >= 0 ? min.z : max.z) + m[14]
+        );
+        target.max.set(
+            xx * (xx < 0 ? min.x : max.x) + xy * (xy < 0 ? min.y : max.y) + xz * (xz < 0 ? min.z : max.z) + m[12],
+            yx * (yx < 0 ? min.x : max.x) + yy * (yy < 0 ? min.y : max.y) + yz * (yz < 0 ? min.z : max.z) + m[13],
+            zx * (zx < 0 ? min.x : max.x) + zy * (zy < 0 ? min.y : max.y) + zz * (zz < 0 ? min.z : max.z) + m[14]
+        );
+        if (!Number.isFinite(target.min.x + target.min.y + target.min.z + target.max.x + target.max.y + target.max.z)) return target.copy(bounds).applyMatrix4(matrix);
+
+        return target;
+    }
 
     public setRenderVisible(visible: boolean): void { this.visible = visible && !this.isDisabled; }
     public getRangeFade(): number { return this.rangeFade.value; }

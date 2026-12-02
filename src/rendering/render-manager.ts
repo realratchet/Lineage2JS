@@ -6,6 +6,7 @@ import ParticleRefraction, { type RefractionMaterial_T } from "./particle-refrac
 import NameplateDepth from "./nameplate-depth";
 import TranslucentRenderList from "./translucent-render-list";
 import TerrainDecorationRenderList from "./terrain-decoration-render-list";
+import TerrainDecorationBatcher from "./terrain-decoration-batcher";
 import WorldVisibilityComponent from "./components/world-visibility-component";
 import SectorWarmupComponent, { collectMaterialTextures, setLightingGate, setReversedDepth } from "./components/sector-warmup-component";
 import { ENetMode_T } from "../assets/unreal/un-level-info";
@@ -248,6 +249,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
     protected readonly projectors = new ProjectorComponent(this.scene, position => this.getSector(position), () => this.manGame.getComponent("gui"));
     protected readonly meshBounds = this.projectors.meshBounds;
     protected readonly terrainDecorationRenderList = new TerrainDecorationRenderList(this.meshBounds);
+    protected readonly terrainDecorationBatcher = new TerrainDecorationBatcher(this.projectors);
     protected readonly translucentRenderList = new TranslucentRenderList();
     protected readonly arrAlphaCores: any[] = [];
     protected alphaCoreCount = 0;
@@ -268,7 +270,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
     protected readonly hairSimulations = new Set<HairSimulationComponent>();
     protected readonly pawnFishing = new Set<PawnFishingComponent>();
 
-    protected readonly particleBatcher = new InstancedSpriteBatcher();
+    protected readonly particleBatcher = new InstancedSpriteBatcher(true);
     protected readonly visibleWorldBatchEmitters: any[] = [];
     protected readonly arrViewportBatchEmitters: any[] = [];
     protected readonly particleRefraction = new ParticleRefraction();
@@ -346,6 +348,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
             this.crowd.begin();
             try {
                 this.projectors.prepare(this.arrSceneSectors);
+                this.particleBatcher.prepareRender(this.renderer, this.sortTransparent);
                 render.call(this.renderer, scene, camera);
             } finally {
                 this.projectors.finish();
@@ -370,6 +373,10 @@ export class RenderManager implements IEngineComponent<GameManager> {
             getBudget: () => this.manGame.getComponent("network").isWorldLoading() ? 8 : this.manGame.getBackgroundBudget(),
             releaseEmitters: sector => this.getPhysicsManager().setEmitterWarmupGate(sector, true),
             onSectorReady: sector => this.worldVisibility.addSector(sector)
+        });
+        this.renderer.domElement.addEventListener("webglcontextlost", () => {
+            this.terrainDecorationBatcher.clear();
+            this.particleBatcher.onContextLost();
         });
         this.renderer.domElement.addEventListener("webglcontextrestored", () => {
             this.projectors.onContextRestored();
@@ -406,6 +413,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
         this.renderer.dispose = () => {
             this.skillLightProbe.dispose();
             this.particleBatcher.dispose();
+            this.terrainDecorationBatcher.dispose();
             this.crowd.dispose();
             this.projectors.dispose();
             disposeStaticLighting(this.renderer);
@@ -694,9 +702,13 @@ export class RenderManager implements IEngineComponent<GameManager> {
                 this.worldVisibility.filter(worldList, camera, this.getSector(camera.position));
             }
             this.terrainDecorationRenderList.sort(worldList.transparent, this.sortTransparent ? this.worldCamera as PerspectiveCamera : null);
+            if (this.sortTransparent)
+                this.particleBatcher.merge(worldList.transparent, this.renderer, this.worldCamera);
             this.worldVisibility.sort(worldList.opaque);
             if (this.postProcessing.hasWorldPasses() && this.worldCamera === this.camera && this.renderer.getRenderTarget() === this.postProcessing.getWorldTarget())
                 this.postProcessing.insertWorldPasses(worldList.opaque, this.camera);
+            if (this.sortTransparent)
+                this.terrainDecorationBatcher.merge(worldList.opaque, worldList.transparent, this.renderer, this.worldCamera);
         };
     }
 

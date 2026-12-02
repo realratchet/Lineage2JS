@@ -39,6 +39,7 @@ import type { IBaseZoneDecodeInfo, IBSPSectionDecodeInfo_T } from "@l2js/engine/
 
 const cacheGeometries = new WeakMap<IGeometryDecodeInfo, THREE.BufferGeometry>();
 const cacheGeometriesByName = new Map<string, WeakRef<THREE.BufferGeometry>>();
+const cacheTerrainDecorationGeometries = new WeakMap<IGeometryDecodeInfo, Map<string, BufferGeometry>>();
 const cacheAnimationSets = new Map<string, Record<string, AnimationClip>>();
 const cacheAnimationBuffers = new WeakSet<IKeyframeDecodeInfo_T[]>();
 
@@ -828,14 +829,21 @@ function decodeTerrainSegment(library: DecodeLibrary, info: IStaticMeshObjectDec
 
 function decodeTerrainDecoration(library: DecodeLibrary, info: ITerrainDecorationDecodeInfo) {
     const mesh = info.mesh;
-    let geometryInfo = library.geometries[mesh.geometry];
-    const sway = mesh.sway ? makeSwayAttribute((geometryInfo.attributes.positions as Float32Array).length / 3, mesh.sway) : null;
-
-    if (sway) geometryInfo = { ...geometryInfo, attributes: { ...geometryInfo.attributes, sway } };
-
-    const geometry = fetchGeometry(geometryInfo);
+    const geometryInfo = library.geometries[mesh.geometry];
+    let geometry: BufferGeometry;
+    if (mesh.sway) {
+        const key = `${mesh.sway.pivotZ}|${mesh.sway.frequency}|${mesh.sway.maxAngle}`;
+        let variants = cacheTerrainDecorationGeometries.get(geometryInfo);
+        if (!variants) cacheTerrainDecorationGeometries.set(geometryInfo, variants = new Map());
+        geometry = variants.get(key);
+        if (!geometry) {
+            const sway = makeSwayAttribute((geometryInfo.attributes.positions as Float32Array).length / 3, mesh.sway);
+            geometry = fetchGeometry({ ...geometryInfo, attributes: { ...geometryInfo.attributes, sway } });
+            variants.set(key, geometry);
+        }
+    } else geometry = fetchGeometry(geometryInfo);
     const materialInfo = library.materials[mesh.materials];
-    const materials = decodeStaticMeshMaterial(library, materialInfo, !!geometryInfo.attributes.colors, true, !!sway, true) || new MeshBasicMaterial({ color: 0xff00ff });
+    const materials = decodeStaticMeshMaterial(library, materialInfo, !!geometryInfo.attributes.colors, true, !!mesh.sway, true) || new MeshBasicMaterial({ color: 0xff00ff });
 
     return new TerrainDecoration(geometry, materials, info);
 }

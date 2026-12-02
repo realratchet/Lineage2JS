@@ -9,7 +9,11 @@ varying vec3 vSubdivisionBlend;
 uniform sampler2D map;
 #endif
 #include <alphatest_pars_fragment>
+#ifdef USE_WORLD_PARTICLE_BATCH
+flat varying float vRangeFade;
+#else
 uniform float rangeFade;
+#endif
 #include <fog_pars_fragment>
 #include <logdepthbuf_pars_fragment>
 #include <clipping_planes_pars_fragment>
@@ -17,6 +21,9 @@ uniform float rangeFade;
 void main() {
 
     #include <clipping_planes_fragment>
+    #ifdef USE_WORLD_PARTICLE_BATCH
+    float rangeFade = vRangeFade;
+    #endif
     if (rangeFade < 1.0 && rangeFade <= fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))))) discard;
 
     vec4 diffuseColor = vColor;

@@ -16,6 +16,8 @@ uniform vec3 particleViewLocation;
 #ifdef USE_WORLD_PARTICLE_BATCH
 attribute vec3 instanceRight;
 attribute vec3 instanceUp;
+attribute float instanceRangeFade;
+flat varying float vRangeFade;
 #endif
 
 varying vec2 vUv;
@@ -38,6 +40,7 @@ void main() {
     vColor = instanceColor;
 
     #ifdef USE_WORLD_PARTICLE_BATCH
+        vRangeFade = instanceRangeFade;
         vec3 worldPosition = instancePosition + instanceRight * position.x + instanceUp * position.y;
     #elif defined(USE_VELOCITY_UP)
         vec3 viewCross = cross(instancePosition - particleViewLocation, instanceDirection);

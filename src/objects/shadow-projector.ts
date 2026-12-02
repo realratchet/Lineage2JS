@@ -120,9 +120,14 @@ export class ShadowProjector {
         });
     }
 
+    protected isReceiverMaterial(source: ShaderMaterial): boolean {
+        return source.isShaderMaterial && source.colorWrite && ((source as any).isStaticMeshMaterial || (source as any).isTerrainMaterial) &&
+            !("USE_ACTOR_LIGHTS" in source.defines) && !("NO_SHADOW_RECEIVE" in source.defines);
+    }
+
     public compileReceiver(renderer: THREE.WebGLRenderer, scene: Scene, camera: Camera, mesh: Mesh): { isReady(): boolean }[] {
         const source = mesh.material as ShaderMaterial;
-        if (!source.isShaderMaterial || !source.colorWrite || !(source as any).isStaticMeshMaterial && !(source as any).isTerrainMaterial || "USE_ACTOR_LIGHTS" in source.defines || "NO_SHADOW_RECEIVE" in source.defines) return [];
+        if (!this.isReceiverMaterial(source)) return [];
 
         const material = this.getReceiverMaterial(source);
         const instanced = this.getReceiverMaterial(source, renderer);
@@ -283,21 +288,31 @@ export class ShadowProjector {
         return cached.texture;
     }
 
+    protected getReceiverWorldBounds(mesh: Mesh, source: ShaderMaterial, group: THREE.GeometryGroup): Box3 {
+        if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+        const bounds = group && !("USE_SWAY" in source.defines) && !(mesh as any).isSkinnedMesh && !mesh.morphTargetInfluences ? this.getReceiverBounds(mesh.geometry, group) : mesh.geometry.boundingBox;
+        return tmpReceiverBounds.copy(bounds).applyMatrix4(mesh.matrixWorld);
+    }
+
+    public hasReceiver(mesh: Mesh, source: ShaderMaterial, group: THREE.GeometryGroup): boolean {
+        if (this.renderingShadow || !GLOBAL_UNIFORMS.shadowActive.value || !this.isReceiverMaterial(source)) return false;
+
+        const bounds = this.getReceiverWorldBounds(mesh, source, group);
+        return this.projectors.some(projector => projector.bounds.intersectsBox(bounds));
+    }
+
     protected drawReceiver(renderer: THREE.WebGLRenderer, scene: Scene, camera: Camera, mesh: Mesh, source: ShaderMaterial, group: THREE.BufferGeometry["groups"][number]): void {
-        if (this.renderingShadow || !GLOBAL_UNIFORMS.shadowActive.value || !source.isShaderMaterial || !source.colorWrite) return;
+        if (this.renderingShadow || !GLOBAL_UNIFORMS.shadowActive.value || !this.isReceiverMaterial(source)) return;
         const terrain = (source as any).isTerrainMaterial;
-        if (!(source as any).isStaticMeshMaterial && !terrain || "USE_ACTOR_LIGHTS" in source.defines || "NO_SHADOW_RECEIVE" in source.defines) return;
         if (terrain && group) {
             const next = mesh.geometry.groups[mesh.geometry.groups.indexOf(group) + 1];
             if (next && next.start === group.start && next.count === group.count) return;
         }
-        if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
-        const bounds = group && !("USE_SWAY" in source.defines) && !(mesh as any).isSkinnedMesh && !mesh.morphTargetInfluences ? this.getReceiverBounds(mesh.geometry, group) : mesh.geometry.boundingBox;
-        tmpReceiverBounds.copy(bounds).applyMatrix4(mesh.matrixWorld);
+        const bounds = this.getReceiverWorldBounds(mesh, source, group);
         let material: ShaderMaterial = null;
         let drawInstances = false, count = 0, projectorCount = 0;
         for (let i = 0; i < this.projectors.length; i++) {
-            if (this.projectors[i].bounds.intersectsBox(tmpReceiverBounds)) arrReceiverProjectors[projectorCount++] = i;
+            if (this.projectors[i].bounds.intersectsBox(bounds)) arrReceiverProjectors[projectorCount++] = i;
         }
         const instanced = projectorCount > 1 && !(mesh as any).isInstancedMesh && !(mesh as any).isBatchedMesh && !(mesh.geometry as InstancedBufferGeometry).isInstancedBufferGeometry;
         for (let j = 0; j < projectorCount; j++) {

@@ -56,7 +56,8 @@ export class TerrainDecoration extends InstancedMesh {
     protected terrain?: Terrain;
     protected lightingRevision = -1;
 
-    public constructor(geometry: BufferGeometry, material: Material | Material[], info: ITerrainDecorationDecodeInfo) {
+    public constructor(public readonly sourceGeometry: BufferGeometry, material: Material | Material[], info: ITerrainDecorationDecodeInfo) {
+        const geometry = sourceGeometry;
         if (!geometry.boundingSphere) geometry.computeBoundingSphere();
 
         const instanceGeometry = makeGeometry(geometry);

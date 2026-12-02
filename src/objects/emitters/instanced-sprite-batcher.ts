@@ -1,6 +1,7 @@
 import { SpriteBuffers } from "three-wasm/Particles";
 import { isOrderIndependentAdditive } from "../../materials/particle-blending";
-import { Camera, StreamDrawUsage, Group, InstancedBufferAttribute, InstancedBufferGeometry, Matrix3, Matrix4, Mesh, Object3D, PlaneGeometry, ShaderMaterial, Vector3 } from "three";
+import { AddEquation, Camera, CustomBlending, Group, InstancedBufferAttribute, InstancedBufferGeometry, Matrix3, Matrix4, Mesh, MeshBasicMaterial, Object3D, OneFactor, PlaneGeometry, ShaderMaterial, StreamDrawUsage, UnsignedByteType, Vector3, WebGLRenderer, ZeroFactor } from "three";
+import type { RenderItem } from "three/src/renderers/webgl/WebGLRenderLists.js";
 import { copyShaderMaterial } from "../../materials/global-uniforms";
 import { EParticleFlags_T } from "./base-emitter";
 
@@ -9,9 +10,11 @@ const rotationUnit = Math.PI * 2 / 65536;
 const baseGeometry = new PlaneGeometry(2, 2);
 const DEPTH_BUCKET_SIZE = 2048;
 const BATCH_IDLE_MS = 5000;
+const arrSpriteAttributes: [string, number][] = [["instancePosition", 3], ["instanceRight", 3], ["instanceUp", 3], ["instanceColor", 4], ["instanceUV", 4], ["instanceRangeFade", 1], ["instanceUVBlend", 3]];
 
 type BatchGroup_T = { material: ShaderMaterial; renderOrder: number; actor: Object3D; emitters: any[]; lastUsed: number };
 type BatchMaterial_T = { refs: number, material: ShaderMaterial, disposed: boolean, dispose: () => void };
+type GeometryUploadRenderer_T = WebGLRenderer & { uploadGeometry(object: THREE.Mesh): void };
 
 const tmpAnchor = new Vector3();
 const tmpViewPosition = new Vector3();
@@ -45,8 +48,12 @@ function materialKey(material: ShaderMaterial): string {
         material.blendEquationAlpha,
         material.side,
         material.depthTest,
+        material.depthFunc,
         material.depthWrite,
         material.alphaTest,
+        material.uniforms.alphaTest.value,
+        material.premultipliedAlpha,
+        material.forceSinglePass,
         defines
     ].join("|");
 
@@ -57,8 +64,32 @@ function materialKey(material: ShaderMaterial): string {
 class SpriteParticleBatchMesh extends Mesh<InstancedBufferGeometry, ShaderMaterial> {
     public emitterActor: Object3D;
     public isRendered = false;
+    public needsUpload = false;
+
+    public constructor(geometry: InstancedBufferGeometry, material: ShaderMaterial) {
+        super(geometry, material);
+        (this as any).isSpriteParticleBatchMesh = true;
+    }
 
     public onAfterRender() { this.isRendered = true; }
+
+    public prepareUpload(): boolean {
+        if (!this.visible || !this.needsUpload) return false;
+
+        const geometry = this.geometry, count = geometry.instanceCount;
+        const rangeFade = geometry.getAttribute("instanceRangeFade").array as Float32Array;
+        rangeFade.fill(this.material.uniforms.rangeFade.value, 0, count);
+        for (const [name, size] of arrSpriteAttributes) {
+            const attribute = geometry.getAttribute(name) as InstancedBufferAttribute;
+            if (!attribute) continue;
+
+            attribute.clearUpdateRanges();
+            attribute.addUpdateRange(0, count * size);
+            attribute.needsUpdate = true;
+        }
+        this.needsUpload = false;
+        return true;
+    }
 }
 
 class SpriteParticleBatch {
@@ -117,7 +148,7 @@ class SpriteParticleBatch {
         this.mesh.geometry.instanceCount = 0;
     }
 
-    public dispose(keepMaterial = false) {
+    protected disposeGeometry(): void {
         const geometry = this.mesh.geometry;
 
         // Drop shared attributes before dispose so other batches keep their buffers.
@@ -125,6 +156,18 @@ class SpriteParticleBatch {
         geometry.deleteAttribute("uv");
         geometry.setIndex(null);
         geometry.dispose();
+    }
+
+    public resetGeometry(): void {
+        this.disposeGeometry();
+        const geometry = this.mesh.geometry;
+        geometry.setIndex(baseGeometry.index);
+        geometry.setAttribute("position", baseGeometry.attributes.position);
+        geometry.setAttribute("uv", baseGeometry.attributes.uv);
+    }
+
+    public dispose(keepMaterial = false) {
+        this.disposeGeometry();
         if (this.spriteBuffers) this.spriteBuffers.dispose();
         if (!keepMaterial) this.mesh.material.dispose();
     }
@@ -242,46 +285,25 @@ class SpriteParticleBatch {
             this.mesh.updateMatrixWorld(true);
         }
 
-        if (count > 0) {
-            this.markUpdated(this.positionAttr, count * 3);
-            this.markUpdated(this.rightAttr, count * 3);
-            this.markUpdated(this.upAttr, count * 3);
-            this.markUpdated(this.colorAttr, count * 4);
-            this.markUpdated(this.uvAttr, count * 4);
-            if (this.uvBlendAttr) this.markUpdated(this.uvBlendAttr, count * 3);
-        }
+        if (count > 0) this.mesh.needsUpload = true;
     }
 
     protected makeAttribute(size: number, index: number): InstancedBufferAttribute {
         return new InstancedBufferAttribute(this.spriteBuffers ? this.spriteBuffers.attributes[index] : new Float32Array(this.capacity * size), size).setUsage(StreamDrawUsage);
     }
 
-    protected markUpdated(attribute: InstancedBufferAttribute, count: number) {
-        attribute.clearUpdateRanges();
-        attribute.addUpdateRange(0, count);
-        attribute.needsUpdate = true;
-    }
-
     protected ensureCapacity(required: number) {
         if (required <= this.capacity) return;
 
-        this.capacity = Math.pow(2, Math.ceil(Math.log2(required)));
-        const geometry = this.mesh?.geometry;
-
-        const blend = this.mesh.material.defines.USE_SUBDIVISION_BLEND !== undefined;
-        if (this.useWasm) {
-            if (this.spriteBuffers) {
-                geometry.deleteAttribute("position");
-                geometry.deleteAttribute("uv");
-                geometry.setIndex(null);
-                geometry.dispose();
-                this.spriteBuffers.dispose();
-                geometry.setIndex(baseGeometry.index);
-                geometry.setAttribute("position", baseGeometry.attributes.position);
-                geometry.setAttribute("uv", baseGeometry.attributes.uv);
-            }
-            this.spriteBuffers = SpriteBuffers.create(this.capacity, true, blend);
+        const geometry = this.mesh.geometry;
+        if (this.capacity) {
+            this.resetGeometry();
+            if (this.spriteBuffers) this.spriteBuffers.dispose();
         }
+
+        this.capacity = Math.pow(2, Math.ceil(Math.log2(required)));
+        const blend = this.mesh.material.defines.USE_SUBDIVISION_BLEND !== undefined;
+        if (this.useWasm) this.spriteBuffers = SpriteBuffers.create(this.capacity, true, blend);
         this.positionAttr = this.makeAttribute(3, 0);
         this.rightAttr = this.makeAttribute(3, 1);
         this.upAttr = this.makeAttribute(3, 2);
@@ -289,17 +311,95 @@ class SpriteParticleBatch {
         this.uvAttr = this.makeAttribute(4, 4);
         if (blend) this.uvBlendAttr = this.makeAttribute(3, 5);
 
-        if (geometry) {
-            // WebGLBindingStates only computes _maxInstanceCount while it is undefined - a stale one clamps every later draw to the original capacity
-            (geometry as any)._maxInstanceCount = undefined;
+        // WebGLBindingStates only computes _maxInstanceCount while it is undefined - a stale one clamps every later draw to the original capacity
+        (geometry as any)._maxInstanceCount = undefined;
 
-            geometry.setAttribute("instancePosition", this.positionAttr);
-            geometry.setAttribute("instanceRight", this.rightAttr);
-            geometry.setAttribute("instanceUp", this.upAttr);
-            geometry.setAttribute("instanceColor", this.colorAttr);
-            geometry.setAttribute("instanceUV", this.uvAttr);
-            if (this.uvBlendAttr) geometry.setAttribute("instanceUVBlend", this.uvBlendAttr);
+        geometry.setAttribute("instancePosition", this.positionAttr);
+        geometry.setAttribute("instanceRight", this.rightAttr);
+        geometry.setAttribute("instanceUp", this.upAttr);
+        geometry.setAttribute("instanceColor", this.colorAttr);
+        geometry.setAttribute("instanceUV", this.uvAttr);
+        geometry.setAttribute("instanceRangeFade", new InstancedBufferAttribute(new Float32Array(this.capacity), 1).setUsage(StreamDrawUsage));
+        if (this.uvBlendAttr) geometry.setAttribute("instanceUVBlend", this.uvBlendAttr);
+    }
+}
+
+function mergeKey(item: RenderItem): string {
+    if (!(item.object as any).isSpriteParticleBatchMesh || item.group) return null;
+
+    const material = item.material as ShaderMaterial;
+    if (material.blending !== CustomBlending || material.blendEquation !== AddEquation ||
+        material.blendSrc !== OneFactor || material.blendDst !== OneFactor ||
+        material.blendSrcAlpha !== ZeroFactor || material.blendDstAlpha !== OneFactor ||
+        material.blendEquationAlpha !== null && material.blendEquationAlpha !== AddEquation ||
+        material.depthWrite || material.stencilWrite || material.polygonOffset || material.clippingPlanes?.length ||
+        material.alphaToCoverage || material.dithering || !material.colorWrite) return null;
+
+    return materialKey(material);
+}
+
+class MergedSpriteBatch extends Mesh<InstancedBufferGeometry, MeshBasicMaterial> {
+    public source: SpriteParticleBatchMesh = null;
+    public lastUsed = 0;
+    protected capacity = 0;
+
+    public constructor(material: MeshBasicMaterial) {
+        super(new InstancedBufferGeometry(), material);
+        this.frustumCulled = false;
+        this.matrixAutoUpdate = false;
+    }
+
+    public dispose() {
+        this.geometry.deleteAttribute("position");
+        this.geometry.deleteAttribute("uv");
+        this.geometry.setIndex(null);
+        this.geometry.dispose();
+    }
+
+    public onAfterRender() {
+        if (this.source) this.source.isRendered = true;
+        this.source = null;
+    }
+
+    public update(items: RenderItem[]) {
+        let count = 0;
+        for (const item of items) count += (item.geometry as InstancedBufferGeometry).instanceCount;
+
+        const geometry = this.geometry;
+        if (count > this.capacity) {
+            if (this.capacity) this.dispose();
+            this.capacity = Math.pow(2, Math.ceil(Math.log2(count)));
+            geometry.setIndex(baseGeometry.index);
+            geometry.setAttribute("position", baseGeometry.attributes.position);
+            geometry.setAttribute("uv", baseGeometry.attributes.uv);
+            for (const [name, size] of arrSpriteAttributes)
+                geometry.setAttribute(name, new InstancedBufferAttribute(new Float32Array(this.capacity * size), size).setUsage(StreamDrawUsage));
+            (geometry as any)._maxInstanceCount = undefined;
         }
+
+        const first = items[0].geometry as InstancedBufferGeometry;
+        for (const [name] of arrSpriteAttributes) {
+            if (!first.hasAttribute(name)) continue;
+
+            const attr = geometry.getAttribute(name) as InstancedBufferAttribute, dest = attr.array as Float32Array;
+            const rangeFade = name === "instanceRangeFade";
+            let offset = 0;
+            for (const item of items) {
+                const source = item.geometry as InstancedBufferGeometry;
+                const length = source.instanceCount * attr.itemSize;
+                if (rangeFade) dest.fill((item.material as ShaderMaterial).uniforms.rangeFade.value, offset, offset + length);
+                else {
+                    const data = source.getAttribute(name).array as Float32Array;
+                    if (length === data.length) dest.set(data, offset);
+                    else for (let i = 0; i < length; i++) dest[offset + i] = data[i];
+                }
+                offset += length;
+            }
+            attr.clearUpdateRanges();
+            attr.addUpdateRange(0, offset);
+            attr.needsUpdate = true;
+        }
+        geometry.instanceCount = count;
     }
 }
 
@@ -309,8 +409,13 @@ export class InstancedSpriteBatcher {
     protected readonly groups = new Map<string, BatchGroup_T>();
     protected readonly preparedBatches: SpriteParticleBatch[] = [];
     protected readonly cacheMaterials = new Map<ShaderMaterial, BatchMaterial_T>();
+    protected readonly mergeGroups = new Map<string, RenderItem[]>();
+    protected readonly arrMergeGroups: RenderItem[][] = [];
+    protected readonly arrMergedBatches: MergedSpriteBatch[] = [];
+    protected readonly arrUploads: THREE.Mesh[] = [];
+    protected readonly mergedMaterial = new MeshBasicMaterial({ visible: false });
 
-    public constructor() {
+    public constructor(protected readonly deferUploads = false) {
         this.root.name = "InstancedSpriteBatches";
     }
 
@@ -364,6 +469,17 @@ export class InstancedSpriteBatcher {
         this.preparedBatches.length = 0;
     }
 
+    public onContextLost(): void {
+        for (const batch of this.batches.values()) batch.resetGeometry();
+        this.clearMergedBatches();
+    }
+
+    protected clearMergedBatches(): void {
+        for (const batch of this.arrMergedBatches) batch.dispose();
+        this.arrMergedBatches.length = 0;
+        this.arrUploads.length = 0;
+    }
+
     public dispose() {
         this.finishPrepare();
         for (const batch of this.batches.values()) this.releaseBatch(batch);
@@ -375,10 +491,90 @@ export class InstancedSpriteBatcher {
         this.batches.clear();
         this.groups.clear();
         this.root.clear();
+        this.clearMergedBatches();
+        this.mergedMaterial.dispose();
+    }
+
+    protected canMerge(renderer: WebGLRenderer): boolean {
+        const target = renderer.getRenderTarget();
+        return renderer.sortObjects && (!target || target.texture.type === UnsignedByteType);
+    }
+
+    public prepareRender(renderer: WebGLRenderer, sortTransparent: boolean) {
+        if (!this.deferUploads || sortTransparent && this.canMerge(renderer)) return;
+
+        for (const batch of this.batches.values()) batch.mesh.prepareUpload();
+    }
+
+    public merge(items: RenderItem[], renderer: WebGLRenderer, camera: Camera) {
+        if (!this.canMerge(renderer)) return;
+
+        const currentTime = performance.now();
+        const groups = this.mergeGroups, uploads = this.arrUploads;
+        uploads.length = 0;
+        let read = 0, write = 0, merged = 0;
+        while (read < items.length) {
+            let key = mergeKey(items[read]);
+            if (key === null) {
+                items[write++] = items[read++];
+                continue;
+            }
+
+            do {
+                let group = groups.get(key);
+                if (!group) {
+                    const index = groups.size;
+                    group = this.arrMergeGroups[index] || (this.arrMergeGroups[index] = []);
+                    groups.set(key, group);
+                }
+                group.push(items[read++]);
+                key = read < items.length ? mergeKey(items[read]) : null;
+            } while (key !== null);
+
+            for (const group of groups.values()) {
+                const first = group[0];
+                if (group.length > 1) {
+                    const batch = this.arrMergedBatches[merged] || (this.arrMergedBatches[merged] = new MergedSpriteBatch(this.mergedMaterial));
+                    batch.update(group);
+                    batch.lastUsed = currentTime;
+                    batch.source = first.object as SpriteParticleBatchMesh;
+                    batch.layers.mask = camera.layers.mask;
+                    uploads.push(batch);
+                    merged++;
+                    first.object = batch;
+                    first.geometry = batch.geometry;
+                }
+                items[write++] = first;
+                group.length = 0;
+            }
+            groups.clear();
+        }
+        items.length = write;
+
+        for (const item of items) {
+            const mesh = item.object as SpriteParticleBatchMesh;
+            if (!(mesh as any).isSpriteParticleBatchMesh || !mesh.prepareUpload()) continue;
+            uploads.push(mesh);
+        }
+
+        const uploader = renderer as GeometryUploadRenderer_T;
+        try {
+            for (const object of uploads) uploader.uploadGeometry(object);
+        } finally {
+            uploads.length = 0;
+        }
     }
 
     public update(emitters: any[], camera: Camera) {
         const currentTime = performance.now();
+
+        while (this.arrMergedBatches.length) {
+            const batch = this.arrMergedBatches[this.arrMergedBatches.length - 1];
+            if (currentTime - batch.lastUsed < BATCH_IDLE_MS) break;
+
+            batch.dispose();
+            this.arrMergedBatches.pop();
+        }
 
         for (const group of this.groups.values()) group.emitters.length = 0;
 
@@ -444,6 +640,7 @@ export class InstancedSpriteBatcher {
                 this.root.add(batch.mesh);
             }
             batch.update(group.emitters, projRight, projUp);
+            if (!this.deferUploads) batch.mesh.prepareUpload();
         }
     }
 }

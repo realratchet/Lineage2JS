@@ -1,5 +1,6 @@
 import { expandBillboardBounds } from "./static-mesh-lod";
 import type DynamicLight from "./dynamic-light";
+import type BaseEmitter from "./emitters/base-emitter";
 import type BaseActor from "../base-actor";
 import type Terrain from "./terrain";
 import type { L2Environment } from "../rendering/l2-env";
@@ -18,7 +19,8 @@ import AntiPortalActor from "./anti-portal-actor";
 import { PolyFlags_T } from "../assets/unreal/un-polys";
 import type { BSPBrushPolygonDecodeInfo_T } from "../assets/unreal/bsp/un-bsp-node";
 import { decodeProjectorTexture } from "../assets/decoders/material-decoder";
-import type { BatchRenderGroup_T, LitActorMesh } from "./lit-actor";
+import type { BatchGroup_T, BatchRenderGroup_T, LitActorMesh } from "./lit-actor";
+import type { BatchElement_T } from "../assets/unreal/static-mesh-batch";
 import { usesAlphaCore } from "../materials/mesh-static-material/mesh-static-material";
 import { setScriptObjectProperty } from "./actor-properties";
 import type { ScriptObjectFactory_T } from "../game/script-component";
@@ -53,7 +55,7 @@ const arrLightLeaves: number[] = [];
 const arrLightCandidates: number[] = [];
 const tmpLightCenter = new Vector3();
 const tmpLightExtent = new Vector3();
-const EMPTY_EMITTER_LIST: THREE.Object3D[] = [];
+const EMPTY_EMITTER_LIST: BaseEmitter[] = [];
 
 // Portal recursion depth limit (matches UE2's MAX_RECURSION_DEPTH)
 const MAX_RECURSION_DEPTH = 4;
@@ -66,11 +68,13 @@ type StaticMeshVisibilityEntry_T = { object: THREE.Object3D; uuid: string; actor
 type BSPSectionIndices_T = { mesh: Mesh; source: Uint8Array | Uint16Array | Uint32Array; nodes: Int32Array; starts: Uint32Array; counts: Uint32Array; order: Int32Array; hidden?: Uint8Array; occluded?: Set<number> };
 type TranslucentBSPNode_T = { index: number, plane: THREE.Vector4, front: number, back: number };
 type BSPVisibility_T = { visibleNodes: Set<number>, visibleLeaves: Set<number>, finalZoneMask: bigint, zonesAddedThroughPortals: Set<number>, occludedNodes?: Set<number> };
-type BatchGroup_T = { elementIndex: number; start: number; count: number; materialIndex: number; distance: number; transparent: number; ordinal: number };
 type BatchBounds_T = { position: THREE.BufferAttribute | THREE.InterleavedBufferAttribute, version: number, source: Uint8Array | Uint16Array | Uint32Array, ranges: Map<number, { count: number, bounds: Box3 }> };
-type BatchPacking_T = { source: BatchBounds_T["source"], index: THREE.BufferAttribute, indexVersion: number, stamp: number, ranges: Map<number, { offset: number, count: number, stamp: number, copied: boolean }> };
+type BatchMaterialLayout_T = { lookup: Uint8Array, count: number, offsets: Uint32Array, transparentStart: number };
+type BatchRunBounds_T = { bounds: Box3, start: number, count: number, position: BatchBounds_T["position"], version: number, stamp: number };
+type BatchPacking_T = { source: BatchBounds_T["source"], index: THREE.BufferAttribute, indexVersion: number, layout: BatchMaterialLayout_T, stamp: number, ranges: Map<number, { offset: number, count: number, stamp: number, copied: boolean }>, opaqueBounds: BatchRunBounds_T[] };
 const cacheBatchBounds = new WeakMap<BufferGeometry, BatchBounds_T>();
 const cacheBatchPacking = new WeakMap<BufferGeometry, BatchPacking_T>();
+const cacheBatchMaterialLayout = new WeakMap<BatchElement_T[], BatchMaterialLayout_T>();
 
 function hasLightmap(m: any) { return m?.defines?.USE_LIGHTMAP !== undefined; }
 
@@ -217,7 +221,7 @@ function buildTranslucentBSPTree(nodes: BSPNodeData[], sections: BSPSectionIndic
     return tree;
 }
 
-export function getBatchBounds(geometry: BufferGeometry, source: BatchBounds_T["source"], group: BatchGroup_T): Box3 {
+export function getBatchBounds(geometry: BufferGeometry, source: BatchBounds_T["source"], group: { start: number, count: number }): Box3 {
     const position = geometry.getAttribute("position");
     const version = (position as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute ? (position as THREE.InterleavedBufferAttribute).data.version : (position as THREE.BufferAttribute).version;
     let cache = cacheBatchBounds.get(geometry);
@@ -276,6 +280,37 @@ function getTransparentLookup(object: any, transparentMaterials: Set<number>): U
     return lookup;
 }
 
+function getBatchMaterialLayout(elements: BatchElement_T[], geometry: BufferGeometry, lookup: Uint8Array): BatchMaterialLayout_T {
+    const count = geometry.index.count;
+    if (geometry.drawRange.start !== 0 || geometry.drawRange.count < count) return null;
+
+    let layout = cacheBatchMaterialLayout.get(elements);
+    if (!layout || layout.lookup !== lookup || layout.count !== count) {
+        const offsets = new Uint32Array(lookup.length);
+        let transparentCount = 0, valid = true;
+        for (const element of elements) for (const group of element.groups) {
+            if (!Number.isInteger(group.materialIndex) || group.materialIndex < 0 || group.materialIndex >= offsets.length) {
+                valid = false;
+                continue;
+            }
+            if (lookup[group.materialIndex]) transparentCount += group.count;
+            else offsets[group.materialIndex] += group.count;
+        }
+
+        // Keep opaque material offsets stable while visibility changes in other materials.
+        let transparentStart = 0;
+        for (let i = 0; i < offsets.length; i++) {
+            const size = offsets[i];
+            offsets[i] = transparentStart;
+            transparentStart += size;
+        }
+        layout = { lookup, count, offsets: valid && transparentStart + transparentCount <= count ? offsets : null, transparentStart };
+        cacheBatchMaterialLayout.set(elements, layout);
+    }
+
+    return layout.offsets ? layout : null;
+}
+
 function rebuildBatchGroups(object: any, geometry: BufferGeometry, visibleGroups: BatchGroup_T[], transparentMaterials: Set<number>) {
     // same-object render items draw in insertion order, so transparent groups must interleave material indexes far->near
     const transparentLookup = getTransparentLookup(object, transparentMaterials);
@@ -299,8 +334,11 @@ function rebuildBatchGroups(object: any, geometry: BufferGeometry, visibleGroups
 
     if (!index || !source) {
         let run: BatchGroup_T = null;
+        let offset = 0;
 
         for (const group of visibleGroups) {
+            group.packedStart = offset;
+            offset += group.count;
             if (run && run.materialIndex === group.materialIndex && run.start + run.count === group.start) {
                 run.count += group.count;
             } else {
@@ -317,9 +355,10 @@ function rebuildBatchGroups(object: any, geometry: BufferGeometry, visibleGroups
     const position = geometry.getAttribute("position");
     const positionVersion = (position as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute ? (position as THREE.InterleavedBufferAttribute).data.version : (position as THREE.BufferAttribute).version;
     const groups: BatchRenderGroup_T[] = object.batchRenderGroups || (object.batchRenderGroups = []);
+    const layout = getBatchMaterialLayout(object.batchElements, geometry, transparentLookup);
     let packing = cacheBatchPacking.get(geometry);
-    if (!packing || packing.source !== source || packing.index !== index || packing.indexVersion !== index.version) {
-        packing = { source, index, indexVersion: index.version, stamp: 0, ranges: new Map() };
+    if (!packing || packing.source !== source || packing.index !== index || packing.indexVersion !== index.version || packing.layout !== layout) {
+        packing = { source, index, indexVersion: index.version, layout, stamp: 0, ranges: new Map(), opaqueBounds: [] };
         cacheBatchPacking.set(geometry, packing);
     }
     const stamp = packing.stamp + 1;
@@ -338,8 +377,55 @@ function rebuildBatchGroups(object: any, geometry: BufferGeometry, visibleGroups
     let dirtyStart = 0, dirtyCount = 0, copied = false;
     let run: BatchRenderGroup_T = null;
     let groupCount = 0;
+    let slot = -1;
+    let runFirst = 0, runDirty = true, runOpaque = false, groupIndex = 0;
+
+    function finishRun(end: number) {
+        if (!run) return;
+
+        const cached = runOpaque ? packing.opaqueBounds[run.materialIndex] : null;
+        if (!runDirty && cached && cached.stamp === packing.stamp && cached.start === run.start && cached.count === run.count &&
+            cached.position === position && cached.version === positionVersion) {
+            run.bounds.copy(cached.bounds);
+            cached.stamp = stamp;
+        } else {
+            run.bounds.makeEmpty();
+            for (let i = runFirst; i < end; i++)
+                run.bounds.union(getBatchBounds(geometry, source, visibleGroups[i]));
+
+            if (cached) {
+                cached.bounds.copy(run.bounds);
+                cached.start = run.start;
+                cached.count = run.count;
+                cached.position = position;
+                cached.version = positionVersion;
+                cached.stamp = stamp;
+            } else if (runOpaque) {
+                packing.opaqueBounds[run.materialIndex] = { bounds: run.bounds.clone(), start: run.start, count: run.count, position, version: positionVersion, stamp };
+            }
+        }
+        run.boundsStart = run.start;
+        run.boundsCount = run.count;
+    }
 
     for (const group of visibleGroups) {
+        if (layout) {
+            const materialSlot = group.transparent ? layout.offsets.length : group.materialIndex;
+            if (slot !== materialSlot) {
+                const start = materialSlot === layout.offsets.length ? layout.transparentStart : layout.offsets[materialSlot];
+                if (offset !== start) {
+                    if (copyCount) {
+                        target.set(source.subarray(copyStart, copyStart + copyCount), offset - copyCount);
+                        copied = true;
+                        copyCount = 0;
+                    }
+                    if (dirtyCount) { index.addUpdateRange(dirtyStart, dirtyCount); dirtyCount = 0; }
+                    offset = start;
+                }
+                slot = materialSlot;
+            }
+        }
+        group.packedStart = offset;
         const packed = packing.ranges.get(group.start);
         const unchanged = packed && packed.stamp === packing.stamp && packed.offset === offset && packed.count === group.count;
         if (copyCount && (unchanged || copyStart + copyCount !== group.start)) {
@@ -364,9 +450,13 @@ function rebuildBatchGroups(object: any, geometry: BufferGeometry, visibleGroups
         }
         else packing.ranges.set(group.start, { offset, count: group.count, stamp, copied: true });
 
-        if (run && run.materialIndex === group.materialIndex) {
+        if (run && run.materialIndex === group.materialIndex && run.start + run.count === offset) {
             run.count += group.count;
         } else {
+            finishRun(groupIndex);
+            runFirst = groupIndex;
+            runDirty = false;
+            runOpaque = !!layout && !group.transparent;
             run = groups[groupCount];
             if (!run) run = groups[groupCount] = { start: 0, count: 0, materialIndex: 0, bounds: new Box3(), boundsStart: 0, boundsCount: 0, position, index, positionVersion, indexVersion: 0 };
             run.start = offset;
@@ -376,17 +466,16 @@ function rebuildBatchGroups(object: any, geometry: BufferGeometry, visibleGroups
             run.index = index;
             run.positionVersion = positionVersion;
             run.indexVersion = index.version;
-            run.bounds.makeEmpty();
             geometry.groups.push(run);
             groupCount++;
         }
 
-        run.bounds.union(getBatchBounds(geometry, source, group));
-        run.boundsStart = run.start;
-        run.boundsCount = run.count;
+        if (!unchanged) runDirty = true;
+        groupIndex++;
 
         offset += group.count;
     }
+    finishRun(groupIndex);
 
     if (copyCount) {
         target.set(source.subarray(copyStart, copyStart + copyCount), offset - copyCount);
@@ -2474,7 +2563,7 @@ export class SectorObject extends GameObject {
                                 if (!g.count || g.lod !== undefined && !((object as LitActorMesh).batchLods[ei].mask & (1 << g.lod))) continue;
 
                                 let entry = groupPool[groupCount];
-                                if (!entry) entry = groupPool[groupCount] = { elementIndex: 0, start: 0, count: 0, materialIndex: 0, distance: 0, transparent: 0, ordinal: 0 };
+                                if (!entry) entry = groupPool[groupCount] = { elementIndex: 0, start: 0, packedStart: 0, count: 0, materialIndex: 0, distance: 0, transparent: 0, ordinal: 0 };
 
                                 entry.elementIndex = ei;
                                 entry.start = g.start;
@@ -2502,19 +2591,18 @@ export class SectorObject extends GameObject {
                         const mesh = object as LitActorMesh, index = geometry.index;
                         const packing = cacheBatchPacking.get(geometry), repacked = visibilityChanged || lodChanged || sortChanged;
                         const ranges = packing && packing.index === index && packing.indexVersion === index.version ? packing.ranges : null;
-                        let offset = 0, changed = false;
+                        let changed = false;
 
                         for (const group of mesh.visibleBatchGroups) {
                             const sorted = mesh.sortedIndexBuffers.get(group.start);
                             if (sorted && !usesAlphaCore(Array.isArray(mesh.material) ? mesh.material[group.materialIndex] : mesh.material)) {
                                 const packed = ranges && ranges.get(group.start);
                                 const restored = repacked && (!packed || packed.stamp !== packing.stamp || packed.copied);
-                                if (sorted.apply(index.array as Uint8Array | Uint16Array | Uint32Array, offset, cameraPosition, auxiliary, auxiliary || restored)) {
-                                    index.addUpdateRange(offset, group.count);
+                                if (sorted.apply(index.array as Uint8Array | Uint16Array | Uint32Array, group.packedStart, cameraPosition, auxiliary, auxiliary || restored)) {
+                                    index.addUpdateRange(group.packedStart, group.count);
                                     changed = true;
                                 }
                             }
-                            offset += group.count;
                         }
                         if (changed) {
                             const previousVersion = index.version;
@@ -2585,11 +2673,10 @@ export class SectorObject extends GameObject {
 
                 if (!isFrustumVisible) {
                     for (const child of this.getEmitterObjects(actorBase.uuid)) {
-                        const box = (child as any).boundingBox as THREE.Box3;
-                        if (!box || box.isEmpty()) continue;
+                        child.getRenderBounds(tmpEmitterBox);
+                        if (tmpEmitterBox.isEmpty()) continue;
 
-                        tmpEmitterBox.copy(box).applyMatrix4(child.matrixWorld);
-                        tmpEmitterBox.expandByScalar((child as any).worldParticleExtent);
+                        tmpEmitterBox.expandByScalar(child.worldParticleExtent);
 
                         if (cameraFrustum.intersectsBox(tmpEmitterBox) && this.zoneVisibility.intersectsBox(zoneMask, tmpEmitterBox)) {
                             isFrustumVisible = true;
@@ -2680,17 +2767,17 @@ export class SectorObject extends GameObject {
         return index;
     }
 
-    protected emitterObjectsByUuid?: Map<string, THREE.Object3D[]>;
+    protected emitterObjectsByUuid?: Map<string, BaseEmitter[]>;
 
-    protected getEmitterObjects(actorUuid: string): THREE.Object3D[] {
+    protected getEmitterObjects(actorUuid: string): BaseEmitter[] {
         if (!this.emitterObjectsByUuid) {
-            const map = new Map<string, THREE.Object3D[]>();
+            const map = new Map<string, BaseEmitter[]>();
 
-            this.traverse(obj => {
-                const uuid = (obj as any).emitterActorUuid;
-                if (!uuid || !(obj as any).particlePool) return;
+            this.traverse(object => {
+                const uuid = (object as any).emitterActorUuid;
+                if (!uuid || !(object as any).particlePool) return;
                 if (!map.has(uuid)) map.set(uuid, []);
-                map.get(uuid).push(obj);
+                map.get(uuid).push(object as BaseEmitter);
             });
 
             this.emitterObjectsByUuid = map;

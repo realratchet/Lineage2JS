@@ -28,6 +28,7 @@ type AugmentedLight_T = { light: string, flags: Uint8Array, vertexRangeStart?: n
 type LightSets_T = { all: AugmentedLight_T[], staticScene: AugmentedLight_T[], staticEnv: AugmentedLight_T[], dynamicScene: AugmentedLight_T[], dynamicEnv: AugmentedLight_T[] };
 
 export type BatchRenderGroup_T = { start: number, count: number, materialIndex: number, bounds: Box3, boundsStart: number, boundsCount: number, position: BufferAttribute | InterleavedBufferAttribute, index: BufferAttribute, positionVersion: number, indexVersion: number };
+export type BatchGroup_T = { elementIndex: number, start: number, packedStart: number, count: number, materialIndex: number, distance: number, transparent: number, ordinal: number };
 
 function isDynamic(l: AugmentedLight_T) { return l.instance && (l.instance.isDynamic || l.instance.isTimeBased); }
 
@@ -67,9 +68,9 @@ export class LitActorMesh extends GameMesh {
     public elemRelight?: Uint8Array;
     public elemDistances?: Float64Array;
     public transparentLookup?: Uint8Array;
-    public batchGroupPool?: { elementIndex: number, start: number, count: number, materialIndex: number, distance: number, transparent: number }[];
+    public batchGroupPool?: BatchGroup_T[];
     public batchRenderGroups?: BatchRenderGroup_T[];
-    public visibleBatchGroups?: { elementIndex: number, start: number, count: number, materialIndex: number, distance: number, transparent: number }[];
+    public visibleBatchGroups?: BatchGroup_T[];
     public actorBoundsMin?: number[];
     public actorBoundsMax?: number[];
     public actorZoneMask?: bigint;

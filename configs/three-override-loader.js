@@ -69,7 +69,13 @@ module.exports = function(source) {
         case "WebGLRenderer.js": // a draw whose program is still linking is skipped, getUniforms would block on the link
             source = replaceOnce(source, name, "\t\t\tconst program = setProgram( camera, scene, geometry, material, object );\n", "\t\t\tconst program = setProgram( camera, scene, geometry, material, object );\n\n\t\t\tif ( program === null ) return;\n");
             source = replaceOnce(source, name, "\t\t\tlet refreshProgram = false;\n", "\t\t\tif ( program.isReady() === false ) return null;\n\n\t\t\tlet refreshProgram = false;\n");
-            return replaceOnce(source, name, "\t\t\tinfo.programs = programCache.programs;\n", "\t\t\tinfo.programs = programCache.programs;\n\t\t\t_this.programCache = programCache;\n");
+            return replaceOnce(source, name, "\t\t\tinfo.programs = programCache.programs;\n", `\t\t\tinfo.programs = programCache.programs;
+\t\t\t_this.programCache = programCache;
+\t\t\t_this.uploadGeometry = function ( object ) {
+\t\t\t\tif ( object.isInstancedMesh ) objects.update( object );
+\t\t\t\telse geometries.update( geometries.get( object, object.geometry ) );
+\t\t\t};
+`);
         case "WebGLPrograms.js": { // programs are kept for the session, every relink stalls the GPU process
             const start = source.indexOf("\tfunction releaseProgram( program ) {"), end = source.indexOf("\n\tfunction releaseShaderCache(", start);
 

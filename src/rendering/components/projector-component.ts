@@ -1,4 +1,5 @@
-import { Vector3, type Camera, type Mesh, type Object3D, type Scene, type WebGLRenderer } from "three";
+import { Vector3, type Camera, type Mesh, type Object3D, type Scene, type ShaderMaterial, type WebGLRenderer } from "three";
+import type { RenderItem } from "three/src/renderers/webgl/WebGLRenderLists.js";
 import type BaseActor from "../../base-actor";
 import type { GameGUI_T } from "../../nwindow/nconsole-wnd";
 import type DynamicLight from "../../objects/dynamic-light";
@@ -113,6 +114,10 @@ export class ProjectorComponent {
 
     public compileShadowReceiver(renderer: WebGLRenderer, scene: Scene, camera: Camera, mesh: Mesh) {
         return this.shadowProjector.compileReceiver(renderer, scene, camera, mesh);
+    }
+
+    public hasShadowReceiver(item: RenderItem): boolean {
+        return this.shadowProjector.hasReceiver(item.object as Mesh, item.material as ShaderMaterial, item.group as unknown as THREE.GeometryGroup);
     }
 
     public prepare(sectors: readonly SectorObject[]): void { this.projectorRenderer.prepare(sectors, this.scene); }
