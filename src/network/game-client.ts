@@ -1,4 +1,5 @@
 import L2Socket from "./l2-socket";
+import { GameSocket } from "./game-socket";
 import PacketReader from "./packet-reader";
 import PacketWriter from "./packet-writer";
 import GameCrypt from "./l2-crypt";
@@ -16,7 +17,7 @@ type ReplayPlayback_T = { file: L2ReplayFile, time: number, duration: number, pa
 export type CharacterCreate_T = { name: string, race: number, sex: number, classId: number, INT: number, STR: number, CON: number, MEN: number, DEX: number, WIT: number, hairStyle: number, hairColor: number, face: number };
 
 export class GameClient {
-    protected readonly socket = new L2Socket();
+    protected readonly socket = new L2Socket(url => new GameSocket(url));
     protected crypt = new GameCrypt();
     protected replayRecorder: L2ReplayRecorder = null;
     protected replayPlayback: ReplayPlayback_T = null;
@@ -59,7 +60,7 @@ export class GameClient {
 
     protected write(opcode: GamePackets.GameClientPacket_T): PacketWriter { return new PacketWriter().c(opcode); }
 
-    public async connect(url: string, openSocket: WebSocket = null) {
+    public async connect(url: string, openSocket: WebSocket | GameSocket = null) {
         if (this.replayPlayback) throw new Error(`Cannot connect during replay playback.`);
         if (this.isConnecting) throw new Error(`Game connection is already pending.`);
 

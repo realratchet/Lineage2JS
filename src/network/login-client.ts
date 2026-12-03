@@ -1,4 +1,5 @@
 import L2Socket from "./l2-socket";
+import { GameSocket } from "./game-socket";
 import PacketReader from "./packet-reader";
 import PacketWriter from "./packet-writer";
 import { L2Blowfish, LOGIN_STATIC_KEY, LOGIN_RSA_BLOCK_SIZE, buildLoginCredentials, encryptRSANoPadding, openLoginPacket, sealLoginPacket, unscrambleModulus } from "./l2-crypt";
@@ -60,8 +61,8 @@ export class LoginClient {
     protected url: URL;
     protected serverPingsCanceled = false;
     protected cancelServerPing: () => void = null;
-    protected readonly pingSockets = new Map<number, { socket: WebSocket, timer: number }>();
-    protected selectedServerSocket: WebSocket = null;
+    protected readonly pingSockets = new Map<number, { socket: GameSocket, timer: number }>();
+    protected selectedServerSocket: GameSocket = null;
 
     public servers: GameServerInfo_T[] = [];
     public lastServerId = 0;
@@ -216,7 +217,7 @@ export class LoginClient {
         }
     }
 
-    public takeSelectedServerSocket(): WebSocket {
+    public takeSelectedServerSocket(): GameSocket {
         const socket = this.selectedServerSocket;
 
         this.selectedServerSocket = null;
@@ -257,8 +258,7 @@ export class LoginClient {
             }
 
             const ping = await new Promise<number>(resolve => {
-                const started = performance.now();
-                const socket = new WebSocket(this.getGameServerUrl(server));
+                const socket = new GameSocket(this.getGameServerUrl(server));
                 const finish = (ping: number, keep: boolean) => {
                     clearTimeout(timer);
                     socket.onopen = socket.onerror = socket.onclose = null;
@@ -271,7 +271,7 @@ export class LoginClient {
 
                 this.cancelServerPing = () => finish(9999, false);
                 // Retail 0x6e062c..0x6e06e1 sends ProtocolVersion(-2) here, which makes the server close; kept open for reuse instead.
-                socket.onopen = () => finish(Math.trunc(performance.now() - started), true);
+                socket.onopen = () => finish(Math.trunc(socket.connectTime), true);
                 socket.onerror = socket.onclose = () => finish(9999, false);
             });
 
@@ -280,7 +280,7 @@ export class LoginClient {
         }
     }
 
-    protected parkPingSocket(serverId: number, socket: WebSocket) {
+    protected parkPingSocket(serverId: number, socket: GameSocket) {
         // Game server drops unauthenticated connections after 60 s
         const timer = window.setTimeout(() => {
             if (this.pingSockets.get(serverId)?.socket !== socket) return;

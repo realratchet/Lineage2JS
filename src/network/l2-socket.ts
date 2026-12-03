@@ -1,19 +1,24 @@
+import type { GameSocket } from "./game-socket";
+
 type PacketHandler_T = (body: Uint8Array) => void;
 type CloseHandler_T = (code: number, reason: string) => void;
+type Socket_T = WebSocket | GameSocket;
 
 export class L2Socket { // Legacy packet lengths include the header; WS messages may split packets.
-    protected socket: WebSocket = null;
+    protected socket: Socket_T = null;
     protected pending = new Uint8Array(0);
     protected isClosedByUs = false;
 
     public onPacket: PacketHandler_T = null;
     public onClose: CloseHandler_T = null;
 
+    public constructor(protected readonly openSocket: (url: string) => Socket_T = url => new WebSocket(url)) {}
+
     public connect(url: string): Promise<this> {
         return new Promise((resolve, reject) => {
             this.close();
 
-            const socket = new WebSocket(url);
+            const socket = this.openSocket(url);
 
             this.attach(socket);
             socket.onopen = () => resolve(this);
@@ -21,7 +26,7 @@ export class L2Socket { // Legacy packet lengths include the header; WS messages
         });
     }
 
-    public adopt(socket: WebSocket): this {
+    public adopt(socket: Socket_T): this {
         if (socket.readyState !== WebSocket.OPEN) throw new Error(`Cannot adopt a WebSocket that is not open.`);
 
         this.close();
@@ -31,7 +36,7 @@ export class L2Socket { // Legacy packet lengths include the header; WS messages
         return this;
     }
 
-    protected attach(socket: WebSocket) {
+    protected attach(socket: Socket_T) {
         this.pending = new Uint8Array(0);
         this.isClosedByUs = false;
 
