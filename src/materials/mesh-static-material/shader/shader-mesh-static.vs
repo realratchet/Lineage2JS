@@ -70,7 +70,23 @@ varying vec3 vSkillLightNormal;
 #include <color_pars_vertex>
 #include <fog_pars_vertex>
 #include <morphtarget_pars_vertex>
-#include <skinning_pars_vertex>
+#if defined(USE_SKINNING) && defined(USE_PAWN_SKIN_ATLAS)
+    uniform mat4 bindMatrix;
+    uniform mat4 bindMatrixInverse;
+    uniform highp sampler2D boneTexture;
+    uniform int pawnSkinAtlasOffset;
+
+    mat4 getBoneMatrix(float index) {
+        int size = textureSize(boneTexture, 0).x;
+        int offset = (int(index) + max(pawnSkinAtlasOffset, 0)) * 4;
+        int x = offset % size;
+        int y = offset / size;
+        return mat4(texelFetch(boneTexture, ivec2(x, y), 0), texelFetch(boneTexture, ivec2(x + 1, y), 0),
+                    texelFetch(boneTexture, ivec2(x + 2, y), 0), texelFetch(boneTexture, ivec2(x + 3, y), 0));
+    }
+#else
+    #include <skinning_pars_vertex>
+#endif
 #include <logdepthbuf_pars_vertex>
 #include <clipping_planes_pars_vertex>
 
@@ -554,6 +570,7 @@ void main() {
         int pawnCrowdDraw = pawnCrowdDrawBase + gl_DrawID * PAWN_CROWD_DRAW_TEXELS;
         vec4 pawnCrowdRows = fetchPawnCrowd(pawnCrowdDynamic, pawnCrowdDraw + 9);
         int pawnCrowdPart = int(pawnCrowdRows.x);
+        bool pawnCrowdExtendedWeights = pawnCrowdRows.w > 0.5;
 
         pawnCrowdView = fetchPawnCrowdMatrix(pawnCrowdDynamic, pawnCrowdDraw);
         pawnCrowdWorld = fetchPawnCrowdMatrix(pawnCrowdDynamic, pawnCrowdDraw + 3);
@@ -904,20 +921,25 @@ void main() {
         #include <morphnormal_vertex>
         #include <skinbase_vertex>
         #if defined(USE_SKINNING) && defined(USE_EXTENDED_BONE_INFLUENCES)
-            mat4 boneMat4 = getBoneMatrix(skinIndex2.x);
-            mat4 boneMat5 = getBoneMatrix(skinIndex2.y);
-            mat4 boneMat6 = getBoneMatrix(skinIndex2.z);
-            mat4 boneMat7 = getBoneMatrix(skinIndex2.w);
-
             mat4 skinMatrix = mat4(0.0);
             skinMatrix += skinWeight.x * boneMatX;
             skinMatrix += skinWeight.y * boneMatY;
             skinMatrix += skinWeight.z * boneMatZ;
             skinMatrix += skinWeight.w * boneMatW;
-            skinMatrix += skinWeight2.x * boneMat4;
-            skinMatrix += skinWeight2.y * boneMat5;
-            skinMatrix += skinWeight2.z * boneMat6;
-            skinMatrix += skinWeight2.w * boneMat7;
+            mat4 boneMat4, boneMat5, boneMat6, boneMat7;
+            #ifdef USE_PAWN_CROWD
+            if (pawnCrowdExtendedWeights)
+            #endif
+            {
+                boneMat4 = getBoneMatrix(skinIndex2.x);
+                boneMat5 = getBoneMatrix(skinIndex2.y);
+                boneMat6 = getBoneMatrix(skinIndex2.z);
+                boneMat7 = getBoneMatrix(skinIndex2.w);
+                skinMatrix += skinWeight2.x * boneMat4;
+                skinMatrix += skinWeight2.y * boneMat5;
+                skinMatrix += skinWeight2.z * boneMat6;
+                skinMatrix += skinWeight2.w * boneMat7;
+            }
             skinMatrix = bindMatrixInverse * skinMatrix * bindMatrix;
 
             objectNormal = vec4(skinMatrix * vec4(objectNormal, 0.0)).xyz;
@@ -956,10 +978,15 @@ void main() {
         skinned += boneMatY * skinVertex * skinWeight.y;
         skinned += boneMatZ * skinVertex * skinWeight.z;
         skinned += boneMatW * skinVertex * skinWeight.w;
-        skinned += boneMat4 * skinVertex * skinWeight2.x;
-        skinned += boneMat5 * skinVertex * skinWeight2.y;
-        skinned += boneMat6 * skinVertex * skinWeight2.z;
-        skinned += boneMat7 * skinVertex * skinWeight2.w;
+        #ifdef USE_PAWN_CROWD
+        if (pawnCrowdExtendedWeights)
+        #endif
+        {
+            skinned += boneMat4 * skinVertex * skinWeight2.x;
+            skinned += boneMat5 * skinVertex * skinWeight2.y;
+            skinned += boneMat6 * skinVertex * skinWeight2.z;
+            skinned += boneMat7 * skinVertex * skinWeight2.w;
+        }
 
         transformed = (bindMatrixInverse * skinned).xyz;
     #else

@@ -149,7 +149,8 @@ export class BoneAtlas {
     }
 
     protected createTextures(): void {
-        const pose = new Float32Array(BONE_ATLAS_WIDTH * this.rows * 4), bind = new Float32Array(BONE_ATLAS_WIDTH * this.rows * 4);
+        const count = BONE_ATLAS_WIDTH * this.rows * 4;
+        const pose = new Float32Array(count), bind = new Float32Array(count);
 
         for (let i = 12; i < bind.length; i += 16) bind[i] = -1;
 
@@ -258,6 +259,8 @@ export class BoneAtlas {
         if (first < this.dirtyStart) this.dirtyStart = first;
         if (last > this.dirtyEnd) this.dirtyEnd = last;
     }
+
+    public hasCurrentTexture(): boolean { return this.dirtyEnd < 0 && this.clipDirtyEnd < 0; }
 
     protected uploadRows(renderer: WebGLRenderer, texture: DataTexture, data: Float32Array, width: number, start: number, end: number): boolean {
         const properties = renderer.properties.get(texture) as { __webglTexture: WebGLTexture };

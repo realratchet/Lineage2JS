@@ -33,7 +33,11 @@ uniform float opacity;
     #ifndef USE_PAWN_CROWD
         uniform vec4 pawnMaterialData[NUM_PAWN_PARTS * 4];
     #endif
-    uniform bool pawnSilhouette;
+    #ifdef PAWN_SHADOW_ONLY
+        #define pawnSilhouette true
+    #else
+        uniform bool pawnSilhouette;
+    #endif
 #endif
 #ifdef USE_TERRAIN_DECORATION_FADE
     varying float vTerrainDecorationDistance;
@@ -575,7 +579,9 @@ uniform float opacity;
 #if defined(USE_PROJECTOR_RECEIVER) && !defined(USE_ACTOR_LIGHTS) && !defined(NO_SHADOW_RECEIVE)
     uniform sampler2D shadowMap;
 #ifdef NUM_PROJECTOR_INSTANCES
+#ifndef USE_SHADOW_ATLAS
 uniform sampler2D shadowMaps[NUM_PROJECTOR_INSTANCES];
+#endif
 flat varying int vShadowInstance;
 #endif
     uniform float shadowDarkness;

@@ -3,11 +3,17 @@ import { World, Collider, RigidBody, ColliderDesc, RigidBodyDesc } from "@dimfor
 import type { ActorCollisionProfile_T, CollisionPrimitive_T, CollisionTriangleIndex_T, ICollidable } from "./objects";
 import LitActorMesh, { MeshLight_T } from "./lit-actor";
 import { Box3, BufferGeometry, Mesh, Object3D, Quaternion, ShaderMaterial, Vector3 } from "three";
+import { CollisionActorBounds } from "three-wasm/StaticMeshCollision";
+import { usePawnWasm } from "../physics/pawn-wasm";
+import { sweptIntersectsBox } from "../physics/collision-primitive";
+import { releaseStaticMeshCollision } from "../physics/static-mesh-collision-wasm";
+import { WorldCollisionBounds } from "../physics/world-collision-bounds";
 import MeshStaticMaterial from "../materials/mesh-static-material/mesh-static-material";
 import { EActorViewType_T } from "../assets/unreal/un-aactor";
 import buildTriangleIndex, { prepareTriangleIndex } from "../physics/triangle-index";
 import { ColliderComponent } from "../physics/components/physics-component";
 import type { IStaticMeshActorDecodeInfo, IStaticMeshCollisionDecodeInfo, StaticMeshBatchInfo_T } from "@l2js/engine/contracts/mesh";
+import { releaseBspCollision } from "../physics/bsp-collision-wasm";
 import buildCollisionModel from "../physics/collision-model";
 import StaticMeshActor from "./static-mesh-actor";
 import Actor, { type StepSoundData_T } from "./actor";
@@ -35,6 +41,7 @@ export class CollidingMesh extends LitActorMesh implements ICollidable {
     public hasChangedCollisionActors = false;
     protected collisionActorCells: Map<number, number[]> = null;
     protected collisionActorMarks: Uint32Array = null;
+    protected collisionActorBounds: CollisionActorBounds | number = undefined;
     protected collisionActorTag = 0;
     protected readonly collisionActorCandidates: number[] = [];
     declare public scriptProperties: Map<string, ScriptValue_T>;
@@ -52,7 +59,7 @@ export class CollidingMesh extends LitActorMesh implements ICollidable {
     protected collisionProfile: ActorCollisionProfile_T;
     protected staticMeshCollision: IStaticMeshCollisionDecodeInfo;
     protected collisionIndex: CollisionTriangleIndex_T;
-    protected readonly analyticalBounds = new Box3();
+    protected readonly analyticalBounds = new WorldCollisionBounds();
     protected readonly analyticalCenter = new Vector3();
     protected readonly simpleCollisionBounds = new Box3();
     protected readonly localColliderBounds = new Box3();
@@ -85,6 +92,8 @@ export class CollidingMesh extends LitActorMesh implements ICollidable {
         let indexOffset = 0, yieldOffset = 0;
 
         for (const record of this.collisionActors) if (record.object) record.object.release();
+        this.releaseCollisionActorBounds();
+        for (const record of this.collisionActors) releaseStaticMeshCollision(record.primitive);
         this.collisionActors.length = 0;
         this.hasChangedCollisionActors = false;
         for (const { actor, indexCount, collisionIndex, staticMeshCollision } of actors) {
@@ -170,6 +179,46 @@ export class CollidingMesh extends LitActorMesh implements ICollidable {
         if (candidates.length > 1) candidates.sort((a, b) => a - b); // keep record order for hit tie-breaks and touch order
 
         return candidates;
+    }
+
+    public getSweptCollisionActorCandidates(bounds: Box3, start: Vector3, end: Vector3, extent: Vector3): readonly number[] {
+        if (usePawnWasm) {
+            if (!this.collisionActorCells) this.buildCollisionActorCells();
+            if (this.collisionActorBounds === undefined || typeof this.collisionActorBounds === "number" && this.collisionActorBounds !== CollisionActorBounds.generation)
+                this.collisionActorBounds = CollisionActorBounds.create(this.collisionActors, this.collisionActorCells) ?? CollisionActorBounds.generation;
+
+            if (typeof this.collisionActorBounds === "object") {
+                const minX = Math.floor(bounds.min.x / COLLISION_ACTOR_CELL_SIZE), maxX = Math.floor(bounds.max.x / COLLISION_ACTOR_CELL_SIZE);
+                const minY = Math.floor(bounds.min.y / COLLISION_ACTOR_CELL_SIZE), maxY = Math.floor(bounds.max.y / COLLISION_ACTOR_CELL_SIZE);
+                const count = this.collisionActorBounds.sweep(start, end, extent, minX, minY, maxX, maxY);
+                const candidates = this.collisionActorCandidates, result = this.collisionActorBounds.result;
+
+                candidates.length = count;
+                for (let i = 0; i < count; i++) candidates[i] = result[i];
+                if (count > 1) candidates.sort((a, b) => a - b);
+
+                return candidates;
+            }
+        }
+
+        const candidates = this.getCollisionActorCandidates(bounds), output = this.collisionActorCandidates;
+        let count = 0;
+
+        for (let i = 0; i < candidates.length; i++) {
+            const index = candidates[i];
+
+            if (sweptIntersectsBox(start, end, extent, this.collisionActors[index].primitive.bounds)) output[count++] = index;
+        }
+
+        output.length = count;
+
+        return output;
+    }
+
+    protected releaseCollisionActorBounds(): void {
+        if (typeof this.collisionActorBounds === "object") this.collisionActorBounds.dispose();
+
+        this.collisionActorBounds = undefined;
     }
 
     public getCollisionActor(item: number): StaticMeshActor {
@@ -320,6 +369,10 @@ export class CollidingMesh extends LitActorMesh implements ICollidable {
     }
 
     public makeCollider(indices: Uint32Array, vertices: Float32Array) {
+        if (this.analyticalPrimitive?.kind === "staticMesh") {
+            releaseStaticMeshCollision(this.analyticalPrimitive);
+            if (this.analyticalPrimitive.collisionModel) releaseBspCollision(this.analyticalPrimitive.collisionModel);
+        }
         this.colliderIndices = indices;
         this.colliderVertices = vertices;
         this.colliderDesc = ColliderDesc.trimesh(vertices, indices);
@@ -395,11 +448,15 @@ export class CollidingMesh extends LitActorMesh implements ICollidable {
     }
 
     public releaseCollider() {
+        if (this.analyticalPrimitive?.kind === "staticMesh" && this.analyticalPrimitive.collisionModel) releaseBspCollision(this.analyticalPrimitive.collisionModel);
         this.setHighlight(this, false);
         if (this.scriptComponent) releaseTouching(this);
         for (const record of this.collisionActors) {
             if (record.object) releaseTouching(record.object);
+            releaseStaticMeshCollision(record.primitive);
         }
+        if (this.analyticalPrimitive?.kind === "staticMesh") releaseStaticMeshCollision(this.analyticalPrimitive);
+        this.releaseCollisionActorBounds();
         this.collider = null;
         this.rigidbody = null;
     }
@@ -445,6 +502,7 @@ export class CollidingMesh extends LitActorMesh implements ICollidable {
             this.analyticalBounds.min.set(this.analyticalCenter.x - this.analyticalPrimitive.radius, this.analyticalCenter.y - this.analyticalPrimitive.radius, this.analyticalCenter.z - this.analyticalPrimitive.halfHeight);
             this.analyticalBounds.max.set(this.analyticalCenter.x + this.analyticalPrimitive.radius, this.analyticalCenter.y + this.analyticalPrimitive.radius, this.analyticalCenter.z + this.analyticalPrimitive.halfHeight);
         } else this.analyticalBounds.copy(this.localColliderBounds).applyMatrix4(this.matrixWorld);
+        this.analyticalBounds.updateCollisionBox();
     }
 }
 

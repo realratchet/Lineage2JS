@@ -1,4 +1,6 @@
 import { Box3, CustomBlending, DstColorFactor, Material, Matrix4, Mesh, NormalBlending, Sphere, SrcAlphaFactor, Vector3, type Object3D } from "three";
+import { PawnRenderBounds } from "three-wasm/PawnPose";
+import { usePawnWasm } from "../../physics/pawn-wasm";
 import { COMPONENT_EVENT_NOT_HANDLED, ComponentEventResult_T, ObjectComponent } from "../../game/components";
 import { MESHES_CHANGED_EVENT, MESH_SCALE_CHANGED_EVENT } from "../../objects/components/animation-component";
 import { PAWN_COLLISION_SIZE_CHANGED_EVENT, type PawnMovementComponent } from "../../physics/components/pawn-movement-component";
@@ -56,6 +58,7 @@ function transformBox(box: Box3, e: ArrayLike<number>, target: Box3): Box3 {
 export class PawnRenderableComponent extends ObjectComponent<BaseActor> {
     public readonly componentName = "pawnRenderable";
     public isRendered: boolean = false;
+    protected readonly meshRenderCallbacks = new WeakMap<Mesh, { before: Mesh["onBeforeRender"], after: Mesh["onAfterRender"] }>();
     public readonly texModifierColor = new Vector3(1, 1, 1);
     protected readonly renderManager: RenderManager;
     protected readonly worldSphere = new Sphere();
@@ -64,6 +67,7 @@ export class PawnRenderableComponent extends ObjectComponent<BaseActor> {
     protected readonly worldBox = new Box3();
     protected readonly boundsMatrix = new Matrix4();
     protected boundsNeedUpdate = true;
+    protected pawnBounds: PawnRenderBounds = null;
     protected readonly predictedBox = new Box3();
     protected ambientSector: SectorObject = null;
     protected readonly ambientZone = { isSunAffected: false, ambient: [0, 0, 0], leaves: [] as number[], permeatingLights: [] as string[], version: 0 };
@@ -90,6 +94,8 @@ export class PawnRenderableComponent extends ObjectComponent<BaseActor> {
     public onDetach(): void {
         this.clearAlphaTexModifier();
         this.releaseBatches();
+        if (this.pawnBounds) this.pawnBounds.dispose();
+        this.pawnBounds = null;
         this.renderManager.unregisterPawnRenderable(this);
     }
 
@@ -204,6 +210,22 @@ export class PawnRenderableComponent extends ObjectComponent<BaseActor> {
             for (const mesh of this.equipmentMeshes) this.prepareAlphaMaterial(mesh);
         }
         return type !== EActorViewType_T.EAVT_OutSight;
+    }
+
+    public markRendered(): void {
+        this.isRendered = true;
+        const time = Math.fround(GLOBAL_UNIFORMS.globalTimeSeconds.value);
+
+        if (this.lastRenderTime !== time) {
+            this.getParent().setUnrealScriptProperty("LastRenderTime", time);
+            this.lastRenderTime = time;
+        }
+    }
+
+    public hasStandardMeshRender(mesh: Mesh): boolean {
+        const callbacks = this.meshRenderCallbacks.get(mesh);
+
+        return !!callbacks && callbacks.before === mesh.onBeforeRender && callbacks.after === mesh.onAfterRender;
     }
 
     public getSourceMaterial(mesh: Mesh): Material | Material[] {
@@ -342,7 +364,13 @@ export class PawnRenderableComponent extends ObjectComponent<BaseActor> {
             const skins = (mesh as any).skinMaterials as Record<number, Material>;
             for (const material of skins ? materials.concat(Object.values(skins)) : materials) {
                 const mat = material as MeshStaticMaterial;
-                if (!mat?.isStaticMeshMaterial || "USE_TEX_MODIFIER" in mat.defines) continue;
+                if (!mat?.isStaticMeshMaterial) continue;
+                if ((mesh as LitSkinnedMesh).isLitSkinnedMesh && !(mesh as PawnMesh).isPawnMesh && !mat.uniforms.pawnSkinAtlasOffset) {
+                    mat.defines.USE_PAWN_SKIN_ATLAS = "";
+                    mat.uniforms.pawnSkinAtlasOffset = { value: -1 };
+                    mat.needsUpdate = true;
+                }
+                if ("USE_TEX_MODIFIER" in mat.defines) continue;
 
                 mat.defines.USE_TEX_MODIFIER = "";
                 if (mat.transparent) {
@@ -355,11 +383,12 @@ export class PawnRenderableComponent extends ObjectComponent<BaseActor> {
 
             // FDynamicActor::Render 0x8eef4e sets Pawn.bRendered before mesh submission.
             mesh.onBeforeRender = (_renderer, scene, _camera, _geometry, material) => {
-                if ((mesh as PawnMesh).isPawnMesh) (mesh as PawnMesh).updateBatch(_camera);
+                const inWorld = scene === this.renderManager.scene;
+                if ((mesh as PawnMesh).isPawnMesh) (mesh as PawnMesh).updateBatch(_camera, !inWorld);
                 const uniforms = (material as any).uniforms;
 
                 if (uniforms && uniforms.texModifierAlpha) {
-                    const alpha = scene === this.renderManager.scene ? this.texModifierAlpha : -1;
+                    const alpha = inWorld ? this.texModifierAlpha : -1;
                     if (uniforms.texModifierAlpha.value !== alpha) {
                         uniforms.texModifierAlpha.value = alpha;
                         (material as any).uniformsNeedUpdate = true;
@@ -371,15 +400,7 @@ export class PawnRenderableComponent extends ObjectComponent<BaseActor> {
                     (material as any).uniformsNeedUpdate = true;
                 }
 
-                if (scene === this.renderManager.scene) {
-                    this.isRendered = true;
-                    const time = Math.fround(GLOBAL_UNIFORMS.globalTimeSeconds.value);
-
-                    if (this.lastRenderTime !== time) {
-                        this.getParent().setUnrealScriptProperty("LastRenderTime", time);
-                        this.lastRenderTime = time;
-                    }
-                }
+                if (inWorld) this.markRendered();
             };
             mesh.onAfterRender = (_renderer, _scene, _camera, _geometry, material) => {
                 const uniforms = (material as any).uniforms;
@@ -394,6 +415,7 @@ export class PawnRenderableComponent extends ObjectComponent<BaseActor> {
                     (material as any).uniformsNeedUpdate = true;
                 }
             };
+            this.meshRenderCallbacks.set(mesh, { before: mesh.onBeforeRender, after: mesh.onAfterRender });
         }
 
         this.invalidateBounds();
@@ -401,6 +423,8 @@ export class PawnRenderableComponent extends ObjectComponent<BaseActor> {
     }
 
     protected invalidateBounds(): void {
+        if (this.pawnBounds) this.pawnBounds.dispose();
+        this.pawnBounds = null;
         this.boundsNeedUpdate = true;
     }
 
@@ -412,8 +436,6 @@ export class PawnRenderableComponent extends ObjectComponent<BaseActor> {
 
         this.boundsNeedUpdate = false;
         this.boundsMatrix.copy(parent.matrixWorld);
-        this.worldBox.makeEmpty();
-        tmpSphereBox.makeEmpty();
 
         if (!this.meshes.length) {
             this.worldBox.copy(parent.getCollisionPrimitive().bounds);
@@ -426,6 +448,14 @@ export class PawnRenderableComponent extends ObjectComponent<BaseActor> {
         mesh.updateMatrix();
         tmpMatrix.multiplyMatrices(parent.matrixWorld, tmpOrigin.makeRotationZ(HALF_PI)).multiply(mesh.matrix);
         if (mesh.isLitSkinnedMesh) tmpMatrix.multiply(tmpOrigin.makeTranslation(-mesh.meshOrigin.x, -mesh.meshOrigin.y, -mesh.meshOrigin.z));
+
+        if (usePawnWasm) {
+            if (!this.pawnBounds) this.pawnBounds = PawnRenderBounds.create(this.meshes);
+            if (this.pawnBounds && this.pawnBounds.update(tmpMatrix, this.worldBox, this.worldSphere)) return;
+        }
+
+        this.worldBox.makeEmpty();
+        tmpSphereBox.makeEmpty();
 
         // FDynamicActor::Update 0x8e7c75..0x8e7fad uses the primary MeshToWorld for all pawn parts.
         const scale = tmpMatrix.getMaxScaleOnAxis();
@@ -462,6 +492,8 @@ export class PawnRenderableComponent extends ObjectComponent<BaseActor> {
         mesh.updateMatrix();
         tmpMatrix.multiplyMatrices(parent.matrixWorld, tmpOrigin.makeRotationZ(HALF_PI)).multiply(mesh.matrix).multiply(tmpOrigin.makeTranslation(-mesh.meshOrigin.x, -mesh.meshOrigin.y, -mesh.meshOrigin.z));
 
+        if (usePawnWasm && PawnRenderBounds.primitiveSphere(tmpMatrix, mesh.geometry.boundingSphere, this.primitiveSphere)) return this.primitiveSphere;
+
         const e = tmpMatrix.elements;
 
         // Core.dll FSphere::TransformBy 0x101145a0..0x10114748 stores each squared basis length before FSQRT.
@@ -474,8 +506,8 @@ export class PawnRenderableComponent extends ObjectComponent<BaseActor> {
         return this.primitiveSphere;
     }
 
-    public getLightingSphere(): Sphere {
-        this.lightingSphere.copy(this.getRenderSphere());
+    public getLightingSphere(renderSphere: Sphere = null): Sphere {
+        this.lightingSphere.copy(renderSphere === this.worldSphere ? renderSphere : this.getRenderSphere());
         if (!this.meshes.length || !(this.meshes[0] as LitSkinnedMesh).isLitSkinnedMesh) return this.lightingSphere;
 
         const parent = this.getParent();

@@ -1,6 +1,7 @@
 import { NativeFunctionIndex_T } from "../ue-script/native-function-index";
 import type RAPIER from "@dimforge/rapier3d";
 import { Box3, Vector3 } from "three";
+import { WorldCollisionCell, type WorldCollisionBox } from "three-wasm/StaticMeshCollision";
 import type { ActorCollisionProfile_T, CollisionPrimitive_T, ICollidable } from "../objects/objects";
 import { pointPrimitive, queryPrimitive, sweptBounds, sweptIntersectsBox, type PrimitiveHit_T } from "./collision-primitive";
 import buildCollisionModel, { findCoplanarSurface } from "./collision-model";
@@ -19,6 +20,8 @@ import type Terrain from "../objects/terrain";
 import type { ScriptComponent } from "../game/script-component";
 import { beginTouch, endTouch, releaseTouching, type TouchActor_T } from "../objects/components/transform-component";
 import VolumeCollisionComponent from "./components/volume-collision-component";
+import { WorldCollisionBounds } from "./world-collision-bounds";
+import { usePawnWasm } from "./pawn-wasm";
 
 const tmpVolumeBounds = new Box3();
 const tmpMaterialLocation = new Vector3();
@@ -134,6 +137,7 @@ type AnalyticalEntry_T = {
     actor: ICollidable;
     primitive: CollisionPrimitive_T;
     bounds: Box3;
+    collisionBox: WorldCollisionBox;
     order: number;
     queryMark: number;
     dynamic: boolean;
@@ -168,6 +172,7 @@ export class CollisionWorld {
     protected readonly entriesByActor = new Map<ICollidable, AnalyticalEntry_T>();
     protected readonly unsupportedActors = new Set<ICollidable>();
     protected readonly analyticalEntries: AnalyticalEntry_T[] = [];
+    protected readonly collisionCells = new WeakMap<AnalyticalEntry_T[], WorldCollisionCell | number>();
     protected readonly dynamicEntries: AnalyticalEntry_T[] = [];
     protected readonly largeEntries: AnalyticalEntry_T[] = [];
     protected readonly cells: CollisionCells_T = new Map();
@@ -251,7 +256,7 @@ export class CollisionWorld {
             const sector = object.parent as any;
 
             if (sector?.gridBounds && sector?.worldBounds) {
-                bounds = new Box3();
+                bounds = new WorldCollisionBounds();
                 bounds.min.set(sector.gridBounds.min.x, sector.gridBounds.min.z, sector.worldBounds.min.z);
                 bounds.max.set(sector.gridBounds.max.x, sector.gridBounds.max.z, sector.worldBounds.max.z);
             }
@@ -262,6 +267,7 @@ export class CollisionWorld {
             actor: object,
             primitive,
             bounds,
+            collisionBox: null,
             order: this.nextOrder++,
             queryMark: 0,
             dynamic,
@@ -301,9 +307,10 @@ export class CollisionWorld {
             if (!entry.primitive.supportsPointCheck) this.stats.registeredUnsupportedPointCheck--;
 
             this.removeFromCells(entry);
+            this.removeFromLargeEntries(entry);
+            this.releaseEntryCollisionBox(entry);
             removeEntry(this.analyticalEntries, entry);
             removeEntry(this.dynamicEntries, entry);
-            removeEntry(this.largeEntries, entry);
         } else if (actor && this.unsupportedActors.delete(actor)) this.stats.registeredUnsupported = Math.max(0, this.stats.registeredUnsupported - 1);
 
         for (const collider of colliders)
@@ -325,7 +332,7 @@ export class CollisionWorld {
             if (this.isInCellRange(entry, entry.margin)) continue;
 
             this.removeFromCells(entry);
-            removeEntry(this.largeEntries, entry);
+            this.removeFromLargeEntries(entry);
             this.insertEntry(entry, entry.margin);
         }
     }
@@ -344,7 +351,8 @@ export class CollisionWorld {
         if (!entry) throw new Error(`Collision actor '${actor.name}' is not registered.`);
         entry.active = false;
         this.removeFromCells(entry);
-        removeEntry(this.largeEntries, entry);
+        this.removeFromLargeEntries(entry);
+        this.releaseEntryCollisionBox(entry);
     }
 
     public addActor(actor: ICollidable): void {
@@ -616,7 +624,7 @@ export class CollisionWorld {
         if (this.isInCellRange(entry, entry.margin)) return;
 
         this.removeFromCells(entry);
-        removeEntry(this.largeEntries, entry);
+        this.removeFromLargeEntries(entry);
         this.insertEntry(entry, entry.margin);
     }
 
@@ -1139,13 +1147,14 @@ export class CollisionWorld {
                             const cell = cellsZ.get(z);
                             if (!cell) continue;
 
-                            for (const entry of cell) this.testAnalyticalEntry(entry);
+                            if (i === 0) this.testAnalyticalCell(cell);
+                            else for (const entry of cell) this.testAnalyticalEntry(entry);
                         }
                     }
                 }
             }
         }
-        for (const entry of this.largeEntries) this.testAnalyticalEntry(entry);
+        this.testAnalyticalCell(this.largeEntries);
 
         if (query.traceActors !== undefined) {
             for (const entries of this.volumeActors.values()) {
@@ -1214,7 +1223,10 @@ export class CollisionWorld {
         if (this.queryMark === 0x7fffffff) {
             this.queryMark = 1;
 
-            for (const entry of this.analyticalEntries) entry.queryMark = 0;
+            for (const entry of this.analyticalEntries) {
+                entry.queryMark = 0;
+                if (entry.collisionBox) entry.collisionBox.queryMark = 0;
+            }
         }
 
         this.analyticalQuery = query;
@@ -1232,17 +1244,45 @@ export class CollisionWorld {
         this.analyticalUnsupported = false;
     }
 
-    protected testAnalyticalEntry(entry: AnalyticalEntry_T) {
-        if (!entry.active || entry.queryMark === this.queryMark) return;
+    protected testAnalyticalCell(entries: AnalyticalEntry_T[]): void {
+        let next = 0;
 
-        entry.queryMark = this.queryMark;
+        if (usePawnWasm && entries.length >= 8) {
+            let cell = this.collisionCells.get(entries);
+
+            if (cell === undefined || typeof cell === "number" && cell !== WorldCollisionCell.generation) {
+                cell = WorldCollisionCell.create(entries.map(entry => entry.collisionBox)) ?? WorldCollisionCell.generation;
+                this.collisionCells.set(entries, cell);
+            }
+
+            if (typeof cell === "object") {
+                while (next < entries.length) {
+                    const candidate = cell.next(next, this.queryMark, this.analyticalStart, this.analyticalEnd, this.analyticalExtent);
+                    if (candidate === entries.length) return;
+                    const index = candidate >= 0 ? candidate : ~candidate;
+                    next = index + 1;
+                    this.testAnalyticalEntry(entries[index], candidate >= 0);
+
+                    if (cell.isDisposed) break;
+                }
+            }
+        }
+
+        for (; next < entries.length; next++) this.testAnalyticalEntry(entries[next]);
+    }
+
+    protected testAnalyticalEntry(entry: AnalyticalEntry_T, boundsChecked: boolean = false) {
+        if (!entry.active || (entry.collisionBox ? entry.collisionBox.queryMark : entry.queryMark) === this.queryMark) return;
+
+        if (entry.collisionBox) entry.collisionBox.queryMark = this.queryMark;
+        else entry.queryMark = this.queryMark;
 
         if (entry.dynamic) {
             entry.primitive = entry.actor.getCollisionPrimitive();
             entry.bounds = entry.primitive.bounds;
         }
 
-        if (!sweptIntersectsBox(this.analyticalStart, this.analyticalEnd, this.analyticalExtent, entry.bounds)) return;
+        if (!boundsChecked && !sweptIntersectsBox(this.analyticalStart, this.analyticalEnd, this.analyticalExtent, entry.bounds)) return;
         if (this.shouldIgnoreActor(entry.actor, this.analyticalQuery)) return;
         const records = (entry.actor as any).collisionActors;
         const individual = records && records.length && (this.analyticalMoveHits || this.analyticalQuery.traceShadowCast || this.hasIgnoredCollisionActors(entry.actor));
@@ -1259,13 +1299,13 @@ export class CollisionWorld {
         }
 
         if (individual) {
-            const candidates = (entry.actor as CollidingMesh).getCollisionActorCandidates(sweptBounds(this.analyticalStart, this.analyticalEnd, this.analyticalExtent, tmpRecordBounds));
+            const start = this.analyticalStart, end = this.analyticalEnd, extent = this.analyticalExtent;
+            const candidates = (entry.actor as CollidingMesh).getSweptCollisionActorCandidates(sweptBounds(start, end, extent, tmpRecordBounds), start, end, extent);
 
             for (let i = 0, len = candidates.length; i < len; i++) {
                 const record = records[candidates[i]];
                 const actor = record.object || entry.actor;
 
-                if (!sweptIntersectsBox(this.analyticalStart, this.analyticalEnd, this.analyticalExtent, record.primitive.bounds)) continue;
                 if (this.shouldIgnoreActor(actor, this.analyticalQuery) ||
                     !(this.analyticalMoveHits ? this.shouldTraceActor(actor, this.analyticalQuery, this.analyticalZeroExtent) : this.shouldBlockActor(actor, this.analyticalQuery, this.analyticalZeroExtent))) continue;
 
@@ -1351,7 +1391,10 @@ export class CollisionWorld {
         for (const info of entry.cells) {
             const index = info.entries.indexOf(entry);
 
-            if (index >= 0) info.entries.splice(index, 1);
+            if (index >= 0) {
+                this.invalidateCollisionCell(info.entries);
+                info.entries.splice(index, 1);
+            }
             if (info.entries.length > 0) continue;
 
             const cellsY = entry.grid.get(info.x);
@@ -1363,6 +1406,30 @@ export class CollisionWorld {
         }
 
         entry.cells.length = 0;
+    }
+
+    protected removeFromLargeEntries(entry: AnalyticalEntry_T): void {
+        const index = this.largeEntries.indexOf(entry);
+
+        if (index < 0) return;
+
+        this.invalidateCollisionCell(this.largeEntries);
+        this.largeEntries.splice(index, 1);
+    }
+
+    protected invalidateCollisionCell(entries: AnalyticalEntry_T[]): void {
+        const cell = this.collisionCells.get(entries);
+
+        if (typeof cell === "object") cell.dispose();
+        if (cell !== undefined) this.collisionCells.delete(entries);
+    }
+
+    protected releaseEntryCollisionBox(entry: AnalyticalEntry_T): void {
+        if (!entry.collisionBox) return;
+
+        entry.queryMark = entry.collisionBox.queryMark;
+        (entry.bounds as WorldCollisionBounds).releaseCollisionBox(entry.collisionBox);
+        entry.collisionBox = null;
     }
 
     protected isInCellRange(entry: AnalyticalEntry_T, margin: number): boolean {
@@ -1387,7 +1454,13 @@ export class CollisionWorld {
 
         const cellCount = (maxX - minX + 1) * (maxY - minY + 1) * (maxZ - minZ + 1);
 
+        if (usePawnWasm && !entry.dynamic && (bounds as WorldCollisionBounds).isWorldCollisionBounds) {
+            entry.collisionBox = (bounds as WorldCollisionBounds).acquireCollisionBox();
+            if (entry.collisionBox) entry.collisionBox.queryMark = entry.queryMark;
+        }
+
         if (!Number.isFinite(cellCount) || cellCount <= 0 || cellCount > MAX_ENTRY_CELLS) {
+            this.invalidateCollisionCell(this.largeEntries);
             this.largeEntries.push(entry);
             return;
         }
@@ -1416,6 +1489,7 @@ export class CollisionWorld {
                         cellsZ.set(z, cell);
                     }
 
+                    this.invalidateCollisionCell(cell);
                     cell.push(entry);
                     entry.cells.push({ x, y, z, entries: cell });
                 }

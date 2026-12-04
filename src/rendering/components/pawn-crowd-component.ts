@@ -1,4 +1,5 @@
-import type { Frustum, Material, Object3D, Scene, Vector3, WebGLRenderer } from "three";
+import type { Camera, Frustum, Material, Object3D, Scene, Vector3, WebGLRenderer } from "three";
+import type { RenderItem } from "three/src/renderers/webgl/WebGLRenderLists.js";
 import type BaseActor from "../../base-actor";
 import type Player from "../../player";
 import { EDrawType_T } from "../../assets/unreal/un-aactor";
@@ -51,6 +52,12 @@ export class PawnCrowdComponent {
     public joinPawnParts(mesh: LitSkinnedMesh): void { this.pawnCrowd.joinParts(mesh); }
     public releasePawnParts(mesh: LitSkinnedMesh): void { this.pawnCrowd.unregisterParts(mesh); }
 
+    public orderBlended(items: RenderItem[], camera: Camera): void { this.pawnCrowd.orderBlended(items, this.renderer, camera); }
+
+    public drawOrdered(scene: Scene, camera: Camera, range: THREE.GeometryGroup, draw: WebGLRenderer["renderBufferDirect"], depthCopied: boolean): void {
+        this.pawnCrowd.drawOrdered(this.renderer, scene, camera, range, draw, depthCopied);
+    }
+
     public beginRenderFrame(): number {
         const frame = LocalSpaceSkeleton.renderFrame;
         LocalSpaceSkeleton.renderFrame = ++LocalSpaceSkeleton.nextRenderFrame;
@@ -70,6 +77,18 @@ export class PawnCrowdComponent {
             this.pawnCrowd.acceptPart(mesh, material as MeshStaticMaterial, group)) return false;
 
         const skeleton = mesh.skeleton as LocalSpaceSkeleton;
+        if (mesh.isLitSkinnedMesh) {
+            const mat = material as MeshStaticMaterial, uniform = mat.uniforms?.pawnSkinAtlasOffset;
+            if (uniform) {
+                const offset = scene === this.scene && mesh.actorRenderable && !(mat as any).refractionMask && skeleton?.isAtlasPacked &&
+                    !skeleton.rootBoneSource && skeleton.hasCurrentPose() && boneAtlas.hasCurrentTexture() ? skeleton.atlasOffset : -1;
+                uniform.value = offset;
+                if (offset >= 0) {
+                    skeleton.resolveAtlasAttachments();
+                    return true;
+                }
+            }
+        }
         if (skeleton && skeleton.isAtlasPacked) skeleton.resolveMatrices();
 
         return true;

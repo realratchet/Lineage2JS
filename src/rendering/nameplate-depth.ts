@@ -52,7 +52,7 @@ export class NameplateDepth {
     }
 
     public drawHairDepth(draw: WebGLRenderer["renderBufferDirect"], camera: Camera, scene: Scene, geometry: BufferGeometry, material: Material, object: LitSkinnedMesh, group: GeometryGroup): void {
-        if (!this.active || !this.copied || !material.depthTest || !material.depthWrite || material.blending !== NormalBlending || !object.actorRenderable || !/_(?:ah|bh)$/i.test(object.name)) return;
+        if (!this.active || !this.copied || !material.depthTest || !material.depthWrite || material.blending !== NormalBlending || !object.actorRenderable || !object.isHair) return;
 
         const gl = this.gl, source = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING);
 

@@ -1,3 +1,4 @@
+import type { PawnCrowdMesh } from "../objects/pawn-crowd";
 import ScreenFadeComponent from "./components/screen-fade-component";
 import ViewShakeComponent from "./components/view-shake-component";
 import SkillLightProbe from "./skill-light-probe";
@@ -39,6 +40,7 @@ import type AgitStaticMeshActor from "../objects/agit-static-mesh-actor";
 import ColliderOverlay from "./collider-overlay";
 import type PhysicsManager from "../physics/physics-manager";
 import LitSkinnedMesh from "../objects/lit-skinned-mesh";
+import boneAtlas from "../objects/bone-atlas";
 import SkeletalAnimationMixer from "../objects/skeletal-animation-mixer";
 import type GroundPickup from "../objects/ground-pickup";
 import ProjectorComponent from "./components/projector-component";
@@ -390,22 +392,39 @@ export class RenderManager implements IEngineComponent<GameManager> {
         const renderBufferDirect = this.renderer.renderBufferDirect;
         this.renderer.renderBufferDirect = (camera, scene, geometry, material, object, group) => {
             if (group && group.count === 0) return;
+            const crowdMesh = object as PawnCrowdMesh;
+            if (crowdMesh.isPawnCrowdMesh && crowdMesh.ordered) {
+                this.skillLightProbe.applyWorldShaderSwitch(material);
+                this.crowd.drawOrdered(scene, camera, group, renderBufferDirect, !!this.nameplateDepth.getTexture());
+                return;
+            }
             if (!this.crowd.prepareDraw(scene, object, material, group)) return;
 
             this.skillLightProbe.applyWorldShaderSwitch(material);
             if (scene === this.scene || scene === this.nameplateScene) this.nameplateDepth.beforeRender(material, object); // a fading pawn in the shadow pass made it copy the 256x256 shadow depth
-            if ((material as RefractionMaterial_T).refractionMask && scene === this.scene) {
-                if ((geometry as InstancedBufferGeometry).instanceCount === 0) return;
-                const refract = material as RefractionMaterial_T;
-                this.particleRefraction.prepare(this.renderer, scene, camera, refract);
-                try {
-                    renderBufferDirect.call(this.renderer, camera, scene, geometry, material, object, group);
-                } finally {
-                    refract.uniforms.refractionScene.value = null;
+            const mesh = object as LitSkinnedMesh, skinAtlasOffset = mesh.isLitSkinnedMesh && (material as MeshStaticMaterial).uniforms?.pawnSkinAtlasOffset;
+            const atlasSkeleton = skinAtlasOffset && skinAtlasOffset.value >= 0 ? mesh.skeleton : null;
+            const previousBoneTexture = atlasSkeleton?.boneTexture;
+            if (atlasSkeleton) atlasSkeleton.boneTexture = boneAtlas.getTexture() as THREE.DataTexture;
+            try {
+                if ((material as RefractionMaterial_T).refractionMask && scene === this.scene) {
+                    if ((geometry as InstancedBufferGeometry).instanceCount === 0) return;
+                    const refract = material as RefractionMaterial_T;
+                    this.particleRefraction.prepare(this.renderer, scene, camera, refract);
+                    try {
+                        renderBufferDirect.call(this.renderer, camera, scene, geometry, material, object, group);
+                    } finally {
+                        refract.uniforms.refractionScene.value = null;
+                    }
+                } else renderBufferDirect.call(this.renderer, camera, scene, geometry, material, object, group);
+                if (scene === this.scene && material.transparent && mesh.isLitSkinnedMesh)
+                    this.nameplateDepth.drawHairDepth(renderBufferDirect, camera, this.scene, geometry, material, mesh, group);
+            } finally {
+                if (atlasSkeleton) {
+                    atlasSkeleton.boneTexture = previousBoneTexture;
+                    (skinAtlasOffset as THREE.IUniform).value = -1;
                 }
-            } else renderBufferDirect.call(this.renderer, camera, scene, geometry, material, object, group);
-            if (scene === this.scene && material.transparent && (object as LitSkinnedMesh).isLitSkinnedMesh)
-                this.nameplateDepth.drawHairDepth(renderBufferDirect, camera, this.scene, geometry, material, object as LitSkinnedMesh, group);
+            }
             this.worldVisibility.afterRender(camera, scene, geometry, material, object, group);
         };
 
@@ -695,6 +714,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
                 if (actor && actor.isOpaque() && item.material.blending === NormalBlending && item.material.depthWrite) worldList.opaque.push(item);
                 else worldList.transparent[count++] = item;
             }
+            const promotedCount = worldList.transparent.length - count;
             worldList.transparent.length = count;
             if (this.sortTransparent) this.translucentRenderList.sort(worldList.transparent, this.worldCamera, this.arrSceneSectors);
             if (this.worldVisibility.needsFiltering()) {
@@ -709,6 +729,8 @@ export class RenderManager implements IEngineComponent<GameManager> {
                 this.postProcessing.insertWorldPasses(worldList.opaque, this.camera);
             if (this.sortTransparent)
                 this.terrainDecorationBatcher.merge(worldList.opaque, worldList.transparent, this.renderer, this.worldCamera);
+            if (promotedCount >= 2 && this.worldCamera === this.camera && !this.scene.overrideMaterial && !worldList.transmissive.length)
+                this.crowd.orderBlended(worldList.opaque, this.worldCamera);
         };
     }
 
@@ -1234,6 +1256,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
         if (!retained) this.transientResources.set(effect, retained = new Set());
 
         const resources = new Set<Disposable_T>();
+        const seen = new WeakSet<object>();
 
         effect.traverse((object: any) => {
             // ActorMeshComponent owns skinned meshes; sprite instance buffers are private to each emitter.
@@ -1241,7 +1264,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
             if (!object.isInstancedSpriteMesh) resources.add(object.geometry);
 
             for (const material of Array.isArray(object.material) ? object.material : [object.material])
-                if (material) collectMaterialResources(material, resources);
+                if (material) collectMaterialResources(material, resources, seen);
         });
 
         for (const resource of resources) {
@@ -1494,7 +1517,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
         const sphere = (actor as BaseActor).isActor ? (actor as BaseActor).getRenderSphere() : null;
         const center = sphere ? sphere.center : state.position;
         const radius = sphere ? sphere.radius : 24;
-        const lightingSphere = renderable ? renderable.getLightingSphere() : sphere;
+        const lightingSphere = renderable ? renderable.getLightingSphere(sphere) : sphere;
         const rootChanged = state.lightingRootPosition.distanceToSquared(lightingSphere ? lightingSphere.center : center) > this.pawnRelightDistanceSq;
         const isSpecialLit = (actor as BaseActor).isActor && !!(actor as BaseActor).getUnrealScriptProperty("bSpecialLit");
         const specialLitChanged = state.lightingSpecialLit !== isSpecialLit;
@@ -1519,7 +1542,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
         if (moved || boundsChanged || locationChanged || specialLitChanged || renderLeavesChanged || state.lightingSunlight !== allowSunlight) {
             const permeatingLights = ambientZone ? ambientZone.permeatingLights : state.leafIndex === null ? null : sector.bspLeaves[state.leafIndex].permeatingLights;
 
-            sector.getRelevantLights(center, radius, arrPawnLights, NUM_ACTOR_LIGHTS, allowSunlight, permeatingLights, isSpecialLit);
+            sector.getRelevantLights(center, radius, arrPawnLights, NUM_ACTOR_LIGHTS, allowSunlight, permeatingLights, isSpecialLit, ambientZone?.version);
             relevantLightsChanged = state.lights.length !== arrPawnLights.length;
 
             for (let i = 0, len = arrPawnLights.length; i < len; i++) {
@@ -1551,17 +1574,39 @@ export class RenderManager implements IEngineComponent<GameManager> {
 
         if (pawnLights) pawnLights.updateLighting(lightingSphere);
 
+        const actorZone = ambientZone || zoneInfo;
+        const effectivePawnLights = skillLights ? skillLights.getLights() : pawnLights ? pawnLights.getLights() : undefined;
         arrLightingObjects.length = 0;
         arrLightingObjects.push(actor);
 
         while (arrLightingObjects.length > 0) {
             const object = arrLightingObjects.pop()!;
-            if ((object as any).isBone && !object.visible) continue;
+            if ((object as any).isBone) {
+                if (!object.visible) continue;
 
-            for (const child of object.children) if (!(child as BaseActor).isActor) arrLightingObjects.push(child);
+                const mesh = object.parent as LitSkinnedMesh;
+                const attachments = mesh?.isLitSkinnedMesh && mesh.skeleton && mesh.skeleton.getProjectionAttachments(object);
+                if (attachments) {
+                    for (const { object: attachment, ancestors } of attachments) {
+                        if ((attachment as BaseActor).isActor || (attachment as any).isBone && !attachment.visible) continue;
+
+                        let visible = true;
+                        for (const bone of ancestors) {
+                            if (bone.visible && !(bone as unknown as BaseActor).isActor) continue;
+                            visible = false;
+                            break;
+                        }
+                        if (visible) arrLightingObjects.push(attachment);
+                    }
+                    continue;
+                }
+            }
+
+            for (const child of object.children)
+                if (!(child as BaseActor).isActor && (!(child as any).isBone || child.visible)) arrLightingObjects.push(child);
 
             if (object.layers.mask !== 0 && (object as LitSkinnedMesh).isLitSkinnedMesh)
-                (object as LitSkinnedMesh).updateActorLighting(ambientZone || zoneInfo, state.lights, sunAmbient, skillLights ? skillLights.getLights() : pawnLights ? pawnLights.getLights() : undefined, lightingSphere);
+                (object as LitSkinnedMesh).updateActorLighting(actorZone, state.lights, sunAmbient, effectivePawnLights, lightingSphere);
         }
 
         state.lightingRootPosition.copy(lightingSphere ? lightingSphere.center : center);
@@ -1787,53 +1832,67 @@ export class RenderManager implements IEngineComponent<GameManager> {
             emitter.pendingSounds.length = 0;
         }
 
-        this.scene.traverseVisible(child => {
-            if ((child as any).isUpdatable) {
-                let sector: SectorObject | null = null;
-                let parent = child.parent;
-                while (parent) {
-                    if ((parent as any).isSectorObject) {
-                        sector = parent as SectorObject;
-                        break;
-                    }
-                    parent = parent.parent;
-                }
-
-                if ((child as any).particlePool) {
-                    const mesh = (child as any).instancedMesh;
-                    if (mesh?.visible && mesh.isWorldBatchCandidate)
-                        this.visibleWorldBatchEmitters.push(child);
-                } else if ((child as any).isVehicleMesh) {
-                    const vehicleSector = this.getSector(child.getWorldPosition(tmpPawnWorldPos));
-                    if (vehicleSector) (child as any).update(vehicleSector, this.environment, this.renderer);
-                } else if (sector && sector !== activeSector && !(child as any).needsInitialLighting?.() && !(child as any).needsSeenLighting?.(currentTime, this.lastObjectUpdateTime)) return;
-                else if (sector && 'computeLighting' in child) (child as any).update(sector, this.environment, this.renderer);
-                else (child as any).update(currentTime);
-            }
-
-            if ((child as THREE.Mesh).isMesh) {
-                const mat = (child as THREE.Mesh).material as any;
-                if (mat) {
-                    if (mat.isMaterial) {
-                        if (mat.isUpdatable) mat.update(currentTime);
-                    } else for (const m of mat) if (m && m.isUpdatable) m.update(currentTime);
-                }
-            }
-
-            if ((child as any).isSkinnedMesh && !(child as any).hasStartedAnimation) {
-                const meshAnimations = (child as any).meshAnimations as Record<string, AnimationClip>;
-                const clip = meshAnimations?.["Wait"] ?? Object.values(meshAnimations ?? {})[0];
-
-                if (clip) this.mixer.clipAction(clip, child).play();
-
-                (child as any).hasStartedAnimation = true;
-            }
-        });
+        if (this.scene.visible !== false) this.updateVisibleObjects(this.scene, currentTime, activeSector);
 
         this.lastObjectUpdateTime = currentTime;
         this.particleBatcher.update(this.visibleWorldBatchEmitters, this.camera);
 
         this.updateEnvironment();
+    }
+
+    protected updateVisibleObjects(object: THREE.Object3D, currentTime: number, activeSector: SectorObject): void {
+        const child = object as any;
+
+        if (child.isUpdatable || child.isMesh) this.updateVisibleObject(child, currentTime, activeSector);
+
+        const children = object.children;
+        for (let i = 0, count = children.length; i < count; i++) {
+            const node = children[i];
+            if (node.visible !== false) this.updateVisibleObjects(node, currentTime, activeSector);
+        }
+    }
+
+    protected updateVisibleObject(child: any, currentTime: number, activeSector: SectorObject): void {
+        if (child.isUpdatable) {
+            if (child.particlePool) {
+                const mesh = child.instancedMesh;
+                if (mesh?.visible && mesh.isWorldBatchCandidate)
+                    this.visibleWorldBatchEmitters.push(child);
+            } else if (child.isVehicleMesh) {
+                const vehicleSector = this.getSector(child.getWorldPosition(tmpPawnWorldPos));
+                if (vehicleSector) child.update(vehicleSector, this.environment, this.renderer);
+            } else {
+                let sector: SectorObject = null;
+                for (let parent = child.parent; parent; parent = parent.parent) {
+                    if (parent.isSectorObject) {
+                        sector = parent;
+                        break;
+                    }
+                }
+
+                if (sector && sector !== activeSector && !child.needsInitialLighting?.() && !child.needsSeenLighting?.(currentTime, this.lastObjectUpdateTime)) return;
+                if (sector && "computeLighting" in child) child.update(sector, this.environment, this.renderer);
+                else child.update(currentTime);
+            }
+        }
+
+        if (child.isMesh) {
+            const material = child.material;
+            if (material) {
+                if (material.isMaterial) {
+                    if (material.isUpdatable) material.update(currentTime);
+                } else for (const entry of material) if (entry && entry.isUpdatable) entry.update(currentTime);
+            }
+        }
+
+        if (child.isSkinnedMesh && !child.hasStartedAnimation) {
+            const meshAnimations = child.meshAnimations as Record<string, AnimationClip>;
+            const clip = meshAnimations?.["Wait"] ?? Object.values(meshAnimations ?? {})[0];
+
+            if (clip) this.mixer.clipAction(clip, child).play();
+
+            child.hasStartedAnimation = true;
+        }
     }
 
     protected updateEnvironment(camera = this.camera, updateAudio = true): void {
@@ -2538,15 +2597,11 @@ function releaseResource(resource: Disposable_T): void {
     resource.dispose();
 }
 
-function collectMaterialResources(material: THREE.Material, target: Set<Disposable_T>) {
+function collectMaterialResources(material: THREE.Material, target: Set<Disposable_T>, seen = new WeakSet<object>()) {
     if (target.has(material)) return;
 
     // Uniform textures may be nested under transform chains and sprite-sheet slots.
-    const textures = new Set<THREE.Texture>();
-
-    collectMaterialTextures(material, textures, new WeakSet());
-    for (const texture of textures) target.add(texture);
-
+    collectMaterialTextures(material, target, seen);
     target.add(material);
 }
 

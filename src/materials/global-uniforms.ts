@@ -29,7 +29,10 @@ export const GLOBAL_UNIFORMS = Object.freeze(UniformsUtils.merge([
     }
 ]) as UniformMap_T);
 
+const GLOBAL_UNIFORM_ENTRIES = Object.entries(GLOBAL_UNIFORMS);
 const GLOBAL_UNIFORM_NAMES = new Set(Object.keys(GLOBAL_UNIFORMS));
+
+export function isGlobalUniform(name: string): boolean { return GLOBAL_UNIFORM_NAMES.has(name); }
 
 export function getLocalUniforms(uniforms: UniformMap_T): UniformMap_T {
     const local: UniformMap_T = {};
@@ -41,7 +44,7 @@ export function getLocalUniforms(uniforms: UniformMap_T): UniformMap_T {
 }
 
 export function appendGlobalUniforms(uniforms: UniformMap_T): UniformMap_T {
-    for (let [k, v] of Object.entries(GLOBAL_UNIFORMS))
+    for (const [k, v] of GLOBAL_UNIFORM_ENTRIES)
         uniforms[k] = v;
 
     return uniforms;

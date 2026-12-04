@@ -30,12 +30,30 @@ type AmbientInfo_T = {
     looping: boolean
 };
 
-type ChannelNodes_T = { gain: GainNode, panner: PannerNode, owner: Object3D, offset: Vector3, volume: number, actorRange: number };
+type ChannelNodes_T = { gain: GainNode, panner: PannerNode, owner: Object3D, offset: Vector3, volume: number, actorRange: number, gainValue: number, position: Vector3 };
+type AmbientStereo_T = { splitter: ChannelSplitterNode, left: GainNode, right: GainNode, merger: ChannelMergerNode, offset: Vector3, axis: Vector3, refDistance: number, maxDistance: number, rollOff: number, leftGain: number, rightGain: number };
+
+function updateChannelGain(nodes: ChannelNodes_T, value: number): void {
+    const gain = Math.fround(value);
+    if (nodes.gainValue === gain) return;
+
+    nodes.gain.gain.value = value;
+    nodes.gainValue = gain;
+}
+
+function updateChannelPosition(nodes: ChannelNodes_T, x: number, y: number, z: number): void {
+    const position = nodes.position, panner = nodes.panner;
+    const px = Math.fround(-x), py = Math.fround(y), pz = Math.fround(z);
+
+    if (position.x !== px) { panner.positionX.value = -x; position.x = px; }
+    if (position.y !== py) { panner.positionY.value = y; position.y = py; }
+    if (position.z !== pz) { panner.positionZ.value = z; position.z = pz; }
+}
 
 type AmbientChannel_T = {
     source?: AudioBufferSourceNode,
     nodes?: ChannelNodes_T,
-    stereo?: { splitter: ChannelSplitterNode, left: GainNode, right: GainNode, merger: ChannelMergerNode },
+    stereo?: AmbientStereo_T,
     priority: number,
     isAudible: boolean,
     info: AmbientInfo_T
@@ -63,6 +81,7 @@ export class AudioManager implements IEngineComponent<GameManager> {
     protected wavVoiceGainNode: GainNode;
     protected oggVoiceGainNode: GainNode;
     protected unlocked = false;
+    protected pendingUnlock: Promise<void> = null;
     protected currentSource?: MusicSource;
     protected currentGain?: GainNode;
     protected musicSources = new Map<MusicSource, GainNode>();
@@ -444,12 +463,10 @@ export class AudioManager implements IEngineComponent<GameManager> {
 
         for (const nodes of this.arrActorChannels) { // ALAudio.dll UALAudioSubsystem::Update 0x1000d1ea..0x1000d217
             nodes.owner.getWorldPosition(tmpPosition).add(nodes.offset);
-            nodes.panner.positionX.value = -tmpPosition.x;
-            nodes.panner.positionY.value = tmpPosition.y;
-            nodes.panner.positionZ.value = tmpPosition.z;
+            updateChannelPosition(nodes, tmpPosition.x, tmpPosition.y, tmpPosition.z);
             if (nodes.actorRange > 0) {
                 const distance = tmpPosition.distanceTo(this.listenerPosition);
-                nodes.gain.gain.value = getActorGain(nodes.volume, distance, nodes.actorRange);
+                updateChannelGain(nodes, getActorGain(nodes.volume, distance, nodes.actorRange));
             }
         }
 
@@ -674,9 +691,21 @@ export class AudioManager implements IEngineComponent<GameManager> {
     }
 
     protected async ensureUnlocked() {
-        if (!this.unlocked) {
-            await this.audioContext.resume();
+        if (this.unlocked) return;
+
+        const activation = navigator.userActivation;
+        if (this.pendingUnlock && activation && !activation.hasBeenActive && this.audioContext.state === "suspended") {
+            await this.pendingUnlock;
+            return;
+        }
+
+        const resume = this.audioContext.resume();
+        if (!this.pendingUnlock) this.pendingUnlock = resume;
+        try {
+            await resume;
             this.unlocked = true;
+        } finally {
+            if (this.pendingUnlock === resume) this.pendingUnlock = null;
         }
     }
 
@@ -773,7 +802,7 @@ export class AudioManager implements IEngineComponent<GameManager> {
                 active.priority = priority;
                 active.isAudible = true;
                 if (active.nodes) {
-                    active.nodes.gain.gain.value = this.getAmbientGain(info.uuid, active.info);
+                    updateChannelGain(active.nodes, this.getAmbientGain(info.uuid, active.info));
                     this.updateNativeAmbientPan(active);
                 }
                 continue;
@@ -960,14 +989,14 @@ export class AudioManager implements IEngineComponent<GameManager> {
         let nodes = this.arrChannelNodes.pop(); // a gain and panner per sound left thousands of nodes for every major GC to delete
 
         if (!nodes) {
-            nodes = { gain: this.audioContext.createGain(), panner: this.audioContext.createPanner(), owner: null, offset: new Vector3(), volume: 0, actorRange: 0 };
+            nodes = { gain: this.audioContext.createGain(), panner: this.audioContext.createPanner(), owner: null, offset: new Vector3(), volume: 0, actorRange: 0, gainValue: NaN, position: new Vector3(NaN, NaN, NaN) };
             nodes.panner.panningModel = "equalpower"; // hrtf convolution is too costly at 32 concurrent panners
             nodes.panner.distanceModel = "inverse";
         }
 
         const { gain, panner } = nodes;
 
-        gain.gain.value = volume;
+        updateChannelGain(nodes, volume);
         if (!isAttenuated) {
             gain.connect(output);
             return nodes;
@@ -976,9 +1005,7 @@ export class AudioManager implements IEngineComponent<GameManager> {
         panner.refDistance = refDistance;
         panner.maxDistance = maxDistance;
         panner.rolloffFactor = this.alAudio.rollOff;
-        panner.positionX.value = -x;
-        panner.positionY.value = y;
-        panner.positionZ.value = z;
+        updateChannelPosition(nodes, x, y, z);
         gain.connect(panner);
         panner.connect(output);
 
@@ -996,7 +1023,7 @@ export class AudioManager implements IEngineComponent<GameManager> {
         else this.mutedAmbientSounds.delete(id);
 
         const entry = this.activeAmbientSounds.get(id);
-        if (entry && entry.nodes) entry.nodes.gain.gain.value = this.getAmbientGain(id, entry.info);
+        if (entry && entry.nodes) updateChannelGain(entry.nodes, this.getAmbientGain(id, entry.info));
     }
 
     public setAllAmbientSoundsMuted(muted: boolean): void {
@@ -1019,15 +1046,28 @@ export class AudioManager implements IEngineComponent<GameManager> {
         const dx = info.position[0] - this.ambientPosition.x;
         const dy = info.position[1] - this.ambientPosition.y;
         const dz = info.position[2] - this.ambientPosition.z;
+        const axis = this.ambientPanAxis, rollOff = this.alAudio.rollOff;
+        const offset = stereo.offset;
+        if (offset.x === dx && offset.y === dy && offset.z === dz && stereo.axis.equals(axis) &&
+            stereo.refDistance === info.refDistance && stereo.maxDistance === info.maxDistance && stereo.rollOff === rollOff) return;
+
         const distance = Math.hypot(dx, dy, dz);
-        const lateral = distance ? Math.max(-1, Math.min(1, (dx * this.ambientPanAxis.x + dy * this.ambientPanAxis.y + dz * this.ambientPanAxis.z) / distance)) : 0;
+        const lateral = distance ? Math.max(-1, Math.min(1, (dx * axis.x + dy * axis.y + dz * axis.z) / distance)) : 0;
         const leftShare = 0.5 - 0.4 * Math.sign(lateral) * Math.sqrt(Math.abs(lateral));
         const referenceDistance = Math.max(info.refDistance, 1);
         const clampedDistance = Math.max(referenceDistance, Math.min(distance, info.maxDistance));
-        const distanceGain = referenceDistance / (referenceDistance + this.alAudio.rollOff * (clampedDistance - referenceDistance));
+        const distanceGain = referenceDistance / (referenceDistance + rollOff * (clampedDistance - referenceDistance));
+        const left = distanceGain * Math.sqrt(leftShare), right = distanceGain * Math.sqrt(1 - leftShare);
+        const leftGain = Math.fround(left), rightGain = Math.fround(right);
 
-        stereo.left.gain.value = distanceGain * Math.sqrt(leftShare);
-        stereo.right.gain.value = distanceGain * Math.sqrt(1 - leftShare);
+        if (stereo.leftGain !== leftGain) { stereo.left.gain.value = left; stereo.leftGain = leftGain; }
+        if (stereo.rightGain !== rightGain) { stereo.right.gain.value = right; stereo.rightGain = rightGain; }
+
+        offset.set(dx, dy, dz);
+        stereo.axis.copy(axis);
+        stereo.refDistance = info.refDistance;
+        stereo.maxDistance = info.maxDistance;
+        stereo.rollOff = rollOff;
     }
 
     protected startAmbientSource(id: string, buffer: AudioBuffer, entry: AmbientChannel_T) {
@@ -1042,7 +1082,7 @@ export class AudioManager implements IEngineComponent<GameManager> {
         left.connect(merger, 0, 0);
         right.connect(merger, 0, 1);
         merger.connect(this.ambientGainNode);
-        entry.stereo = { splitter, left, right, merger };
+        entry.stereo = { splitter, left, right, merger, offset: new Vector3(NaN, NaN, NaN), axis: new Vector3(), refDistance: NaN, maxDistance: NaN, rollOff: NaN, leftGain: NaN, rightGain: NaN };
         this.updateNativeAmbientPan(entry);
 
         const source = this.audioContext.createBufferSource();

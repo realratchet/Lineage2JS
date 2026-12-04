@@ -19,6 +19,9 @@ function* walkSync(dir) {
 }
 
 const SUPPORTED_EXTENSIONS = ["UNR", "UTX", "USX", "UAX", "U", "UKX", "USK", "U", "OGG"];
+const pawnModules = ["PawnPose", "PawnMatrices", "BspCollision", "TerrainCollision", "StaticMeshCollision"];
+const threeWasmExports = require("../node_modules/three-wasm/package.json").exports;
+const hasPawnWasm = pawnModules.every(name => threeWasmExports["./" + name]);
 
 function createModuleConfig({ name, resolve, entry: _entry, library, isWorker }) {
     return function ({ bundleAnalyzer, mode, devtool, minimize, dirOutput, stats, httpAssets, defaultLoginServer, preloadSectors = [], characterCreationRaces = [0, 1, 2, 3, 4], loginExitUrl = "", clientDownloadUrl = "" }) {
@@ -37,6 +40,7 @@ function createModuleConfig({ name, resolve, entry: _entry, library, isWorker })
 
         const dirAssets = path.resolve(__dirname, "../assets-c4") + path.sep;
         const plugins = [new webpack.DefinePlugin({
+            HAS_PAWN_WASM: JSON.stringify(hasPawnWasm),
             BITMAP_NAMEPLATES: JSON.stringify(process.env.BITMAP_NAMEPLATES !== "0"),
             ENABLE_CLOAKS: JSON.stringify(process.env.ENABLE_CLOAKS === "1"),
             DEFAULT_LOGIN_SERVER: JSON.stringify(defaultLoginServer || ""),
@@ -297,6 +301,7 @@ const resolve = {
     },
     extensions: [".tsx", ".ts", ".js"],
     alias: {
+        ...Object.fromEntries(hasPawnWasm ? [] : pawnModules.map(name => ["three-wasm/" + name + "$", false])),
         "@generated/classes": prebuiltClasses ? prebuiltClasses.output : path.resolve(__dirname, "prebuilt-classes-empty.js"),
         "@l2js/engine$": path.resolve(__dirname, "../src/assets/unreal/contracts/index.ts"),
         "@l2js/engine": path.resolve(__dirname, "../src/assets/unreal"),

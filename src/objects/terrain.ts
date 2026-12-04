@@ -2,11 +2,13 @@ import DynamicLight from "./dynamic-light";
 import type TerrainDecoration from "./terrain-decoration";
 import { SectorObject } from "./zone-object";
 import type { L2Environment } from "../rendering/l2-env";
-import { Box3, DynamicDrawUsage, Vector3 } from "three";
+import { DynamicDrawUsage, Vector3 } from "three";
 import type { CollisionPrimitive_T, ICollidable } from "./objects";
 import RAPIER, { ColliderDesc, RigidBodyDesc } from "@dimforge/rapier3d";
 import { ColorByte } from "../utils/color-byte";
 import buildTriangleIndex from "../physics/triangle-index";
+import { releaseTerrainCollision } from "../physics/terrain-collision-wasm";
+import { WorldCollisionBounds } from "../physics/world-collision-bounds";
 import { GameMesh } from "../game/components";
 import { ColliderComponent } from "../physics/components/physics-component";
 import { getProperty, type ScriptHost_T, type ScriptValue_T } from "../ue-script/vm";
@@ -50,7 +52,7 @@ export class Terrain extends GameMesh implements ICollidable {
     protected collider: RAPIER.Collider;
     protected rigidbody: RAPIER.RigidBody;
     protected analyticalIndices: Uint32Array;
-    protected readonly analyticalBounds = new Box3();
+    protected readonly analyticalBounds = new WorldCollisionBounds();
     protected analyticalPrimitive: CollisionPrimitive_T<"terrain">;
     protected collisionRadius: number;
 
@@ -117,6 +119,8 @@ export class Terrain extends GameMesh implements ICollidable {
         const vertices = this.geometry.getAttribute("position").array as Float32Array;
         const arrIndices = this.geometry.index.array;
         const indices = arrIndices instanceof Uint32Array ? arrIndices : new Uint32Array(arrIndices);
+
+        if (this.analyticalPrimitive) releaseTerrainCollision(this.analyticalPrimitive.index);
 
         this.analyticalIndices = indices;
         this.analyticalPrimitive = { kind: "terrain", vertices, indices, index: buildTriangleIndex(vertices, indices), matrixWorld: this.matrixWorld, bounds: this.analyticalBounds, supportsZeroExtent: true, supportsNonZeroExtent: true, supportsPointCheck: true };
@@ -413,6 +417,8 @@ export class Terrain extends GameMesh implements ICollidable {
     }
 
     public releaseCollider() {
+        if (this.analyticalPrimitive) releaseTerrainCollision(this.analyticalPrimitive.index);
+
         this.collider = null;
         this.rigidbody = null;
     }
@@ -450,11 +456,14 @@ export class Terrain extends GameMesh implements ICollidable {
     public getCollisionPrimitive(): CollisionPrimitive_T {
         this.updateWorldMatrix(true, false);
         this.analyticalBounds.setFromArray(this.analyticalPrimitive.vertices).applyMatrix4(this.matrixWorld);
+        this.analyticalBounds.updateCollisionBox();
 
         return this.analyticalPrimitive;
     }
 
     public refreshCollisionGeometry() {
+        releaseTerrainCollision(this.analyticalPrimitive.index);
+
         const attrPositions = this.geometry.getAttribute("position");
 
         if (this.batchGeometry) {

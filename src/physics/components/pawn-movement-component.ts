@@ -2146,8 +2146,13 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
         if (parent.getUnrealScriptProperty("bNotRotationMoving")) return (parent.getUnrealScriptProperty("GroundMinSpeed") as number) * GROUND_MIN_SPEED_SCALE;
         if (environment === -1) environment = parent.getUnrealScriptProperty("Environment") as number;
 
-        let isFast = !!controller && getProperty(controller, "MoveType") === PMoveType_T.PMT_FAST;
-        if (isFast && !parent.getUnrealScriptProperty("bNpc") && environment !== 1 && environment !== 2) {
+        const isFast = !!controller && getProperty(controller, "MoveType") === PMoveType_T.PMT_FAST;
+
+        return this.getEnvironmentalSpeed(parent, environment, isFast);
+    }
+
+    protected getEnvironmentalSpeed(parent: BaseActor, environment: number, isFast: boolean): number {
+        if (isFast && environment !== 1 && environment !== 2 && !parent.getUnrealScriptProperty("bNpc")) {
             const animation = (parent.getUnrealScriptProperty("WalkAnimName") as string[])[parent.getUnrealScriptProperty("CurWeaponType") as number];
             if (this.getComponent<AnimationComponent>("animation").getAnimationClip(animation))
                 isFast = (parent.getUnrealScriptProperty("MoveTimer") as number) > (parent.getUnrealScriptProperty("WalkAnimFrameInMove") as number) * WALK_ANIMATION_FRAME_TIME;
@@ -2216,18 +2221,22 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
         if (!parent.scriptClassId) return;
 
         const time = parent.getUnrealScriptProperty("ValidateLocationMoveTime") as number;
+        const controller = parent.getUnrealScriptProperty("Controller") as ScriptHost_T;
 
-        if (time && parent.getUnrealScriptProperty("Controller") && this.renderManager.getParent().getComponent("network").isInWorld()) {
+        if (time && controller && this.renderManager.getParent().getComponent("network").isInWorld()) {
             const remaining = Math.fround(time - Math.fround(deltaTime));
             parent.setUnrealScriptProperty("ValidateLocationMoveTime", remaining > 0 ? remaining : 0);
             if (remaining <= 0) parent.setUnrealScriptProperty("ValidateLocationSpeed", 0);
         }
 
         const rate = parent.getUnrealScriptProperty("NonAttackSpeedRate") as number, delta = parent.getUnrealScriptProperty("ValidateLocationSpeed") as number;
+        const noRotation = parent.getUnrealScriptProperty("bNotRotationMoving");
+        const groundMin = noRotation ? (parent.getUnrealScriptProperty("GroundMinSpeed") as number) * GROUND_MIN_SPEED_SCALE : 0;
+        const isFast = !noRotation && !!controller && getProperty(controller, "MoveType") === PMoveType_T.PMT_FAST;
 
         for (let environment = 0; environment < 3; environment++) {
             const name = environment === 0 ? "GroundSpeed" : environment === 1 ? "WaterSpeed" : "AirSpeed";
-            const speed = Math.fround(this.getCurSpeed(environment) * rate + delta);
+            const speed = Math.fround((noRotation ? groundMin : this.getEnvironmentalSpeed(parent, environment, isFast)) * rate + delta);
 
             if (parent.getUnrealScriptProperty(name) !== speed) parent.setUnrealScriptProperty(name, speed);
         }

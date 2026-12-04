@@ -2815,9 +2815,13 @@ export class UnScriptVM implements IEngineComponent<GameManager> {
     }
 
     public processState(context: ScriptHost_T, deltaTime: number): void {
-        const frame = cacheStateFrames.get(context), role = getProperty(context, "Role") as number;
+        const frame = cacheStateFrames.get(context);
 
-        if (!frame || role == null || role < ENetRole_T.ROLE_Authority && !(frame.node.flags & EStateFlags_T.STATE_Simulated) || getProperty(context, "bDeleteMe")) return;
+        if (!frame || !frame.latentAction && !frame.execution) return;
+
+        const role = getProperty(context, "Role") as number;
+
+        if (role == null || role < ENetRole_T.ROLE_Authority && !(frame.node.flags & EStateFlags_T.STATE_Simulated) || getProperty(context, "bDeleteMe")) return;
 
         if (frame.latentAction) {
             switch (frame.latentAction) {

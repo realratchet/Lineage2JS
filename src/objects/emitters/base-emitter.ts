@@ -1914,6 +1914,11 @@ export abstract class BaseEmitter extends Object3D {
             const visualizer = p.children[0] as THREE.Mesh;
             if (!visualizer) return;
 
+            if ((visualizer as any).sharesParticleMaterial) {
+                (visualizer as any).particleColor.copy(settings.color);
+                return;
+            }
+
             if (this.isSpriteEmitter) visualizer.scale.copy(settings.scale);
             const mats = visualizer.material instanceof Array ? visualizer.material : [visualizer.material];
             for (const mat of mats) {

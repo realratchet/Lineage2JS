@@ -5,6 +5,7 @@ import { GameObject } from "../game/components";
 import { ColliderComponent } from "../physics/components/physics-component";
 import type { Vector3Arr } from "@l2js/engine";
 import type { IBSPCollisionNodeDecodeInfo_T } from "@l2js/engine/contracts/mesh";
+import { releaseBspCollision } from "../physics/bsp-collision-wasm";
 import buildCollisionModel from "../physics/collision-model";
 import type { ScriptHost_T, ScriptValue_T, default as UnScriptVM } from "../ue-script/vm";
 import type { ScriptObjectFactory_T } from "../game/script-component";
@@ -91,6 +92,7 @@ export class BSPCollider extends GameObject implements ICollidable {
     }
 
     public releaseCollider() {
+        releaseBspCollision(this.analyticalPrimitive.model);
         if (this.scriptActor) releaseTouching(this.scriptActor);
         this.colliders.length = 0;
         this.rigidbody = null;

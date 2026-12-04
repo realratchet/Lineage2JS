@@ -1,4 +1,7 @@
 import { Box3, Matrix3, Matrix4, Vector3 } from "three";
+import { getBspCollision } from "./bsp-collision-wasm";
+import { getTerrainCollision } from "./terrain-collision-wasm";
+import { getStaticMeshCollision } from "./static-mesh-collision-wasm";
 import type { CollisionModel_T, CollisionPrimitive_T, CollisionTriangleIndex_T } from "../objects/objects";
 
 const CYLINDER_TANGENT_TOLERANCE = Math.fround(-0.1);
@@ -306,13 +309,34 @@ function clipGridAxis(start: number, delta: number, min: number, max: number): b
 }
 
 export function sweptIntersectsBox(start: Vector3, end: Vector3, extent: Vector3, bounds: Box3): boolean {
-    gridClipT0 = 0;
-    gridClipT1 = 1;
+    const min = bounds.min, max = bounds.max;
+    let t0 = 0, t1 = 1;
 
-    if (!clipGridAxis(start.x, end.x - start.x, bounds.min.x - extent.x, bounds.max.x + extent.x)) return false;
-    if (!clipGridAxis(start.y, end.y - start.y, bounds.min.y - extent.y, bounds.max.y + extent.y)) return false;
+    const dx = end.x - start.x, minX = min.x - extent.x, maxX = max.x + extent.x;
+    if (Math.abs(dx) < 1e-12) {
+        if (!(start.x >= minX && start.x <= maxX)) return false;
+    } else {
+        const a = (minX - start.x) / dx, b = (maxX - start.x) / dx;
+        t0 = Math.max(0, a > b ? b : a);
+        t1 = Math.min(1, a > b ? a : b);
+        if (!(t0 <= t1)) return false;
+    }
 
-    return clipGridAxis(start.z, end.z - start.z, bounds.min.z - extent.z, bounds.max.z + extent.z);
+    const dy = end.y - start.y, minY = min.y - extent.y, maxY = max.y + extent.y;
+    if (Math.abs(dy) < 1e-12) {
+        if (!(start.y >= minY && start.y <= maxY)) return false;
+    } else {
+        const a = (minY - start.y) / dy, b = (maxY - start.y) / dy;
+        t0 = Math.max(t0, a > b ? b : a);
+        t1 = Math.min(t1, a > b ? a : b);
+        if (!(t0 <= t1)) return false;
+    }
+
+    const dz = end.z - start.z, minZ = min.z - extent.z, maxZ = max.z + extent.z;
+    if (Math.abs(dz) < 1e-12) return start.z >= minZ && start.z <= maxZ;
+
+    const a = (minZ - start.z) / dz, b = (maxZ - start.z) / dz;
+    return Math.max(t0, a > b ? b : a) <= Math.min(t1, a > b ? a : b);
 }
 
 // segment walk; the swept-AABB cell box it replaces grows with the square of the segment length
@@ -495,8 +519,8 @@ function queryStaticNode(index: number) {
     }
 }
 
-function queryStaticTree(primitive: Extract<CollisionPrimitive_T, { kind: "staticMesh" }>, start: Vector3, end: Vector3, extent: Vector3, maxTime: number): PrimitiveHit_T | null {
-    tmpMatrix.copy(primitive.matrixWorld).invert();
+function transformSweep(matrixWorld: Matrix4, start: Vector3, end: Vector3, extent: Vector3): void {
+    tmpMatrix.copy(matrixWorld).invert();
     tmpLocalStart.copy(start).applyMatrix4(tmpMatrix);
     tmpLocalEnd.copy(end).applyMatrix4(tmpMatrix);
 
@@ -507,6 +531,10 @@ function queryStaticTree(primitive: Extract<CollisionPrimitive_T, { kind: "stati
         Math.abs(elements[1]) * extent.x + Math.abs(elements[5]) * extent.y + Math.abs(elements[9]) * extent.z,
         Math.abs(elements[2]) * extent.x + Math.abs(elements[6]) * extent.y + Math.abs(elements[10]) * extent.z
     );
+}
+
+function queryStaticTree(primitive: Extract<CollisionPrimitive_T, { kind: "staticMesh" }>, start: Vector3, end: Vector3, extent: Vector3, maxTime: number): PrimitiveHit_T | null {
+    transformSweep(primitive.matrixWorld, start, end, extent);
 
     staticPrimitive = primitive;
     staticStart = tmpLocalStart;
@@ -529,17 +557,9 @@ function queryStaticTree(primitive: Extract<CollisionPrimitive_T, { kind: "stati
 }
 
 function queryStaticIndex(primitive: Extract<CollisionPrimitive_T, { kind: "staticMesh" }>, start: Vector3, end: Vector3, extent: Vector3, maxTime: number): PrimitiveHit_T | null {
-    tmpMatrix.copy(primitive.matrixWorld).invert();
-    tmpLocalStart.copy(start).applyMatrix4(tmpMatrix);
-    tmpLocalEnd.copy(end).applyMatrix4(tmpMatrix);
+    transformSweep(primitive.matrixWorld, start, end, extent);
 
-    const elements = tmpMatrix.elements, index = primitive.index;
-
-    tmpLocalExtent.set(
-        Math.abs(elements[0]) * extent.x + Math.abs(elements[4]) * extent.y + Math.abs(elements[8]) * extent.z,
-        Math.abs(elements[1]) * extent.x + Math.abs(elements[5]) * extent.y + Math.abs(elements[9]) * extent.z,
-        Math.abs(elements[2]) * extent.x + Math.abs(elements[6]) * extent.y + Math.abs(elements[10]) * extent.z
-    );
+    const index = primitive.index;
 
     beginIndexQuery(index);
 
@@ -611,27 +631,30 @@ function visitStaticIndexCell(x: number, y: number) {
 }
 
 function queryTerrainIndex(primitive: Extract<CollisionPrimitive_T, { kind: "terrain" }>, start: Vector3, end: Vector3, extent: Vector3, maxTime: number): PrimitiveHit_T | null {
-    tmpMatrix.copy(primitive.matrixWorld).invert();
-    tmpLocalStart.copy(start).applyMatrix4(tmpMatrix);
-    tmpLocalEnd.copy(end).applyMatrix4(tmpMatrix);
+    transformSweep(primitive.matrixWorld, start, end, extent);
 
-    const elements = tmpMatrix.elements;
+    const collision = getTerrainCollision(primitive);
 
-    tmpLocalExtent.set(
-        Math.abs(elements[0]) * extent.x + Math.abs(elements[4]) * extent.y + Math.abs(elements[8]) * extent.z,
-        Math.abs(elements[1]) * extent.x + Math.abs(elements[5]) * extent.y + Math.abs(elements[9]) * extent.z,
-        Math.abs(elements[2]) * extent.x + Math.abs(elements[6]) * extent.y + Math.abs(elements[10]) * extent.z
-    );
+    if (collision) {
+        terrainBestItem = collision.sweep(tmpLocalStart, tmpLocalEnd, tmpLocalExtent, maxTime);
 
-    beginIndexQuery(primitive.index);
+        if (terrainBestItem < 0) return null;
 
-    terrainPrimitive = primitive;
-    terrainBestTime = maxTime;
-    terrainBestItem = -1;
+        const result = collision.result;
 
-    walkIndexCells(primitive.index, visitTerrainIndexCell);
+        terrainBestTime = result[0];
+        tmpBestHit.normal.set(result[1], result[2], result[3]);
+    } else {
+        beginIndexQuery(primitive.index);
 
-    if (terrainBestItem < 0) return null;
+        terrainPrimitive = primitive;
+        terrainBestTime = maxTime;
+        terrainBestItem = -1;
+
+        walkIndexCells(primitive.index, visitTerrainIndexCell);
+
+        if (terrainBestItem < 0) return null;
+    }
 
     tmpNormalMatrix.getNormalMatrix(primitive.matrixWorld);
     tmpBestHit.normal.applyMatrix3(tmpNormalMatrix).normalize();
@@ -674,7 +697,37 @@ function visitTerrainIndexCell(x: number, y: number) {
     return terrainBestTime;
 }
 
+function queryStaticMeshWasm(primitive: Extract<CollisionPrimitive_T, { kind: "staticMesh" }>, start: Vector3, end: Vector3, extent: Vector3, maxTime: number, point: boolean): PrimitiveHit_T | null | undefined {
+    const collision = getStaticMeshCollision(primitive);
+
+    if (!collision) return undefined;
+
+    if (primitive.index || !point && primitive.collisionNodes) {
+        transformSweep(primitive.matrixWorld, start, end, extent);
+
+        if (!Number.isFinite(tmpLocalStart.x + tmpLocalStart.y + tmpLocalStart.z + tmpLocalEnd.x + tmpLocalEnd.y + tmpLocalEnd.z + tmpLocalExtent.x + tmpLocalExtent.y + tmpLocalExtent.z))
+            return undefined;
+    }
+
+    const item = collision.query(primitive.matrixWorld, start, end, extent, tmpLocalStart, tmpLocalEnd, tmpLocalExtent, point, maxTime);
+
+    if (item < 0) return null;
+
+    const result = collision.result, hit = point ? tmpPointHit : tmpBestHit;
+    hit.time = result[0];
+    hit.normal.set(result[1], result[2], result[3]);
+    hit.item = item;
+
+    return hit;
+}
+
 function queryTriangles(primitive: Extract<CollisionPrimitive_T, { kind: "staticMesh" | "terrain" }>, start: Vector3, end: Vector3, extent: Vector3, maxTime: number): PrimitiveHit_T | null {
+    if (primitive.kind === "staticMesh") {
+        const hit = queryStaticMeshWasm(primitive, start, end, extent, maxTime, false);
+
+        if (hit !== undefined) return hit;
+    }
+
     if (primitive.kind === "staticMesh" && primitive.collisionNodes) return queryStaticTree(primitive, start, end, extent, maxTime);
     if (primitive.kind === "staticMesh" && primitive.index) return queryStaticIndex(primitive, start, end, extent, maxTime);
     if (primitive.kind === "terrain") return queryTerrainIndex(primitive, start, end, extent, maxTime);
@@ -1060,6 +1113,22 @@ function bspBoxLineCheck(iParent: number, iNode: number, outside: boolean) { // 
 }
 
 function queryBsp(model: CollisionModel_T, matrix: Matrix4, start: Vector3, end: Vector3, extent: Vector3): PrimitiveHit_T | null { // retail UModel::LineCheck 0x9ce810
+    const collision = getBspCollision(model);
+
+    if (collision) {
+        const normal = matrix ? tmpModelNormalMatrix.getNormalMatrix(matrix).elements : null;
+
+        if (!collision.query(matrix && matrix.elements, normal, false, start, end, extent)) return null;
+
+        const result = collision.result;
+
+        tmpBestHit.time = result[0];
+        tmpBestHit.normal.set(result[1], result[2], result[3]);
+        tmpBestHit.item = result[4];
+
+        return tmpBestHit;
+    }
+
     beginBspQuery(model, matrix);
 
     if (extent.x === 0 && extent.y === 0 && extent.z === 0) {
@@ -1125,6 +1194,27 @@ function bspBoxPointCheck(iParent: number, iNode: number, outside: boolean, loca
 }
 
 function pointBsp(model: CollisionModel_T, matrix: Matrix4, location: Vector3, extent: Vector3): PrimitiveHit_T | null { // retail UModel::PointCheck 0x9cd410
+    const collision = getBspCollision(model);
+
+    if (collision) {
+        const normal = matrix ? tmpModelNormalMatrix.getNormalMatrix(matrix).elements : null;
+        const result = collision.result;
+
+        result[1] = tmpPointHit.normal.x;
+        result[2] = tmpPointHit.normal.y;
+        result[3] = tmpPointHit.normal.z;
+
+        const hit = collision.query(matrix && matrix.elements, normal, true, location, location, extent);
+
+        tmpPointHit.normal.set(result[1], result[2], result[3]);
+
+        if (!hit) return null;
+
+        tmpPointHit.item = result[4];
+
+        return tmpPointHit;
+    }
+
     beginBspQuery(model, matrix);
 
     if (extent.x !== 0 || extent.y !== 0 || extent.z !== 0) {
@@ -1235,7 +1325,12 @@ export function pointPrimitive(primitive: CollisionPrimitive_T, location: Vector
         return queryTriangles(primitive, tmpPointStart, tmpPointEnd, tmpPointExtent, 1);
     }
 
-    if (primitive.kind === "staticMesh" && primitive.index) return pointStaticIndex(primitive, location, extent);
+    if (primitive.kind === "staticMesh") {
+        const hit = queryStaticMeshWasm(primitive, location, location, extent, 0, true);
+
+        if (hit !== undefined) return hit;
+        if (primitive.index) return pointStaticIndex(primitive, location, extent);
+    }
 
     for (let i = 0, len = primitive.indices.length; i < len; i += 3) {
         transformVertex(primitive, primitive.indices[i], tmpA);

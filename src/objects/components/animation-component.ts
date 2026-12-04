@@ -68,6 +68,7 @@ function getOnceAnimation(clip: AnimationClip): AnimationClip {
     (once as any).attackEffectFrame = (clip as any).attackEffectFrame;
     (once as any).framerate = (clip as any).framerate;
     (once as any).attackEndEffectFrame = (clip as any).attackEndEffectFrame;
+    if ((clip as any).isDecodedAnimation === true) (once as any).isDecodedAnimation = true;
     cacheOnceAnimations.set(clip, once);
 
     return once;

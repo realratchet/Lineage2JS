@@ -1,4 +1,6 @@
 import { Bone, BufferGeometry, KeyframeTrack, Matrix4, Object3D, Skeleton, SkinnedMesh, Vector3 } from "three";
+import { PawnPoseSkeleton } from "three-wasm/PawnPose";
+import { usePawnWasm } from "../physics/pawn-wasm";
 import { evaluateDeferredPose, invalidatePoseRequirements } from "./skeletal-animation-mixer";
 import type { ClipPose_T } from "./skeletal-animation-mixer";
 import boneAtlas, { POSE_CLIP, POSE_LOCAL_MATRIX, POSE_SKIN_MATRIX, POSE_TRANSFORM, writePoseMatrix } from "./bone-atlas";
@@ -68,6 +70,7 @@ export class LocalSpaceSkeleton extends Skeleton {
     public atlasOffset: number = -1;
     protected atlasReferences: number = 0;
     protected isMatrixStale: boolean = false;
+    protected atlasAttachmentsResolved: boolean = false;
 
     protected poseFrame: number = 0;
     protected parents: Int32Array = null;
@@ -81,7 +84,11 @@ export class LocalSpaceSkeleton extends Skeleton {
     protected sampledBones: number[] = null;
     protected evaluatedBones: number[] = null;
     protected boneIndices: Map<Object3D, number> = null;
+    protected projectionAttachments: { object: Object3D; ancestors: Bone[] }[] = null;
+    protected projectionBones: Set<Object3D> = null;
     protected clipPose: ClipPose_T = null;
+    protected pawnPose: PawnPoseSkeleton = null;
+    protected pawnPoseBones: number[] = null;
     protected readonly cacheTrackAddresses = new Map<KeyframeTrack, number>();
 
     public addGeometry(geometry: BufferGeometry): void {
@@ -141,7 +148,18 @@ export class LocalSpaceSkeleton extends Skeleton {
     }
 
     public dispose(): void {
+        if (this.projectionBones) {
+            for (const bone of this.projectionBones) {
+                bone.removeEventListener("childadded", this.invalidateProjectionAttachments);
+                bone.removeEventListener("childremoved", this.invalidateProjectionAttachments);
+            }
+            this.projectionBones = null;
+            this.projectionAttachments = null;
+        }
         this.releaseAtlas(true);
+        if (this.pawnPose) this.pawnPose.dispose();
+        this.pawnPose = null;
+        this.pawnPoseBones = null;
         super.dispose();
     }
 
@@ -316,7 +334,44 @@ export class LocalSpaceSkeleton extends Skeleton {
             for (let i = attachment.bone; i >= 0; i = this.parents[i]) this.bones[i].visible = true;
     }
 
+    protected invalidateProjectionAttachments = (): void => {
+        this.projectionAttachments = null;
+    };
+
+    public getProjectionAttachments(root: Object3D): readonly { object: Object3D; ancestors: readonly Bone[] }[] {
+        if (!this.ownsBones || root !== this.bones[0] || root.parent !== this.mesh) return null;
+        if (this.projectionAttachments) return this.projectionAttachments;
+
+        if (!this.projectionBones) {
+            this.projectionBones = new Set(this.bones);
+            for (const bone of this.projectionBones) {
+                bone.addEventListener("childadded", this.invalidateProjectionAttachments);
+                bone.addEventListener("childremoved", this.invalidateProjectionAttachments);
+            }
+        }
+
+        const attachments: { object: Object3D; ancestors: Bone[] }[] = [], ancestors: Bone[] = [];
+        const visit = (bone: Bone): boolean => {
+            if (bone.constructor !== Bone) return false;
+            if (bone !== root) ancestors.push(bone);
+            for (const child of bone.children) {
+                if (this.projectionBones.has(child)) {
+                    if (!visit(child as Bone)) return false;
+                } else attachments.push({ object: child, ancestors: ancestors.slice() });
+            }
+            if (bone !== root) ancestors.pop();
+            return true;
+        };
+
+        return visit(root as Bone) ? this.projectionAttachments = attachments : null;
+    }
+
     public hasCurrentPose(): boolean { return LocalSpaceSkeleton.renderFrame !== 0 && this.poseFrame === LocalSpaceSkeleton.renderFrame && this.activeBones !== null; }
+
+    public canPrepareShadowPose(): boolean {
+        return LocalSpaceSkeleton.updateEnabled && LocalSpaceSkeleton.renderFrame !== 0 && !this.posePaused &&
+            this.isAtlasPacked && this.ownsBones && !this.rootBoneSource && !this.attachments.length;
+    }
 
     public update(): void {
         if (!LocalSpaceSkeleton.updateEnabled) return;
@@ -329,13 +384,8 @@ export class LocalSpaceSkeleton extends Skeleton {
         if (this.isAtlasPacked) {
             this.writeAtlasPose();
             this.isMatrixStale = true;
-
-            if (this.ownsBones) {
-                for (let j = 0, len = this.attachmentBones.length; j < len; j++)
-                    if (this.attachmentBones[j] !== 0 || !this.rootBoneSource) this.composeLocal(this.attachmentBones[j]);
-
-                this.updateAttachments();
-            }
+            this.atlasAttachmentsResolved = false;
+            this.updateAtlasAttachments();
         } else this.updateMatrices();
 
         this.poseFrame = LocalSpaceSkeleton.renderFrame;
@@ -346,6 +396,21 @@ export class LocalSpaceSkeleton extends Skeleton {
         if (this.clipPose) evaluateDeferredPose(this.mesh, true);
 
         this.updateMatrices();
+    }
+
+    public resolveAtlasAttachments(): void {
+        if (!this.isMatrixStale || this.atlasAttachmentsResolved) return;
+        this.updateAtlasAttachments();
+        this.atlasAttachmentsResolved = true;
+    }
+
+    protected updateAtlasAttachments(): void {
+        if (!this.ownsBones || !this.attachments.length) return;
+
+        for (let j = 0, len = this.attachmentBones.length; j < len; j++)
+            if (this.attachmentBones[j] !== 0 || !this.rootBoneSource) this.composeLocal(this.attachmentBones[j]);
+
+        this.updateAttachments();
     }
 
     public setClipPose(clipPose: ClipPose_T, clipTime: number): void {
@@ -494,6 +559,23 @@ export class LocalSpaceSkeleton extends Skeleton {
         const inverses = this.boneInverses;
         const matrices = this.boneMatrices;
         const active = this.getActiveBones();
+
+        if (usePawnWasm) {
+            if (this.pawnPoseBones !== active) {
+                if (this.pawnPose) this.pawnPose.dispose();
+                this.pawnPoseBones = active;
+                this.pawnPose = PawnPoseSkeleton.create(this.bones, this.parents, this.locals, active);
+            }
+
+            if (this.pawnPose) {
+                const readyRoot = active[0] === 0 && this.rootBoneSource !== null;
+                if (readyRoot) this.composeLocal(0);
+                if (this.pawnPose.update(inverses, matrices, readyRoot)) {
+                    this.updateAttachments();
+                    return;
+                }
+            }
+        }
 
         for (let j = 0, len = active.length; j < len; j++)
             writeBoneMatrix(this.composeLocal(active[j]), inverses[active[j]], matrices, active[j] * 16);

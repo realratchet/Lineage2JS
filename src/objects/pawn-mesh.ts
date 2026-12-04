@@ -1,5 +1,7 @@
-import { BackSide, BufferAttribute, BufferGeometry, DoubleSide, NormalBlending, Matrix4, Object3D, Sphere, Texture, WebGLRenderer } from "three";
+import { BackSide, BufferAttribute, BufferGeometry, DoubleSide, Material, NormalBlending, Matrix3, Matrix4, Object3D, ShaderMaterial, Sphere, Texture, WebGLRenderer } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils";
+import { PawnMatrices } from "three-wasm/PawnMatrices";
+import { usePawnWasm } from "../physics/pawn-wasm";
 import LitSkinnedMesh from "./lit-skinned-mesh";
 import LocalSpaceSkeleton from "./local-space-skeleton";
 import MeshStaticMaterial from "../materials/mesh-static-material/mesh-static-material";
@@ -7,7 +9,9 @@ import boneAtlas from "./bone-atlas";
 import type { PawnCrowdEntry_T } from "./pawn-crowd";
 
 const cacheGeometry = new WeakMap<BufferGeometry, Map<string, WeakRef<BufferGeometry>>>();
-const supportedDefines = new Set(["MAX_TRANSFORM_STAGES", "USE_TEX_MODIFIER", "USE_FOG", "USE_WORLD_SKILL_LIGHTS", "USE_STATIC_LIGHTING_2X", "USE_DIFFUSE", "USE_UV", "USE_MAP_DIFFUSE", "USE_ACTOR_LIGHTS", "NUM_ACTOR_LIGHTS", "USE_MASKING", "USE_ALPHATEST", "NO_SHADOW_RECEIVE", "USE_EXTENDED_BONE_INFLUENCES", "USE_SPECULAR", "USE_ENVMAP", "ENVMAP_MODE_REFLECTION", "USE_ENVMAP_CAMERA", "USE_MAP_SPECULAR", "PAN", "ROTATE", "OSCILLATE", "ENVMAP", "ENVMAPWORLD", "USE_MAP_SPECULAR_TRANSFORM", "USE_SPECULAR_MASK", "USE_MAP_SPECULAR_MASK", "USE_OPACITY", "USE_MAP_OPACITY", "USE_SELF_ILLUMINATION", "USE_MODULATE_SPECULAR_2X"]);
+const supportedDefines = new Set(["MAX_TRANSFORM_STAGES", "USE_TEX_MODIFIER", "USE_FOG", "USE_WORLD_SKILL_LIGHTS", "USE_STATIC_LIGHTING_2X", "USE_DIFFUSE", "USE_UV", "USE_MAP_DIFFUSE", "USE_ACTOR_LIGHTS", "NUM_ACTOR_LIGHTS", "USE_MASKING", "USE_ALPHATEST", "NO_SHADOW_RECEIVE", "USE_EXTENDED_BONE_INFLUENCES", "USE_PAWN_SKIN_ATLAS", "USE_SPECULAR", "USE_ENVMAP", "ENVMAP_MODE_REFLECTION", "USE_ENVMAP_CAMERA", "USE_MAP_SPECULAR", "PAN", "ROTATE", "OSCILLATE", "ENVMAP", "ENVMAPWORLD", "USE_MAP_SPECULAR_TRANSFORM", "USE_SPECULAR_MASK", "USE_MAP_SPECULAR_MASK", "USE_OPACITY", "USE_MAP_OPACITY", "USE_SELF_ILLUMINATION", "USE_MODULATE_SPECULAR_2X"]);
+
+const arrPawnTextureSlots = ["shDiffuse", "shSpecular", "shSpecularMask", "shOpacity"];
 
 export type PawnPart_T = { mesh: LitSkinnedMesh, materialIndex: number, start: number, count: number };
 
@@ -15,8 +19,12 @@ function getMaterial(mesh: LitSkinnedMesh, index: number = 0): MeshStaticMateria
     return (Array.isArray(mesh.material) ? mesh.material[index] : mesh.material) as MeshStaticMaterial;
 }
 
+export function getPawnTexture(material: MeshStaticMaterial, slot: number): Texture {
+    return material.uniforms[arrPawnTextureSlots[slot]].value?.map?.texture || null;
+}
+
 export function getPawnTextures(material: MeshStaticMaterial): Texture[] {
-    return ["shDiffuse", "shSpecular", "shSpecularMask", "shOpacity"].map(name => material.uniforms[name].value?.map?.texture || null);
+    return arrPawnTextureSlots.map((_, slot) => getPawnTexture(material, slot));
 }
 
 function isVisibleUnder(object: Object3D, root: Object3D): boolean {
@@ -24,11 +32,12 @@ function isVisibleUnder(object: Object3D, root: Object3D): boolean {
     return true;
 }
 
-export function canBatchPawnMaterial(material: MeshStaticMaterial): boolean {
+export function canBatchPawnMaterial(material: MeshStaticMaterial, blended = false): boolean {
     if (!material.isStaticMeshMaterial || !material.depthTest || !material.depthWrite || material.blending !== NormalBlending || material.isUpdatable) return false;
-    if (material.transparent || material.shadowOpacity || material.side === BackSide) return false;
+    if (material.transparent !== blended || !blended && material.shadowOpacity || material.side === BackSide) return false;
+    if (blended && "USE_SPECULAR" in material.defines) return false;
     if (!("USE_MAP_DIFFUSE" in material.defines)) return false;
-    if (Object.keys(material.defines).some(name => !supportedDefines.has(name))) return false;
+    if (Object.keys(material.defines).some(name => !supportedDefines.has(name) && !(blended && name === "USE_PAWN_ALPHA_BLEND"))) return false;
     if ("USE_SPECULAR" in material.defines && !["ENVMAP", "ENVMAPWORLD"].includes(material.defines.USE_MAP_SPECULAR_TRANSFORM as string)) return false;
     const textures = getPawnTextures(material);
     if (!textures[0] || "USE_SPECULAR" in material.defines && !textures[1]) return false;
@@ -98,6 +107,13 @@ export class PawnMesh extends LitSkinnedMesh {
     protected readonly sourceLayers: number[];
     protected readonly skeletons: LocalSpaceSkeleton[];
     protected readonly materials: MeshStaticMaterial[];
+    protected readonly worldMatrices: Matrix4[];
+    protected readonly viewMatrices: Matrix4[];
+    protected readonly normalMatrices: Matrix3[];
+    protected batchMatrices: PawnMatrices | null = undefined;
+    protected packedShadowMaterial: ShaderMaterial = null;
+    protected packedShadowSource: MeshStaticMaterial = null;
+    protected packedShadowVersion = -1;
 
     public constructor(parts: PawnPart_T[], textures: Texture[], maxParts: number, maxTextures: number) {
         const material = new MeshStaticMaterial();
@@ -134,15 +150,18 @@ export class PawnMesh extends LitSkinnedMesh {
         material.setActorLit();
         if (this.geometry.hasAttribute("skinWeight2")) material.setExtendedBoneInfluences();
         Object.assign(material.defines, { USE_PAWN_MATERIALS: "", USE_UV: "", USE_ENVMAP: "", ENVMAP_MODE_REFLECTION: "", NUM_PAWN_PARTS: maxParts }); // sized by the limits, not the pawn, so every pawn shares one program
+        this.worldMatrices = padded.map(mesh => mesh.matrixWorld);
+        this.viewMatrices = padded.map(mesh => mesh.modelViewMatrix);
+        this.normalMatrices = padded.map(mesh => mesh.normalMatrix);
         Object.assign(material.uniforms, {
             pawnTextures: { value: Array.from({ length: maxTextures }, (_value, i) => textures[i] || null) },
             pawnBones: { value: boneAtlas.getTexture() },
             pawnBoneOffsets: { value: Int32Array.from(sources, mesh => mesh.skeleton.atlasOffset) },
             pawnBindMatrices: { value: packMatrices(sources.map(mesh => mesh.bindMatrix)) },
             pawnBindInverses: { value: packMatrices(sources.map(mesh => mesh.bindMatrixInverse)) },
-            pawnWorldMatrices: { value: padded.map(mesh => mesh.matrixWorld) },
-            pawnViewMatrices: { value: padded.map(mesh => mesh.modelViewMatrix) },
-            pawnNormalMatrices: { value: padded.map(mesh => mesh.normalMatrix) },
+            pawnWorldMatrices: { value: this.worldMatrices },
+            pawnViewMatrices: { value: this.viewMatrices },
+            pawnNormalMatrices: { value: this.normalMatrices },
             pawnSilhouette: { value: false },
             pawnMaterialData: { value: new Float32Array(sources.length * 16).map((_value, i) => i % 16 === 14 ? 1 : 0) } // per part: color, maps, parameters, (operation, envMode, visible)
         });
@@ -179,26 +198,109 @@ export class PawnMesh extends LitSkinnedMesh {
         for (let i = 0; i < this.sources.length; i++) this.sources[i].layers.mask = enabled ? 0 : this.sourceLayers[i];
     }
 
+    public prepareShadowPose(): boolean {
+        let updated = false;
+
+        for (const skeleton of this.skeletons) {
+            if (!skeleton.canPrepareShadowPose() || skeleton.hasCurrentPose()) continue;
+            skeleton.update();
+            updated = true;
+        }
+
+        return updated;
+    }
+
+    public pauseShadowPose(paused: LocalSpaceSkeleton[]): void {
+        for (let i = 1; i < this.skeletons.length; i++) {
+            const skeleton = this.skeletons[i];
+            if (!skeleton.canPrepareShadowPose() || !skeleton.hasCurrentPose()) continue;
+            skeleton.posePaused = true;
+            paused.push(skeleton);
+        }
+    }
+
     public setSilhouette(enabled: boolean): void { (this.material as MeshStaticMaterial).uniforms.pawnSilhouette.value = enabled; }
 
-    public updateBatch(camera: THREE.Camera): void {
+    public getPackedShadowMaterial(): ShaderMaterial | null {
+        const source = this.material as MeshStaticMaterial;
+        if (!source.isStaticMeshMaterial || !source.visible || source.transparent || !source.depthTest || !source.depthWrite ||
+            source.blending !== NormalBlending || source.side !== DoubleSide || source.shadowOpacity || source.isUpdatable || source.wireframe ||
+            source.onBeforeCompile !== Material.prototype.onBeforeCompile || source.customProgramCacheKey !== Material.prototype.customProgramCacheKey ||
+            !("USE_PAWN_MATERIALS" in source.defines) || "USE_PAWN_CROWD" in source.defines) return null;
+        if (this.packedShadowSource === source && this.packedShadowVersion === source.version) return this.packedShadowMaterial;
+
+        const shadow = this.packedShadowMaterial || (this.packedShadowMaterial = new ShaderMaterial());
+        Material.prototype.copy.call(shadow, source);
+        shadow.vertexShader = source.vertexShader;
+        shadow.fragmentShader = source.fragmentShader;
+        shadow.defines = { ...source.defines, PAWN_SHADOW_ONLY: "" };
+        shadow.uniforms = source.uniforms;
+        shadow.uniformsGroups = source.uniformsGroups;
+        shadow.defaultAttributeValues = source.defaultAttributeValues;
+        shadow.index0AttributeName = source.index0AttributeName;
+        shadow.extensions = source.extensions;
+        shadow.glslVersion = source.glslVersion;
+        shadow.fog = source.fog;
+        shadow.lights = source.lights;
+        shadow.clipping = source.clipping;
+        shadow.wireframe = source.wireframe;
+        shadow.wireframeLinewidth = source.wireframeLinewidth;
+        shadow.needsUpdate = true;
+
+        this.packedShadowSource = source;
+        this.packedShadowVersion = source.version;
+
+        return shadow;
+    }
+
+    public updateBatch(camera: THREE.Camera, packUniforms: boolean = true): void {
+        const uniforms = (this.material as MeshStaticMaterial).uniforms;
+        let packed = false;
+
         if (LocalSpaceSkeleton.updateEnabled) {
             for (let i = 1; i < this.skeletons.length; i++) this.skeletons[i].update();
-            (this.material as MeshStaticMaterial).uniforms.pawnBones.value = boneAtlas.getTexture();
-            for (let i = 0; i < this.sources.length; i++) {
-                const source = this.sources[i], previous = i > 0 ? this.sources[i - 1] : null;
+            uniforms.pawnBones.value = boneAtlas.getTexture();
 
-                if (previous && source.matrixWorld.equals(previous.matrixWorld)) { // most parts share the pawn's placement
-                    source.modelViewMatrix.copy(previous.modelViewMatrix);
-                    source.normalMatrix.copy(previous.normalMatrix);
-                    continue;
-                }
-
-                source.modelViewMatrix.multiplyMatrices(camera.matrixWorldInverse, source.matrixWorld);
-                source.normalMatrix.getNormalMatrix(source.modelViewMatrix);
+            if (usePawnWasm && this.batchMatrices === undefined) {
+                this.batchMatrices = this.sources.every((source, i) => source.matrixWorld === this.worldMatrices[i] &&
+                    source.modelViewMatrix === this.viewMatrices[i] && source.normalMatrix === this.normalMatrices[i])
+                    ? PawnMatrices.create(this.sources, this.worldMatrices.length) : null;
             }
+
+            const matrices = this.batchMatrices;
+            if (matrices && matrices.update(camera.matrixWorldInverse, packUniforms)) {
+                if (packUniforms && !Number.isNaN(matrices.world[0]) && !Number.isNaN(matrices.view[0]) && !Number.isNaN(matrices.normal[0])) {
+                    packed = true;
+                    if (uniforms.pawnWorldMatrices.value !== matrices.world) {
+                        uniforms.pawnWorldMatrices.value = matrices.world;
+                        uniforms.pawnViewMatrices.value = matrices.view;
+                        uniforms.pawnNormalMatrices.value = matrices.normal;
+                    }
+                }
+            } else this.updateBatchMatrices(camera.matrixWorldInverse);
+        }
+
+        if (!packed && uniforms.pawnWorldMatrices.value !== this.worldMatrices) {
+            uniforms.pawnWorldMatrices.value = this.worldMatrices;
+            uniforms.pawnViewMatrices.value = this.viewMatrices;
+            uniforms.pawnNormalMatrices.value = this.normalMatrices;
         }
         this.updateMaterials();
+    }
+
+    protected updateBatchMatrices(view: Matrix4): void {
+        for (let i = 0; i < this.sources.length; i++) {
+            const source = this.sources[i], previous = i > 0 ? this.sources[i - 1] : null;
+
+            if (previous && source.matrixWorld.equals(previous.matrixWorld)) { // most parts share the pawn's placement
+                source.modelViewMatrix.copy(previous.modelViewMatrix);
+                source.normalMatrix.copy(previous.normalMatrix);
+                continue;
+            }
+
+            source.modelViewMatrix.multiplyMatrices(view, source.matrixWorld);
+            source.normalMatrix.getNormalMatrix(source.modelViewMatrix);
+        }
     }
 
     protected updateMaterials(): void {
@@ -228,7 +330,12 @@ export class PawnMesh extends LitSkinnedMesh {
         this.setEnabled(false);
         if (this.crowdEntry) this.crowdEntry.crowd.unregister(this);
         this.crowdEntry = undefined;
+        if (this.batchMatrices) {
+            this.batchMatrices.dispose();
+            this.batchMatrices = null;
+        }
         for (const skeleton of this.skeletons) skeleton.releaseAtlas();
+        if (this.packedShadowMaterial) this.packedShadowMaterial.dispose();
         (this.material as MeshStaticMaterial).dispose();
         this.removeFromParent();
     }

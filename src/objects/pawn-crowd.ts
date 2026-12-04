@@ -1,10 +1,11 @@
-import { BufferAttribute, BufferGeometry, CompressedArrayTexture, CompressedTexture, DataTexture, DoubleSide, FloatType, Mesh, Object3D, RGBAFormat, SRGBColorSpace, Texture, Vector3, WebGLRenderer } from "three";
+import { BufferAttribute, LessEqualDepth, Material, NormalBlending, BufferGeometry, CompressedArrayTexture, CompressedTexture, DataTexture, DoubleSide, FloatType, Mesh, Object3D, RGBAFormat, SRGBColorSpace, Texture, Vector3, WebGLRenderer } from "three";
 import MeshStaticMaterial, { MAX_HARDWARE_LIGHTS } from "../materials/mesh-static-material/mesh-static-material";
 import { copyTextureFiltering, copyTextureLOD, getTextureLODBounds } from "../materials/texture-settings";
 import RangeAllocator from "../utils/range-allocator";
 import boneAtlas from "./bone-atlas";
-import { canBatchPawnMaterial, getPawnTextures, packPawnMaterial, type PawnMesh } from "./pawn-mesh";
+import { canBatchPawnMaterial, getPawnTexture, getPawnTextures, packPawnMaterial, type PawnMesh } from "./pawn-mesh";
 import type LitSkinnedMesh from "./lit-skinned-mesh";
+import type { RenderItem } from "three/src/renderers/webgl/WebGLRenderLists.js";
 
 const DATA_WIDTH = 1024;
 const STATIC_TEXELS = 12;
@@ -17,10 +18,14 @@ const arrPoolAttributes: [string, number, Float32ArrayConstructor | Uint16ArrayC
 const tmpWhite = new Vector3(1, 1, 1);
 const tmpMaps = [0, 0, 0, 0];
 const joiningPart = {} as PawnCrowdPart_T;
+const atlasOnlyPart = {} as PawnCrowdPart_T;
 
-type PawnCrowdRange_T = { vertexStart: number, vertexCount: number, indexStart: number, indexCount: number, references: number };
+type PawnCrowdRange_T = { vertexStart: number, vertexCount: number, indexStart: number, indexCount: number, extendedWeights: boolean, references: number };
 type PawnCrowdLayer_T = { array: PawnTextureArray, layer: number, references: number };
-type PawnCrowdPart_T = PawnCrowdEntry_T & { material: MeshStaticMaterial };
+type PawnCrowdPart_T = PawnCrowdEntry_T & { material: MeshStaticMaterial, orderedTextures?: Texture[] };
+type PawnCrowdItem_T = Omit<RenderItem, "group"> & { group: THREE.GeometryGroup };
+type PawnCrowdRun_T = { group: PawnCrowdMesh, sources: PawnCrowdItem_T[], start: number, hasHair: boolean, item: PawnCrowdItem_T };
+type GeometryUploadRenderer_T = WebGLRenderer & { uploadGeometry(object: Mesh): void };
 export type PawnCrowdEntry_T = { crowd: PawnCrowd, group: PawnCrowdMesh, staticStart: number, partCount: number, drawCapacity: number, textures: Texture[], maps: number[], geometries: BufferGeometry[], ranges: PawnCrowdRange_T[], materialVersion: number };
 
 function createDataTexture(data: Float32Array): DataTexture {
@@ -186,6 +191,7 @@ class PawnTextureArray {
 
 export class PawnCrowdMesh extends Mesh {
     declare public readonly isPawnCrowdMesh: boolean;
+    declare public material: MeshStaticMaterial;
     public readonly arrays: PawnTextureArray[];
     public readonly references: number[];
     public readonly textures: Texture[] = new Array(PLAIN_SLOTS).fill(null);
@@ -196,7 +202,7 @@ export class PawnCrowdMesh extends Mesh {
     public starts = new Int32Array(64);
     public counts = new Int32Array(64);
 
-    public constructor(geometry: BufferGeometry, material: MeshStaticMaterial, slots: number) {
+    public constructor(geometry: BufferGeometry, material: MeshStaticMaterial, slots: number, public readonly ordered: boolean = false) {
         super(geometry, material);
 
         (this as any).isPawnCrowdMesh = true;
@@ -206,6 +212,11 @@ export class PawnCrowdMesh extends Mesh {
         (this as any)._multiDrawCounts = this.counts;
         (this as any)._multiDrawCount = 0;
         this.name = "PawnCrowdMesh";
+        if (ordered) {
+            material.transparent = true;
+            material.forceSinglePass = true;
+            material.defines.NO_SHADOW_RECEIVE = "";
+        }
         this.arrays = new Array(slots).fill(null);
         this.references = new Array(slots).fill(0);
         this.frustumCulled = false;
@@ -277,6 +288,9 @@ export class PawnCrowd extends Object3D {
     protected readonly slots: number;
     protected readonly layerLimit: number;
     protected readonly groups: PawnCrowdMesh[] = [];
+    protected readonly orderedRuns: PawnCrowdRun_T[] = [];
+    protected readonly orderedRanges = new WeakMap<THREE.GeometryGroup, PawnCrowdRun_T>();
+    protected orderedCount = 0;
     protected readonly entries = new Set<PawnCrowdEntry_T>();
     protected readonly arrJoining: PawnMesh[] = [];
     protected readonly arrJoiningParts: [LitSkinnedMesh, number][] = [];
@@ -300,14 +314,16 @@ export class PawnCrowd extends Object3D {
     protected isAtlasReady: boolean = false;
     protected isLayoutDirty: boolean = false;
     protected isStaticDirty: boolean = false;
+    protected hasOrderedDraws: boolean;
 
-    public constructor(renderer: WebGLRenderer) {
+    public constructor(protected readonly renderer: WebGLRenderer) {
         super();
 
         const gl = renderer.getContext() as WebGL2RenderingContext;
 
         this.name = "PawnCrowd";
         this.matrixAutoUpdate = false;
+        this.hasOrderedDraws = renderer.extensions.has("WEBGL_multi_draw");
         this.slots = Math.min(renderer.capabilities.maxTextures - 4, 28) - PLAIN_SLOTS;
         this.layerLimit = Math.min(gl.getParameter(gl.MAX_ARRAY_TEXTURE_LAYERS), ARRAY_LAYERS);
 
@@ -392,7 +408,7 @@ export class PawnCrowd extends Object3D {
         this.geometry.index.addUpdateRange(indexStart, indexCount);
         this.geometry.index.needsUpdate = true;
 
-        range = { vertexStart, vertexCount, indexStart, indexCount, references: 1 };
+        range = { vertexStart, vertexCount, indexStart, indexCount, extendedWeights: source.hasAttribute("skinWeight2"), references: 1 };
         this.cacheRanges.set(source, range);
         return range;
     }
@@ -446,7 +462,7 @@ export class PawnCrowd extends Object3D {
         this.cacheLayers.delete(texture);
     }
 
-    protected createEntry(textures: Texture[], geometries: BufferGeometry[], drawCapacity: number): PawnCrowdEntry_T {
+    protected createEntry(textures: Texture[], geometries: BufferGeometry[], drawCapacity: number, ordered = false): PawnCrowdEntry_T {
         if (!textures.every(texture => isArrayable(texture) || isPlain(texture)) || !geometries.every(isPoolable)) return null;
 
         const layers = textures.map(texture => isArrayable(texture) ? this.retainLayer(texture) : null);
@@ -460,14 +476,16 @@ export class PawnCrowd extends Object3D {
         }
 
         for (const candidate of this.groups) {
+            if (candidate.ordered !== ordered) continue;
+
             const count = candidate.countMissing(arrays, plains);
 
             if (count >= 0 && count < missing) { group = candidate; missing = count; }
         }
 
         if (!group) {
-            group = new PawnCrowdMesh(this.geometry, createMaterial(this.slots), this.slots);
-            group.onBeforeRender = renderer => this.flush(renderer, group);
+            group = new PawnCrowdMesh(this.geometry, createMaterial(this.slots), this.slots, ordered);
+            if (!ordered) group.onBeforeRender = renderer => this.flush(renderer, group);
             this.groups.push(group);
             this.add(group);
         }
@@ -538,7 +556,7 @@ export class PawnCrowd extends Object3D {
         for (const part of parts) {
             if (!part || part === joiningPart) continue;
 
-            this.releaseEntry(part);
+            if (part !== atlasOnlyPart) this.releaseEntry(part);
             mesh.skeleton.releaseAtlas();
         }
         this.cacheParts.delete(mesh);
@@ -546,21 +564,30 @@ export class PawnCrowd extends Object3D {
             if (this.arrJoiningParts[i][0] === mesh) this.arrJoiningParts.splice(i, 1);
     }
 
-    protected registerPart(mesh: LitSkinnedMesh, index: number): void {
+    protected registerPart(mesh: LitSkinnedMesh, index: number, atlasRetained = false): void {
         const source = mesh.actorRenderable.getSourceMaterial(mesh);
         const material = (Array.isArray(source) ? source[index] : source) as MeshStaticMaterial;
         const parts = this.cacheParts.get(mesh);
 
         parts[index] = null;
-        if (!material || !canBatchPawnMaterial(material) || !material.uniforms.actorLights) return;
+        if (!material || !canBatchPawnMaterial(material, material.transparent) || !material.uniforms.actorLights) return;
+        if (material.transparent && !this.canOrderMaterial(material)) return;
 
+        const textures = getPawnTextures(material).filter(texture => texture);
+        if (material.transparent && !this.hasOrderedDraws) {
+            if (!isPoolable(mesh.geometry) || !textures.every(texture => isArrayable(texture) || isPlain(texture))) return;
+            mesh.skeleton.retainAtlas();
+            parts[index] = atlasOnlyPart;
+            return;
+        }
         const drawCapacity = Array.isArray(mesh.material) ? mesh.geometry.groups.filter(group => group.materialIndex === index).length : 1;
-        const part = this.createEntry(getPawnTextures(material).filter(texture => texture), [mesh.geometry], drawCapacity) as PawnCrowdPart_T;
+        const part = this.createEntry(textures, [mesh.geometry], drawCapacity, material.transparent) as PawnCrowdPart_T;
 
         if (!part) return;
 
-        mesh.skeleton.retainAtlas();
+        if (!atlasRetained) mesh.skeleton.retainAtlas();
         part.material = material;
+        if (material.transparent) part.orderedTextures = getPawnTextures(material);
         parts[index] = part;
         this.writePartStatic(mesh, part);
     }
@@ -590,6 +617,26 @@ export class PawnCrowd extends Object3D {
     public begin(): void {
         this.isFlushed = false;
         this.lightCount = 0;
+        for (let i = 0; i < this.orderedCount; i++) this.orderedRuns[i].sources.length = 0;
+        this.orderedCount = 0;
+
+        const hasOrderedDraws = this.renderer.extensions.has("WEBGL_multi_draw");
+        if (hasOrderedDraws !== this.hasOrderedDraws) {
+            this.hasOrderedDraws = hasOrderedDraws;
+            for (const [mesh, parts] of this.cacheParts) {
+                for (let index = 0; index < parts.length; index++) {
+                    const part = parts[index];
+                    if (hasOrderedDraws && part === atlasOnlyPart) {
+                        if (mesh.parent) this.registerPart(mesh, index, true);
+                        else parts[index] = undefined;
+                        if (!parts[index]) mesh.skeleton.releaseAtlas();
+                    } else if (!hasOrderedDraws && part?.group?.ordered) {
+                        this.releaseEntry(part);
+                        parts[index] = atlasOnlyPart;
+                    }
+                }
+            }
+        }
 
         for (const mesh of this.arrJoining) {
             if (mesh.crowdEntry !== undefined || !mesh.parent) continue;
@@ -608,7 +655,7 @@ export class PawnCrowd extends Object3D {
         if (this.isLayoutDirty) this.updateLayout();
         for (const group of this.groups) {
             group.drawCount = 0;
-            group.visible = group.capacity > 0;
+            group.visible = !group.ordered && group.capacity > 0;
         }
     }
 
@@ -641,6 +688,7 @@ export class PawnCrowd extends Object3D {
         packPawnMaterial(part.material, tmpMaps, data, offset + 24);
         data[offset + 38] = 1;
         data[offset + 40] = mesh.skeleton.atlasOffset;
+        part.materialVersion = part.material.version;
         this.isStaticDirty = true;
     }
 
@@ -652,7 +700,6 @@ export class PawnCrowd extends Object3D {
         const colors = uniforms.actorLightColors.value;
         const parameters = uniforms.actorLightParameters.value, attenuations = uniforms.actorLightAttenuations.value;
         let offset = light * 4;
-
         data[offset] = ambient.r; data[offset + 1] = ambient.g; data[offset + 2] = ambient.b; data[offset + 3] = uniforms.actorScaledGlow.value;
         data[offset + 4] = count; data[offset + 5] = modifier.x; data[offset + 6] = modifier.y; data[offset + 7] = modifier.z;
 
@@ -681,7 +728,9 @@ export class PawnCrowd extends Object3D {
         data[offset + 36] = entry.staticStart + index * STATIC_TEXELS;
         data[offset + 37] = light;
         data[offset + 38] = side;
-        group.starts[draw] = (entry.ranges[index].indexStart + start) * 4;
+        const range = entry.ranges[index];
+        data[offset + 39] = range.extendedWeights ? 1 : 0;
+        group.starts[draw] = (range.indexStart + start) * 4;
         group.counts[draw] = count;
     }
 
@@ -724,7 +773,7 @@ export class PawnCrowd extends Object3D {
             this.arrJoiningParts.push([mesh, index]);
         }
         if (part === undefined || part === joiningPart) return !material.transparent && !this.isFlushed;
-        if (this.isFlushed || material.transparent || part === null || part.material !== material || material.uniforms.texModifierAlpha.value >= 0) return false;
+        if (this.isFlushed || material.transparent || part === null || part === atlasOnlyPart || part.group.ordered || part.material !== material || material.uniforms.texModifierAlpha.value >= 0) return false;
 
         const start = group ? group.start : 0, count = Math.min(group ? group.count : Infinity, mesh.geometry.index.count - start);
 
@@ -734,6 +783,139 @@ export class PawnCrowd extends Object3D {
 
         this.writeDraw(part, 0, mesh, light, start, count, material.side);
         return true;
+    }
+
+    protected canOrderMaterial(material: MeshStaticMaterial): boolean {
+        return material.side === DoubleSide && material.forceSinglePass && material.depthFunc === LessEqualDepth && material.colorWrite &&
+            material.blending === NormalBlending && material.depthTest && material.depthWrite &&
+            !material.polygonOffset && !material.stencilWrite && !material.alphaToCoverage && !material.alphaHash && !material.premultipliedAlpha &&
+            !material.wireframe && !material.clippingPlanes && !(material as any).refractionMask &&
+            material.onBeforeRender === Material.prototype.onBeforeRender && material.onBeforeCompile === Material.prototype.onBeforeCompile;
+    }
+
+    protected getOrderedPart(item: PawnCrowdItem_T, camera: THREE.Camera): PawnCrowdPart_T {
+        const mesh = item.object as LitSkinnedMesh, material = item.material as MeshStaticMaterial;
+        if (!mesh.isLitSkinnedMesh || !mesh.actorRenderable || !material.transparent || !mesh.layers.test(camera.layers) ||
+            !mesh.actorRenderable.isOpaque() || !mesh.actorRenderable.hasStandardMeshRender(mesh) || !this.canOrderMaterial(material)) return null;
+
+        const group = item.group, part = this.cacheParts.get(mesh)?.[group ? group.materialIndex : 0];
+        if (!part || !part.group?.ordered || part.material !== material || !mesh.skeleton.isAtlasPacked || !mesh.skeleton.hasCurrentPose()) return null;
+
+        const geometry = item.geometry;
+        if (geometry !== part.geometries[0] || geometry !== mesh.geometry || mesh.bindMode !== "detached" ||
+            geometry.drawRange.start !== 0 || geometry.drawRange.count < geometry.index.count ||
+            group && (group.count <= 0 || group.start < 0 || group.start >= geometry.index.count)) return null;
+
+        const uniforms = material.uniforms, maps = part.orderedTextures;
+        if (uniforms.alphaCeil.value > 0) return null;
+        for (let i = 0; i < maps.length; i++) if (getPawnTexture(material, i) !== maps[i]) return null;
+
+        const offset = part.staticStart * 4 + 24, data = this.staticData, color = uniforms.diffuse.value;
+        if (part.materialVersion !== material.version || data[offset] !== Math.fround(color.r) || data[offset + 1] !== Math.fround(color.g) ||
+            data[offset + 2] !== Math.fround(color.b) || data[offset + 3] !== Math.fround(uniforms.opacity.value) ||
+            data[offset + 8] !== ("USE_ALPHATEST" in material.defines ? Math.fround(uniforms.alphaTest.value) : -1)) {
+            if (!canBatchPawnMaterial(material, true)) return null;
+
+            this.writePartStatic(mesh, part);
+        }
+
+        return part;
+    }
+
+    public orderBlended(opaque: RenderItem[], renderer: WebGLRenderer, camera: THREE.Camera): void {
+        if (!this.isEnabled || this.isFlushed || !this.hasOrderedDraws) return;
+
+        const items = opaque as unknown as PawnCrowdItem_T[];
+        let read = items.length, upload = false;
+
+        while (read && !(items[read - 1].object as PawnCrowdMesh).isPawnCrowdMesh) read--;
+
+        let write = read;
+
+        while (read < items.length) {
+            const first = items[read], entry = this.getOrderedPart(first, camera);
+            const next = entry && read + 1 < items.length ? this.getOrderedPart(items[read + 1], camera) : null;
+            if (!entry || !next || entry.group !== next.group) {
+                items[write++] = first;
+                read++;
+                continue;
+            }
+
+            const group = entry.group;
+            let run = this.orderedRuns[this.orderedCount];
+            if (!run) {
+                const range = { start: 0, count: Infinity, materialIndex: 0 };
+                run = this.orderedRuns[this.orderedCount] = { group, start: 0, sources: [], hasHair: false, item: { ...first, group: range } };
+                this.orderedRanges.set(range, run);
+            }
+            this.orderedCount++;
+            run.group = group;
+            run.start = group.drawCount;
+            run.hasHair = false;
+            let current = entry;
+
+            do {
+                const item = items[read], mesh = item.object as LitSkinnedMesh;
+                const start = item.group ? item.group.start : 0, count = Math.min(item.group ? item.group.count : Infinity, mesh.geometry.index.count - start);
+
+                if (count > 0) {
+                    mesh.modelViewMatrix.multiplyMatrices(camera.matrixWorldInverse, mesh.matrixWorld);
+                    mesh.normalMatrix.getNormalMatrix(mesh.modelViewMatrix);
+                    const light = this.writeLights(current.material.uniforms, mesh.actorRenderable.texModifierColor);
+
+                    this.writeDraw(current, 0, mesh, light, start, count, current.material.side);
+                    run.sources.push(item);
+                    if (mesh.isHair) run.hasHair = true;
+                }
+                read++;
+                current = read < items.length ? this.getOrderedPart(items[read], camera) : null;
+            } while (current && current.group === group);
+
+            if (!run.sources.length) continue;
+            group.layers.mask = camera.layers.mask;
+            run.item.object = group; run.item.geometry = this.geometry; run.item.material = group.material;
+            items[write++] = run.item;
+            upload = true;
+        }
+
+        items.length = write;
+        if (upload) (renderer as GeometryUploadRenderer_T).uploadGeometry(this.orderedRuns[0].group);
+    }
+
+    public drawOrdered(renderer: WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, range: THREE.GeometryGroup,
+        draw: WebGLRenderer["renderBufferDirect"], depthCopied: boolean): void {
+        const run = this.orderedRanges.get(range), group = run.group, material = group.material as MeshStaticMaterial;
+        const batch = group as any;
+        let submitted = false;
+
+        if (!scene.overrideMaterial && (!depthCopied || !run.hasHair)) {
+            this.flush(renderer, group);
+            if (this.isAtlasReady) {
+                const end = run.start + run.sources.length, calls = renderer.info.render.calls;
+                batch._multiDrawStarts = group.starts.subarray(run.start, end);
+                batch._multiDrawCounts = group.counts.subarray(run.start, end);
+                batch._multiDrawCount = run.sources.length;
+                material.uniforms.pawnCrowdDrawBase.value = group.drawBase + run.start * DRAW_TEXELS;
+                for (const item of run.sources) (item.object as LitSkinnedMesh).actorRenderable.markRendered();
+                draw.call(renderer, camera, scene, group.geometry, material, group, null);
+                submitted = renderer.info.render.calls > calls;
+            }
+        }
+
+        if (submitted) return;
+
+        for (const item of run.sources) {
+            const { object, geometry, group } = item, material = item.material.allowOverride && scene.overrideMaterial ? scene.overrideMaterial : item.material;
+            if (!object.layers.test(camera.layers)) continue;
+
+            object.onBeforeRender(renderer, scene, camera, geometry, material, group as unknown as THREE.Group);
+            try {
+                object.modelViewMatrix.multiplyMatrices(camera.matrixWorldInverse, object.matrixWorld);
+                object.normalMatrix.getNormalMatrix(object.modelViewMatrix);
+                material.onBeforeRender(renderer, scene, camera, geometry, object, group as unknown as THREE.Group);
+                renderer.renderBufferDirect(camera, scene, geometry, material, object, group);
+            } finally { object.onAfterRender(renderer, scene, camera, geometry, material, group as unknown as THREE.Group); }
+        }
     }
 
     protected flush(renderer: WebGLRenderer, group: PawnCrowdMesh): void {
@@ -761,6 +943,7 @@ export class PawnCrowd extends Object3D {
     }
 
     public dispose(): void {
+        for (const mesh of this.cacheParts.keys()) this.unregisterParts(mesh);
         for (const group of this.groups) (group.material as MeshStaticMaterial).dispose();
         for (const arrays of this.arrays.values()) for (const array of arrays) array.texture.dispose();
         this.geometry.dispose();

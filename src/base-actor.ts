@@ -28,6 +28,37 @@ const tmpUp = new Vector3(0, 0, 1);
 const tmpScriptLocation = new Vector3();
 const arrVehicleClass: ScriptValue_T[] = ["Vehicle"];
 const arrPhysicsModes = ["none", "walking", "falling", "swimming", "flying"];
+
+enum PawnProperty_T {
+    Stored,
+    PendingDelete,
+    DeleteMe,
+    Base,
+    Location,
+    Velocity,
+    Acceleration,
+    CollisionRadius,
+    CollisionHeight,
+    IsWalking,
+    Rotation,
+    Physics
+}
+
+const pawnProperties: Record<string, PawnProperty_T> = Object.assign(Object.create(null), {
+    bpendingdelete: PawnProperty_T.PendingDelete,
+    bdeleteme: PawnProperty_T.DeleteMe,
+    base: PawnProperty_T.Base,
+    location: PawnProperty_T.Location,
+    velocity: PawnProperty_T.Velocity,
+    acceleration: PawnProperty_T.Acceleration,
+    collisionradius: PawnProperty_T.CollisionRadius,
+    collisionheight: PawnProperty_T.CollisionHeight,
+    biswalking: PawnProperty_T.IsWalking,
+    rotation: PawnProperty_T.Rotation,
+    physics: PawnProperty_T.Physics
+});
+const cachePawnProperties: Record<string, PawnProperty_T> = Object.create(null);
+
 export class BaseActor extends GameObject implements ICollidable {
     public readonly isActor = true;
     declare public readonly isCollidable: boolean;
@@ -102,27 +133,28 @@ export class BaseActor extends GameObject implements ICollidable {
     public resolveUnrealObject(id: string): string { return id; }
 
     public getUnrealScriptProperty(id: string): ScriptValue_T {
-        const name = getScriptPropertyName(id);
+        let property = cachePawnProperties[id];
+        if (property === undefined) cachePawnProperties[id] = property = pawnProperties[getScriptPropertyName(id)] ?? PawnProperty_T.Stored;
 
-        switch (name) {
-            case "bpendingdelete": return this.isPendingDelete;
-            case "bdeleteme": return this.isDeleted;
-            case "base": return (this.scriptBase || getScriptActor(this.getBaseActor())) as ScriptValue_T;
-            case "location":
+        switch (property) {
+            case PawnProperty_T.PendingDelete: return this.isPendingDelete;
+            case PawnProperty_T.DeleteMe: return this.isDeleted;
+            case PawnProperty_T.Base: return (this.scriptBase || getScriptActor(this.getBaseActor())) as ScriptValue_T;
+            case PawnProperty_T.Location:
                 this.getWorldPosition(tmpScriptLocation);
                 tmpScriptLocation.z += this.movementComponent.getCollisionHeight();
                 return [tmpScriptLocation.x, tmpScriptLocation.y, tmpScriptLocation.z];
-            case "velocity": return this.movementComponent.getVelocity().toArray();
-            case "acceleration": return this.movementComponent.getAcceleration().toArray();
-            case "collisionradius": return this.movementComponent.getCollisionRadius();
-            case "collisionheight": return this.movementComponent.getCollisionHeight();
-            case "biswalking": return this.movementComponent.isWalkingMovement();
-            case "rotation": {
+            case PawnProperty_T.Velocity: return this.movementComponent.getVelocity().toArray();
+            case PawnProperty_T.Acceleration: return this.movementComponent.getAcceleration().toArray();
+            case PawnProperty_T.CollisionRadius: return this.movementComponent.getCollisionRadius();
+            case PawnProperty_T.CollisionHeight: return this.movementComponent.getCollisionHeight();
+            case PawnProperty_T.IsWalking: return this.movementComponent.isWalkingMovement();
+            case PawnProperty_T.Rotation: {
                 const rotation = this.getStoredUnrealScriptProperty(id) as Vector3Arr;
 
                 return [rotation[0], this.movementComponent.getRotationYaw(), rotation[2]];
             }
-            case "physics": return this.movementComponent.getPhysicsMode() === "nMover" ? EPhysics_T.PHYS_NMover : arrPhysicsModes.indexOf(this.movementComponent.getPhysicsMode());
+            case PawnProperty_T.Physics: return this.movementComponent.getPhysicsMode() === "nMover" ? EPhysics_T.PHYS_NMover : arrPhysicsModes.indexOf(this.movementComponent.getPhysicsMode());
         }
 
         return this.getStoredUnrealScriptProperty(id);

@@ -4,6 +4,7 @@ import type { ScriptNativeCall_T, ScriptValue_T } from "../../ue-script/vm";
 import type PhysicsVolume from "../../objects/physics-volume";
 import type MusicVolume from "../../objects/music-volume";
 import type { ActorCollisionProfile_T, CollisionPrimitive_T } from "../../objects/objects";
+import { releaseBspCollision } from "../bsp-collision-wasm";
 import type CollisionWorld from "../collision-world";
 import type CollisionOctree from "../collision-octree";
 import { Box3 } from "three";
@@ -27,7 +28,11 @@ export class VolumeCollisionComponent extends ObjectComponent<PhysicsVolume | Mu
         this.primitive = primitive;
     }
 
-    public onDetach(): void { this.removeCollision(); }
+    public onDetach(): void {
+        this.removeCollision();
+
+        if (this.primitive.kind === "bsp") releaseBspCollision(this.primitive.model);
+    }
     public getCollisionProfile(): ActorCollisionProfile_T {
         const actor = this.getParent();
 

@@ -29,7 +29,9 @@ varying float vSectorFade;
 #ifdef USE_PROJECTOR_RECEIVER
 uniform sampler2D shadowMap;
 #ifdef NUM_PROJECTOR_INSTANCES
+#ifndef USE_SHADOW_ATLAS
 uniform sampler2D shadowMaps[NUM_PROJECTOR_INSTANCES];
+#endif
 flat varying int vShadowInstance;
 #endif
 uniform float shadowDarkness;

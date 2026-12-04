@@ -15,6 +15,7 @@ import ZoneVisibility from "../rendering/zone-visibility";
 import MusicVolume from "./music-volume";
 import Actor, { execL2GameEvent, type L2GameEvent_T } from "./actor";
 import Projector from "./projector";
+import { MAX_SHADOW_RECEIVER_INSTANCES } from "./shadow-projector";
 import AntiPortalActor from "./anti-portal-actor";
 import { PolyFlags_T } from "../assets/unreal/un-polys";
 import type { BSPBrushPolygonDecodeInfo_T } from "../assets/unreal/bsp/un-bsp-node";
@@ -659,8 +660,8 @@ export class SectorObject extends GameObject {
     public lastInRangeTime = 0;
     public fade = 0;
     public meshFade = 0;
-    protected readonly fadeAttribute = new InstancedBufferAttribute(new Float32Array([1]), 1, false, 4); // shadow receivers draw 4 projector instances, three clamps to meshPerAttribute * count
-    protected readonly meshFadeAttribute = new InstancedBufferAttribute(new Float32Array([1]), 1, false, 4);
+    protected readonly fadeAttribute = new InstancedBufferAttribute(new Float32Array([1]), 1, false, MAX_SHADOW_RECEIVER_INSTANCES);
+    protected readonly meshFadeAttribute = new InstancedBufferAttribute(new Float32Array([1]), 1, false, MAX_SHADOW_RECEIVER_INSTANCES);
     public scriptVM: UnScriptVM;
     public decodeLibrary: DecodeLibrary;
     public physicsManager: PhysicsManager = null;
@@ -731,6 +732,7 @@ export class SectorObject extends GameObject {
     public readonly lightList: DynamicLight[] = [];
     protected readonly cacheLightIndicesByName = new Map<string, number[]>();
     protected readonly arrSunAndDynamicLightIndices: number[] = [];
+    protected readonly cachePermeatingLights = new WeakMap<string[], { version: number, lightCount: number, indices: number[] }>();
     public readonly retainedResources = new Set<{ dispose(): void }>();
 
     public outdoorZoneMask: bigint = 1n << 1n; // sun-affected zones, visible from outside the sector
@@ -1358,7 +1360,7 @@ export class SectorObject extends GameObject {
     }
 
     // GetRelevantLights, UnRenderVisibility.cpp line 439: Consider only contains zone-relevant lights.
-    public getRelevantLights(position: THREE.Vector3, radius: number, target: DynamicLight[], maxLights: number, allowSunlight: boolean, permeatingLights: string[] = null, isSpecialLit: boolean = false): DynamicLight[] {
+    public getRelevantLights(position: THREE.Vector3, radius: number, target: DynamicLight[], maxLights: number, allowSunlight: boolean, permeatingLights: string[] = null, isSpecialLit: boolean = false, permeatingLightsVersion?: number): DynamicLight[] {
         target.length = 0;
 
         if (!permeatingLights) {
@@ -1367,18 +1369,33 @@ export class SectorObject extends GameObject {
             return target;
         }
 
-        arrLightCandidates.length = 0; // Consider = leaf permeating lights only, never the zone list (sub_919BA0 0x919de0..0x919fe4)
-        for (const index of this.arrSunAndDynamicLightIndices) arrLightCandidates.push(index);
-        for (const name of permeatingLights) {
-            const indices = this.cacheLightIndicesByName.get(name);
+        const cached = permeatingLightsVersion === undefined ? null : this.cachePermeatingLights.get(permeatingLights);
+        const lightCount = this.lightList.length;
+        let candidates = cached?.indices;
+        if (!cached || cached.version !== permeatingLightsVersion || cached.lightCount !== lightCount) {
+            candidates = cached ? cached.indices : permeatingLightsVersion === undefined ? arrLightCandidates : [];
+            candidates.length = 0; // Consider = leaf permeating lights only, never the zone list (sub_919BA0 0x919de0..0x919fe4)
+            for (const index of this.arrSunAndDynamicLightIndices) candidates.push(index);
+            for (const name of permeatingLights) {
+                const indices = this.cacheLightIndicesByName.get(name);
 
-            if (indices) for (const index of indices) arrLightCandidates.push(index);
+                if (indices) for (const index of indices) candidates.push(index);
+            }
+            candidates.sort((a, b) => a - b);
+            let count = 0;
+            for (let i = 0; i < candidates.length; i++) {
+                const index = candidates[i];
+                if (!count || candidates[count - 1] !== index) candidates[count++] = index;
+            }
+            candidates.length = count;
+
+            if (cached) {
+                cached.version = permeatingLightsVersion;
+                cached.lightCount = lightCount;
+            } else if (permeatingLightsVersion !== undefined)
+                this.cachePermeatingLights.set(permeatingLights, { version: permeatingLightsVersion, lightCount, indices: candidates });
         }
-
-        arrLightCandidates.sort((a, b) => a - b);
-
-        for (let i = 0, len = arrLightCandidates.length; i < len; i++)
-            if (i === 0 || arrLightCandidates[i] !== arrLightCandidates[i - 1]) considerLight(this.lightList[arrLightCandidates[i]], position, radius, target, maxLights, allowSunlight, isSpecialLit);
+        for (const index of candidates) considerLight(this.lightList[index], position, radius, target, maxLights, allowSunlight, isSpecialLit);
 
         return target;
     }

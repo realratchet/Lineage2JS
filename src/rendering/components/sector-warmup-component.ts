@@ -2,7 +2,7 @@ import { Fog, MeshBasicMaterial, Scene } from "three";
 import type { Material, Object3D, PerspectiveCamera, WebGLRenderer } from "three";
 import type InstancedSpriteBatcher from "../../objects/emitters/instanced-sprite-batcher";
 import type { SectorObject } from "../../objects/zone-object";
-import { getLocalUniforms } from "../../materials/global-uniforms";
+import { isGlobalUniform } from "../../materials/global-uniforms";
 import type L2Environment from "../l2-env";
 import ProgramVariants from "../program-variants";
 import type ProjectorComponent from "./projector-component";
@@ -56,7 +56,9 @@ export function setReversedDepth(renderer: WebGLRenderer, reversedDepth: boolean
     depth.setClear(1);
 }
 
-function collectTexturesDeep(value: any, textures: Set<THREE.Texture>, seen: WeakSet<object>): void {
+type MaterialTextures_T = { add(texture: THREE.Texture): unknown };
+
+function collectTexturesDeep(value: any, textures: MaterialTextures_T, seen: WeakSet<object>): void {
     if (!value || typeof value !== "object" || ArrayBuffer.isView(value) || value instanceof ArrayBuffer) return;
     if (value.isTexture) {
         textures.add(value);
@@ -69,12 +71,14 @@ function collectTexturesDeep(value: any, textures: Set<THREE.Texture>, seen: Wea
     for (const nested of Object.values(value)) collectTexturesDeep(nested, textures, seen);
 }
 
-export function collectMaterialTextures(material: THREE.Material, textures: Set<THREE.Texture>, seen: WeakSet<object>): void {
-    for (const value of Object.values(material)) {
+export function collectMaterialTextures(material: THREE.Material, textures: MaterialTextures_T, seen: WeakSet<object>): void {
+    for (const value of Object.values(material))
         if ((value as THREE.Texture)?.isTexture) textures.add(value as THREE.Texture);
-    }
 
-    if ((material as any).uniforms) collectTexturesDeep(getLocalUniforms((material as any).uniforms), textures, seen);
+    const uniforms = (material as any).uniforms;
+    if (uniforms)
+        for (const key of Object.keys(uniforms))
+            if (!isGlobalUniform(key)) collectTexturesDeep(uniforms[key], textures, seen);
     if ((material as any).sprites) collectTexturesDeep((material as any).sprites, textures, seen);
     if ((material as any).arrLightmaps) collectTexturesDeep((material as any).arrLightmaps, textures, seen);
 }

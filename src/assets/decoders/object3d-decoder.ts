@@ -42,6 +42,7 @@ const cacheGeometriesByName = new Map<string, WeakRef<THREE.BufferGeometry>>();
 const cacheTerrainDecorationGeometries = new WeakMap<IGeometryDecodeInfo, Map<string, BufferGeometry>>();
 const cacheAnimationSets = new Map<string, Record<string, AnimationClip>>();
 const cacheAnimationBuffers = new WeakSet<IKeyframeDecodeInfo_T[]>();
+const cacheMeshEmitterMaterials = new WeakMap<DecodeLibrary, WeakMap<IBaseMaterialDecodeInfo, WeakRef<THREE.Material | THREE.Material[]>>>();
 
 
 
@@ -148,12 +149,23 @@ function* decodeChildren(library: DecodeLibrary, object: THREE.Object3D, info: P
     }
 }
 
+function decodeScriptProperties(properties: IBaseObjectDecodeInfo["scriptProperties"]): Map<string, any> {
+    if (!properties) return new Map();
+
+    const entries = Object.entries(properties);
+    for (const [, value] of entries)
+        if (value !== null && (typeof value === "object" || typeof value === "symbol" || typeof value === "function"))
+            return new Map(Object.entries(structuredClone(properties)));
+
+    return new Map(entries);
+}
+
 function applySimpleProperties<T extends THREE.Object3D>(library: DecodeLibrary, object: T, info: IBaseObjectDecodeInfo, children: boolean = true) {
 
     if (info.name) object.name = info.name;
     if (info.scriptClassId) {
         (object as any).scriptClassId = info.scriptClassId;
-        (object as any).scriptProperties = new Map(Object.entries(structuredClone(info.scriptProperties || {})));
+        (object as any).scriptProperties = decodeScriptProperties(info.scriptProperties);
     }
     if (info.position) object.position.fromArray(info.position);
     if (info.scale) object.scale.fromArray(info.scale);
@@ -939,6 +951,7 @@ function decodeAnimation(_library: DecodeLibrary, name: string, info: IKeyframeD
     (clip as any).groupNames = sequence.groupNames;
     (clip as any).animationNotifies = notifications;
     (clip as any).skinNotify = skinNotify;
+    (clip as any).isDecodedAnimation = true;
 
     return clip;
 }
@@ -1095,12 +1108,35 @@ function decodeEmitterConfig(info: IEmitterDecodeInfo) {
     };
 }
 
+function decodeMeshEmitterMaterial(library: DecodeLibrary, info: IBaseMaterialDecodeInfo): THREE.Material | THREE.Material[] {
+    if (!info) return decodeMaterial(library, info);
+
+    let cache = cacheMeshEmitterMaterials.get(library);
+    if (!cache) cacheMeshEmitterMaterials.set(library, cache = new WeakMap());
+
+    const cached = cache.get(info)?.deref();
+    if (cached) return cached;
+
+    const materials = decodeMaterial(library, info), slots = Array.isArray(materials) ? materials : [materials];
+    if (slots.length && slots.every((material: any) => material?.isStaticMeshMaterial && !material.isUpdatable)) {
+        const entry = new WeakRef(materials);
+        cache.set(info, entry);
+        const invalidate = () => {
+            if (cache.get(info) === entry) cache.delete(info);
+            for (const material of slots) material.removeEventListener("dispose", invalidate);
+        };
+        for (const material of slots) material.addEventListener("dispose", invalidate);
+    }
+
+    return materials;
+}
+
 function decodeMeshEmitter(library: DecodeLibrary, info: IMeshEmitterDecodeInfo) {
     const infoGeo = library.geometries[info.mesh.geometry] as IGeometryDecodeInfo;
 
     const geometry = fetchGeometry(infoGeo as IGeometryDecodeInfo);
     // Engine.dll UMeshEmitter::RenderParticles 0x8808a2: mesh materials bypass ParticleMaterial.
-    const materials = info.useMeshBlendMode ? decodeMaterial(library, library.materials[info.mesh.materials]) : decodeMaterial(library, {
+    const materials = info.useMeshBlendMode ? decodeMeshEmitterMaterial(library, library.materials[info.mesh.materials]) : decodeMaterial(library, {
         materialType: "particle",
         material: info.mesh.materials,
         opacity: info.opacity,
