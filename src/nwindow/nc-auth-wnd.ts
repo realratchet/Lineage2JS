@@ -13,7 +13,7 @@ const SEND_RESET_INTERVAL = 1000;
 export class NCAuthWnd { // NCAuthWnd: 256x108, OnCreate 0x1009f230, paint 0x1009ea90.
     public static getTextures(): string[] { return [TEX_BACK, TEX_BUTTON, TEX_BUTTON_DOWN, `?${TEX_BUTTON}_over`, ...NDOM_EDIT_TEXTURES]; }
 
-    public readonly element: HTMLDivElement;
+    public readonly element: HTMLFormElement;
     public onLogin: (account: string, password: string) => void = null;
     public onExit: () => void = null;
     public onError: (text: string) => void = null;
@@ -30,7 +30,15 @@ export class NCAuthWnd { // NCAuthWnd: 256x108, OnCreate 0x1009f230, paint 0x100
         const id = manager.getSysString(SysString_T.AccountId), pwd = manager.getSysString(SysString_T.Password);
 
         this.layer = layer;
-        this.element = layer.createWindow(0, 0, 256, 108, parent);
+        this.element = document.createElement("form");
+        this.element.className = "ndom-window";
+        this.element.method = "post";
+        this.element.addEventListener("submit", event => {
+            event.preventDefault();
+            this.login();
+        });
+        layer.place(this.element, 0, 0, 256, 108);
+        parent.appendChild(this.element);
 
         layer.tile(this.element, 0, 0, 256, 108, 0, 0, 256, 108, TEX_BACK);
         layer.text(this.element, id, TEXT_COLOR, FontType_T.SMALL, 78 - layer.measureText(id), 23);
@@ -46,7 +54,7 @@ export class NCAuthWnd { // NCAuthWnd: 256x108, OnCreate 0x1009f230, paint 0x100
         this.passwordEdit.input.autocomplete = "current-password";
         this.passwordEdit.input.setAttribute("aria-label", pwd);
 
-        this.loginButton = layer.button(this.element, 31, 72, 96, 23, TEX_BUTTON, TEX_BUTTON_DOWN, null, manager.getSysString(SysString_T.LogIn), () => this.login());
+        this.loginButton = layer.button(this.element, 31, 72, 96, 23, TEX_BUTTON, TEX_BUTTON_DOWN, null, manager.getSysString(SysString_T.LogIn), () => this.element.requestSubmit());
         layer.button(this.element, 131, 72, 96, 23, TEX_BUTTON, TEX_BUTTON_DOWN, null, manager.getSysString(SysString_T.Exit), () => { if (this.onExit) this.onExit(); });
 
         [this.accountEdit, this.passwordEdit].forEach(edit => {
@@ -55,8 +63,9 @@ export class NCAuthWnd { // NCAuthWnd: 256x108, OnCreate 0x1009f230, paint 0x100
                     event.preventDefault();
                     (edit === this.accountEdit ? this.passwordEdit : this.accountEdit).focus();
                 } else if (event.key === "Enter" && !event.isComposing) {
+                    event.preventDefault();
                     manager.playButtonSound(true);
-                    this.login();
+                    this.element.requestSubmit();
                 }
             });
         });
