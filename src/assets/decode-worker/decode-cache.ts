@@ -100,7 +100,7 @@ export async function readCachedLibrary<T>(sectorName: string, settings: LoadSet
     }, { mode: "shared" });
 }
 
-export async function storeCachedLibraryDurable(sectorName: string, settings: LoadSettings_T, library: any, seekable: SeekableLibrary_T = null): Promise<number> {
+export async function storeCachedLibraryDurable(sectorName: string, settings: LoadSettings_T, library: any, seekable: SeekableLibrary_T = null, shouldReplace: (cached: any) => boolean = null): Promise<number> {
     if (!isCacheEnabled(settings)) return 0;
     const finish = startLoadingStep("cache", sectorName);
     try {
@@ -113,7 +113,18 @@ export async function storeCachedLibraryDurable(sectorName: string, settings: Lo
         }
 
         return await requestWebLock(cacheFileName(sectorName, settings), async () => {
-            if ((sectorName === "npc_npcs" || sectorName === "npc_monsters" || /^character_\d+_/.test(sectorName)) && await getCachedFile(sectorName, settings)) return 0;
+            if (sectorName === "npc_npcs" || sectorName === "npc_monsters" || /^character_\d+_/.test(sectorName)) {
+                const file = await getCachedFile(sectorName, settings);
+
+                if (file) {
+                    if (!shouldReplace) return 0;
+
+                    let cached: SeekableLibrary_T = null;
+                    try { cached = await openLibraryFile(file); }
+                    catch (e) { console.warn(`[decode-cache] failed to read cached sector '${sectorName}', replacing:`, e); }
+                    if (cached && !shouldReplace(cached.library)) return 0;
+                }
+            }
 
             const bytes = isFirefox ? serializeLibraryParts(library, seekable) : serializeLibraryBlob(library, seekable);
 

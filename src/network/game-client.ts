@@ -1,5 +1,5 @@
 import L2Socket from "./l2-socket";
-import { GameSocket } from "./game-socket";
+import { EWebSocketCloseCode_T, GameSocket, GameSocketCloseEvent } from "./game-socket";
 import PacketReader from "./packet-reader";
 import PacketWriter from "./packet-writer";
 import GameCrypt from "./l2-crypt";
@@ -12,7 +12,10 @@ import SystemMessage_T from "../nwindow/system-message";
 import { EInputKey_T, EInputAction_T } from "@l2js/engine/un-interactions";
 
 type GamePacketHandler_T = (opcode: GamePackets.GameServerPacket_T, packet: PacketReader) => void;
+type PacketLogEntry_T = { at: number, direction: "inbound" | "outbound", opcode: number, extendedOpcode: number, bytes: number };
 type ReplayPlayback_T = { file: L2ReplayFile, time: number, duration: number, packetIndex: number, cameraIndex: number, lockCamera: boolean, useChatData: boolean, prepared: boolean, ended: boolean, paused: boolean, speed: number };
+
+const PACKET_LOG_SIZE = 256;
 
 export type CharacterCreate_T = { name: string, race: number, sex: number, classId: number, INT: number, STR: number, CON: number, MEN: number, DEX: number, WIT: number, hairStyle: number, hairColor: number, face: number };
 
@@ -22,6 +25,8 @@ export class GameClient {
     protected replayRecorder: L2ReplayRecorder = null;
     protected replayPlayback: ReplayPlayback_T = null;
     protected isConnecting = false;
+    protected readonly arrRecentPackets: PacketLogEntry_T[] = [];
+    protected packetLogIndex = 0;
 
     public onPacket: GamePacketHandler_T = null;
     public onClose: (code: number, reason: string) => void = null;
@@ -29,7 +34,33 @@ export class GameClient {
 
     public constructor() {
         this.socket.onPacket = body => this.receive(body);
-        this.socket.onClose = (code, reason) => { if (this.onClose) this.onClose(code, reason); };
+        this.socket.onClose = (code, reason, event) => {
+            if (!event.wasClean || code === EWebSocketCloseCode_T.NoStatusReceived || code === EWebSocketCloseCode_T.AbnormalClosure || code === EWebSocketCloseCode_T.QueueFull) this.logDisconnect(event);
+            if (this.onClose) this.onClose(code, reason);
+        };
+    }
+
+    protected logPacket(direction: PacketLogEntry_T["direction"], body: Uint8Array, extended: boolean) {
+        const extendedOpcode = extended && body.length >= 3 ? body[1] | (body[2] << 8) : null;
+
+        this.arrRecentPackets[this.packetLogIndex] = { at: performance.timeOrigin + performance.now(), direction, opcode: body[0], extendedOpcode, bytes: body.length };
+        this.packetLogIndex = (this.packetLogIndex + 1) % PACKET_LOG_SIZE;
+    }
+
+    protected logDisconnect(event: CloseEvent) {
+        const { code, reason, wasClean } = event;
+        const packets = this.arrRecentPackets.length === PACKET_LOG_SIZE
+            ? this.arrRecentPackets.slice(this.packetLogIndex).concat(this.arrRecentPackets.slice(0, this.packetLogIndex))
+            : this.arrRecentPackets.slice();
+        const report = {
+            at: new Date().toISOString(), code, reason, wasClean,
+            online: navigator.onLine, visibility: document.visibilityState,
+            transport: event instanceof GameSocketCloseEvent ? event.details : { source: "main-thread-websocket" },
+            packets
+        };
+
+        try { localStorage.setItem("l2js:last-game-disconnect", JSON.stringify(report)); } catch {}
+        console.warn(`[game-socket] Disconnected (${code})`, report);
     }
 
     protected receive(body: Uint8Array) {
@@ -38,6 +69,8 @@ export class GameClient {
 
         const packet = new PacketReader(body);
         const opcode = packet.c();
+
+        this.logPacket("inbound", body, opcode === GamePackets.GameServerPacket_T.Extended);
 
         if (opcode === GamePackets.GameServerPacket_T.KeyPacket && !this.crypt.isActive()) {
             if (packet.c() === 0) throw new Error(`Game server rejected protocol revision ${GamePackets.PROTOCOL_REVISION}.`);
@@ -52,8 +85,10 @@ export class GameClient {
     protected send(writer: PacketWriter) {
         if (this.replayPlayback) return;
         const body = writer.toBytes();
+        if (this.socket.isRetrying() && body[0] !== GamePackets.GameClientPacket_T.Logout && body[0] !== GamePackets.GameClientPacket_T.RequestRestart) return;
 
         L2Socket.checkPacketSize(body.length);
+        this.logPacket("outbound", body, body[0] === GamePackets.GameClientPacket_T.Extended);
         this.crypt.encrypt(body);
         this.socket.send(body);
     }
@@ -66,6 +101,7 @@ export class GameClient {
 
         this.isConnecting = true;
         try {
+            this.arrRecentPackets.length = this.packetLogIndex = 0;
             this.crypt = new GameCrypt();
             if (openSocket?.readyState === WebSocket.OPEN) this.socket.adopt(openSocket);
             else {

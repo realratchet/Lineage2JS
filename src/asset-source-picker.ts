@@ -1,5 +1,6 @@
 import { clientDownloadUrl } from "./build-settings";
 import fetchAsset, { selectAssetFiles, setServedAssets, type AssetFiles_T } from "./assets/asset-source";
+import DecodeWorkerClient from "./assets/decode-worker/decode-worker-client";
 import decodeIcon from "./assets/decoders/icon-decoder";
 import type { HTMLViewportElement_T } from "./rendering/render-manager";
 
@@ -34,17 +35,33 @@ async function readDirectory(handle: any, path: string, files: AssetFiles_T): Pr
 }
 
 async function selectDirectory(handle: any) {
-    await selectAssetFiles(await readDirectory(handle, `${handle.name}/`, []));
+    await validateAssetFiles(await readDirectory(handle, `${handle.name}/`, []));
     await awaitRequest((await openHandleStore("readwrite")).put(handle, "directory"));
 }
 
-async function selectAssetSource(): Promise<void> {
+async function validateAssetFiles(files: AssetFiles_T): Promise<void> {
+    await selectAssetFiles(files);
+
+    const worker = new DecodeWorkerClient();
+
+    try {
+        await worker.ready;
+        await updateAssetIcon();
+    } finally {
+        worker.terminate();
+    }
+}
+
+export async function pickAssetSource(): Promise<void> {
     const servedResponse = await fetch("served-assets.json", { cache: "no-store" });
 
     if (servedResponse.ok) setServedAssets(await servedResponse.json());
     else if (servedResponse.status !== 404) throw new Error(`served-assets.json: ${servedResponse.statusText}`);
 
-    if (!new URLSearchParams(location.search).has("diskAssets") && (await fetch("asset-list.json", { method: "HEAD" })).ok) return;
+    if (!new URLSearchParams(location.search).has("diskAssets") && (await fetch("asset-list.json", { method: "HEAD" })).ok) {
+        await updateAssetIcon();
+        return;
+    }
 
     const hasDirectoryPicker = "showDirectoryPicker" in window;
     const stored = hasDirectoryPicker ? await awaitRequest((await openHandleStore("readonly")).get("directory")) : undefined;
@@ -56,7 +73,7 @@ async function selectAssetSource(): Promise<void> {
             await selectDirectory(stored);
             return;
         } catch (e) {
-            storedError = `${stored.name}: ${(e as Error).message}`;
+            storedError = `Could not load game files from '${stored.name}': ${(e as Error).message}\nChoose another Lineage II client or installer folder.`;
         }
     }
 
@@ -87,7 +104,8 @@ async function selectAssetSource(): Promise<void> {
                 await selectFiles();
                 resolve();
             } catch (e) {
-                if ((e as Error).name !== "AbortError") errors.textContent = (e as Error).message;
+                if ((e as Error).name !== "AbortError")
+                    errors.textContent = `Could not load the selected game files: ${(e as Error).message}\nChoose another Lineage II client or installer folder.`;
             } finally {
                 selecting = false;
                 controls.forEach(control => control.disabled = false);
@@ -106,8 +124,11 @@ async function selectAssetSource(): Promise<void> {
 
             input.type = "file";
             input.webkitdirectory = true;
-            input.onchange = () => select(() => selectAssetFiles(Array.from(input.files, file => [file.webkitRelativePath, file])));
-            choose.onclick = () => input.click();
+            input.onchange = () => select(() => validateAssetFiles(Array.from(input.files, file => [file.webkitRelativePath, file])));
+            choose.onclick = () => {
+                input.value = "";
+                input.click();
+            };
         }
     });
 
@@ -115,9 +136,7 @@ async function selectAssetSource(): Promise<void> {
     viewport.innerHTML = "";
 }
 
-export async function pickAssetSource(): Promise<void> {
-    await selectAssetSource();
-
+async function updateAssetIcon(): Promise<void> {
     const response = await fetchAsset("assets/system/Window.dll");
 
     if (!response.ok) throw new Error(`Window.dll: ${response.statusText}`);

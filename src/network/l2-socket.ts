@@ -1,7 +1,7 @@
-import type { GameSocket } from "./game-socket";
+import { GameSocket } from "./game-socket";
 
 type PacketHandler_T = (body: Uint8Array) => void;
-type CloseHandler_T = (code: number, reason: string) => void;
+type CloseHandler_T = (code: number, reason: string, event: CloseEvent) => void;
 type Socket_T = WebSocket | GameSocket;
 
 export class L2Socket { // Legacy packet lengths include the header; WS messages may split packets.
@@ -48,13 +48,14 @@ export class L2Socket { // Legacy packet lengths include the header; WS messages
             this.socket = null;
             this.pending = new Uint8Array(0);
 
-            if (!this.isClosedByUs && this.onClose) this.onClose(event.code, event.reason);
+            if (!this.isClosedByUs && this.onClose) this.onClose(event.code, event.reason, event);
         };
 
         this.socket = socket;
     }
 
     public isOpen() { return !!this.socket && this.socket.readyState === WebSocket.OPEN; }
+    public isRetrying() { return this.socket instanceof GameSocket && this.socket.isRetrying(); }
 
     public static checkPacketSize(size: number) {
         if (size + 2 > 0xffff) throw new Error(`L2 packet body length ${size} exceeds 65533 bytes.`);
