@@ -14,6 +14,7 @@ let assetFiles: AssetFiles_T = null;
 let assetSourceId = "http";
 let assetIndex: Map<string, AssetEntry_T> = null;
 let servedAssets: ServedAssets_T = { files: Object.create(null), version: "" };
+let openExternalAssetFile: (path: string) => Promise<File | null> = null;
 
 async function openCabinet(files: AssetFiles_T, header: [string, File]) {
     const dir = header[0].slice(0, header[0].length - "data1.hdr".length).toLowerCase();
@@ -72,6 +73,8 @@ function createAssetList(index: Map<string, AssetEntry_T>) {
 
 export function getAssetFiles() { return assetFiles; }
 export function getAssetFile(path: string) { return isServedAsset(path) ? null : assetIndex?.get(path.replace(/^\/?assets\//, "").toLowerCase())?.file ?? null; }
+export function setAssetFileProvider(open: (path: string) => Promise<File | null>) { openExternalAssetFile = open; }
+export function openAssetFile(path: string) { return assetFiles || !openExternalAssetFile ? null : openExternalAssetFile(path); }
 export async function openAssetReader(path: string) { return isServedAsset(path) ? null : assetIndex?.get(path.replace(/^\/?assets\//, "").toLowerCase())?.open?.() ?? null; }
 export function getRawAssetSourceId() { return assetFiles ? assetSourceId : getAssetSourceId(); }
 export function getAssetSourceId() { return servedAssets.version ? `${assetSourceId}-${servedAssets.version}` : assetSourceId; }

@@ -1,5 +1,5 @@
 import type { ILazyAssetHandle, IReadyAssetHandle } from "@l2js/core";
-import fetchAsset, { getAssetFiles, getAssetFile, openAssetReader, getRawAssetSourceId, isServedAsset } from "../asset-source";
+import fetchAsset, { getAssetFiles, getAssetFile, openAssetFile, openAssetReader, getRawAssetSourceId, isServedAsset } from "../asset-source";
 import type { LoadSettings_T } from "@l2js/engine/contracts/config";
 import requestWebLock from "../web-lock";
 import { isFirefox } from "../../browser";
@@ -282,7 +282,7 @@ async function uncachedFetch(path: string): Promise<IReadyAssetHandle> {
 export async function fetchAssetHandle(path: string): Promise<ILazyAssetHandle> {
     if (isServedAsset(path)) return uncachedFetch(path) as unknown as ILazyAssetHandle;
 
-    const file = getAssetFile(path);
+    const file = getAssetFile(path) || await openAssetFile(path);
 
     if (file) return new ReadFileHandle(file);
     if (getAssetFiles()) return uncachedFetch(path) as unknown as ILazyAssetHandle;
@@ -298,7 +298,7 @@ export async function fetchPackageSource(path: string): Promise<FileAssetSource>
 
     if (!(globalThis as any).WorkerGlobalScope) return null;
 
-    const file = getAssetFile(path);
+    const file = getAssetFile(path) || await openAssetFile(path);
 
     if (file) return new FileAssetSource(file);
 
