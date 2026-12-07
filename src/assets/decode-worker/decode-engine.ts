@@ -125,6 +125,17 @@ function characterBundleCacheName(charIndex: number, name: string): string {
     return `character_${charIndex}_${name}`.replace(/[^\w.-]/g, "_");
 }
 
+function findMissingCharacterPart(bundle: DecodeLibrary, meshPaths: string[], texturePaths: string[]): string {
+    const manifest = (bundle as any).characterBundle as CharacterBundle_T;
+
+    for (const path of meshPaths) if (!manifest?.meshes?.[path]) return `mesh '${path}'`;
+    for (const path of texturePaths) if (!manifest?.materials?.[path]) return `material '${path}'`;
+
+    return null;
+}
+
+function isUnreadableFile(error: unknown): boolean { return error instanceof DOMException && error.name === "NotReadableError"; }
+
 function copyCharacterMaterial(target: DecodeLibrary, source: DecodeLibrary, root: string) {
     const seenMaterials = new Set<string>();
     const seenModifiers = new Set<string>();
@@ -2721,35 +2732,45 @@ export class DecodeEngine {
         const row = getCharacterRow(rows, charIndex);
         const [meshPaths, texturePaths] = await this.characterPartPaths(charIndex, faceVariant, hairVariant, hairColour, armor, equipment);
         const cacheName = characterBundleCacheName(charIndex, splitObjectPath(row.face_mesh[0])[1].replace(/_m\d+_f$/, ""));
-        let cached = this.cacheCharacterBundles.get(charIndex);
 
-        if (!cached) {
-            const seekable = await DecodeCache.openCachedLibrary(cacheName, settings);
+        for (let attempt = 0; ; attempt++) {
+            let cached = this.cacheCharacterBundles.get(charIndex);
 
-            if (seekable) {
-                cached = { library: seekable.library as DecodeLibrary, seekable };
-                this.cacheCharacterBundles.set(charIndex, cached);
+            if (!cached) {
+                const seekable = await DecodeCache.openCachedLibrary(cacheName, settings);
+
+                if (seekable) cached = { library: seekable.library as DecodeLibrary, seekable };
+            }
+
+            if (!cached && !includeSoundsAndEffects) return this.decodeCharacterFromSource(settings, charIndex, meshPaths, texturePaths, includeAnimations, equipment, hairVariant);
+
+            if (!cached || findMissingCharacterPart(cached.library, meshPaths, texturePaths)) {
+                const library = await this.buildCharacterBundle(settings, charIndex);
+                const missing = findMissingCharacterPart(library, meshPaths, texturePaths);
+
+                if (missing) throw new Error(`Character ${missing} missing from rebuilt '${cacheName}'.`);
+
+                await DecodeCache.storeCachedLibraryDurable(cacheName, settings, library, null, bundle => !!findMissingCharacterPart(bundle, meshPaths, texturePaths));
+                const seekable = await DecodeCache.openCachedLibrary(cacheName, settings);
+
+                cached = seekable && !findMissingCharacterPart(seekable.library, meshPaths, texturePaths) ? { library: seekable.library as DecodeLibrary, seekable } : { library };
+            }
+
+            this.cacheCharacterBundles.set(charIndex, cached);
+
+            try {
+                return await this.readCharacterBundle(cached, cacheName, settings, charIndex, row, meshPaths, texturePaths, armor, equipment, hairVariant, includeAnimations, includeSoundsAndEffects);
+            } catch (error) {
+                if (!cached.seekable || !isUnreadableFile(error)) throw error;
+                if (this.cacheCharacterBundles.get(charIndex) === cached) this.cacheCharacterBundles.delete(charIndex);
+                if (attempt) throw error;
             }
         }
+    }
 
-        if (!cached && !includeSoundsAndEffects) return this.decodeCharacterFromSource(settings, charIndex, meshPaths, texturePaths, includeAnimations, equipment, hairVariant);
-
-        if (!cached) {
-            const library = await this.buildCharacterBundle(settings, charIndex);
-
-            await DecodeCache.storeCachedLibraryDurable(cacheName, settings, library);
-            const seekable = await DecodeCache.openCachedLibrary(cacheName, settings);
-
-            cached = seekable ? { library: seekable.library as DecodeLibrary, seekable } : { library };
-            this.cacheCharacterBundles.set(charIndex, cached);
-        }
-
+    protected async readCharacterBundle(cached: CachedBundle_T, cacheName: string, settings: LoadSettings_T, charIndex: number, row: Record<string, any>, meshPaths: string[], texturePaths: string[], armor: ICharacterArmorSelection, equipment: ICharacterEquipment, hairVariant: number, includeAnimations: boolean, includeSoundsAndEffects: boolean): Promise<DecodeLibrary> {
         const bundle = cached.library;
-
         const manifest = (bundle as any).characterBundle as CharacterBundle_T;
-
-        if (!meshPaths.every(path => manifest.meshes[path]) || !texturePaths.every(path => manifest.materials[path]))
-            throw new Error(`Character '${charIndex}' has parts missing from '${cacheName}'.`);
 
         const library = new DecodeLibrary();
         const actors = new Map(bundle.pawnActors.map(info => [info.uuid, info]));
@@ -3373,13 +3394,15 @@ export class DecodeEngine {
 
             const key = `${i === 0 && weapon && weapon.is_hero > -1 ? "hero:" : ""}${JSON.stringify([part, i >= 2 ? row.face_mesh[0] : null, part.hair ? hairVariant : null])}`;
             const assets = await this.getStoredAssets("character_equipment", key, builder.getSettings(), async () => {
-                const assets = new DecodeLibrary();
+                let assets = new DecodeLibrary();
 
                 if (part.head || part.hair) {
-                    const bundle = [...this.cacheCharacterBundles.values()].find(bundle => (bundle.library as any).characterBundle.name === splitObjectPath(row.face_mesh[0])[1].replace(/_m\d+_f$/, ""));
+                    const entry = [...this.cacheCharacterBundles].find(([, bundle]) => (bundle.library as any).characterBundle.name === splitObjectPath(row.face_mesh[0])[1].replace(/_m\d+_f$/, ""));
                     const head = (await this.decodeArmorGrp()).find(row => row.id === (part.hair || part.head));
 
-                    if (bundle) {
+                    if (entry) {
+                        const [charIndex, bundle] = entry;
+
                         for (const [mesh, texture] of getCharacterArmorPaths(row, head)) {
                             const info = bundle.library.scriptMeshes[mesh.toLowerCase()];
                             const material = bundle.library.scriptMaterials[texture.toLowerCase()];
@@ -3392,7 +3415,14 @@ export class DecodeEngine {
                             copyCharacterMaterial(assets, bundle.library, info.materials);
                             copyCharacterMaterial(assets, bundle.library, material);
                         }
-                        if (bundle.seekable) await hydrateLibraryAssets(bundle.seekable, assets);
+                        if (bundle.seekable) {
+                            try { await hydrateLibraryAssets(bundle.seekable, assets); }
+                            catch (error) {
+                                if (!isUnreadableFile(error)) throw error;
+                                if (this.cacheCharacterBundles.get(charIndex) === bundle) this.cacheCharacterBundles.delete(charIndex);
+                                assets = new DecodeLibrary();
+                            }
+                        }
                     }
                 }
 
