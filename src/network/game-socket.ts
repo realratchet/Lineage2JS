@@ -1,3 +1,13 @@
+export enum EWebSocketCloseCode_T {
+    NormalClosure = 1000,
+    NoStatusReceived = 1005,
+    AbnormalClosure = 1006,
+    ServiceRestart = 1012,
+    TryAgainLater = 1013,
+    QueueFull = 4000,
+    CFRetryFailed = 4001
+}
+
 type SocketCommand_T =
     | { type: "connect", url: string, cfRetry: boolean }
     | { type: "send", data: Uint8Array }
@@ -22,7 +32,7 @@ export class GameSocketCloseEvent extends CloseEvent {
     }
 }
 
-function runGameSocket() {
+function runGameSocket(closeCode: typeof EWebSocketCloseCode_T) {
     const protocol = "cf-retry-v1", dataFrame = 0, ackFrame = 1, tokenFrame = 2, resumeFrame = 3, resumedFrame = 4, startFrame = 5;
     const retryDelays = [250, 500, 1000, 2000, 3000];
     const sendQueue: Uint8Array[] = [];
@@ -52,7 +62,7 @@ function runGameSocket() {
     function failRetry() {
         finishRetry();
         closedByUs = true;
-        if (socket.readyState < WebSocket.CLOSING) socket.close(4001, "CF retry unavailable");
+        if (socket.readyState < WebSocket.CLOSING) socket.close(closeCode.CFRetryFailed, "CF retry unavailable");
         scope.postMessage(originalClose);
     }
 
@@ -70,7 +80,7 @@ function runGameSocket() {
         pendingBytes += bytes;
         pendingMessages++;
         if (pendingBytes > 8 * 1024 * 1024 || pendingMessages > 8192) {
-            socket.close(4000, "Game client receive queue full");
+            socket.close(closeCode.QueueFull, "Game client receive queue full");
             return false;
         }
         scope.postMessage({ type: "message", data }, typeof data === "string" ? [] : [data]);
@@ -119,7 +129,7 @@ function runGameSocket() {
             }
         }
         if (retrying) failRetry();
-        else socket.close(4001, "Invalid CF retry frame");
+        else socket.close(closeCode.CFRetryFailed, "Invalid CF retry frame");
     }
 
     function connect(offerRetry: boolean) {
@@ -130,7 +140,7 @@ function runGameSocket() {
             if (retrying) failRetry();
             else {
                 scope.postMessage({ type: "error" });
-                scope.postMessage({ type: "close", code: 1006, reason: "", wasClean: false, details: { source: "websocket-constructor" } });
+                scope.postMessage({ type: "close", code: closeCode.AbnormalClosure, reason: "", wasClean: false, details: { source: "websocket-constructor" } });
             }
             return;
         }
@@ -157,7 +167,7 @@ function runGameSocket() {
                 new DataView(frame.buffer).setUint32(33, received);
                 ws.send(frame);
             } else ws.send(Uint8Array.of(startFrame));
-            handshakeTimer = self.setTimeout(() => ws.close(4001, "CF retry handshake timed out"), 4000);
+            handshakeTimer = self.setTimeout(() => ws.close(closeCode.CFRetryFailed, "CF retry handshake timed out"), 4000);
         };
         ws.onerror = () => {
             if (socket !== ws) return;
@@ -169,17 +179,18 @@ function runGameSocket() {
             clearTimeout(handshakeTimer);
 
             if (!closedByUs) {
+                const lostConnection = code === closeCode.NoStatusReceived || code === closeCode.AbnormalClosure;
                 if (retrying) {
-                    if (code === 1005 || code === 1006 || code === 1012 || code === 1013) retry();
+                    if (lostConnection || code === closeCode.ServiceRestart || code === closeCode.TryAgainLater) retry();
                     else failRetry();
                     return;
                 }
-                if (!opened && offerRetry && (code === 1005 || code === 1006)) {
+                if (!opened && offerRetry && lostConnection) {
                     hadError = false;
                     connect(false);
                     return;
                 }
-                if (token && (code === 1005 || code === 1006)) {
+                if (token && lostConnection) {
                     originalClose = closeEvent(code, reason, wasClean);
                     retrying = true;
                     attempt = 0;
@@ -218,7 +229,7 @@ function runGameSocket() {
                 }
                 if (sendBytes + command.data.length + 1 > 1024 * 1024 || sendQueue.length >= 4096 || sent === 0x7fffffff) {
                     if (retrying) failRetry();
-                    else socket.close(4000, "CF retry send queue full");
+                    else socket.close(closeCode.QueueFull, "CF retry send queue full");
                     break;
                 }
                 const frame = new Uint8Array(command.data.length + 1);
@@ -231,8 +242,8 @@ function runGameSocket() {
             case "close":
                 closedByUs = true;
                 finishRetry();
-                if (socket.readyState < WebSocket.CLOSING) socket.close(token ? command.code ?? 1000 : command.code);
-                else scope.postMessage(closeEvent(command.code || 1000, "", true));
+                if (socket.readyState < WebSocket.CLOSING) socket.close(token ? command.code ?? closeCode.NormalClosure : command.code);
+                else scope.postMessage(closeEvent(command.code || closeCode.NormalClosure, "", true));
                 break;
             case "received":
                 pendingBytes -= command.bytes;
@@ -259,7 +270,7 @@ export class GameSocket {
 
     public constructor(url: string, cfRetry = new URLSearchParams(location.search).get("cfRetry") !== "0") {
         // Keep Chromium's WebSocket receive pipe draining while the renderer handles game packets.
-        const source = URL.createObjectURL(new Blob([`(${runGameSocket.toString()})();`], { type: "text/javascript" }));
+        const source = URL.createObjectURL(new Blob([`(${runGameSocket.toString()})(${JSON.stringify(EWebSocketCloseCode_T)});`], { type: "text/javascript" }));
 
         try { this.worker = new Worker(source, { name: "game-socket" }); }
         finally { URL.revokeObjectURL(source); }
@@ -294,7 +305,7 @@ export class GameSocket {
         };
         this.worker.onerror = event => {
             this.onerror?.(new Event("error"));
-            this.finishClose(1006, "", false, { source: "worker-error", message: event.message.slice(0, 512), line: event.lineno, column: event.colno });
+            this.finishClose(EWebSocketCloseCode_T.AbnormalClosure, "", false, { source: "worker-error", message: event.message.slice(0, 512), line: event.lineno, column: event.colno });
         };
         this.post({ type: "connect", url, cfRetry });
     }
@@ -320,6 +331,6 @@ export class GameSocket {
 
         this.state = WebSocket.CLOSING;
         this.post({ type: "close", code });
-        this.closeTimer = window.setTimeout(() => this.finishClose(1006, "", false, { source: "close-timeout" }), 10000);
+        this.closeTimer = window.setTimeout(() => this.finishClose(EWebSocketCloseCode_T.AbnormalClosure, "", false, { source: "close-timeout" }), 10000);
     }
 }

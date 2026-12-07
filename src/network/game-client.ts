@@ -1,5 +1,5 @@
 import L2Socket from "./l2-socket";
-import { GameSocket, GameSocketCloseEvent } from "./game-socket";
+import { EWebSocketCloseCode_T, GameSocket, GameSocketCloseEvent } from "./game-socket";
 import PacketReader from "./packet-reader";
 import PacketWriter from "./packet-writer";
 import GameCrypt from "./l2-crypt";
@@ -35,7 +35,7 @@ export class GameClient {
     public constructor() {
         this.socket.onPacket = body => this.receive(body);
         this.socket.onClose = (code, reason, event) => {
-            if (!event.wasClean || code === 1005 || code === 1006 || code === 4000) this.logDisconnect(event);
+            if (!event.wasClean || code === EWebSocketCloseCode_T.NoStatusReceived || code === EWebSocketCloseCode_T.AbnormalClosure || code === EWebSocketCloseCode_T.QueueFull) this.logDisconnect(event);
             if (this.onClose) this.onClose(code, reason);
         };
     }
