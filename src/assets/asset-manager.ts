@@ -291,6 +291,7 @@ export class AssetManager implements IEngineComponent<GameManager> {
     protected characterPrecache: Promise<void> = null;
     protected startupLevelLibrary: Promise<DecodeLibrary> = null;
     protected effectLibrary: DecodeLibrary = null;
+    protected gameplayEffectsLoad: Promise<void> = null;
     protected arrCursors: string[] = [];
     protected cursorLoad: Promise<void> = null;
     protected bigHeadScales: Promise<Record<string, number>> = null;
@@ -415,7 +416,7 @@ export class AssetManager implements IEngineComponent<GameManager> {
         return controller;
     }
 
-    protected async loadStartupEffects(playerControllerLoad: Promise<PlayerController>): Promise<DecodeLibrary> {
+    protected async decodeGameplayEffects(playerControllerLoad: Promise<PlayerController>): Promise<DecodeLibrary> {
         const controller = await playerControllerLoad;
 
         return this.decodeWorker.decodeEffectTemplates(
@@ -424,6 +425,40 @@ export class AssetManager implements IEngineComponent<GameManager> {
             [controller.getUnderWaterLoopSound()],
             [...SOCIAL_EFFECTS, ...APPENDIX_EFFECTS, ...CUBIC_EFFECTS, ...ABNORMAL_EFFECTS, RACE_WINNER_EFFECT, "LineageEffect.e_u091_aura"]
         );
+    }
+
+    public async prepareGameplayEffects(): Promise<void> {
+        if (this.effectLibrary) return;
+        if (!this.gameplayEffectsLoad) this.gameplayEffectsLoad = this.loadGameplayEffects();
+        await this.gameplayEffectsLoad;
+    }
+
+    protected async loadGameplayEffects(): Promise<void> {
+        try {
+            this.installGameplayEffects(await this.decodeGameplayEffects(Promise.resolve(this.playerController)));
+        } catch (error) {
+            this.effectLibrary = null;
+            throw error;
+        } finally {
+            this.gameplayEffectsLoad = null;
+        }
+    }
+
+    protected installGameplayEffects(effectLibrary: DecodeLibrary): void {
+        const underwaterLoopSound = this.playerController.getUnderWaterLoopSound();
+        const underwaterSoundName = effectLibrary.sounds[underwaterLoopSound];
+        const underwaterSound = effectLibrary.soundBlobCache.get(underwaterSoundName);
+
+        if (!underwaterSound?.uri) throw new Error(`Underwater loop sound '${underwaterLoopSound}' failed to decode.`);
+
+        const manRender = this.getParent().getComponent("render");
+        effectLibrary.anisotropy = this.glCapabilities.getMaxAnisotropy();
+        (effectLibrary as any).preferCompressedTextures = this.preferCompressedTextures;
+
+        this.effectLibrary = effectLibrary;
+        this.gameManager.getComponent("script").registerLibrary(effectLibrary);
+        manRender.getWaterEffects().underWaterEffect.setEffects(this.createEffect(UNDERWATER_EFFECTS[0]), this.createEffect(UNDERWATER_EFFECTS[1]));
+        manRender.audioManager.setUnderwaterLoopSound(underwaterSound.uri);
     }
 
     public async onInit(): Promise<this> {
@@ -448,7 +483,7 @@ export class AssetManager implements IEngineComponent<GameManager> {
             loadStartup(progress, "music", this.decodeWorker.getMusicInfo()),
             isLogin ? null : loadStartup(progress, "player model", this.decodeWorker.decodeCharacter(this.loadSettings)),
             loadStartup(progress, "player scripts", playerControllerLoad),
-            loadStartup(progress, "effects", this.loadStartupEffects(playerControllerLoad)),
+            isLogin ? null : loadStartup(progress, "effects", this.decodeGameplayEffects(playerControllerLoad)),
             loadStartup(progress, "sky", this.decodeWorker.decodeSector("skylevel", {
                 ...this.loadSettings, isSkyLevel: true,
                 loadTerrain: true,
@@ -470,8 +505,7 @@ export class AssetManager implements IEngineComponent<GameManager> {
         }
         const [clientConfig, charGroups, envInfo, musicInfo, characterLibrary, playerController, effectLibrary, skyLibrary, gameStrings] = await startup;
         printLoadingProfile(true);
-        if (isLogin) setLoadingProgress(null, loadingTexts.gameEffects(), true);
-        const underwaterLoopSound = playerController.getUnderWaterLoopSound();
+        if (isLogin) setLoadingProgress(null, loadingTexts.gameSky(), true);
 
         if (gameStrings) this.gameStrings = gameStrings;
         UnScriptVM.setLocalization(clientConfig.scriptLocalization);
@@ -487,22 +521,9 @@ export class AssetManager implements IEngineComponent<GameManager> {
 
         skyLibrary.anisotropy = this.glCapabilities.getMaxAnisotropy();
         (skyLibrary as any).preferCompressedTextures = this.preferCompressedTextures;
-        effectLibrary.anisotropy = this.glCapabilities.getMaxAnisotropy();
-        (effectLibrary as any).preferCompressedTextures = this.preferCompressedTextures;
-
-        this.effectLibrary = effectLibrary;
-        this.gameManager.getComponent("script").registerLibrary(effectLibrary);
+        if (effectLibrary) this.installGameplayEffects(effectLibrary);
 
         if (characterLibrary) await this.applyCharacter(manRender, characterLibrary, undefined, DEFAULT_CHAR_INDEX);
-
-        manRender.getWaterEffects().underWaterEffect.setEffects(this.createEffect(UNDERWATER_EFFECTS[0]), this.createEffect(UNDERWATER_EFFECTS[1]));
-
-        const underwaterSoundName = effectLibrary.sounds[underwaterLoopSound];
-        const underwaterSound = effectLibrary.soundBlobCache.get(underwaterSoundName);
-
-        if (!underwaterSound?.uri) throw new Error(`Underwater loop sound '${underwaterLoopSound}' failed to decode.`);
-
-        manRender.audioManager.setUnderwaterLoopSound(underwaterSound.uri);
 
         manRender.setEnv(decodeEnv(envInfo));
         manRender.setSky(decodePackage(skyLibrary, this.gameManager.getComponent("script")));
@@ -514,10 +535,6 @@ export class AssetManager implements IEngineComponent<GameManager> {
     public getMemoryStats() { return this.decodeWorker.getMemoryStats(); }
 
     public async loadCubicEffects(): Promise<DecodeLibrary> {
-        return this.effectLibrary;
-    }
-
-    public async loadQuestEffects(): Promise<DecodeLibrary> {
         return this.effectLibrary;
     }
 

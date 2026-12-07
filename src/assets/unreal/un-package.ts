@@ -205,7 +205,12 @@ export class UPackage extends APackage {
             }
         }
         this.cachedResolver = null;
-        return super.decode();
+        try {
+            return await super.decode();
+        } catch (error) {
+            this.free();
+            throw error;
+        }
     }
 
     public free(): void {

@@ -11,7 +11,7 @@ export const loadingTexts = {
     gameData(): LoadingText_T { return { stage: "Loading game data" }; },
     gameDataWorkers(): LoadingText_T { return { stage: "Starting game data workers" }; },
     gameDataParts(done: number, total: number, pending: string[]): LoadingText_T { return { stage: done < total ? "Loading game data" : "Loaded game data", done, total, items: pending }; },
-    gameEffects(): LoadingText_T { return { stage: "Preparing game effects and sky" }; },
+    gameSky(): LoadingText_T { return { stage: "Preparing sky" }; },
     loginInterface(): LoadingText_T { return { stage: "Loading interface and game text" }; },
     loginScreens(done: number, total: number, pending: string[]): LoadingText_T { return done < total ? { stage: "Loading login screen", done, total, items: pending } : { stage: "Preparing login scene" }; },
     loginLighting(): LoadingText_T { return { stage: "Preparing login textures and lighting" }; },
