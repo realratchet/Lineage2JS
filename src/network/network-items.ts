@@ -3,6 +3,7 @@ import { CHARACTER_FULL_ARMOR_SLOT, CHARACTER_ALLDRESS_SLOT } from "@l2js/engine
 import * as GamePackets from "./game-packets";
 import PacketReader from "./packet-reader";
 import SystemMessage_T from "../nwindow/system-message";
+import NWindowStyle from "../nwindow/nwindow-style";
 
 export class NetworkItems {
     public readonly shortcuts = new Map<number, GamePackets.ShortCut_T>();
@@ -1002,7 +1003,7 @@ export class NetworkItems {
         const player = this.network.getParent().getComponent("render").player;
 
         if (player.getUnrealScriptProperty("bGetOnVehicle")) {
-            this.network.ui.addSystemMessage(this.network.ui.getSystemMessage(SystemMessage_T.CannotDiscardHere), 0xffdcdcdc);
+            this.network.ui.addSystemMessage(this.network.ui.getSystemMessage(SystemMessage_T.CannotDiscardHere), NWindowStyle.DEFAULT_COLOR);
             return;
         }
 

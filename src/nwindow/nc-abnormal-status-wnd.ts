@@ -3,6 +3,7 @@ import NCTooltip from "./nc-tooltip";
 import { DigitFont_T } from "./nwindow-canvas";
 import type NDomLayer from "./ndom";
 import type { AbnormalStatus_T } from "../network/game-packets";
+import NWindowStyle from "./nwindow-style";
 
 const timerSecondsPerMillisecond = Math.fround(0.001);
 
@@ -170,7 +171,7 @@ export class NCAbnormalStatusWnd {
             const icon = layer.tile(this.slots, 0, 0, 24, 24, 0, 0, 32, 32, TEX_BACK);
             const debuff = layer.tile(this.slots, 0, 0, 24, 24, 0, 0, 26, 26, TEX_DEBUFF);
 
-            this.arrSlots.push({ back, icon, debuff, digits: layer.digits(this.slots, "", 0xccdcdcdc, DigitFont_T.LARGE, 0, 0) });
+            this.arrSlots.push({ back, icon, debuff, digits: layer.digits(this.slots, "", NWindowStyle.COOLDOWN_DIGIT_COLOR, DigitFont_T.LARGE, 0, 0) });
         }
 
         return this.arrSlots[index];
@@ -197,7 +198,7 @@ export class NCAbnormalStatusWnd {
         }
         slot.digits.hidden = !showDigits;
         if (showDigits) {
-            layer.renderDigits(slot.digits, String(remaining), 0xccdcdcdc, DigitFont_T.LARGE);
+            layer.renderDigits(slot.digits, String(remaining), NWindowStyle.COOLDOWN_DIGIT_COLOR, DigitFont_T.LARGE);
             layer.place(slot.digits, x + (remaining < 10 ? 7 : 2), y + 10);
         }
     }

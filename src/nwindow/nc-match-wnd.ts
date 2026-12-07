@@ -6,6 +6,7 @@ import NDomLayer, { type NDomButton_T } from "./ndom";
 import type { PartyMatchList_T } from "../network/game-packets";
 import { SKIN_SLOTS } from "./skin-textures";
 import SysString_T from "./sys-string";
+import NWindowStyle from "./nwindow-style";
 
 const TEX_BACK = "L2UI_CH3.PartyMatchWnd.PartyMatch1_Back";
 const TEX_BUTTON = SKIN_SLOTS.button;
@@ -47,7 +48,7 @@ export class NCMatchWnd {
         [[SysString_T.LocCondition, 80, 54], [SysString_T.LevelCondition, 260, 54]].forEach(([id, x, y]) => {
             const text = manager.getSysString(id);
 
-            layer.text(this.element, text, 0xffdcdcdc, undefined, x - layer.measureText(text), y);
+            layer.text(this.element, text, NWindowStyle.DEFAULT_COLOR, undefined, x - layer.measureText(text), y);
         });
         this.location = new NCComboBox(layer, this.element, 84, 52, 90, 17);
         this.location.setItems(arrLocationLabels.map(id => manager.getSysString(id)));

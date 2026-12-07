@@ -4,6 +4,7 @@ import { FontType_T } from "./nwindow-canvas";
 import type { RecipeInfo_T } from "../assets/decode-worker/decode-protocol";
 import type { RecipeBook_T } from "../network/game-packets";
 import SysString_T from "./sys-string";
+import NWindowStyle from "./nwindow-style";
 
 const TEX_BACK = "L2UI_CH3.RecipeWnd.Recipe2_Back";
 const TEX_SELECTED = "L2UI.NWindow.item_click";
@@ -43,8 +44,8 @@ export class NCRecipeBookWnd {
         this.element.hidden = true;
         layer.tile(this.element, 0, 20, 256, 381, 0, 0, 256, 381, TEX_BACK);
         this.caption = NCFrameCtrl.createDOM(layer, this.element, 256, "", false, () => this.setVisible(false));
-        layer.text(this.element, layer.getManager().getSysString(SysString_T.RecipeBook), 0xffdcdcdc, FontType_T.SMALL, 11, 32);
-        this.counter = layer.text(this.element, "", 0xffb09b79, FontType_T.SMALL, 246, 33);
+        layer.text(this.element, layer.getManager().getSysString(SysString_T.RecipeBook), NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 11, 32);
+        this.counter = layer.text(this.element, "", NWindowStyle.VALUE_COLOR, FontType_T.SMALL, 246, 33);
         this.list = layer.scrollPane(this.element, 9, 48, 239, 279, 35);
         this.list.tabIndex = -1;
         this.list.addEventListener("scroll", () => this.showRecipeTooltip());
@@ -141,7 +142,7 @@ export class NCRecipeBookWnd {
         }
         const title = this.layer.getManager().getSysString(book.isDwarven ? SysString_T.DwarfRecipeBook : SysString_T.GeneralRecipeBook);
 
-        this.layer.renderText(this.caption, title, 0xffc8d2dc);
+        this.layer.renderText(this.caption, title, NWindowStyle.WINDOW_TITLE_COLOR);
         this.element.setAttribute("aria-label", title);
         this.drawCounter();
         this.setVisible(true);
@@ -174,7 +175,7 @@ export class NCRecipeBookWnd {
     protected drawCounter() {
         const text = `(${this.recipes.length}/${this.isDwarven ? this.dwarfLimit : this.commonLimit})`;
 
-        this.layer.renderText(this.counter, text, 0xffb09b79);
+        this.layer.renderText(this.counter, text, NWindowStyle.VALUE_COLOR);
         this.layer.place(this.counter, 246 - this.layer.measureText(text), 33);
     }
     protected getIndex(event: MouseEvent) {

@@ -8,6 +8,7 @@ import { FontType_T } from "./nwindow-canvas";
 import { SKIN_SLOTS } from "./skin-textures";
 import SystemMessage_T from "./system-message";
 import SysString_T from "./sys-string";
+import NWindowStyle from "./nwindow-style";
 
 const TEX_BACK = "L2UI_ch3.PetitionWnd.petition1_back";
 
@@ -30,7 +31,7 @@ export class NCPetitionBeginWnd {
         this.element.hidden = true;
         layer.tile(this.element, 0, 20, 256, 381, 0, 0, 256, 381, TEX_BACK);
         NCFrameCtrl.createDOM(layer, this.element, 256, manager.getSysString(SysString_T.Petition), false, () => this.setVisible(false));
-        [[SysString_T.ViewingOfRelatedInformation, 22, 30], [SysString_T.PetitionType, 22, 53], [SysString_T.EnterAPetition, 22, 226]].forEach(([id, x, y]) => layer.text(this.element, manager.getSysString(id), 0xffdcdcdc, FontType_T.SMALL, x, y));
+        [[SysString_T.ViewingOfRelatedInformation, 22, 30], [SysString_T.PetitionType, 22, 53], [SysString_T.EnterAPetition, 22, 226]].forEach(([id, x, y]) => layer.text(this.element, manager.getSysString(id), NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, x, y));
         this.help = new NCHtmlViewer(layer, this.element, 8, 79, 240, 141);
         this.help.onFile = path => { void this.showFile(path); };
         this.category = new NCComboBox(layer, this.element, 51, 50, 145, 17);

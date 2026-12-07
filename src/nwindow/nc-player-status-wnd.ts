@@ -1,9 +1,10 @@
 import { PLAYER_EXPERIENCE_TABLE as EXPERIENCE_TABLE } from "../game/experience";
 import NCStatusWnd from "./nc-status-wnd";
 import type NDomLayer from "./ndom";
+import NWindowStyle from "./nwindow-style";
 
-const TEXT_COLOR = 0xffdcdcdc;
-const LEVEL_COLOR = 0xffb09b79;
+const TEXT_COLOR = NWindowStyle.DEFAULT_COLOR;
+const LEVEL_COLOR = NWindowStyle.VALUE_COLOR;
 const TEX_BACK1 = "L2UI_CH3.SmallWnd.Smallwindow2_back1";
 const TEX_BACK2 = "L2UI_CH3.SmallWnd.Smallwindow2_back2";
 const TEX_SIZECONTROL1 = "L2UI_CH3.PlayerStatusWnd.ps_sizecontrol1";

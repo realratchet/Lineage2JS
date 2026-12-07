@@ -9,6 +9,7 @@ import NCDetailStatusWnd from "./nc-detail-status-wnd";
 import type NCCoolTimeIcon from "./nc-cool-time-icon";
 import type { default as Skin, DetailStatusWndView_T, SkillWndView_T, ActionWndView_T, QuestWndView_T, ClanWndView_T } from "./skin";
 import SysString_T from "./sys-string";
+import NWindowStyle from "./nwindow-style";
 
 const TEX_BACK = "L2UI_CH3.TabButton.MainWndTabBack";
 const arrTabs: { type: MainTab_T, title: number, tooltip: number, texture: string }[] = [
@@ -106,7 +107,7 @@ export class NCMainWnd { // C4 NWindow RVA 0x5d8a0: five 44x41 tabs at (12,25), 
 
             const title = this.layer.getManager().getSysString(entry.title);
 
-            this.layer.renderText(this.caption, title, 0xffc8d2dc);
+            this.layer.renderText(this.caption, title, NWindowStyle.WINDOW_TITLE_COLOR);
             this.element.setAttribute("aria-label", title);
         });
         this.pages[type].focus();

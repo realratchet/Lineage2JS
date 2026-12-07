@@ -4,6 +4,7 @@ import NDomLayer, { NDOM_EDIT_TEXTURES, NDOM_SCROLL_TEXTURES, type NDomButton_T,
 import { FontType_T } from "./nwindow-canvas";
 import { SKIN_SLOTS } from "./skin-textures";
 import SysString_T from "./sys-string";
+import NWindowStyle from "./nwindow-style";
 
 const TEX_BACK = "L2UI_ch3.PetitionWnd.petition2_back";
 
@@ -86,7 +87,7 @@ export class NCPetitionWnd {
     }
 
     public addChat(name: string, text: string, type: Say2_T) {
-        this.addString(`${name}: ${text}`, type === Say2_T.PETITION_PLAYER ? 0xffdcdcdc : 0xff80ffff);
+        this.addString(`${name}: ${text}`, type === Say2_T.PETITION_PLAYER ? NWindowStyle.DEFAULT_COLOR : NWindowStyle.CHAT_ANNOUNCEMENT_COLOR);
         this.setVisible(true);
     }
 

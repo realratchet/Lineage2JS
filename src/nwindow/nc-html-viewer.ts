@@ -2,10 +2,11 @@ import NDomLayer, { NDOM_EDIT_TEXTURES } from "./ndom";
 import CHtmlMultiEdit from "./c-html-multi-edit";
 import { FontType_T } from "./nwindow-canvas";
 import { SKIN_SLOTS } from "./skin-textures";
+import NWindowStyle from "./nwindow-style";
 
-const TEXT_COLOR = 0xffdcdcdc;
-const LINK_COLOR = 0xff6699ff;
-const LEVEL_COLOR = 0xffffcc00;
+const TEXT_COLOR = NWindowStyle.DEFAULT_COLOR;
+const LINK_COLOR = NWindowStyle.HTML_LINK_COLOR;
+const LEVEL_COLOR = NWindowStyle.HTML_LEVEL_COLOR;
 const LINE_SPACING = 6;
 const BR_HEIGHT = 9;
 const SCROLLBAR_RESERVE = 16;
@@ -209,7 +210,7 @@ function parseColor(value: string) { // 0x1003b980: "LEVEL", else wcstoul("0xff"
 
     const digits = /^[0-9A-Fa-f]*/.exec(value)[0];
 
-    return digits.length > 6 ? 0xffffffff : parseInt(`ff${digits}`, 16) >>> 0;
+    return digits.length > 6 ? NWindowStyle.WHITE_COLOR : parseInt(`ff${digits}`, 16) >>> 0;
 }
 
 function cssColor(color: number) { return `rgba(${(color >>> 16) & 0xff}, ${(color >>> 8) & 0xff}, ${color & 0xff}, ${((color >>> 24) & 0xff) / 255})`; }
@@ -679,7 +680,7 @@ export class NCHtmlViewer { // NCHtmlViewer (vtable 0x101a8a18) on NCScrollWnd: 
                     const holder = addHolder(addRow(), width, height);
 
                     if (width > 0 && height > 0 && attrs.SRC && this.layer.hasTexture(attrs.SRC, false)) {
-                        const image = this.layer.tile(holder, 0, 0, width, height, 0, 0, width, height, attrs.SRC, 0xffffff, false);
+                        const image = this.layer.tile(holder, 0, 0, width, height, 0, 0, width, height, attrs.SRC, NWindowStyle.NO_TINT, false);
 
                         image.style.backgroundRepeat = "repeat-x";
                     }

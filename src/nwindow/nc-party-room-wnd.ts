@@ -6,6 +6,7 @@ import { FontType_T } from "./nwindow-canvas";
 import type { PartyMatchDetail_T, PartyRoomMember_T } from "../network/game-packets";
 import { SKIN_SLOTS } from "./skin-textures";
 import SysString_T from "./sys-string";
+import NWindowStyle from "./nwindow-style";
 
 const TEX_BACK = "L2UI_CH3.PartyMatchWnd.PartyMatch2_Back";
 const TEX_BUTTON = SKIN_SLOTS.smallButton;
@@ -108,7 +109,7 @@ export class NCPartyRoomWnd {
         this.chat.setContentHeight(0);
         this.chat.setScroll(0);
     }
-    public appendChat(text: string, color = 0xffdcdcdc) {
+    public appendChat(text: string, color = NWindowStyle.DEFAULT_COLOR) {
         if (!text) return;
 
         const canvas = this.layer.getManager().canvas;
@@ -146,8 +147,8 @@ export class NCPartyRoomWnd {
         fields.forEach(([id, right, x, y, value]) => {
             const label = manager.getSysString(id);
 
-            layer.text(this.header, label, 0xffdcdcdc, FontType_T.SMALL, right - layer.measureText(label), y - 20);
-            layer.text(this.header, value, 0xffb09b79, FontType_T.SMALL, x, y - 20);
+            layer.text(this.header, label, NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, right - layer.measureText(label), y - 20);
+            layer.text(this.header, value, NWindowStyle.VALUE_COLOR, FontType_T.SMALL, x, y - 20);
         });
     }
 }

@@ -4,6 +4,7 @@ import type NDomLayer from "./ndom";
 import type { ClanInfo_T, ClanMember_T, GMViewPledgeInfo_T, UserInfo_T } from "../network/game-packets";
 import type { GameStrings_T } from "../assets/decode-worker/decode-protocol";
 import SysString_T from "./sys-string";
+import NWindowStyle from "./nwindow-style";
 
 class NCGMClanPage extends NCClanWnd {
     public constructor(layer: NDomLayer, parent: HTMLElement) {
@@ -38,18 +39,18 @@ class NCGMClanPage extends NCClanWnd {
         const layer = this.layer, strings = this.strings.sysStrings, clan = this.clan, parent = this.header;
 
         parent.replaceChildren();
-        if (clan && clan.name) layer.text(parent, clan.name, 0xffb09b79, undefined, 19, 10);
-        layer.text(parent, strings[SysString_T.ClanLeader], 0xffa3a3a3, undefined, 19, 26);
-        if (clan && clan.leaderName) layer.text(parent, clan.leaderName, 0xffb09b79, undefined, 61, 26);
-        layer.text(parent, strings[SysString_T.Level], 0xffa3a3a3, undefined, 192, 26);
-        layer.text(parent, String(clan ? clan.level : 0), 0xffb09b79, undefined, 208, 26);
-        layer.text(parent, strings[SysString_T.Base], 0xffa3a3a3, undefined, 19, 42);
+        if (clan && clan.name) layer.text(parent, clan.name, NWindowStyle.VALUE_COLOR, undefined, 19, 10);
+        layer.text(parent, strings[SysString_T.ClanLeader], NWindowStyle.MUTED_LABEL_COLOR, undefined, 19, 26);
+        if (clan && clan.leaderName) layer.text(parent, clan.leaderName, NWindowStyle.VALUE_COLOR, undefined, 61, 26);
+        layer.text(parent, strings[SysString_T.Level], NWindowStyle.MUTED_LABEL_COLOR, undefined, 192, 26);
+        layer.text(parent, String(clan ? clan.level : 0), NWindowStyle.VALUE_COLOR, undefined, 208, 26);
+        layer.text(parent, strings[SysString_T.Base], NWindowStyle.MUTED_LABEL_COLOR, undefined, 19, 42);
         if (!clan) return;
 
         if (clan.hasCastle) {
-            layer.text(parent, strings[SysString_T.CastleExists], 0xffb09b79, undefined, 61, 42);
-            if (clan.hasHideout) layer.text(parent, strings[SysString_T.HideoutExists], 0xffb09b79, undefined, 63 + layer.measureText(strings[SysString_T.CastleExists]), 42);
-        } else if (clan.hasHideout) layer.text(parent, strings[SysString_T.HideoutExists], 0xffb09b79, undefined, 61, 42);
+            layer.text(parent, strings[SysString_T.CastleExists], NWindowStyle.VALUE_COLOR, undefined, 61, 42);
+            if (clan.hasHideout) layer.text(parent, strings[SysString_T.HideoutExists], NWindowStyle.VALUE_COLOR, undefined, 63 + layer.measureText(strings[SysString_T.CastleExists]), 42);
+        } else if (clan.hasHideout) layer.text(parent, strings[SysString_T.HideoutExists], NWindowStyle.VALUE_COLOR, undefined, 61, 42);
     }
 }
 

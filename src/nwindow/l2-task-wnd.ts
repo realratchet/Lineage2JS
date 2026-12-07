@@ -1,5 +1,6 @@
 import type NDomLayer from "./ndom";
 import { NDOM_SCROLL_TEXTURES, type NDomScrollPane_T } from "./ndom";
+import NWindowStyle from "./nwindow-style";
 
 type TaskEntry_T = { name: string, isUnread: boolean, created: number };
 const TEX_BACK = "L2UI_CH3.msn6_back";
@@ -173,7 +174,7 @@ export class L2TaskWnd {
                 }
                 label += "...";
             }
-            this.layer.text(row, label, 0xffdcdcdc, undefined, 7, 4);
+            this.layer.text(row, label, NWindowStyle.DEFAULT_COLOR, undefined, 7, 4);
         });
     }
 }

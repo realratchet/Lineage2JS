@@ -1,5 +1,6 @@
 import type NDomLayer from "./ndom";
 import { DigitFont_T } from "./nwindow-canvas";
+import NWindowStyle from "./nwindow-style";
 
 const TEX_MARK = "L2UI_CH3.Etc.Record_Mark";
 
@@ -17,7 +18,7 @@ export class RecordMark {
         this.element.style.pointerEvents = "none";
         this.element.hidden = true;
         this.mark = layer.tile(this.element, 11, 0, 32, 32, 0, 0, 32, 32, TEX_MARK);
-        this.timer = layer.digits(this.element, "", 0xffffffff, DigitFont_T.LARGE, 0, 30, 204);
+        this.timer = layer.digits(this.element, "", NWindowStyle.WHITE_COLOR, DigitFont_T.LARGE, 0, 30, 204);
     }
 
     public placeOnScreen(width: number, _height: number) { this.layer.place(this.element, width - 181, 20); }
@@ -35,7 +36,7 @@ export class RecordMark {
         this.seconds = seconds;
         const text = seconds < 0 ? "" : `${String(Math.trunc(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
 
-        this.layer.renderDigits(this.timer, text, 0xffffffff, DigitFont_T.LARGE, 204);
+        this.layer.renderDigits(this.timer, text, NWindowStyle.WHITE_COLOR, DigitFont_T.LARGE, 204);
     }
 }
 

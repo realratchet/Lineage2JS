@@ -4,6 +4,7 @@ import { FontType_T } from "./nwindow-canvas";
 import { WarehouseType_T, type ShopItem_T, type WarehouseList_T } from "../network/game-packets";
 import type { StoreWndView_T, GMStoreWndView_T } from "./skin";
 import SysString_T from "./sys-string";
+import NWindowStyle from "./nwindow-style";
 
 export class NCStoreWnd extends NCShopWnd {
     public onDrop: (side: number, target: Element) => boolean = null;
@@ -19,7 +20,7 @@ export class NCStoreWnd extends NCShopWnd {
         this.isStore = true;
         this.capacity = 200;
         this.arrDestinations = [[this, 1], [this, 0]];
-        this.counter = layer.text(this.element, "", 0xffb09b79, FontType_T.SMALL, 246, 198);
+        this.counter = layer.text(this.element, "", NWindowStyle.VALUE_COLOR, FontType_T.SMALL, 246, 198);
     }
 
     public placeOnScreen(_width: number, _height: number) { this.layer.place(this.element, 80, 156); }
@@ -45,7 +46,7 @@ export class NCStoreWnd extends NCShopWnd {
         const id = [0, SysString_T.PrivateWarehouse, SysString_T.ClanWarehouse, SysString_T.CastleWarehouse, SysString_T.Warehouse][list.type];
         const title = this.layer.getManager().getSysString(id);
 
-        this.layer.renderText(this.caption, title, 0xffc8d2dc);
+        this.layer.renderText(this.caption, title, NWindowStyle.WINDOW_TITLE_COLOR);
         this.element.setAttribute("aria-label", title);
         await this.show(isWithdraw, list.adena, list.items.map(item => ({ ...item, price: 0 })));
     }
@@ -71,7 +72,7 @@ export class NCStoreWnd extends NCShopWnd {
         this.counter.hidden = this.type === WarehouseType_T.Freight;
         const text = `(${this.items[this.isSell ? 0 : 1].length}/${this.type === WarehouseType_T.Private ? this.maxCount : 200})`;
 
-        this.layer.renderText(this.counter, text, 0xffb09b79);
+        this.layer.renderText(this.counter, text, NWindowStyle.VALUE_COLOR);
         this.layer.place(this.counter, 246 - this.layer.measureText(text), this.isSell ? 32 : 198);
     }
 }

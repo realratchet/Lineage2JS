@@ -1,11 +1,12 @@
+import NWindowStyle from "./nwindow-style";
 const arrRotation = Array.from({ length: 360 }, (_, index) => `L2_SkillTime.Rotation_Type.cooltime${index}`);
 const arrEnd = Array.from({ length: 9 }, (_, index) => `L2_SkillTime.CooltimeEnd.CooltimeEnd00${index + 1}`);
 
 export class NCCoolTimeIcon {
-    public static readonly FINISH_COLOR = 0x008080;
+    public static readonly FINISH_COLOR = NWindowStyle.COOLDOWN_FINISH_TINT;
 
     public texture: string = null;
-    public color = 0xffffff;
+    public color = NWindowStyle.NO_TINT;
     public isFinishing = false;
     protected readonly startedAt: number;
     protected readonly endsAt: number;
@@ -28,7 +29,7 @@ export class NCCoolTimeIcon {
 
         // NCCoolTimeIcon, NWindow RVA 0x1f190 / 0x1f610: 360 rotation frames, then a 0.5s completion flash.
         this.isFinishing = remaining <= 0;
-        this.color = this.isFinishing ? NCCoolTimeIcon.FINISH_COLOR : 0xffffff;
+        this.color = this.isFinishing ? NCCoolTimeIcon.FINISH_COLOR : NWindowStyle.NO_TINT;
         this.texture = remaining > 0 ? arrRotation[Math.min(359, this.firstFrame + Math.max(0, Math.trunc(360 * (now - this.startedAt) / this.duration)))] : arrEnd[Math.trunc(-remaining * 9 / 500)] || null;
     }
 }

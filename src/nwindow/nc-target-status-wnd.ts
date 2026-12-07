@@ -2,6 +2,7 @@ import NCTooltip from "./nc-tooltip";
 import NCStatusWnd from "./nc-status-wnd";
 import type NDomLayer from "./ndom";
 import type { NDomButton_T } from "./ndom";
+import NWindowStyle from "./nwindow-style";
 
 const TEX_BACK1 = "L2UI_CH3.SmallWnd.SmallWindow_Back1";
 const TEX_BACK2 = "L2UI_CH3.SmallWnd.SmallWindow_Back2";
@@ -19,19 +20,19 @@ const TEX_INFO = "L2UI_CH3.TargetWnd.Target_InfoButton";
 const TEX_INFO_DOWN = "L2UI_CH3.TargetWnd.Target_InfoButton_Down";
 const HEIGHT_COLLAPSED = 46;
 const HEIGHT_EXPANDED = 76;
-const NAME_COLOR = 0xffdcdcdc;
+const NAME_COLOR = NWindowStyle.DEFAULT_COLOR;
 
 export type TargetStatus_T = { npcId: number, name: string, curHp: number, maxHp: number, curMp: number, maxMp: number, showHp: boolean, showMp: boolean, levelDifference: number };
 
 function getConColor(difference: number): number { // 0x101136cd-0x1011371e, keyed by MyTargetSelected's level difference.
-    if (difference <= -9) return 0xffff0000;
-    if (difference <= -6) return 0xffff9191;
-    if (difference <= -3) return 0xfffafe91;
-    if (difference <= 2) return 0xffdcdcdc;
-    if (difference <= 5) return 0xffa2ffab;
-    if (difference <= 8) return 0xffa2a8fc;
+    if (difference <= -9) return NWindowStyle.RED_COLOR;
+    if (difference <= -6) return NWindowStyle.CON_LIGHT_RED_COLOR;
+    if (difference <= -3) return NWindowStyle.CON_LIGHT_YELLOW_COLOR;
+    if (difference <= 2) return NWindowStyle.DEFAULT_COLOR;
+    if (difference <= 5) return NWindowStyle.CON_LIGHT_GREEN_COLOR;
+    if (difference <= 8) return NWindowStyle.CON_LIGHT_BLUE_COLOR;
 
-    return 0xff0000ff;
+    return NWindowStyle.BLUE_COLOR;
 }
 
 function barWidth(current: number, maximum: number, width: number) { return maximum ? Math.min(Math.trunc(width * current / maximum), width) : 0; }

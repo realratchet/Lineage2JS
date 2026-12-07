@@ -6,6 +6,7 @@ import { Say2_T, type CommandChannelInfo_T } from "../network/game-packets";
 import { SKIN_SLOTS } from "./skin-textures";
 import SystemMessage_T from "./system-message";
 import SysString_T from "./sys-string";
+import NWindowStyle from "./nwindow-style";
 
 const TEX_BACK = "L2UI_CH3.PartyCommandWnd.Herochat_back";
 const TEX_TAB = "L2UI_CH3.PartyCommandWnd.herochat_tab2";
@@ -137,7 +138,7 @@ export class NCCommandInfoWnd {
         this.paintHeader();
     }
     public addChat(name: string, text: string, type: Say2_T) {
-        const color = type === Say2_T.PARTYROOM_COMMANDER ? 0xffffe87b : 0xff7b7df2;
+        const color = type === Say2_T.PARTYROOM_COMMANDER ? NWindowStyle.CHAT_COMMANDER_COLOR : NWindowStyle.CHAT_CHANNEL_COLOR;
 
         this.setVisible(true);
         this.appendChat(`${name}: ${text}`, color);
@@ -169,7 +170,7 @@ export class NCCommandInfoWnd {
     public submit() {
         const text = this.input.getValue();
 
-        if (text.length >= 255) this.appendChat(this.layer.getManager().getSystemMessage(SystemMessage_T.PetitionTooLong), 0xffdcdcdc);
+        if (text.length >= 255) this.appendChat(this.layer.getManager().getSystemMessage(SystemMessage_T.PetitionTooLong), NWindowStyle.DEFAULT_COLOR);
         else if (this.onSay) this.onSay(text, this.isAllMembers ? Say2_T.PARTYROOM_COMMANDER : Say2_T.CHANNEL_ALL);
         this.input.setValue("");
     }
@@ -201,13 +202,13 @@ export class NCCommandInfoWnd {
         this.header.replaceChildren();
         const layer = this.layer, manager = layer.getManager(), leader = manager.getSysString(SysString_T.ChannelOwner);
 
-        layer.text(this.header, leader, 0xffdcdcdc, FontType_T.SMALL, 22, 9);
-        layer.text(this.header, this.info.leaderName, 0xffb09b79, FontType_T.SMALL, 27 + layer.measureText(leader), 9);
+        layer.text(this.header, leader, NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 22, 9);
+        layer.text(this.header, this.info.leaderName, NWindowStyle.VALUE_COLOR, FontType_T.SMALL, 27 + layer.measureText(leader), 9);
         [[SysString_T.Parties, 29, this.info.partyCount ?? this.info.parties.length], [SysString_T.Members, 44, this.info.memberCount]].forEach(([id, y, value]) => {
             const label = manager.getSysString(id);
 
-            layer.text(this.header, label, 0xffdcdcdc, FontType_T.SMALL, 243, y);
-            layer.text(this.header, value.toLocaleString("en-US"), 0xffb09b79, FontType_T.SMALL, 248 + layer.measureText(label), y);
+            layer.text(this.header, label, NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 243, y);
+            layer.text(this.header, value.toLocaleString("en-US"), NWindowStyle.VALUE_COLOR, FontType_T.SMALL, 248 + layer.measureText(label), y);
         });
     }
 }

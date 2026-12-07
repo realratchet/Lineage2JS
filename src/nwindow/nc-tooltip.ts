@@ -3,8 +3,9 @@ import type NDomLayer from "./ndom";
 import type { GameStrings_T } from "../assets/decode-worker/decode-protocol";
 import { SKIN_SLOTS } from "./skin-textures";
 import SysString_T from "./sys-string";
+import NWindowStyle from "./nwindow-style";
 
-const TEXT_COLOR = 0xffdcdcdc;
+const TEXT_COLOR = NWindowStyle.DEFAULT_COLOR;
 export const TEX_TOOLTIP_SLICES = [SKIN_SLOTS.tooltip1, SKIN_SLOTS.tooltip2, SKIN_SLOTS.tooltip3, SKIN_SLOTS.tooltip4, SKIN_SLOTS.tooltip5, SKIN_SLOTS.tooltip6, SKIN_SLOTS.tooltip7, SKIN_SLOTS.tooltip8, SKIN_SLOTS.tooltip9];
 
 export type TooltipInfo_T = { title: string; extentTitle?: string; titleRuns?: { text: string; color: number; gap?: number }[]; lines: { label: string; value: string }[]; description: string; minimumWidth?: number; };
@@ -27,7 +28,7 @@ export class NCTooltip { // Tooltip helper owned by every NCWnd ([wnd+0x8c], NCW
 
         const name = info ? info.name : strings.skillNames[id], label = ` ${strings.sysStrings[SysString_T.Level]} `;
 
-        return { title: `${name}${label}${level}`, titleRuns: [{ text: name, color: TEXT_COLOR }, { text: label, color: 0xffa3a3a3 }, { text: String(level), color: 0xffb09b79 }], lines, description: info ? info.description : "", minimumWidth: 144 };
+        return { title: `${name}${label}${level}`, titleRuns: [{ text: name, color: TEXT_COLOR }, { text: label, color: NWindowStyle.MUTED_LABEL_COLOR }, { text: String(level), color: NWindowStyle.VALUE_COLOR }], lines, description: info ? info.description : "", minimumWidth: 144 };
     }
 
     public static shortcutSkill(strings: GameStrings_T, id: number, level: number): TooltipInfo_T { // NWindow 0x1002fbb8: shortcut type 2 adds level and MP to the title.
@@ -63,13 +64,13 @@ export class NCTooltip { // Tooltip helper owned by every NCWnd ([wnd+0x8c], NCW
 
         if (addName) {
             title += ` ${addName}`;
-            titleRuns.push({ text: addName, color: 0xffffd969, gap: 5 });
+            titleRuns.push({ text: addName, color: NWindowStyle.ITEM_ADD_NAME_COLOR, gap: 5 });
         }
         if (shownLevel > 0) {
             const label = ` ${strings.sysStrings[SysString_T.Level]} `;
 
             title += `${label}${shownLevel}`;
-            titleRuns.push({ text: label, color: 0xffa3a3a3 }, { text: String(shownLevel), color: 0xffb09b79 });
+            titleRuns.push({ text: label, color: NWindowStyle.MUTED_LABEL_COLOR }, { text: String(shownLevel), color: NWindowStyle.VALUE_COLOR });
         }
         if (remaining >= 0) {
             const seconds = remaining % (24 * 60 * 60), hours = Math.trunc(seconds / 3600), minutes = Math.trunc(seconds % 3600 / 60);
@@ -108,16 +109,16 @@ export class NCTooltip { // Tooltip helper owned by every NCWnd ([wnd+0x8c], NCW
             let x = 5;
 
             if (line.label) {
-                runs.push({ x, y, color: 0xffa3a3a3, text: line.label });
+                runs.push({ x, y, color: NWindowStyle.MUTED_LABEL_COLOR, text: line.label });
                 x += canvas.measureText(line.label);
                 runs.push({ x, y, color: TEXT_COLOR, text: " : " });
                 x += canvas.measureText(" : ");
             }
-            runs.push({ x, y, color: 0xffb09b79, text: line.value });
+            runs.push({ x, y, color: NWindowStyle.VALUE_COLOR, text: line.value });
         });
         if (info.description) for (const line of canvas.wrapText(info.description.replace(/\\n/g, "\n"), width)) {
             y += step;
-            runs.push({ x: 5, y, color: 0xffb2becf, text: line });
+            runs.push({ x: 5, y, color: NWindowStyle.DESCRIPTION_COLOR, text: line });
         }
 
         return { width: width + 10, height: y + canvas.getLineHeight() + 5, runs };

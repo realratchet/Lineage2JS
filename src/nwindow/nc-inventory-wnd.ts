@@ -7,6 +7,7 @@ import NCTooltip, { TEX_TOOLTIP_SLICES } from "./nc-tooltip";
 import { SKIN_SLOTS } from "./skin-textures";
 import SysString_T from "./sys-string";
 import NCItemSearch from "./nc-item-search";
+import NWindowStyle from "./nwindow-style";
 
 const TEX_BACK = "L2UI_CH3.InventoryWnd.Inventory_Back";
 const TEX_TAB = "L2UI_CH3.InventoryWnd.Inventory_tab2";
@@ -137,7 +138,7 @@ export class NCInventoryWnd { // NCConsole 0x10060bc2, NCInventoryWnd::OnCreate 
         layer.tile(frame, 0, 0, 16, 20, 0, 0, 16, 20, TEX_FRAME_LEFT);
         layer.tile(frame, 16, 0, 224, 20, 0, 0, 32, 20, TEX_FRAME_MID);
         layer.tile(frame, 240, 0, 16, 20, 0, 0, 16, 20, TEX_FRAME_RIGHT);
-        layer.text(frame, layer.getManager().getSysString(SysString_T.Inventory), 0xffc8d2dc, FontType_T.SMALL, 20, 6);
+        layer.text(frame, layer.getManager().getSysString(SysString_T.Inventory), NWindowStyle.WINDOW_TITLE_COLOR, FontType_T.SMALL, 20, 6);
 
         const close = layer.button(frame, 233, 3, 15, 15, TEX_CLOSE, TEX_CLOSE_DOWN, null, null, () => { layer.getManager().playWindowCloseSound(); this.setVisible(false); });
         const minimize = layer.button(frame, 216, 3, 15, 15, TEX_MINIMIZE, TEX_MINIMIZE_DOWN, null, null, () => this.minimize());
@@ -159,7 +160,7 @@ export class NCInventoryWnd { // NCConsole 0x10060bc2, NCInventoryWnd::OnCreate 
         this.caption.hidden = true;
         this.caption.style.pointerEvents = "none";
         this.foldedCaptionBack = layer.tile(this.caption, 0, 0, captionWidth, captionHeight, 0, 0, texture.width, texture.height, TEX_CAPTION);
-        this.foldedCaptionText = layer.text(this.caption, captionText, 0xffdcdcdc, FontType_T.SMALL, 0, 0);
+        this.foldedCaptionText = layer.text(this.caption, captionText, NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 0, 0);
         this.folded.addEventListener("mousedown", event => { // NWindow 0x1001dd10 / 0x1001dd50 / 0x100356e0.
             if (event.button !== 0) return;
 
@@ -239,14 +240,14 @@ export class NCInventoryWnd { // NCConsole 0x10060bc2, NCInventoryWnd::OnCreate 
             this.tabs.push(tab);
         });
         layer.tile(this.element, 98, 355, 16, 12, 0, 0, 16, 12, TEX_ADENA);
-        this.adena = layer.text(this.element, "0", 0xffdcdcdc, FontType_T.SMALL, 199, 356);
-        this.count = layer.text(this.element, "", 0xffb09b79, FontType_T.SMALL, 0, 162);
+        this.adena = layer.text(this.element, "0", NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 199, 356);
+        this.count = layer.text(this.element, "", NWindowStyle.VALUE_COLOR, FontType_T.SMALL, 0, 162);
         layer.tile(this.element, 98, 372, 16, 12, 0, 0, 16, 12, TEX_WEIGHT);
 
         const weight = layer.createWindow(117, 372, 85, 12, this.element); // NCInvenWeightWnd at (117, 372, 85, 12), OnPaint 0x10095630.
 
         this.weightBar = layer.tile(weight, 0, 0, 0, 12, 0, 0, 1, 12, arrWeightBars[0]);
-        this.weightText = layer.digits(weight, "", 0xffdcdcdc, DigitFont_T.NORMAL, 0, 2);
+        this.weightText = layer.digits(weight, "", NWindowStyle.DEFAULT_COLOR, DigitFont_T.NORMAL, 0, 2);
 
         this.crystal = layer.tile(this.element, 14, 351, 34, 34, 0, 0, 34, 34, TEX_CRYSTAL);
         this.crystal.title = layer.getManager().getSysString(SysString_T.Crystallization);
@@ -336,7 +337,7 @@ export class NCInventoryWnd { // NCConsole 0x10060bc2, NCInventoryWnd::OnCreate 
 
         const textWidth = canvas.measureText(text); // 0x100957d5 measures with the text font, 0x10095811 draws digits.
 
-        this.layer.renderDigits(this.weightText, text, 0xffdcdcdc);
+        this.layer.renderDigits(this.weightText, text, NWindowStyle.DEFAULT_COLOR);
         this.layer.place(this.weightText, Math.trunc(85 * 0.5 - textWidth / 2), 2);
     }
 
@@ -437,7 +438,7 @@ export class NCInventoryWnd { // NCConsole 0x10060bc2, NCInventoryWnd::OnCreate 
         this.folded.setAttribute("aria-label", text);
         this.layer.place(this.caption, 0, 32, width, height);
         this.layer.setTile(this.foldedCaptionBack, width, height, 0, 0, texture.width, texture.height, TEX_CAPTION);
-        this.layer.renderText(this.foldedCaptionText, text, 0xffdcdcdc);
+        this.layer.renderText(this.foldedCaptionText, text, NWindowStyle.DEFAULT_COLOR);
         this.placeCaption();
     }
     public setVisible(isVisible: boolean) {
@@ -632,12 +633,12 @@ export class NCInventoryWnd { // NCConsole 0x10060bc2, NCInventoryWnd::OnCreate 
 
         const count = `(${this.items.filter(item => !item.isMoney).length}/${this.limit})`;
 
-        this.layer.renderText(this.count, count, 0xffb09b79);
+        this.layer.renderText(this.count, count, NWindowStyle.VALUE_COLOR);
         this.layer.place(this.count, Math.trunc(256 - this.layer.measureText(count) - 5), 162); // OnPaint 0x10095a7b: "(%d/%d)" at width - textWidth - 5.
 
         const text = money.toLocaleString("en-US");
 
-        this.layer.renderText(this.adena, text, 0xffdcdcdc);
+        this.layer.renderText(this.adena, text, NWindowStyle.DEFAULT_COLOR);
         this.layer.place(this.adena, 199 - this.layer.measureText(text), 356);
 
         if (preserveTooltip && !this.tooltip.hidden)
@@ -914,13 +915,13 @@ export class NCInventoryWnd { // NCConsole 0x10060bc2, NCInventoryWnd::OnCreate 
     public getItemTitle(item: InventoryEntry_T, context = 0, isDetailed = false): [string, number][] { // 0x100301f0 / 0x1002f750 first line.
         const runs: [string, number][] = [];
 
-        if ((isDetailed || !(context & 1)) && item.enchant > 0 && item.itemClass < 4) runs.push([`+${item.enchant} `, 0xffb09b79]);
+        if ((isDetailed || !(context & 1)) && item.enchant > 0 && item.itemClass < 4) runs.push([`+${item.enchant} `, NWindowStyle.VALUE_COLOR]);
 
-        runs.push([item.name, 0xffdcdcdc]);
+        runs.push([item.name, NWindowStyle.DEFAULT_COLOR]);
 
-        if (item.info.addName) runs.push([` ${item.info.addName}`, 0xffffd969]);
-        if (item.info.crystalType > 0) runs.push([" ", 0xffdcdcdc], [`\`${getCrystalGradeSymbol(item.info.crystalType)}`, 0]);
-        if (!(context & 2) && item.info.consumeType >= 1 && item.info.consumeType <= 3) runs.push([` (${item.count.toLocaleString("en-US")})`, 0xffdcdcdc]); // 0x1002ea70
+        if (item.info.addName) runs.push([` ${item.info.addName}`, NWindowStyle.ITEM_ADD_NAME_COLOR]);
+        if (item.info.crystalType > 0) runs.push([" ", NWindowStyle.DEFAULT_COLOR], [`\`${getCrystalGradeSymbol(item.info.crystalType)}`, 0]);
+        if (!(context & 2) && item.info.consumeType >= 1 && item.info.consumeType <= 3) runs.push([` (${item.count.toLocaleString("en-US")})`, NWindowStyle.DEFAULT_COLOR]); // 0x1002ea70
 
         return runs;
     }
@@ -968,7 +969,7 @@ export class NCInventoryWnd { // NCConsole 0x10060bc2, NCInventoryWnd::OnCreate 
         if (context & 44) {
             const value = price.toLocaleString("en-US"), digits = value.replace(/,/g, "").length;
             const text = `${value} ${manager.getSysString(SysString_T.AdenaUnit)}`;
-            const color = digits < 5 ? 0xffdcdcdc : [0xffff80ff, 0xffffff00, 0xff00ff00, 0xff00ffff][(digits - 2) % 4];
+            const color = digits < 5 ? NWindowStyle.DEFAULT_COLOR : [NWindowStyle.PRICE_PINK_COLOR, NWindowStyle.YELLOW_COLOR, NWindowStyle.GREEN_COLOR, NWindowStyle.CYAN_COLOR][(digits - 2) % 4];
 
             if (context & 4) lines.push({ label: manager.getSysString(SysString_T.Price), value: text, color });
             if (context & 8) lines.push({ label: manager.getSysString(SysString_T.Price), value: `${manager.getSysString(SysString_T.ForEach)} ${text}`, color });
@@ -1109,15 +1110,15 @@ export class NCInventoryWnd { // NCConsole 0x10060bc2, NCInventoryWnd::OnCreate 
             let x = 5;
 
             if (line.label) {
-                layer.text(this.tooltip, line.label, 0xffa3a3a3, FontType_T.SMALL, x, y);
+                layer.text(this.tooltip, line.label, NWindowStyle.MUTED_LABEL_COLOR, FontType_T.SMALL, x, y);
                 x += layer.measureText(line.label);
-                layer.text(this.tooltip, " : ", 0xffdcdcdc, FontType_T.SMALL, x, y);
+                layer.text(this.tooltip, " : ", NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, x, y);
                 x += layer.measureText(" : ");
             }
 
-            layer.text(this.tooltip, line.value, line.color ?? 0xffb09b79, FontType_T.SMALL, x, y);
+            layer.text(this.tooltip, line.value, line.color ?? NWindowStyle.VALUE_COLOR, FontType_T.SMALL, x, y);
         });
-        description.forEach((text, index) => layer.text(this.tooltip, text, 0xffb2becf, FontType_T.SMALL, 5, 5 + lines.length * (lineHeight + 6) + lineHeight + 6 + index * (lineHeight + 6)));
+        description.forEach((text, index) => layer.text(this.tooltip, text, NWindowStyle.DESCRIPTION_COLOR, FontType_T.SMALL, 5, 5 + lines.length * (lineHeight + 6) + lineHeight + 6 + index * (lineHeight + 6)));
 
         const rect = button.getBoundingClientRect(), screenWidth = layer.getManager().canvas.width;
         let x = layer.toUI(rect.left), y = layer.toUI(rect.top) - h;

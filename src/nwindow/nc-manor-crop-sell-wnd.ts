@@ -5,6 +5,7 @@ import { NDOM_EDIT_TEXTURES, type default as NDomLayer, type NDomEdit_T } from "
 import { createTextButton, getManorName, getRewardTooltip } from "./nc-manor-info-wnd";
 import type { ManorProcureCropDetail_T, ManorSellCropList_T, ProcureCropRequest_T } from "../network/game-packets";
 import SysString_T from "./sys-string";
+import NWindowStyle from "./nwindow-style";
 
 type SellEntry_T = { objectId: number, cropId: number, manorId: number, count: number };
 type ProcureEntry_T = { manorId: number, remaining: number, price: number, rewardType: number };
@@ -94,11 +95,11 @@ export class NCManorCropSellChangeWnd { // NCManorCropSellChangeWnd: NConsole 0x
 
         parent.replaceChildren();
         [SysString_T.CropName, SysString_T.RewardType1, SysString_T.RewardType2].forEach((label, index) => {
-            layer.text(parent, manager.getSysString(label), 0xffdcdcdc, undefined, 15, 38 + index * 16);
-            layer.text(parent, this.arrInfo[index], 0xffb09b79, undefined, 76, 38 + index * 16);
+            layer.text(parent, manager.getSysString(label), NWindowStyle.DEFAULT_COLOR, undefined, 15, 38 + index * 16);
+            layer.text(parent, this.arrInfo[index], NWindowStyle.VALUE_COLOR, undefined, 76, 38 + index * 16);
         });
-        layer.text(parent, manager.getSysString(SysString_T.Territory), 0xffdcdcdc, undefined, 75, 219);
-        layer.text(parent, manager.getSysString(SysString_T.CropSalesAmount), 0xffdcdcdc, undefined, 75, 244);
+        layer.text(parent, manager.getSysString(SysString_T.Territory), NWindowStyle.DEFAULT_COLOR, undefined, 75, 219);
+        layer.text(parent, manager.getSysString(SysString_T.CropSalesAmount), NWindowStyle.DEFAULT_COLOR, undefined, 75, 244);
     }
 }
 

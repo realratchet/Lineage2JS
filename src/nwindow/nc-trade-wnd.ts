@@ -4,6 +4,7 @@ import { FontType_T } from "./nwindow-canvas";
 import type { TradeItem_T } from "../network/game-packets";
 import { SKIN_SLOTS } from "./skin-textures";
 import SysString_T from "./sys-string";
+import NWindowStyle from "./nwindow-style";
 
 const TEX_BACK = "L2UI_ch3.TradeWnd.Trade_Back";
 const TEX_OUTLINE = "L2ui_ch3.etc.iconbox";
@@ -123,7 +124,7 @@ export class NCTradeWnd {
                 if (this.onFocusDialog) this.onFocusDialog();
             });
         });
-        this.names.push(layer.text(this.element, "", 0xffdcdcdc, FontType_T.SMALL, 11, 184), layer.text(this.element, "", 0xffdcdcdc, FontType_T.SMALL, 11, 278));
+        this.names.push(layer.text(this.element, "", NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 11, 184), layer.text(this.element, "", NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 11, 278));
         layer.button(this.element, 140, 181, 15, 15, TEX_ARROW, TEX_ARROW, TEX_ARROW, null, () => {
             const item = this.items[0][this.pressedIndex];
 
@@ -197,7 +198,7 @@ export class NCTradeWnd {
         this.clearSelection();
         this.hoveredMode = this.hoveredIndex = -1;
         if (this.onHideTooltip) this.onHideTooltip();
-        this.names.forEach(name => this.layer.renderText(name, "", 0xffdcdcdc));
+        this.names.forEach(name => this.layer.renderText(name, "", NWindowStyle.DEFAULT_COLOR));
         this.lists.forEach((list, mode) => {
             this.selectedItems[mode] = null;
             this.items[mode] = [];
@@ -205,7 +206,7 @@ export class NCTradeWnd {
         });
     }
 
-    public setNames(own: string, other: string) { [own, other].forEach((name, index) => this.layer.renderText(this.names[index], name, 0xffdcdcdc)); }
+    public setNames(own: string, other: string) { [own, other].forEach((name, index) => this.layer.renderText(this.names[index], name, NWindowStyle.DEFAULT_COLOR)); }
     public getPressedItem() { return this.items[0][this.pressedIndex]; }
     public clearSelection() {
         this.selectedItems[0] = null;

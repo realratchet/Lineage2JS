@@ -6,6 +6,7 @@ import { FontType_T } from "./nwindow-canvas";
 import { ItemType2_T, type MultiSellList_T, type MultiSellEntry_T, type MultiSellProduct_T, type MultiSellIngredient_T } from "../network/game-packets";
 import type { InventoryWndView_T } from "./skin";
 import SysString_T from "./sys-string";
+import NWindowStyle from "./nwindow-style";
 
 const TEX_BACK = "L2UI_CH3.MultiSellWnd.multicell_back";
 const TEX_PLUS = "L2UI_CH3.MultiSellWnd.Multisell_plusicon";
@@ -37,10 +38,10 @@ export class NCVIPShopWnd {
         this.element.tabIndex = -1;
         layer.tile(this.element, 0, 20, 512, 381, 0, 0, 512, 381, TEX_BACK);
         NCFrameCtrl.createDOM(layer, this.element, 512, layer.getManager().getSysString(SysString_T.Store), false, () => this.setVisible(false));
-        [[SysString_T.ItemList, 11, 32], [SysString_T.ItemInformation, 267, 32], [SysString_T.ItemsRequired, 267, 203]].forEach(([id, x, y]) => layer.text(this.element, layer.getManager().getSysString(id), 0xffdcdcdc, FontType_T.SMALL, x, y));
+        [[SysString_T.ItemList, 11, 32], [SysString_T.ItemInformation, 267, 32], [SysString_T.ItemsRequired, 267, 203]].forEach(([id, x, y]) => layer.text(this.element, layer.getManager().getSysString(id), NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, x, y));
         const quantityLabel = layer.getManager().getSysString(SysString_T.QuantityPurchased);
 
-        layer.text(this.element, quantityLabel, 0xffdcdcdc, FontType_T.SMALL, 164 - layer.measureText(quantityLabel), 378);
+        layer.text(this.element, quantityLabel, NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 164 - layer.measureText(quantityLabel), 378);
         this.catalog = layer.scrollPane(this.element, 9, 48, 240, 314, 35);
         this.products = layer.scrollPane(this.element, 262, 45, 244, 150, 15, true);
         this.ingredients = layer.scrollPane(this.element, 262, 217, 244, 150, 15, true);
@@ -195,7 +196,7 @@ export class NCVIPShopWnd {
             const item = this.getItem(ingredient, 0);
 
             this.paintIcon(this.ingredients.content, item, 10, 5 + 36 * index);
-            this.layer.text(this.ingredients.content, `x ${ingredient.count}`, 0xffdcdcdc, FontType_T.SMALL, 46, 25 + 36 * index);
+            this.layer.text(this.ingredients.content, `x ${ingredient.count}`, NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 46, 25 + 36 * index);
             this.paintName(this.ingredients, item, index, 170);
         });
         if (entry.ingredients.length) this.ingredients.setContentHeight(5 + 36 * entry.ingredients.length, true);
@@ -240,10 +241,10 @@ export class NCVIPShopWnd {
             reduction = baseWidth - prefixWidth - dots;
             text = length < 0 ? "." : `${baseName.slice(0, length)}..`; // NCItemTooltip::Paint 0x1002ca1e: exhausted index -1 leaves one visible dot.
         }
-        this.layer.text(name, text, 0xffdcdcdc, FontType_T.SMALL, 0, 0);
-        if (extra) this.layer.text(name, extra, 0xffffd969, FontType_T.SMALL, baseWidth - reduction + 2, 0);
+        this.layer.text(name, text, NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 0, 0);
+        if (extra) this.layer.text(name, extra, NWindowStyle.ITEM_ADD_NAME_COLOR, FontType_T.SMALL, baseWidth - reduction + 2, 0);
         if (grade) this.layer.tile(name, extraWidth - reduction + 2, 0, 12, 12, 0, 0, 12, 12, this.layer.getManager().strings.symbols[grade]);
-        if (count) this.layer.text(name, count, 0xffdcdcdc, FontType_T.SMALL, gradeWidth - reduction + 2, 0);
+        if (count) this.layer.text(name, count, NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, gradeWidth - reduction + 2, 0);
         name.addEventListener("mouseenter", () => this.inventory.showTooltip(item, name, false));
         name.addEventListener("mouseleave", () => this.inventory.hideTooltip());
     }
@@ -256,18 +257,18 @@ export class NCVIPShopWnd {
         if (item.itemClass < 3 && lines[0] && lines[0].label !== null) { y += 20; x = 10; }
         lines.forEach((line, index) => {
             if (line.label === null) {
-                this.layer.text(parent, line.value, 0xffb09b79, FontType_T.SMALL, x, y);
+                this.layer.text(parent, line.value, NWindowStyle.VALUE_COLOR, FontType_T.SMALL, x, y);
                 if (index < lines.length - 1) y += 20;
                 x = 10;
                 return;
             }
             const label = `${line.label} : `;
 
-            this.layer.text(parent, label, 0xffa3a3a3, FontType_T.SMALL, x, y);
+            this.layer.text(parent, label, NWindowStyle.MUTED_LABEL_COLOR, FontType_T.SMALL, x, y);
             this.layer.text(
                 parent,
                 line.value,
-                [SysString_T.AttackSpeed, SysString_T.SoulshotUsed, SysString_T.SpiritshotUsed].some(id => this.layer.getManager().getSysString(id) === line.label) ? 0xffb09b79 : 0xffdcdcdc,
+                [SysString_T.AttackSpeed, SysString_T.SoulshotUsed, SysString_T.SpiritshotUsed].some(id => this.layer.getManager().getSysString(id) === line.label) ? NWindowStyle.VALUE_COLOR : NWindowStyle.DEFAULT_COLOR,
                 FontType_T.SMALL,
                 x + this.layer.measureText(label),
                 y
@@ -280,7 +281,7 @@ export class NCVIPShopWnd {
         if (description) {
             y += height + 4;
             for (const line of canvas.wrapText(description.replace(/\\n/g, "\n"), 200)) {
-                this.layer.text(parent, line, 0xffb2becf, FontType_T.SMALL, 10, y);
+                this.layer.text(parent, line, NWindowStyle.DESCRIPTION_COLOR, FontType_T.SMALL, 10, y);
                 y += height;
             }
         }

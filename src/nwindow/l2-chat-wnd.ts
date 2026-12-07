@@ -2,6 +2,7 @@ import NCFrameCtrl from "./nc-frame-ctrl";
 import type NDomLayer from "./ndom";
 import { NDOM_SCROLL_TEXTURES, type NDomEdit_T, type NDomScrollPane_T } from "./ndom";
 import SysString_T from "./sys-string";
+import NWindowStyle from "./nwindow-style";
 
 type ChatLine_T = { text: string, color: number };
 const TEX_BACK = "L2UI_CH3.msn_back3";
@@ -25,7 +26,7 @@ export class L2ChatWnd {
         this.element.style.overflow = "hidden";
         layer.tile(this.element, 0, 20, 256, 381, 0, 0, 256, 381, TEX_BACK);
         NCFrameCtrl.createDOM(layer, this.element, 256, layer.getManager().getSysString(SysString_T.ChatWithFriends), true, () => { if (this.onClose) this.onClose(); }, null, () => this.setVisible(false));
-        this.peerLabel = layer.text(this.element, "", 0xffdcdcdc, undefined, 11, 54);
+        this.peerLabel = layer.text(this.element, "", NWindowStyle.DEFAULT_COLOR, undefined, 11, 54);
         this.history = layer.scrollPane(this.element, 9, 96, 238, 252, 18, false, 14);
         this.history.content.setAttribute("role", "log");
         this.history.content.classList.add("ndom-selectable");
@@ -59,7 +60,7 @@ export class L2ChatWnd {
     public setPeer(peer: string) {
         this.peer = peer;
         this.isActive = true;
-        this.layer.renderText(this.peerLabel, peer, 0xffdcdcdc);
+        this.layer.renderText(this.peerLabel, peer, NWindowStyle.DEFAULT_COLOR);
     }
     public setVisible(isVisible: boolean) {
         this.element.hidden = !isVisible;
@@ -77,15 +78,15 @@ export class L2ChatWnd {
         this.peer = "";
         this.arrLines.length = 0;
         this.clearEdit();
-        this.layer.renderText(this.peerLabel, "", 0xffdcdcdc);
+        this.layer.renderText(this.peerLabel, "", NWindowStyle.DEFAULT_COLOR);
         this.history.setContentHeight(0);
         this.history.setScroll(0);
     }
 
-    public addMessage(speaker: string, message: string, color = 0xffdcdcdc) {
+    public addMessage(speaker: string, message: string, color = NWindowStyle.DEFAULT_COLOR) {
         if (speaker) {
-            this.addLine(`${speaker}:`, 0xff929292);
-            this.addLine(message, 0xffdcdcdc, true);
+            this.addLine(`${speaker}:`, NWindowStyle.MESSENGER_SPEAKER_COLOR);
+            this.addLine(message, NWindowStyle.DEFAULT_COLOR, true);
         } else this.addLine(message, color);
     }
 

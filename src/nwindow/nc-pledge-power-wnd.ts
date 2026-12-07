@@ -3,6 +3,7 @@ import NCFrameCtrl from "./nc-frame-ctrl";
 import { FontType_T } from "./nwindow-canvas";
 import { SKIN_SLOTS } from "./skin-textures";
 import SysString_T from "./sys-string";
+import NWindowStyle from "./nwindow-style";
 
 const TEX_BACK = "L2UI_CH3.BloodHoodWnd.empower_back";
 const TEX_BUTTON = SKIN_SLOTS.button;
@@ -42,7 +43,7 @@ export class NCPledgePowerWnd {
             control.setAttribute("aria-label", manager.getSysString(label));
             this.controls.push(control);
             this.faces.push(layer.tile(control, 0, 0, 12, 12, 0, 0, 12, 12, arrChecks[0]));
-            this.labels.push(layer.text(control, manager.getSysString(label), 0xffdcdcdc, FontType_T.SMALL, 16, 0));
+            this.labels.push(layer.text(control, manager.getSysString(label), NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 16, 0));
             control.addEventListener("mousedown", event => {
                 if (event.button !== 0 || event.detail === 2 || this.mode === 1) return;
 
@@ -91,8 +92,8 @@ export class NCPledgePowerWnd {
         this.objectId = objectId | 0;
         this.mode = mode;
         if (memberName.length) {
-            this.layer.text(this.name, memberName, 0xffffff00, FontType_T.SMALL, 23, 54);
-            this.layer.text(this.name, this.layer.getManager().getSysString(SysString_T.PrivilegesForMember), 0xffdcdcdc, FontType_T.SMALL, 23 + this.layer.measureText(memberName), 54);
+            this.layer.text(this.name, memberName, NWindowStyle.YELLOW_COLOR, FontType_T.SMALL, 23, 54);
+            this.layer.text(this.name, this.layer.getManager().getSysString(SysString_T.PrivilegesForMember), NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 23 + this.layer.measureText(memberName), 54);
         }
         this.setVisible(true);
         this.layer.activate(this.element);
@@ -118,7 +119,7 @@ export class NCPledgePowerWnd {
 
         this.controls.forEach((control, index) => {
             this.layer.setTile(this.faces[index], 12, 12, 0, 0, 12, 12, arrChecks[(readonly ? 2 : 0) + (this.checked[index] ? 1 : 0)]);
-            this.layer.renderText(this.labels[index], this.layer.getManager().getSysString(arrControls[index][0]), readonly ? 0xff808080 : 0xffdcdcdc, FontType_T.SMALL);
+            this.layer.renderText(this.labels[index], this.layer.getManager().getSysString(arrControls[index][0]), readonly ? NWindowStyle.GRAY_COLOR : NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL);
             control.setAttribute("aria-checked", String(this.checked[index]));
             control.setAttribute("aria-readonly", String(readonly));
         });

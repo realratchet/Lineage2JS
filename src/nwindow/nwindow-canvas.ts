@@ -1,6 +1,7 @@
 import type AssetManager from "../assets/asset-manager";
 import fetchAsset from "../assets/asset-source";
 import { isSkinImageUrl, type SkinTextures } from "./skin-textures";
+import NWindowStyle from "./nwindow-style";
 
 type UIImage_T = { frames: ImageBitmap[], frameTime: number };
 type Glyph_T = { u: number, v: number, w: number, h: number };
@@ -177,12 +178,12 @@ export class NWindowCanvas { // Mirrors the two NWindow paint primitives: 0x1001
         this.isAnimating = false;
     }
 
-    public drawTile(x: number, y: number, w: number, h: number, u: number, v: number, uw: number, vh: number, path: string, alpha: number = 0xff, color: number = 0xffffff) {
+    public drawTile(x: number, y: number, w: number, h: number, u: number, v: number, uw: number, vh: number, path: string, alpha: number = 0xff, color: number = NWindowStyle.NO_TINT) {
         this.renderTile(this.context, x, y, w, h, u, v, uw, vh, path, alpha, color);
     }
 
-    public renderTile(context: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, u: number, v: number, uw: number, vh: number, path: string, alpha: number = 0xff, color: number = 0xffffff) {
-        const texture = color === 0xffffff ? this.getTexture(path) : this.getTintedImage(path, color);
+    public renderTile(context: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, u: number, v: number, uw: number, vh: number, path: string, alpha: number = 0xff, color: number = NWindowStyle.NO_TINT) {
+        const texture = color === NWindowStyle.NO_TINT ? this.getTexture(path) : this.getTintedImage(path, color);
 
         if (!texture || w <= 0 || h <= 0) return;
 
@@ -483,7 +484,7 @@ export class NWindowCanvas { // Mirrors the two NWindow paint primitives: 0x1001
             const baseline = y + font.baseline + index * font.lineHeight;
 
             if (isOutlined) {
-                context.strokeStyle = "#000";
+                context.strokeStyle = NWindowStyle.cssColor(NWindowStyle.BLACK_COLOR);
                 context.lineWidth = 2;
                 context.strokeText(line, x, baseline);
                 context.strokeStyle = context.fillStyle;

@@ -2,6 +2,7 @@ import NCShopWnd from "./nc-shop-wnd";
 import type NDomLayer from "./ndom";
 import type { ManorItem_T, ShopItem_T } from "../network/game-packets";
 import SysString_T from "./sys-string";
+import NWindowStyle from "./nwindow-style";
 
 export type ManorShopItem_T = ShopItem_T & { initialCount: number };
 
@@ -15,7 +16,7 @@ export class NCManorShopWnd extends NCShopWnd {
         this.isStore = true;
         const title = layer.getManager().getSysString(SysString_T.Manor);
 
-        layer.renderText(this.caption, title, 0xffc8d2dc);
+        layer.renderText(this.caption, title, NWindowStyle.WINDOW_TITLE_COLOR);
         this.element.setAttribute("aria-label", title);
         this.onMove = (side, item, isPointer, isDrag) => {
             const consumeType = layer.getManager().strings.itemInfos[item.itemId].consumeType;

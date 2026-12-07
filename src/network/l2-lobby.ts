@@ -36,6 +36,7 @@ export class L2Lobby {
     protected pawns: BaseActor[] = [];
     protected readonly previewPawns = new Map<number, BaseActor>();
     protected readonly previewLoads = new WeakMap<BaseActor, number>();
+    protected readonly loadingPawns = new WeakSet<BaseActor>();
     protected readonly pendingRestYaws = new Map<BaseActor, number>();
     protected createSelection: PawnCreateSelection_T = null;
     protected createStage = 0;
@@ -170,7 +171,12 @@ export class L2Lobby {
             actor.position.set(x, y, z + SPAWN_TRACE_HEIGHT);
             this.pawns[i] = actor;
 
-            await this.loadAppearance(characters[i], actor, true);
+            this.loadingPawns.add(actor);
+            try {
+                await this.loadAppearance(characters[i], actor, true);
+            } finally {
+                this.loadingPawns.delete(actor);
+            }
 
             if (generation !== this.generation) return;
 
@@ -206,6 +212,8 @@ export class L2Lobby {
     public getPawn(index: number) { return this.pawns[index] || null; }
     public getSelectedPawn() { return this.getPawn(this.selected); }
     public getPawnIndex(actor: BaseActor) { return this.pawns.indexOf(actor); }
+
+    public isLoadingRoster() { return this.pawns.some(pawn => this.loadingPawns.has(pawn)); }
 
     public getPawnLabels(characters: { name: string, karma: number, deleteSeconds: number }[], width: number, height: number): LobbyPawnLabel_T[] {
         const camera = this.manGame.getComponent("render").camera;
@@ -243,6 +251,21 @@ export class L2Lobby {
 
     protected getPreviewIndex(race: Race_T, isMystic: boolean, sex: number) { return race * 4 + (isMystic ? 1 : 0) * 2 + sex; }
 
+    public isLoadingPreview() {
+        const selection = this.createSelection;
+
+        if (!selection) return false;
+
+        const { race, step, isMystic, sex } = selection;
+        const first = this.getPreviewIndex(race as Race_T, step !== "race" && isMystic, Math.max(sex, 0));
+        const count = step === "race" && race !== 4 ? 4 : sex < 0 ? 2 : 1;
+
+        for (let i = first; i < first + count; i++)
+            if (this.loadingPawns.has(this.previewPawns.get(i))) return true;
+
+        return false;
+    }
+
     protected async spawnPreview(race: Race_T, isMystic: boolean, sex: number, hairStyle: number, hairColor: number, face: number) {
         const render = this.manGame.getComponent("render");
         const index = this.getPreviewIndex(race, isMystic, sex);
@@ -260,8 +283,13 @@ export class L2Lobby {
         const request = (this.previewLoads.get(actor) || 0) + 1;
 
         this.previewLoads.set(actor, request);
+        this.loadingPawns.add(actor);
 
-        await this.loadAppearance({ race, sex, classId: PREVIEW_CLASS_IDS[race][isMystic ? 1 : 0], hairStyle, hairColor, face, enchantLevel: 0, paperdoll: new Array(16).fill(0) }, actor);
+        try {
+            await this.loadAppearance({ race, sex, classId: PREVIEW_CLASS_IDS[race][isMystic ? 1 : 0], hairStyle, hairColor, face, enchantLevel: 0, paperdoll: new Array(16).fill(0) }, actor);
+        } finally {
+            if (this.previewLoads.get(actor) === request) this.loadingPawns.delete(actor);
+        }
 
         if (generation !== this.generation) return;
         if (this.previewLoads.get(actor) !== request || actor.parent) return;

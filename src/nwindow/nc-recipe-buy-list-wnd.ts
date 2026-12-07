@@ -6,6 +6,7 @@ import type { RecipeInfo_T } from "../assets/decode-worker/decode-protocol";
 import type { RecipeShopSellList_T, RecipeShopItem_T } from "../network/game-packets";
 import { SKIN_SLOTS } from "./skin-textures";
 import SysString_T from "./sys-string";
+import NWindowStyle from "./nwindow-style";
 
 const TEX_BACK = "L2UI_CH3.RecipeWnd.Recipe3_Back";
 const TEX_MP = "L2UI_CH3.PlayerStatusWnd.ps_mpbar";
@@ -42,10 +43,10 @@ export class NCRecipeBuyListWnd {
         layer.tile(this.element, 0, 20, 256, 381, 0, 0, 256, 381, TEX_BACK);
         NCFrameCtrl.createDOM(layer, this.element, 256, manager.getSysString(SysString_T.ItemCreation), false, () => this.setVisible(false));
         this.element.setAttribute("aria-label", manager.getSysString(SysString_T.ItemCreation));
-        layer.text(this.element, manager.getSysString(SysString_T.RecipeList), 0xffdcdcdc, FontType_T.SMALL, 11, 32);
-        layer.text(this.element, manager.getSysString(SysString_T.CreatorMP), 0xffdcdcdc, FontType_T.SMALL, 18, 323);
+        layer.text(this.element, manager.getSysString(SysString_T.RecipeList), NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 11, 32);
+        layer.text(this.element, manager.getSysString(SysString_T.CreatorMP), NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 18, 323);
         this.mp = layer.tile(this.element, 75, 323, 165, 12, 0, 0, 8, 12, TEX_MP);
-        this.adena = layer.text(this.element, "", 0xffdcdcdc, FontType_T.SMALL, 157, 341);
+        this.adena = layer.text(this.element, "", NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 157, 341);
         this.list = layer.createWindow(9, 49, 238, 254, this.element);
         this.list.style.overflow = "hidden";
         this.content = layer.createWindow(0, 0, 223, 254, this.list);
@@ -143,7 +144,7 @@ export class NCRecipeBuyListWnd {
             this.layer.place(this.mp, 75, 323, mpWidth, 12);
             this.layer.setTile(this.mp, mpWidth, 12, 0, 0, 8, 12, TEX_MP);
         }
-        this.layer.renderText(this.adena, adena, 0xffdcdcdc);
+        this.layer.renderText(this.adena, adena, NWindowStyle.DEFAULT_COLOR);
         this.layer.place(this.adena, 157 - this.layer.measureText(adena), 341);
         this.content.replaceChildren();
         this.updateScroll();
@@ -178,23 +179,23 @@ export class NCRecipeBuyListWnd {
             element.dataset.recipeId = String(row.recipeId);
             if (this.selected === this.scroll + index) layer.tile(element, 0, 4, 216, 46, 0, 0, 32, 40, TEX_SELECTED);
             layer.tile(element, 7, 11, 32, 32, 0, 0, 32, 32, icon);
-            layer.text(element, strings.itemNames[row.recipe.productId] ?? "", 0xffdcdcdc, FontType_T.SMALL, 49, 7);
+            layer.text(element, strings.itemNames[row.recipe.productId] ?? "", NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 49, 7);
             const costLabel = manager.getSysString(SysString_T.ManufacturingCost);
             const separator = " : ";
             const price = row.cost.toLocaleString("en-US");
             const digits = price.replace(/,/g, "").length;
-            const color = digits < 5 ? 0xffdcdcdc : [0xffff80ff, 0xffffff00, 0xff00ff00, 0xff00ffff][(digits - 2) % 4];
+            const color = digits < 5 ? NWindowStyle.DEFAULT_COLOR : [NWindowStyle.PRICE_PINK_COLOR, NWindowStyle.YELLOW_COLOR, NWindowStyle.GREEN_COLOR, NWindowStyle.CYAN_COLOR][(digits - 2) % 4];
             const separatorX = 49 + layer.measureText(costLabel), priceX = separatorX + layer.measureText(separator);
 
-            layer.text(element, costLabel, 0xffffff00, FontType_T.SMALL, 49, 21);
-            layer.text(element, separator, 0xffdcdcdc, FontType_T.SMALL, separatorX, 21);
+            layer.text(element, costLabel, NWindowStyle.YELLOW_COLOR, FontType_T.SMALL, 49, 21);
+            layer.text(element, separator, NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, separatorX, 21);
             layer.text(element, price, color, FontType_T.SMALL, priceX, 21);
-            layer.text(element, manager.getSysString(SysString_T.ForSale), 0xffffff00, FontType_T.SMALL, priceX + layer.measureText(price) + 5, 21);
+            layer.text(element, manager.getSysString(SysString_T.ForSale), NWindowStyle.YELLOW_COLOR, FontType_T.SMALL, priceX + layer.measureText(price) + 5, 21);
             const rateLabel = manager.getSysString(SysString_T.SuccessRate), rateSeparatorX = 49 + layer.measureText(rateLabel);
 
-            layer.text(element, rateLabel, 0xffa3a3a3, FontType_T.SMALL, 49, 35);
-            layer.text(element, separator, 0xffdcdcdc, FontType_T.SMALL, rateSeparatorX, 35);
-            layer.text(element, `${row.recipe.successRate}%`, 0xffb09b79, FontType_T.SMALL, rateSeparatorX + layer.measureText(separator), 35);
+            layer.text(element, rateLabel, NWindowStyle.MUTED_LABEL_COLOR, FontType_T.SMALL, 49, 35);
+            layer.text(element, separator, NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, rateSeparatorX, 35);
+            layer.text(element, `${row.recipe.successRate}%`, NWindowStyle.VALUE_COLOR, FontType_T.SMALL, rateSeparatorX + layer.measureText(separator), 35);
         });
     }
 }

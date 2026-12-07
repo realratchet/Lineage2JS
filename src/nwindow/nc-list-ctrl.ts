@@ -3,6 +3,7 @@ import type { GameStrings_T } from "../assets/decode-worker/decode-protocol";
 import { SKIN_SLOTS } from "./skin-textures";
 import NCTooltip, { TEX_TOOLTIP_SLICES, type TooltipInfo_T } from "./nc-tooltip";
 import SysString_T, { CLASS_NAME_OFFSET } from "./sys-string";
+import NWindowStyle from "./nwindow-style";
 
 const TEX_LIST = "L2UI_CH3.ListCtrl.";
 const arrClassGroups = [[2, 3, 8, 23, 36, 46, 48, 55, 57], [9, 24, 37], [5, 6, 20, 33], [21, 34], [12, 13, 27, 40], [16, 17, 30, 43, 52, 51], [14, 28, 41], [0, 1, 4, 7, 18, 19, 22, 31, 32, 35, 44, 45, 47, 53, 54, 56], [49, 50, 38, 39, 42, 25, 26, 29, 10, 11, 15], [88, 89, 93, 101, 108, 113, 114, 117, 118], [92, 102, 109], [90, 91, 99, 106], [100, 107], [94, 95, 103, 110], [97, 98, 105, 112, 116, 115], [96, 104, 111]];
@@ -28,7 +29,7 @@ export function paintListColumn(layer: NDomLayer, parent: HTMLElement, width: nu
     }
     const canvas = layer.getManager().canvas;
 
-    layer.text(parent, text, 0xffe6dcbe, undefined, Math.trunc(width * 0.5 - Math.trunc(layer.measureText(text) / 2)), Math.trunc(19 * 0.5 - Math.trunc(canvas.getLineHeight() / 2)) + 1);
+    layer.text(parent, text, NWindowStyle.LABEL_COLOR, undefined, Math.trunc(width * 0.5 - Math.trunc(layer.measureText(text) / 2)), Math.trunc(19 * 0.5 - Math.trunc(canvas.getLineHeight() / 2)) + 1);
 }
 
 export function paintListSelection(layer: NDomLayer, parent: HTMLElement, width: number, y: number, height: number = 17) {
@@ -52,9 +53,9 @@ export function createClassTooltip(layer: NDomLayer, classId: number, x: number,
     tooltip.style.pointerEvents = "none";
     tooltip.style.overflow = "hidden";
     TEX_TOOLTIP_SLICES.forEach((texture, index) => layer.tile(tooltip, [0, 8, width - 8][index % 3], [0, 8, height - 8][Math.floor(index / 3)], index % 3 === 1 ? width - 16 : 8, Math.floor(index / 3) === 1 ? height - 16 : 8, 0, 0, 8, 8, texture));
-    layer.text(tooltip, label, 0xffa3a3a3, undefined, 5, 11);
-    layer.text(tooltip, " : ", 0xffdcdcdc, undefined, 5 + layer.measureText(label), 11);
-    layer.text(tooltip, value, 0xffb09b79, undefined, 5 + layer.measureText(label) + layer.measureText(" : "), 11);
+    layer.text(tooltip, label, NWindowStyle.MUTED_LABEL_COLOR, undefined, 5, 11);
+    layer.text(tooltip, " : ", NWindowStyle.DEFAULT_COLOR, undefined, 5 + layer.measureText(label), 11);
+    layer.text(tooltip, value, NWindowStyle.VALUE_COLOR, undefined, 5 + layer.measureText(label) + layer.measureText(" : "), 11);
     return tooltip;
 }
 
@@ -239,7 +240,7 @@ export class NCListCtrl {
 
     protected paintCell(cell: HTMLElement, row: ListRow_T, cellIndex: number, column: ListColumn_T) {
         if (column.isClass) this.layer.tile(cell, Math.trunc(column.width / 2) - 5, 1, 11, 11, 0, 0, 11, 11, getClassIcon(row.classId));
-        else this.layer.text(cell, row.cells[cellIndex], 0xffdcdcdc, undefined, 10, 1);
+        else this.layer.text(cell, row.cells[cellIndex], NWindowStyle.DEFAULT_COLOR, undefined, 10, 1);
     }
 
     protected showTooltip() {

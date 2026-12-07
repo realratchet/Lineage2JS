@@ -4,6 +4,7 @@ import type { default as NDomLayer, NDomButton_T, NDomEdit_T } from "./ndom";
 import type { HeroEntry_T } from "../network/game-packets";
 import { SKIN_SLOTS } from "./skin-textures";
 import SysString_T, { CLASS_NAME_OFFSET } from "./sys-string";
+import NWindowStyle from "./nwindow-style";
 
 const TEX_BACK = "L2UI_CH3.HeroTower.herotower1_back";
 const TEX_BUTTON = SKIN_SLOTS.button;
@@ -61,7 +62,7 @@ class HeroListCtrl extends NCListCtrl {
             crest.style.background = `url(${getCrestUrl(image)}) 0 -4px no-repeat`;
             x += width;
         }
-        this.layer.text(cell, row.cells[cellIndex], 0xffdcdcdc, undefined, x, 1);
+        this.layer.text(cell, row.cells[cellIndex], NWindowStyle.DEFAULT_COLOR, undefined, x, 1);
     }
 }
 

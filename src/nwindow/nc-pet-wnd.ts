@@ -9,6 +9,7 @@ import type { PetStatus_T } from "../network/game-packets";
 import { SKIN_SLOTS } from "./skin-textures";
 import type { InventoryWndView_T } from "./skin";
 import SysString_T from "./sys-string";
+import NWindowStyle from "./nwindow-style";
 
 const TEX_BACK = "L2UI_CH3.PetWnd.Petinterface_back";
 const TEX_TAB = "L2UI_CH3.PetWnd.petinterface_tab2";
@@ -117,7 +118,7 @@ export class NCPetWnd {
         this.caption.hidden = true;
         this.caption.style.pointerEvents = "none";
         layer.tile(this.caption, 0, 0, width, height, 0, 0, texture.width, texture.height, TEX_CAPTION);
-        layer.text(this.caption, captionText, 0xffdcdcdc, FontType_T.SMALL, 0, 0);
+        layer.text(this.caption, captionText, NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 0, 0);
         this.folded.addEventListener("mousedown", event => {
             if (event.button !== 0) return;
 
@@ -264,24 +265,24 @@ export class NCPetWnd {
             this.layer.place(bar, index === 4 ? 156 : 35, [51, 65, 79, 93, 51][index], w, h);
             this.layer.setTile(bar, w, h, 0, 0, sourceWidth, h, index === 4 ? arrWeight[weightIndex] : arrBars[index]);
         });
-        this.drawText(panel, 15, 35, this.layer.getManager().getSysString(SysString_T.Level), 0xffa3a3a3);
-        this.drawText(panel, 33, 35, `${info.level} ${info.name || "(null)"}`, 0xffb09b79);
+        this.drawText(panel, 15, 35, this.layer.getManager().getSysString(SysString_T.Level), NWindowStyle.MUTED_LABEL_COLOR);
+        this.drawText(panel, 33, 35, `${info.level} ${info.name || "(null)"}`, NWindowStyle.VALUE_COLOR);
         for (const [y, current, maximum] of [[53, info.curHp, info.maxHp], [67, info.curMp, info.maxMp]]) {
-            this.drawText(panel, 67, y, String(current), 0xffdcdcdc, "right", true);
-            this.drawText(panel, 77, y, "/", 0xffdcdcdc, "center", true);
-            this.drawText(panel, 83, y, String(maximum), 0xffdcdcdc, "left", true);
+            this.drawText(panel, 67, y, String(current), NWindowStyle.DEFAULT_COLOR, "right", true);
+            this.drawText(panel, 77, y, "/", NWindowStyle.DEFAULT_COLOR, "center", true);
+            this.drawText(panel, 83, y, String(maximum), NWindowStyle.DEFAULT_COLOR, "left", true);
         }
-        this.drawText(panel, 138, 81, formatPercent(expDelta * 100 / expSpan), 0xffb4b4b4, "center", true);
-        this.drawText(panel, 138, 95, formatPercent(info.curFood * 100 / info.maxFood), 0xffb4b4b4, "center", true);
-        this.drawText(panel, 198, 53, `${weight.toFixed(2)}%`, 0xffdcdcdc, "center", true);
-        this.drawText(panel, 198, 66, String(info.field42), 0xffb09b79, "center");
+        this.drawText(panel, 138, 81, formatPercent(expDelta * 100 / expSpan), NWindowStyle.LIGHT_GRAY_COLOR, "center", true);
+        this.drawText(panel, 138, 95, formatPercent(info.curFood * 100 / info.maxFood), NWindowStyle.LIGHT_GRAY_COLOR, "center", true);
+        this.drawText(panel, 198, 53, `${weight.toFixed(2)}%`, NWindowStyle.DEFAULT_COLOR, "center", true);
+        this.drawText(panel, 198, 66, String(info.field42), NWindowStyle.VALUE_COLOR, "center");
         const values = [info.pAtk, info.pDef, info.accuracy, info.critical, info.attackSpeed, info.soulshotsUsed, info.mAtk, info.mDef, info.evasion, info.speed, info.castSpeed, info.spiritshotsUsed];
 
         values.forEach((value, index) => {
             const y = 3 + index % 6 * 14;
 
-            this.drawText(stats, index < 6 ? 17 : 132, y, this.layer.getManager().getSysString(arrLabels[index]), 0xffa3a3a3);
-            this.drawText(stats, index < 6 ? 89 : 218, y, String(value), 0xffb09b79, "center");
+            this.drawText(stats, index < 6 ? 17 : 132, y, this.layer.getManager().getSysString(arrLabels[index]), NWindowStyle.MUTED_LABEL_COLOR);
+            this.drawText(stats, index < 6 ? 89 : 218, y, String(value), NWindowStyle.VALUE_COLOR, "center");
         });
     }
 

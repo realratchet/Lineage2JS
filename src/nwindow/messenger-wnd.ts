@@ -6,6 +6,7 @@ import type NDomLayer from "./ndom";
 import type { NDomButton_T, NDomEdit_T } from "./ndom";
 import type { FriendEntry_T } from "../network/game-packets";
 import SysString_T from "./sys-string";
+import NWindowStyle from "./nwindow-style";
 
 const TEX_BACK = "L2UI_CH3.Msn.msn_back";
 const TEX_FRIENDS = "L2UI_CH3.Msn.msn_back0";
@@ -60,9 +61,9 @@ export class MessengerWnd {
         layer.tile(this.login, 95, 278, 142, 23, 0, 0, 142, 23, TEX_LOGO);
         const label = manager.getSysString(SysString_T.LogInToNETPassport);
 
-        layer.text(this.login, label, 0xffdcdcdc, undefined, Math.trunc((256 - layer.measureText(label)) / 2), 109);
-        layer.text(this.login, manager.getSysString(SysString_T.EMail), 0xffdcdcdc, undefined, 16, 134);
-        layer.text(this.login, manager.getSysString(SysString_T.MessengerPassword), 0xffdcdcdc, undefined, 16, 155);
+        layer.text(this.login, label, NWindowStyle.DEFAULT_COLOR, undefined, Math.trunc((256 - layer.measureText(label)) / 2), 109);
+        layer.text(this.login, manager.getSysString(SysString_T.EMail), NWindowStyle.DEFAULT_COLOR, undefined, 16, 134);
+        layer.text(this.login, manager.getSysString(SysString_T.MessengerPassword), NWindowStyle.DEFAULT_COLOR, undefined, 16, 155);
         this.email = layer.edit(this.login, 92, 131, 151, 17, false, 100);
         this.password = layer.edit(this.login, 92, 151, 151, 17, true, 16);
         this.email.input.setAttribute("aria-label", manager.getSysString(SysString_T.EMail));
@@ -87,7 +88,7 @@ export class MessengerWnd {
             this.info,
             18,
             44,
-            0xffdcdcdc,
+            NWindowStyle.DEFAULT_COLOR,
             "For full functionality, the latest version of MSN Messenger client must be installed on the user's computer.\n\n\nPrevious versions of MSN Messenger only provide the basic features to chat in the game. Add/Delete Contacts and other options aren't available.\n\n\nThe latest version of MSN Messenger may be obtained from the MSN web site (http://messenger.msn.com).",
             220
         );
@@ -215,7 +216,7 @@ export class MessengerWnd {
             this.task.setEntry(peer, true);
         }
         if (!result) chat.addMessage(peer, message);
-        else if (arrFriendErrors[result]) chat.addMessage("", arrFriendErrors[result], 0xffe37171);
+        else if (arrFriendErrors[result]) chat.addMessage("", arrFriendErrors[result], NWindowStyle.MESSENGER_ERROR_COLOR);
         if (!isNew && !chat.isVisible()) this.task.setEntry(peer, true);
     }
 
@@ -271,8 +272,8 @@ export class MessengerWnd {
             if (this.playerName) chat.addMessage(this.playerName, message);
         } else {
             // NWindow 0x10149dd0: English string-table +0x81b9c and format 0x101da040.
-            chat.addMessage("", "The following message could not be delivered:", 0xffe37171);
-            chat.addMessage("", `   ${message}`, 0xffe37171);
+            chat.addMessage("", "The following message could not be delivered:", NWindowStyle.MESSENGER_ERROR_COLOR);
+            chat.addMessage("", `   ${message}`, NWindowStyle.MESSENGER_ERROR_COLOR);
         }
         chat.clearEdit();
     }

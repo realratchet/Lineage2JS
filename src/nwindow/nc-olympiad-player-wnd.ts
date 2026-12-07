@@ -2,6 +2,7 @@ import NCFrameCtrl from "./nc-frame-ctrl";
 import type NDomLayer from "./ndom";
 import type { NDomButton_T } from "./ndom";
 import type { OlympiadUserInfo_T } from "../network/game-packets";
+import NWindowStyle from "./nwindow-style";
 
 const TEX_BACK = "L2UI_CH3.SmallWnd.SmallWindow_Back";
 const TEX_EXPANDED = "L2UI_CH3.SmallWnd.SmallWindow3_Back";
@@ -46,7 +47,7 @@ export class NCOlympiadPlayerWnd {
         layer.tile(this.element, 16, 33, WIDTH - 22, 6, 0, 0, 8, 6, TEX_HP_BACK);
         this.cpBar = layer.tile(this.element, 16, 26, 0, 6, 0, 0, 8, 6, TEX_CP);
         this.hpBar = layer.tile(this.element, 16, 33, 0, 6, 0, 0, 8, 6, TEX_HP);
-        this.name = layer.text(this.element, "", 0xffdcdcdc, undefined, 25, 6);
+        this.name = layer.text(this.element, "", NWindowStyle.DEFAULT_COLOR, undefined, 25, 6);
         this.lines = layer.createWindow(0, 0, WIDTH, 126, this.element);
         this.lines.style.pointerEvents = "none";
         this.grip = NCFrameCtrl.createGrip(layer, this.element, 0, 0, 12, 46);
@@ -99,14 +100,14 @@ export class NCOlympiadPlayerWnd {
         layer.placeTile(this.arrStrip[2], 0, height - 8, 12, 8, 0, 0, 12, 8, `${TEX_STRIP}3`);
         layer.placeTile(this.cpBar, 16, 26, info && info.maxCp ? getBarWidth(info.curCp, info.maxCp, WIDTH - 22) : 0, 6, 0, 0, 8, 6, TEX_CP);
         layer.placeTile(this.hpBar, 16, 33, info && info.maxHp ? getBarWidth(info.curHp, info.maxHp, WIDTH - 22) : 0, 6, 0, 0, 8, 6, TEX_HP);
-        layer.renderText(this.name, info ? info.name : "", 0xffdcdcdc);
+        layer.renderText(this.name, info ? info.name : "", NWindowStyle.DEFAULT_COLOR);
         this.lines.replaceChildren();
 
         if (this.isExpanded)
             for (let i = 0; i < 5; i++) {
                 const message = this.messages[(this.messageIndex + i) % 5];
 
-                if (message) layer.text(this.lines, message, 0xffdcdcdc, undefined, 18, (i + 3) * 15);
+                if (message) layer.text(this.lines, message, NWindowStyle.DEFAULT_COLOR, undefined, 18, (i + 3) * 15);
             }
     }
 }

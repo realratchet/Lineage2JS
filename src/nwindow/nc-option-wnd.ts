@@ -8,6 +8,7 @@ import { GAMMA_STEPS } from "../rendering/display-gamma";
 import SysString_T from "./sys-string";
 import { WINDOW_ACTIONS, getDefaultWindowKeyBindings, getWindowKeyChord, isWindowKeyChord, formatWindowKeyChord } from "../game/window-key-bindings";
 import type { WindowAction_T, WindowKeyBindings_T } from "../game/window-key-bindings";
+import NWindowStyle from "./nwindow-style";
 
 const TEX_BACK = "L2UI_ch3.OptionWnd.option3_back";
 const TEX_TAB_BACK = "L2UI_ch3.SSQWnd.ssq_back";
@@ -138,7 +139,7 @@ export class NCOptionWnd {
         this.controls.hidden = true;
         const gammaLabel = manager.getSysString(SysString_T.Gamma);
 
-        const gammaText = layer.text(this.video, gammaLabel, 0xffdcdcdc, FontType_T.SMALL, 98 - layer.measureText(gammaLabel), 52);
+        const gammaText = layer.text(this.video, gammaLabel, NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 98 - layer.measureText(gammaLabel), 52);
         this.gamma = new NCComboBox(layer, this.video, 107, 49, 125, 17);
         this.gamma.setItems([SysString_T.VeryHigh, SysString_T.High, SysString_T.Average, SysString_T.Low, SysString_T.VeryLow, SysString_T.Off].map(id => manager.getSysString(id)));
         this.gamma.element.tabIndex = 0;
@@ -153,7 +154,7 @@ export class NCOptionWnd {
         });
         const textureLabel = manager.getSysString(SysString_T.Texture);
 
-        const textureText = layer.text(this.video, textureLabel, 0xffdcdcdc, FontType_T.SMALL, 98 - layer.measureText(textureLabel), 71);
+        const textureText = layer.text(this.video, textureLabel, NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 98 - layer.measureText(textureLabel), 71);
         this.textureDetail = new NCComboBox(layer, this.video, 107, 68, 125, 17);
         this.textureDetail.setItems([SysString_T.TextureHigh, SysString_T.TextureAverage, SysString_T.TextureLow].map(id => manager.getSysString(id)));
         this.textureDetail.element.tabIndex = 0;
@@ -168,7 +169,7 @@ export class NCOptionWnd {
         });
         const antiAliasingLabel = manager.getSysString(SysString_T.AntiAliasing);
 
-        const antiAliasingText = layer.text(this.video, antiAliasingLabel, 0xffdcdcdc, FontType_T.SMALL, 98 - layer.measureText(antiAliasingLabel), 251);
+        const antiAliasingText = layer.text(this.video, antiAliasingLabel, NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 98 - layer.measureText(antiAliasingLabel), 251);
         this.antiAliasing = new NCComboBox(layer, this.video, 107, 248, 125, 17);
         this.antiAliasing.element.tabIndex = 0;
         this.antiAliasing.element.setAttribute("role", "combobox");
@@ -181,7 +182,7 @@ export class NCOptionWnd {
             this.antiAliasing.setOpen(false);
         });
         const shaderLabel = manager.getSysString(SysString_T.Shader);
-        const shaderText = layer.text(this.video, shaderLabel, 0xffdcdcdc, FontType_T.SMALL, 25, 270);
+        const shaderText = layer.text(this.video, shaderLabel, NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 25, 270);
         const shaderItems = [SysString_T.NoAntiAliasing, SysString_T.GlowEffectA, SysString_T.GlowEffectB, SysString_T.HDRRenderingA, SysString_T.HDRRenderingB, SysString_T.HDRRenderingC];
 
         this.shader = new NCComboBox(layer, this.video, 107, 267, 125, 17);
@@ -201,7 +202,7 @@ export class NCOptionWnd {
         this.useTrilinear = layer.checkbox(this.video, 135, 287, 100, 17, manager.getSysString(SysString_T.TextureFilter));
         this.sortTransparent = layer.checkbox(this.video, 25, 287, 109, 17, "Sort transparent");
         this.staticMeshLod = layer.checkbox(this.video, 25, 304, 130, 17, "Static mesh LOD");
-        const ambientOcclusionText = layer.text(this.video, "Ambient occlusion", 0xffdcdcdc, FontType_T.SMALL, 25, 324);
+        const ambientOcclusionText = layer.text(this.video, "Ambient occlusion", NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 25, 324);
 
         this.ambientOcclusion = new NCComboBox(layer, this.video, 107, 321, 125, 17);
         this.ambientOcclusion.setItems(Object.keys(AMBIENT_OCCLUSION_OPTIONS));
@@ -216,7 +217,7 @@ export class NCOptionWnd {
             this.ambientOcclusion.setOpen(false);
         });
         this.lightShafts = layer.checkbox(this.video, 25, 321, 110, 17, "Light shafts");
-        const skillEffectLightingText = layer.text(this.video, "Skill effect lighting", 0xffdcdcdc, FontType_T.SMALL, 25, 307);
+        const skillEffectLightingText = layer.text(this.video, "Skill effect lighting", NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 25, 307);
 
         this.skillEffectLighting = new NCComboBox(layer, this.video, 107, 304, 125, 17);
         this.skillEffectLighting.setItems(["All", "Pawn only", "None"]);
@@ -241,7 +242,7 @@ export class NCOptionWnd {
         });
         const rangeLabel = manager.getSysString(SysString_T.PCNPCRange);
 
-        const rangeText = layer.text(this.video, rangeLabel, 0xffdcdcdc, FontType_T.SMALL, 98 - layer.measureText(rangeLabel), 161);
+        const rangeText = layer.text(this.video, rangeLabel, NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 98 - layer.measureText(rangeLabel), 161);
         this.pawnRange = new NCComboBox(layer, this.video, 107, 158, 125, 17);
         this.pawnRange.setItems([SysString_T.VeryWide, SysString_T.Wide, SysString_T.RangeAverage, SysString_T.Narrow, SysString_T.VeryNarrow].map(id => manager.getSysString(id)));
         this.pawnRange.element.tabIndex = 0;
@@ -249,11 +250,11 @@ export class NCOptionWnd {
         this.pawnRange.element.setAttribute("aria-label", rangeLabel);
         const terrainLabel = manager.getSysString(SysString_T.TerrainRange), limitLabel = manager.getSysString(SysString_T.PCNPCLimit);
 
-        const terrainText = layer.text(this.video, terrainLabel, 0xffdcdcdc, FontType_T.SMALL, 98 - layer.measureText(terrainLabel), 142);
+        const terrainText = layer.text(this.video, terrainLabel, NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 98 - layer.measureText(terrainLabel), 142);
         this.terrainRange = new NCComboBox(layer, this.video, 107, 139, 125, 17);
         this.terrainRange.setItems([SysString_T.VeryWide, SysString_T.Wide, SysString_T.RangeAverage, SysString_T.Narrow, SysString_T.VeryNarrow].map(id => manager.getSysString(id)));
         this.terrainRange.element.setAttribute("aria-label", terrainLabel);
-        const limitText = layer.text(this.video, limitLabel, 0xffdcdcdc, FontType_T.SMALL, 98 - layer.measureText(limitLabel), 180);
+        const limitText = layer.text(this.video, limitLabel, NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 98 - layer.measureText(limitLabel), 180);
         this.pawnLimit = new NCComboBox(layer, this.video, 107, 177, 125, 17);
         this.pawnLimit.setItems([SysString_T.None, SysString_T.VeryHigh, SysString_T.High, SysString_T.Average, SysString_T.Low, SysString_T.VeryLow].map(id => manager.getSysString(id)));
         this.pawnLimit.element.setAttribute("aria-label", limitLabel);
@@ -268,7 +269,7 @@ export class NCOptionWnd {
                 combo.setOpen(false);
             });
         });
-        const scaleText = layer.text(this.video, "UI Scale", 0xffdcdcdc, FontType_T.SMALL, 98 - layer.measureText("UI Scale"), 377);
+        const scaleText = layer.text(this.video, "UI Scale", NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 98 - layer.measureText("UI Scale"), 377);
         this.uiScale = new NCComboBox(layer, this.video, 107, 374, 125, 17);
         this.uiScale.element.tabIndex = 0;
         this.uiScale.element.setAttribute("role", "combobox");
@@ -280,7 +281,7 @@ export class NCOptionWnd {
             this.uiScale.setSelected(Math.max(0, Math.min(this.uiScales.length - 1, this.uiScale.getSelected() + (event.key === "ArrowDown" ? 1 : -1))));
             this.uiScale.setOpen(false);
         });
-        const interfaceText = layer.text(game, manager.getSysString(SysString_T.Interface), 0xffdcdcdc, FontType_T.SMALL, 24, 15);
+        const interfaceText = layer.text(game, manager.getSysString(SysString_T.Interface), NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 24, 15);
         const initialize = layer.button(game, 88, 11, 66, 21, TEX_INITIALIZE, TEX_INITIALIZE_DOWN, null, manager.getSysString(SysString_T.Initialize), () => this.onInitialize());
 
         initialize.tabIndex = 0;
@@ -293,14 +294,14 @@ export class NCOptionWnd {
             manager.playButtonSound(true);
             this.onInitialize();
         });
-        const displayText = layer.text(game, manager.getSysString(SysString_T.Display), 0xffdcdcdc, FontType_T.SMALL, 76 - layer.measureText(manager.getSysString(SysString_T.Display)), 82);
+        const displayText = layer.text(game, manager.getSysString(SysString_T.Display), NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 76 - layer.measureText(manager.getSysString(SysString_T.Display)), 82);
         const audioRows: HTMLElement[][] = [];
 
         [SysString_T.SFXVol, SysString_T.MusicVol, SysString_T.SystemVoice, SysString_T.TutorialVoice].forEach((id, index) => {
             const label = manager.getSysString(id);
             const combo = new NCComboBox(layer, this.audio, 107, 11 + index * 19, 125, 17);
 
-            const text = layer.text(this.audio, label, 0xffdcdcdc, FontType_T.SMALL, 98 - layer.measureText(label), 14 + index * 19);
+            const text = layer.text(this.audio, label, NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 98 - layer.measureText(label), 14 + index * 19);
             combo.setItems([SysString_T.VeryHigh, SysString_T.High, SysString_T.Average, SysString_T.Low, SysString_T.VeryLow, SysString_T.Off].map(id => manager.getSysString(id)));
             combo.element.tabIndex = 0;
             combo.element.setAttribute("role", "combobox");
@@ -328,7 +329,7 @@ export class NCOptionWnd {
             this.backgroundAudio.setSelected(Math.max(0, Math.min(3, this.backgroundAudio.getSelected() + (event.key === "ArrowDown" ? 1 : -1))));
             this.backgroundAudio.setOpen(false);
         });
-        audioRows.push([layer.text(this.audio, "Background Audio", 0xffdcdcdc, FontType_T.SMALL, 98 - layer.measureText("Background Audio"), 90), this.backgroundAudio.element]);
+        audioRows.push([layer.text(this.audio, "Background Audio", NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 98 - layer.measureText("Background Audio"), 90), this.backgroundAudio.element]);
 
         [SysString_T.Player, SysString_T.Monsters, SysString_T.OtherPCs, SysString_T.Clan, SysString_T.PartyNames, SysString_T.GeneralNames].forEach((id, index) => {
             const x = index < 3 ? 84 : 95, y = index < 3 ? [85, 99, 116][index] : 133 + (index - 3) * 17;
@@ -365,7 +366,7 @@ export class NCOptionWnd {
         });
         const lootLabel = manager.getSysString(SysString_T.PartyLoot);
 
-        const lootText = layer.text(game, lootLabel, 0xffdcdcdc, FontType_T.SMALL, 79 - layer.measureText(lootLabel), 377);
+        const lootText = layer.text(game, lootLabel, NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 79 - layer.measureText(lootLabel), 377);
         this.partyLooting = new NCComboBox(layer, game, 87, 374, 125, 17);
         this.partyLooting.setItems([SysString_T.FindersKeepers, SysString_T.Random, SysString_T.RandomIncludingSpoil, SysString_T.ByTurn, SysString_T.ByTurnIncludingSpoil].map(id => manager.getSysString(id)));
         this.partyLooting.onChange = index => { this.lootType = index; };
@@ -396,7 +397,7 @@ export class NCOptionWnd {
                 combo.setSelected(Math.max(0, Math.min(this.modifierKeys.length - 1, combo.getSelected() + (event.key === "ArrowDown" ? 1 : -1))));
                 combo.setOpen(false);
             });
-            return [layer.text(this.controls, label, 0xffdcdcdc, FontType_T.SMALL, 0, 0), combo.element];
+            return [layer.text(this.controls, label, NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 0, 0), combo.element];
         });
         layoutSections(this.video, [
             [[gammaText, this.gamma.element], [textureText, this.textureDetail.element]],
@@ -428,7 +429,7 @@ export class NCOptionWnd {
 
         bindings.className = "ndom-control-bindings";
         headings.className = "ndom-control-heading";
-        ["Window", "Key", "Clear"].forEach(label => layer.text(headings, label, 0xffb09b79));
+        ["Window", "Key", "Clear"].forEach(label => layer.text(headings, label, NWindowStyle.VALUE_COLOR));
         this.bindingList = layer.scrollPane(bindings, 0, 0, WIDTH - 38, 208, 26);
         this.bindingList.setContentHeight(WINDOW_ACTIONS.length * 26);
         WINDOW_ACTIONS.forEach(({ id, label }, index) => {
@@ -612,13 +613,13 @@ export class NCOptionWnd {
         const chord = getWindowKeyChord(event);
 
         if (event.metaKey || !isWindowKeyChord(chord)) {
-            this.layer.renderText(this.bindingStatus, /^F\d+$/.test(event.code) ? "Function keys are reserved for shortcuts." : "That key combination is reserved.", 0xffb09b79);
+            this.layer.renderText(this.bindingStatus, /^F\d+$/.test(event.code) ? "Function keys are reserved for shortcuts." : "That key combination is reserved.", NWindowStyle.VALUE_COLOR);
             return true;
         }
         const conflict = WINDOW_ACTIONS.find(action => action.id !== this.captureAction && this.windowKeyBindings[action.id] === chord);
 
         if (conflict) {
-            this.layer.renderText(this.bindingStatus, `${formatWindowKeyChord(chord)} is assigned to ${conflict.label}.`, 0xffb09b79);
+            this.layer.renderText(this.bindingStatus, `${formatWindowKeyChord(chord)} is assigned to ${conflict.label}.`, NWindowStyle.VALUE_COLOR);
             return true;
         }
 
@@ -630,7 +631,7 @@ export class NCOptionWnd {
     public cancelKeyCapture() {
         this.captureAction = null;
         this.updateKeyBindings();
-        this.layer.renderText(this.bindingStatus, "F1–F12 are reserved for shortcuts.", 0xffb09b79);
+        this.layer.renderText(this.bindingStatus, "F1–F12 are reserved for shortcuts.", NWindowStyle.VALUE_COLOR);
     }
 
     protected startKeyCapture(id: WindowAction_T) {
@@ -640,7 +641,7 @@ export class NCOptionWnd {
         this.captureAction = id;
         this.bindingButtons.get(id)!.setLabel("Press a key…");
         this.bindingButtons.get(id)!.focus();
-        this.layer.renderText(this.bindingStatus, "Press a key combination. Esc cancels.", 0xffdcdcdc);
+        this.layer.renderText(this.bindingStatus, "Press a key combination. Esc cancels.", NWindowStyle.DEFAULT_COLOR);
     }
 
     protected bindKeyButton(button: NDomButton_T, press: () => void) {

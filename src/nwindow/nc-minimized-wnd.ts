@@ -1,5 +1,6 @@
 import NDomLayer from "./ndom";
 import SysString_T from "./sys-string";
+import NWindowStyle from "./nwindow-style";
 
 const TEX_ICON = "L2UI_CH3.PartyMatchWnd.PartyMatchIcon";
 const TEX_BACK = "NWindow.ChatBack";
@@ -24,11 +25,11 @@ export class NCMinimizedWnd {
         this.element.style.overflow = "visible";
         this.icon = layer.tile(this.element, 0, 0, 32, 32, 0, 0, 32, 32, texture);
         this.icon.style.pointerEvents = "none";
-        this.blink = layer.tile(this.element, 0, 0, 32, 32, 0, 0, 32, 32, texture, 0xff388080);
+        this.blink = layer.tile(this.element, 0, 0, 32, 32, 0, 0, 32, 32, texture, NWindowStyle.MINIMIZED_WINDOW_BLINK_TINT);
         this.blink.style.pointerEvents = "none";
         this.caption = layer.createWindow(0, 0, 0, 0, this.element);
         this.captionBack = layer.tile(this.caption, 0, 0, 0, 0, 0, 0, 1, 1, TEX_BACK);
-        this.captionText = layer.text(this.caption, layer.getManager().getSysString(captionId), 0xffdcdcdc, undefined, 0, 0);
+        this.captionText = layer.text(this.caption, layer.getManager().getSysString(captionId), NWindowStyle.DEFAULT_COLOR, undefined, 0, 0);
         this.caption.hidden = true;
         this.caption.style.pointerEvents = "none";
         layer.createWindow(0, 0, 33, 33, this.element);
@@ -65,7 +66,7 @@ export class NCMinimizedWnd {
 
     public setIcon(texture: string, captionId: number) {
         this.layer.setTile(this.icon, 32, 32, 0, 0, 32, 32, texture);
-        this.layer.setTile(this.blink, 32, 32, 0, 0, 32, 32, texture, 0xff388080);
+        this.layer.setTile(this.blink, 32, 32, 0, 0, 32, 32, texture, NWindowStyle.MINIMIZED_WINDOW_BLINK_TINT);
         this.captionId = captionId;
         this.paintCaption();
     }
@@ -150,7 +151,7 @@ export class NCMinimizedWnd {
 
         this.layer.place(this.caption, Math.min(left, canvas.width - width) - left, this.isCaptionAbove ? -height : 32, width, height);
         this.layer.placeTile(this.captionBack, 0, 0, width, height, 0, 0, back.width, back.height, TEX_BACK);
-        this.layer.renderText(this.captionText, text, 0xffdcdcdc);
+        this.layer.renderText(this.captionText, text, NWindowStyle.DEFAULT_COLOR);
         this.caption.hidden = false;
     }
 }

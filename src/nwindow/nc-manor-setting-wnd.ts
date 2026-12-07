@@ -6,6 +6,7 @@ import { createTextButton, getManorName, getRewardTooltip } from "./nc-manor-inf
 import type { CropSettingRequest_T, ManorCropSetting_T, ManorCropSettings_T, ManorSeedSetting_T, ManorSeedSettings_T, SeedSettingRequest_T } from "../network/game-packets";
 import SystemMessage_T from "./system-message";
 import SysString_T from "./sys-string";
+import NWindowStyle from "./nwindow-style";
 
 type AlertHandler_T = (message: string) => void;
 type ConfirmHandler_T = (message: string, onOk: () => void) => void;
@@ -85,9 +86,9 @@ class NCManorInfoChangeWnd { // shared by NCManorSeedInfoChangeWnd / NCManorCrop
         const layer = this.layer, manager = layer.getManager(), parent = this.content;
 
         parent.replaceChildren();
-        layer.text(parent, this.name, 0xffdcdcdc, undefined, 21, 40);
-        this.arrLabels.forEach((label, index) => layer.text(parent, manager.getSysString(label), 0xffdcdcdc, undefined, 31, 71 + index * 25));
-        layer.text(parent, this.limit.toLocaleString("en-US"), 0xffdcdcdc, undefined, 145, 96);
+        layer.text(parent, this.name, NWindowStyle.DEFAULT_COLOR, undefined, 21, 40);
+        this.arrLabels.forEach((label, index) => layer.text(parent, manager.getSysString(label), NWindowStyle.DEFAULT_COLOR, undefined, 31, 71 + index * 25));
+        layer.text(parent, this.limit.toLocaleString("en-US"), NWindowStyle.DEFAULT_COLOR, undefined, 145, 96);
     }
 }
 
@@ -184,9 +185,9 @@ class NCManorInfoSettingWnd { // NCManorInfoSettingWnd: OnCreate 0x10136ce0, pai
         layer.tile(parent, 126, 276, 8, 17, 0, 0, 8, 17, arrTextBoxes[0]);
         layer.tile(parent, 134, 276, 70, 17, 0, 0, 8, 17, arrTextBoxes[1]);
         layer.tile(parent, 204, 276, 8, 17, 0, 0, 8, 17, arrTextBoxes[2]);
-        layer.text(parent, getManorName(manager, this.manorId), 0xffdcdcdc, undefined, 16, 47);
-        layer.text(parent, manager.getSysString(SysString_T.NextPurchase), 0xffdcdcdc, undefined, 16, 279);
-        layer.text(parent, this.total.toLocaleString("en-US"), 0xffdcdcdc, undefined, 130, 279);
+        layer.text(parent, getManorName(manager, this.manorId), NWindowStyle.DEFAULT_COLOR, undefined, 16, 47);
+        layer.text(parent, manager.getSysString(SysString_T.NextPurchase), NWindowStyle.DEFAULT_COLOR, undefined, 16, 279);
+        layer.text(parent, this.total.toLocaleString("en-US"), NWindowStyle.DEFAULT_COLOR, undefined, 130, 279);
     }
 }
 

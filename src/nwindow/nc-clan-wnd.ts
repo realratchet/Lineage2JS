@@ -3,6 +3,7 @@ import NCListCtrl, { getClassIcon, paintListColumn, paintListSelection, createCl
 import type { ClanInfo_T, ClanMember_T, UserInfo_T } from "../network/game-packets";
 import type { GameStrings_T } from "../assets/decode-worker/decode-protocol";
 import SysString_T from "./sys-string";
+import NWindowStyle from "./nwindow-style";
 
 const TEX_PATH = "L2UI_CH3.BloodHoodWnd.";
 const arrActions = ["invite", "title", "deleteTitle", "dismiss", "privileges", "authorize", "declareWar", "endWar", "leave", "setCrest", "deleteCrest", "penalty", "setInsignia", "deleteInsignia", "community"];
@@ -244,7 +245,7 @@ export class NCClanWnd {
 
                 cell.style.overflow = "hidden";
                 cell.dataset.clanMember = row.name;
-                if (column < 2) layer.text(cell, column === 0 ? row.name : String(row.level), 0xffdcdcdc, undefined, 10, 1);
+                if (column < 2) layer.text(cell, column === 0 ? row.name : String(row.level), NWindowStyle.DEFAULT_COLOR, undefined, 10, 1);
                 else if (column === 2 && row.classId > -1) {
                     layer.tile(cell, Math.trunc(width / 2) - 5, 1, 11, 11, 0, 0, 11, 11, getClassIcon(row.classId));
                 } else if (column === 3) layer.tile(cell, Math.trunc(width / 2) - 16, 1, 32, 11, 0, 0, 32, 11, `${TEX_PATH}${row.isOnline ? "BloodHood_Logon" : "BloodHood_Logoff"}`);
@@ -277,26 +278,26 @@ export class NCClanWnd {
         const layer = this.layer, strings = this.strings.sysStrings, clan = this.clan, parent = this.header;
 
         parent.replaceChildren();
-        layer.text(parent, clan && clan.name ? clan.name : strings[SysString_T.NoClan], 0xffb09b79, undefined, 19, 10);
-        layer.text(parent, strings[SysString_T.ClanLeader], 0xffa3a3a3, undefined, 19, 26);
-        layer.text(parent, clan ? clan.leaderName : "", 0xffb09b79, undefined, 61, 26);
-        layer.text(parent, strings[SysString_T.Level], 0xffa3a3a3, undefined, 192, 26);
-        layer.text(parent, strings[SysString_T.Base], 0xffa3a3a3, undefined, 19, 42);
+        layer.text(parent, clan && clan.name ? clan.name : strings[SysString_T.NoClan], NWindowStyle.VALUE_COLOR, undefined, 19, 10);
+        layer.text(parent, strings[SysString_T.ClanLeader], NWindowStyle.MUTED_LABEL_COLOR, undefined, 19, 26);
+        layer.text(parent, clan ? clan.leaderName : "", NWindowStyle.VALUE_COLOR, undefined, 61, 26);
+        layer.text(parent, strings[SysString_T.Level], NWindowStyle.MUTED_LABEL_COLOR, undefined, 192, 26);
+        layer.text(parent, strings[SysString_T.Base], NWindowStyle.MUTED_LABEL_COLOR, undefined, 19, 42);
         if (!clan || !clan.name) return;
 
-        layer.text(parent, strings[clan.dissolving === 3 ? SysString_T.Dispersing : clan.isAtWar ? SysString_T.InWar : SysString_T.AtPeace], 0xffb09b79, undefined, 192, 10);
-        layer.text(parent, String(clan.level), 0xffb09b79, undefined, 208, 26);
+        layer.text(parent, strings[clan.dissolving === 3 ? SysString_T.Dispersing : clan.isAtWar ? SysString_T.InWar : SysString_T.AtPeace], NWindowStyle.VALUE_COLOR, undefined, 192, 10);
+        layer.text(parent, String(clan.level), NWindowStyle.VALUE_COLOR, undefined, 208, 26);
         if (clan.hasHideout > 0) {
             const name = this.strings.residences[clan.hasHideout];
 
-            layer.text(parent, name, 0xffb09b79, undefined, 61, 42);
+            layer.text(parent, name, NWindowStyle.VALUE_COLOR, undefined, 61, 42);
             if (clan.hasCastle > 0) {
                 const width = layer.measureText(name);
 
-                layer.text(parent, ",", 0xffb09b79, undefined, 61 + width, 42);
-                layer.text(parent, this.strings.residences[clan.hasCastle], 0xffb09b79, undefined, 65 + width, 42);
+                layer.text(parent, ",", NWindowStyle.VALUE_COLOR, undefined, 61 + width, 42);
+                layer.text(parent, this.strings.residences[clan.hasCastle], NWindowStyle.VALUE_COLOR, undefined, 65 + width, 42);
             }
-        } else layer.text(parent, clan.hasCastle > 0 ? this.strings.residences[clan.hasCastle] : strings[SysString_T.None], 0xffb09b79, undefined, 61, 42);
+        } else layer.text(parent, clan.hasCastle > 0 ? this.strings.residences[clan.hasCastle] : strings[SysString_T.None], NWindowStyle.VALUE_COLOR, undefined, 61, 42);
     }
 
     protected updateEnabled() {

@@ -6,6 +6,7 @@ import type { InventoryItem_T, RecipeItemMakeInfo_T } from "../network/game-pack
 import { SKIN_SLOTS } from "./skin-textures";
 import SystemMessage_T from "./system-message";
 import SysString_T from "./sys-string";
+import NWindowStyle from "./nwindow-style";
 
 const TEX_BACK = "L2UI_CH3.RecipeWnd.Recipe4_Back";
 const TEX_MP = "L2UI_CH3.PlayerStatusWnd.ps_mpbar";
@@ -55,15 +56,15 @@ export class NCRecipeManufactureWnd {
         NCFrameCtrl.createDOM(layer, this.element, 256, manager.getSysString(SysString_T.ItemCreation), false, () => this.setVisible(false));
         this.element.setAttribute("aria-label", manager.getSysString(SysString_T.ItemCreation));
         this.header = layer.createWindow(0, 20, 256, 90, this.element);
-        layer.text(this.element, manager.getSysString(SysString_T.IngredientS), 0xffdcdcdc, FontType_T.SMALL, 11, 124);
-        layer.text(this.element, manager.getSysString(SysString_T.ResultS), 0xffdcdcdc, FontType_T.SMALL, 11, 290);
-        layer.text(this.element, manager.getSysString(SysString_T.CreatorMP), 0xffdcdcdc, FontType_T.SMALL, 18, 261);
+        layer.text(this.element, manager.getSysString(SysString_T.IngredientS), NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 11, 124);
+        layer.text(this.element, manager.getSysString(SysString_T.ResultS), NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 11, 290);
+        layer.text(this.element, manager.getSysString(SysString_T.CreatorMP), NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 18, 261);
         this.mp = layer.tile(this.element, 75, 261, 165, 12, 0, 0, 8, 12, TEX_MP);
         const countLabel = manager.getSysString(SysString_T.NumberOfRetainedItems), separatorX = 14 + layer.measureText(countLabel);
 
-        layer.text(this.element, countLabel, 0xffa3a3a3, FontType_T.SMALL, 14, 313);
-        layer.text(this.element, " : ", 0xffdcdcdc, FontType_T.SMALL, separatorX, 313);
-        this.inventoryCount = layer.text(this.element, "", 0xffb09b79, FontType_T.SMALL, separatorX + layer.measureText(" : "), 313);
+        layer.text(this.element, countLabel, NWindowStyle.MUTED_LABEL_COLOR, FontType_T.SMALL, 14, 313);
+        layer.text(this.element, " : ", NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, separatorX, 313);
+        this.inventoryCount = layer.text(this.element, "", NWindowStyle.VALUE_COLOR, FontType_T.SMALL, separatorX + layer.measureText(" : "), 313);
         this.result = layer.createWindow(14, 329, 226, 39, this.element);
         this.list = layer.scrollPane(this.element, 10, 141, 238, 103, 35);
         this.list.tabIndex = -1;
@@ -145,7 +146,7 @@ export class NCRecipeManufactureWnd {
 
         for (const item of items)
             if (!item.isEquipped && item.itemId === this.recipe.productId) count += item.count;
-        this.layer.renderText(this.inventoryCount, String(count), 0xffb09b79);
+        this.layer.renderText(this.inventoryCount, String(count), NWindowStyle.VALUE_COLOR);
     }
     public async show(recipe: RecipeInfo_T, state: RecipeItemMakeInfo_T, inventory: InventoryItem_T[]) {
         const manager = this.layer.getManager(), strings = manager.strings, generation = ++this.generation;
@@ -170,7 +171,7 @@ export class NCRecipeManufactureWnd {
             const text = manager.getSystemMessage(state.status === 0 ? SystemMessage_T.ManufacturingFailure : SystemMessage_T.ManufacturingSuccess).replace(/\$[sc](\d)/g, (match, index) => [strings.itemNames[recipe.productId], state.status === 0 ? "0" : String(recipe.count)][Number(index) - 1] ?? match);
             const lines = manager.canvas.wrapText(text.replace(/\\n/g, "\n"), 226);
 
-            lines.forEach((line, index) => this.layer.text(this.result, line, 0xffb2becf, FontType_T.SMALL, 0, index * manager.canvas.getLineHeight(FontType_T.SMALL)));
+            lines.forEach((line, index) => this.layer.text(this.result, line, NWindowStyle.DESCRIPTION_COLOR, FontType_T.SMALL, 0, index * manager.canvas.getLineHeight(FontType_T.SMALL)));
         }
         this.setVisible(true);
         this.element.focus();
@@ -182,14 +183,14 @@ export class NCRecipeManufactureWnd {
         this.layer.tile(this.header, 16, 29, 32, 32, 0, 0, 32, 32, strings.itemIcons[recipe.productId]);
         const name = strings.itemNames[recipe.productId];
 
-        this.layer.text(this.header, name, 0xffdcdcdc, FontType_T.SMALL, 58, 28);
+        this.layer.text(this.header, name, NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 58, 28);
         if (gradeSymbol) this.layer.tile(this.header, 60 + this.layer.measureText(name), 28, 12, 12, 0, 0, 12, 12, strings.symbols[gradeSymbol]);
         [[SysString_T.MPCost, recipe.mpCost], [SysString_T.SuccessRate, `${recipe.successRate}%`], [SysString_T.NumberOfResultingItems, recipe.count]].forEach(([id, value], index) => {
             const label = manager.getSysString(Number(id)), y = 44 + index * 16, x = 58 + this.layer.measureText(label);
 
-            this.layer.text(this.header, label, 0xffa3a3a3, FontType_T.SMALL, 58, y);
-            this.layer.text(this.header, " : ", 0xffdcdcdc, FontType_T.SMALL, x, y);
-            this.layer.text(this.header, String(value), 0xffb09b79, FontType_T.SMALL, x + this.layer.measureText(" : "), y);
+            this.layer.text(this.header, label, NWindowStyle.MUTED_LABEL_COLOR, FontType_T.SMALL, 58, y);
+            this.layer.text(this.header, " : ", NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, x, y);
+            this.layer.text(this.header, String(value), NWindowStyle.VALUE_COLOR, FontType_T.SMALL, x + this.layer.measureText(" : "), y);
         });
         this.list.setContentHeight(103 + Math.max(0, Math.ceil(this.materials.length / 6) - 3) * 35);
         this.materials.forEach((material, index) => {

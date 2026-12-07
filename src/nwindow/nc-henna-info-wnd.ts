@@ -4,6 +4,7 @@ import { FontType_T } from "./nwindow-canvas";
 import type { HennaItemInfo_T } from "../network/game-packets";
 import { SKIN_SLOTS } from "./skin-textures";
 import SysString_T from "./sys-string";
+import NWindowStyle from "./nwindow-style";
 
 const TEX_BACK = "L2UI_CH3.HennaWnd.henna2_back";
 const TEX_EMPTY = "NWindow.BlackTexture";
@@ -78,7 +79,7 @@ export class NCHennaInfoWnd {
         const title = manager.getSysString(isRemove ? SysString_T.DeletingASymbol : SysString_T.SymbolDrawing);
 
         this.element.setAttribute("aria-label", title);
-        this.layer.renderText(this.caption, title, 0xffc8d2dc);
+        this.layer.renderText(this.caption, title, NWindowStyle.WINDOW_TITLE_COLOR);
         this.paint();
         this.setVisible(true);
         this.layer.activate(this.element);
@@ -89,7 +90,7 @@ export class NCHennaInfoWnd {
         this.paint();
     }
     protected paint() {
-        const layer = this.layer, manager = layer.getManager(), gray = 0xffdcdcdc;
+        const layer = this.layer, manager = layer.getManager(), gray = NWindowStyle.DEFAULT_COLOR;
 
         this.content.replaceChildren();
         layer.text(this.content, manager.getSysString(this.isRemove ? SysString_T.SymbolInformation : SysString_T.DyeInformation), gray, FontType_T.SMALL, 18, 23);
@@ -114,10 +115,10 @@ export class NCHennaInfoWnd {
             indices.forEach((index, row) => {
                 const y = 227 + row * 16, before = String(this.stats[index]), after = String(this.equippedStats[index]);
 
-                layer.text(this.content, manager.getSysString(SysString_T.Strength + column * 3 + row), 0xffa3a3a3, FontType_T.SMALL, 17 + column * 118, y);
-                layer.text(this.content, before, 0xffb09b79, FontType_T.SMALL, 64 + column * 118 - Math.floor(layer.measureText(before) / 2), y);
-                layer.text(this.content, ">", 0xffb09b79, FontType_T.SMALL, 78 + column * 118, y);
-                layer.text(this.content, after, 0xffb09b79, FontType_T.SMALL, 97 + column * 118 - Math.floor(layer.measureText(after) / 2), y);
+                layer.text(this.content, manager.getSysString(SysString_T.Strength + column * 3 + row), NWindowStyle.MUTED_LABEL_COLOR, FontType_T.SMALL, 17 + column * 118, y);
+                layer.text(this.content, before, NWindowStyle.VALUE_COLOR, FontType_T.SMALL, 64 + column * 118 - Math.floor(layer.measureText(before) / 2), y);
+                layer.text(this.content, ">", NWindowStyle.VALUE_COLOR, FontType_T.SMALL, 78 + column * 118, y);
+                layer.text(this.content, after, NWindowStyle.VALUE_COLOR, FontType_T.SMALL, 97 + column * 118 - Math.floor(layer.measureText(after) / 2), y);
             });
         });
         const adena = String(this.adena);
@@ -125,7 +126,7 @@ export class NCHennaInfoWnd {
         layer.text(this.content, adena, gray, FontType_T.SMALL, 229 - layer.measureText(adena), 309);
     }
     protected paintLines(text: string, x: number, y: number) {
-        text.replace(/\\n/g, "\n").split("\n").forEach((line, index) => this.layer.text(this.content, line, 0xffdcdcdc, FontType_T.SMALL, x, y + index * this.layer.getManager().canvas.getLineHeight(FontType_T.SMALL)));
+        text.replace(/\\n/g, "\n").split("\n").forEach((line, index) => this.layer.text(this.content, line, NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, x, y + index * this.layer.getManager().canvas.getLineHeight(FontType_T.SMALL)));
     }
 }
 

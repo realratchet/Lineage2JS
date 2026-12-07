@@ -5,6 +5,7 @@ import { FontType_T } from "./nwindow-canvas";
 import type { PackageTarget_T } from "../network/game-packets";
 import SystemMessage_T from "./system-message";
 import SysString_T from "./sys-string";
+import NWindowStyle from "./nwindow-style";
 
 const TEX_BACK = "L2UI_ch3.DeliverWnd.Warehouse_back";
 
@@ -24,7 +25,7 @@ export class NCSelectDeliverWnd {
         this.element.tabIndex = -1;
         layer.tile(this.element, 0, 20, 256, 181, 0, 0, 256, 181, TEX_BACK);
         NCFrameCtrl.createDOM(layer, this.element, 256, manager.getSysString(SysString_T.To), false, () => this.setVisible(false));
-        layer.text(this.element, manager.getSystemMessage(SystemMessage_T.SelectPackageRecipient), 0xffdcdcdc, FontType_T.SMALL, 11, 32);
+        layer.text(this.element, manager.getSystemMessage(SystemMessage_T.SelectPackageRecipient), NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 11, 32);
         this.combo = new NCComboBox(layer, this.element, 39, 61, 178, 17);
         this.combo.onChange = index => { this.selected = index; };
         layer.button(this.element, 51, 172, 76, 23, "L2UI_CH3.Button.Btn1_Normal", "L2UI_CH3.Button.Btn1_NormalOn", null, manager.getSysString(SysString_T.OK), () => {

@@ -5,6 +5,7 @@ import { FontType_T } from "./nwindow-canvas";
 import { SKIN_SLOTS } from "./skin-textures";
 import SystemMessage_T from "./system-message";
 import SysString_T from "./sys-string";
+import NWindowStyle from "./nwindow-style";
 
 const TEX_BACK = "L2UI_CH3.PetitionWnd.petition_fb_back";
 const arrRadioTextures = ["L2UI_CH3.RadioCtrl.RadioButton1", "L2UI_CH3.RadioCtrl.RadioButton2"];
@@ -25,7 +26,7 @@ export class NCPetitionFeedBackWnd {
         this.element.hidden = true;
         layer.tile(this.element, 0, 20, 256, 381, 0, 0, 256, 381, TEX_BACK);
         NCFrameCtrl.createDOM(layer, this.element, 256, manager.getSysString(SysString_T.EvaluationOfPetitions), false, () => this.setVisible(false));
-        [[SysString_T.CustomerSatisfactionRating, 22, 32], [SysString_T.OtherOpinions, 22, 151]].forEach(([id, x, y]) => layer.text(this.element, manager.getSysString(id), 0xffdcdcdc, FontType_T.SMALL, x, y));
+        [[SysString_T.CustomerSatisfactionRating, 22, 32], [SysString_T.OtherOpinions, 22, 151]].forEach(([id, x, y]) => layer.text(this.element, manager.getSysString(id), NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, x, y));
         this.message = new CHtmlMultiEdit(layer, this.element, 8, 166, 240, 199);
         this.arrRatings = Array.from({ length: 5 }, (_, index) => {
             const radio = layer.checkbox(this.element, 21, 52 + index * 19, 100, 12, manager.getSysString(SysString_T.VeryGood + index), () => this.setRating(index));

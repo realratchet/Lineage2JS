@@ -1,6 +1,7 @@
 import type NDomLayer from "./ndom";
 import { FontType_T } from "./nwindow-canvas";
 import { SKIN_SLOTS } from "./skin-textures";
+import NWindowStyle from "./nwindow-style";
 
 export class NCFrameCtrl {
     public static getTextures(): string[] { return [SKIN_SLOTS.frameLeft, SKIN_SLOTS.frameMid, SKIN_SLOTS.frameRight, SKIN_SLOTS.frameClose, SKIN_SLOTS.frameCloseDown, SKIN_SLOTS.frameMinimize, SKIN_SLOTS.frameMinimizeDown]; }
@@ -13,7 +14,7 @@ export class NCFrameCtrl {
         layer.tile(frame, 0, 0, 16, 20, 0, 0, 16, 20, SKIN_SLOTS.frameLeft);
         layer.tile(frame, 16, 0, width - 32, 20, 0, 0, 32, 20, SKIN_SLOTS.frameMid);
         layer.tile(frame, width - 16, 0, 16, 20, 0, 0, 16, 20, SKIN_SLOTS.frameRight);
-        const caption = layer.text(frame, title, 0xffc8d2dc, FontType_T.SMALL, 20, 6);
+        const caption = layer.text(frame, title, NWindowStyle.WINDOW_TITLE_COLOR, FontType_T.SMALL, 20, 6);
 
         const closeWindow = () => { if (onClose) onClose(); else element.hidden = true; };
         const closeFrame = () => { if (onBeforeClose) onBeforeClose(); layer.getManager().playWindowCloseSound(); closeWindow(); };

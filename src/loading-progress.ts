@@ -1,4 +1,5 @@
 import { getLoadingDetail } from "./loading-profile";
+import NWindowStyle from "./nwindow/nwindow-style";
 
 type LoadingText_T = { stage: string, done?: number, total?: number, unit?: string, remaining?: number, items?: string[] };
 type AreaLoadProgress_T = { total: number, decoded: number, built: number, ready: number, building: number };
@@ -57,6 +58,7 @@ export function setLoadingProgress(value: number | null, text: LoadingText_T, co
     const element = document.querySelector<HTMLElement>(".loading-progress");
     const progress = element.querySelector("progress");
 
+    if (element.hidden) NWindowStyle.setCSSVariables(element);
     element.hidden = false;
     element.classList.toggle("loading-cover", cover);
     if (value === null) progress.removeAttribute("value");

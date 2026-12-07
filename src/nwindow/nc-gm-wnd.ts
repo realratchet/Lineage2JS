@@ -2,6 +2,7 @@ import NCFrameCtrl from "./nc-frame-ctrl";
 import type { default as NDomLayer, NDomButton_T, NDomEdit_T } from "./ndom";
 import SystemMessage_T from "./system-message";
 import SysString_T from "./sys-string";
+import NWindowStyle from "./nwindow-style";
 
 enum GMControl_T { TeleportTo = 0xf0f00d, InstantMove = 0xf0f03d, Recall = 0xf0f00e, CharacterInfo = 0xf0f007, PledgeInfo = 0xf0f006, QuestInfo = 0xf0f008, InventoryInfo = 0xf0f00a, Debug = 0xf0f05d, WarehouseInfo = 0xf0f00c, SkillInfo = 0xf0f00b, PetitionChat = 0xf0f03f, SendHome = 0xf0f03e, NpcLookup = 0xf0f01c, ItemLookup = 0xf0f02c, SkillLookup = 0xf0f03c, ForcePetition = 0xf0f016, ServerTransfer = 0xf0f123 }
 
@@ -33,7 +34,7 @@ export class NCGMWnd {
         this.element.dataset.window = "gm";
         layer.tile(this.element, 0, 20, this.width, 256, 0, 0, 256, 256, TEX_BACK);
         NCFrameCtrl.createDOM(layer, this.element, this.width, "", false, () => this.setVisible(false));
-        layer.text(this.element, layer.getManager().getSysString(SysString_T.Name), 0xffdcdcdc, undefined, 7, 55);
+        layer.text(this.element, layer.getManager().getSysString(SysString_T.Name), NWindowStyle.DEFAULT_COLOR, undefined, 7, 55);
         this.target = layer.edit(this.element, 35, 55, 112, 14, false, 128);
         this.target.firstElementChild.remove();
         const background = layer.tile(this.target, 0, 0, 112, 14, 0, 0, 32, 32, "NWindow.ChatBack");

@@ -1547,8 +1547,16 @@ export class NetworkManager implements IEngineComponent<GameManager> {
             resolve();
         }
 
-        if (this.session.lobby) this.session.lobby.tick(deltaTime);
-        if (this.session.lobby && this.ui.isLobbyVisible()) this.ui.setPawnLabels(this.session.lobby.getPawnLabels(this.session.characters, this.ui.getScreenCanvas().width, this.ui.getScreenCanvas().height));
+        const lobby = this.session.lobby;
+
+        if (lobby) {
+            lobby.tick(deltaTime);
+
+            if (this.ui.isLobbyVisible()) {
+                this.ui.setCharacterLoading(lobby.isLoadingRoster());
+                this.ui.setPawnLabels(lobby.getPawnLabels(this.session.characters, this.ui.getScreenCanvas().width, this.ui.getScreenCanvas().height));
+            } else if (this.ui.getScreen() === "create") this.ui.setCharacterLoading(lobby.isLoadingPreview());
+        }
         if (!this.actors.inWorld) return;
 
         this.actors.updateDisappearNpcActions(deltaTime);

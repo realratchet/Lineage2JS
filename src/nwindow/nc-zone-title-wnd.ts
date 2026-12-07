@@ -1,5 +1,6 @@
 import type NDomLayer from "./ndom";
 import type { ZoneName_T } from "../assets/decode-worker/decode-protocol";
+import NWindowStyle from "./nwindow-style";
 
 const TEX_DECO = "L2UI_ch3.PlayerStatusWnd.fontdeco";
 
@@ -109,8 +110,8 @@ export class NCZoneTitleWnd {
         for (let i = 0; i < 3; i++) {
             const x = 100 + Math.trunc(this.width / 2) - Math.trunc(this.widths[i] / 2);
 
-            this.drawText(this.shadow, this.lines[i], x + 3, 80 + i * this.lineHeight + (i === 0 ? 3 : i * 3), "#000000");
-            this.drawText(this.text, this.lines[i], x, 80 + i * this.lineHeight + i * 5, "#f0f0dc");
+            this.drawText(this.shadow, this.lines[i], x + 3, 80 + i * this.lineHeight + (i === 0 ? 3 : i * 3), NWindowStyle.cssColor(NWindowStyle.BLACK_COLOR));
+            this.drawText(this.text, this.lines[i], x, 80 + i * this.lineHeight + i * 5, NWindowStyle.cssColor(NWindowStyle.ZONE_TITLE_COLOR));
         }
         this.paint();
     }

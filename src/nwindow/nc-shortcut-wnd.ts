@@ -4,8 +4,9 @@ import NCTooltip, { type TooltipInfo_T } from "./nc-tooltip";
 import type NCCoolTimeIcon from "./nc-cool-time-icon";
 import type NDomLayer from "./ndom";
 import type { NDomButton_T } from "./ndom";
+import NWindowStyle from "./nwindow-style";
 
-const TEXT_COLOR = 0xffdcdcdc;
+const TEXT_COLOR = NWindowStyle.DEFAULT_COLOR;
 const TEX_BACK = "L2UI_CH3.ShortcutWnd.shortcut_back";
 const TEX_BACKV = "L2UI_CH3.ShortcutWnd.shortcut_backv";
 const TEX_OUTLINE = "L2UI_CH3.Etc.menu_outline";
@@ -93,7 +94,7 @@ export class NCShortCutWnd { // NCShortCutWnd: NCConsole 0x10061d76 SetWindowPos
             const acronym = layer.createWindow(0, 0, 0, 0, this.element);
             const coolTime = layer.tile(this.element, 0, 0, ICON_SIZE, ICON_SIZE, 0, 0, ICON_SIZE, ICON_SIZE, TEX_OUTLINE);
 
-            this.arrSlots.push({ icon, outline, outlineDown, toggle, acronym, coolTime, fkey: layer.tile(this.element, 0, 0, 16, 16, 0, 0, 16, 16, TEX_FKEYS[i]), coolTexture: null, coolColor: 0xffffff });
+            this.arrSlots.push({ icon, outline, outlineDown, toggle, acronym, coolTime, fkey: layer.tile(this.element, 0, 0, 16, 16, 0, 0, 16, 16, TEX_FKEYS[i]), coolTexture: null, coolColor: NWindowStyle.NO_TINT });
         }
 
         this.grip = NCFrameCtrl.createGrip(layer, this.element, 0, 0, 46, 12);
@@ -329,7 +330,7 @@ export class NCShortCutWnd { // NCShortCutWnd: NCConsole 0x10061d76 SetWindowPos
         this.hoveredTooltip = this.tooltip.createDOM(this.layer, this.element, x, y, entry.tooltip);
     }
 
-    protected placeSlotTile(element: HTMLDivElement, across: number, along: number, size: number, texture: string, color: number = 0xffffff) {
+    protected placeSlotTile(element: HTMLDivElement, across: number, along: number, size: number, texture: string, color: number = NWindowStyle.NO_TINT) {
         if (this.isHorizontal) this.layer.placeTile(element, along, across, size, size, 0, 0, size, size, texture, color);
         else this.layer.placeTile(element, across, along, size, size, 0, 0, size, size, texture, color);
     }
@@ -337,7 +338,7 @@ export class NCShortCutWnd { // NCShortCutWnd: NCConsole 0x10061d76 SetWindowPos
     public renderCoolTimes() {
         for (let i = 0; i < SHORTCUT_SLOTS_PER_PAGE; i++) {
             const slot = this.arrSlots[i], entry = this.entries[this.page * SHORTCUT_SLOTS_PER_PAGE + i];
-            const coolTime = entry && this.coolTimes.get(entry.skillId), texture = coolTime && coolTime.texture && this.layer.hasTexture(coolTime.texture) ? coolTime.texture : null, color = coolTime ? coolTime.color : 0xffffff;
+            const coolTime = entry && this.coolTimes.get(entry.skillId), texture = coolTime && coolTime.texture && this.layer.hasTexture(coolTime.texture) ? coolTime.texture : null, color = coolTime ? coolTime.color : NWindowStyle.NO_TINT;
 
             if (texture === slot.coolTexture && color === slot.coolColor) continue;
 
@@ -369,7 +370,7 @@ export class NCShortCutWnd { // NCShortCutWnd: NCConsole 0x10061d76 SetWindowPos
             slot.icon.hidden = slot.outline.hidden = slot.outlineDown.hidden = slot.toggle.hidden = true;
             slot.acronym.replaceChildren();
             slot.coolTexture = null;
-            slot.coolColor = 0xffffff;
+            slot.coolColor = NWindowStyle.NO_TINT;
             slot.coolTime.hidden = true;
             this.placeSlotTile(slot.fkey, 4, offset - 1, 16, TEX_FKEYS[i]);
 

@@ -4,6 +4,7 @@ import type { default as NDomLayer, NDomButton_T } from "./ndom";
 import type { SiegeInfo_T, SiegeClan_T } from "../network/game-packets";
 import SystemMessage_T from "./system-message";
 import SysString_T from "./sys-string";
+import NWindowStyle from "./nwindow-style";
 
 type CrestGetter_T = (clanId: number, isAlly: boolean) => CanvasImageSource;
 
@@ -65,7 +66,7 @@ class SiegeListCtrl extends NCListCtrl { // vtable 0x101cc1f8, paint 0x1010a400
             x = 9;
         }
 
-        this.layer.text(cell, row.cells[cellIndex], 0xffdcdcdc, undefined, x, 1);
+        this.layer.text(cell, row.cells[cellIndex], NWindowStyle.DEFAULT_COLOR, undefined, x, 1);
     }
 }
 
@@ -84,11 +85,11 @@ class NCSiegeDateInfoWnd { // NCSiegeDateInfoWnd: OnCreate 0x1010c160, paint 0x1
         const layer = this.layer, manager = layer.getManager();
 
         this.content.replaceChildren();
-        layer.text(this.content, manager.getSysString(SysString_T.CurrentTime), 0xffdcdcdc, undefined, 10, 30);
-        layer.text(this.content, formatTime(manager, serverTime), 0xffdcdcdc, undefined, 80, 30);
-        layer.text(this.content, manager.getSysString(SysString_T.SiegeDate), 0xffdcdcdc, undefined, 10, 50);
-        if (siegeTime > 0) layer.text(this.content, formatTime(manager, siegeTime), 0xffdcdcdc, undefined, 80, 50);
-        else if (siegeTime === 0 && !isOwner) layer.text(this.content, manager.getSysString(SysString_T.Undecided), 0xffdcdcdc, undefined, 80, 50);
+        layer.text(this.content, manager.getSysString(SysString_T.CurrentTime), NWindowStyle.DEFAULT_COLOR, undefined, 10, 30);
+        layer.text(this.content, formatTime(manager, serverTime), NWindowStyle.DEFAULT_COLOR, undefined, 80, 30);
+        layer.text(this.content, manager.getSysString(SysString_T.SiegeDate), NWindowStyle.DEFAULT_COLOR, undefined, 10, 50);
+        if (siegeTime > 0) layer.text(this.content, formatTime(manager, siegeTime), NWindowStyle.DEFAULT_COLOR, undefined, 80, 50);
+        else if (siegeTime === 0 && !isOwner) layer.text(this.content, manager.getSysString(SysString_T.Undecided), NWindowStyle.DEFAULT_COLOR, undefined, 80, 50);
         // TODO: owner siege-time choice control (80,60,126,15) has no Lisvus request to drive it.
     }
 }
@@ -165,7 +166,7 @@ class NCSiegePartInfoWnd { // NCSiegePartInfoWnd: OnCreate 0x1010c610, paint 0x1
         const text = this.isDefender ? `${manager.getSysString(SysString_T.ClansDefending)}/${manager.getSysString(SysString_T.ClansWaiting)} : ${this.approvedCount}/${this.waitingCount}` : `${manager.getSysString(SysString_T.ClansAttacking)} : ${this.list.arrClans.length}`;
 
         this.header.replaceChildren();
-        this.layer.text(this.header, text, 0xffdcdcdc, undefined, 14, 2);
+        this.layer.text(this.header, text, NWindowStyle.DEFAULT_COLOR, undefined, 14, 2);
     }
 
     protected getSelectedClan() {
@@ -283,20 +284,20 @@ export class NCSiegeInfoMainWnd { // NCSiegeInfoMainWnd: NConsole 0x100635a0 (0,
         const castleName = info ? manager.strings.residences[info.castleId] : null;
 
         parent.replaceChildren();
-        if (castleName) layer.text(parent, castleName, 0xffb09b79, undefined, 120 - Math.trunc(layer.measureText(castleName) / 2), 41);
-        [SysString_T.Lord, SysString_T.ClanRelation, SysString_T.AllianceRelation].forEach((id, index) => layer.text(parent, manager.getSysString(id), 0xffa3a3a3, undefined, 20, 70 + index * 16));
+        if (castleName) layer.text(parent, castleName, NWindowStyle.VALUE_COLOR, undefined, 120 - Math.trunc(layer.measureText(castleName) / 2), 41);
+        [SysString_T.Lord, SysString_T.ClanRelation, SysString_T.AllianceRelation].forEach((id, index) => layer.text(parent, manager.getSysString(id), NWindowStyle.MUTED_LABEL_COLOR, undefined, 20, 70 + index * 16));
 
         if (!info || !info.ownerLeaderName) {
-            layer.text(parent, manager.getSysString(SysString_T.NoCastleOwner), 0xffdcdcdc, undefined, 80, 70);
+            layer.text(parent, manager.getSysString(SysString_T.NoCastleOwner), NWindowStyle.DEFAULT_COLOR, undefined, 80, 70);
             return;
         }
 
         const isCrest = drawCrest(layer, parent, 80, 86, 16, this.getCrest && this.getCrest(info.ownerId, false));
 
-        layer.text(parent, info.ownerLeaderName, 0xffdcdcdc, undefined, 80, 70);
-        layer.text(parent, info.ownerName, 0xffdcdcdc, undefined, isCrest ? 100 : 80, 86);
-        if (!info.ownerAllyName) layer.text(parent, manager.getSysString(SysString_T.NoAlliance), 0xffdcdcdc, undefined, 80, 102);
-        else layer.text(parent, info.ownerAllyName, 0xffdcdcdc, undefined, drawCrest(layer, parent, 88, 102, 8, this.getCrest && this.getCrest(info.ownerId, true)) ? 100 : 80, 102);
+        layer.text(parent, info.ownerLeaderName, NWindowStyle.DEFAULT_COLOR, undefined, 80, 70);
+        layer.text(parent, info.ownerName, NWindowStyle.DEFAULT_COLOR, undefined, isCrest ? 100 : 80, 86);
+        if (!info.ownerAllyName) layer.text(parent, manager.getSysString(SysString_T.NoAlliance), NWindowStyle.DEFAULT_COLOR, undefined, 80, 102);
+        else layer.text(parent, info.ownerAllyName, NWindowStyle.DEFAULT_COLOR, undefined, drawCrest(layer, parent, 88, 102, 8, this.getCrest && this.getCrest(info.ownerId, true)) ? 100 : 80, 102);
     }
 }
 

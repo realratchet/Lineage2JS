@@ -2,6 +2,7 @@ import NCShopWnd from "./nc-shop-wnd";
 import type { default as NDomLayer, NDomButton_T, NDomCheckBox_T } from "./ndom";
 import type { ShopItem_T, PrivateStoreSellList_T, PrivateStoreSellItem_T, PrivateStoreManageSell_T } from "../network/game-packets";
 import SysString_T from "./sys-string";
+import NWindowStyle from "./nwindow-style";
 
 export class NCPrivateShopWnd extends NCShopWnd {
     public onQuit: () => void = null;
@@ -19,7 +20,7 @@ export class NCPrivateShopWnd extends NCShopWnd {
         super(layer);
 
         this.isStore = true;
-        layer.renderText(this.caption, "", 0xffc8d2dc);
+        layer.renderText(this.caption, "", NWindowStyle.WINDOW_TITLE_COLOR);
         this.element.setAttribute("aria-label", "");
         this.element.tabIndex = -1;
         layer.place(this.okButton, 164, 372);
@@ -41,7 +42,7 @@ export class NCPrivateShopWnd extends NCShopWnd {
             () => { if (this.onMessage) this.onMessage(); }
         );
         this.packageCheckbox = layer.checkbox(this.element, 11, 350, 100, 23, layer.getManager().getSysString(SysString_T.PackageSale));
-        this.counter = layer.text(this.element, "", 0xffb09b79, undefined, 251, 198);
+        this.counter = layer.text(this.element, "", NWindowStyle.VALUE_COLOR, undefined, 251, 198);
         this.quitButton.hidden = this.messageButton.hidden = this.packageCheckbox.hidden = this.counter.hidden = true;
     }
 
@@ -78,7 +79,7 @@ export class NCPrivateShopWnd extends NCShopWnd {
 
         this.ownerId = list.storePlayerId;
         this.isPackage = list.isPackage;
-        this.layer.renderText(this.caption, title, 0xffc8d2dc);
+        this.layer.renderText(this.caption, title, NWindowStyle.WINDOW_TITLE_COLOR);
         this.element.setAttribute("aria-label", title);
         this.layer.activate(this.element);
         this.element.focus();
@@ -138,7 +139,7 @@ export class NCPrivateShopWnd extends NCShopWnd {
 
         const text = `(${this.items[1].length}/${this.maxCount})`;
 
-        this.layer.renderText(this.counter, text, 0xffb09b79);
+        this.layer.renderText(this.counter, text, NWindowStyle.VALUE_COLOR);
         this.layer.place(this.counter, 251 - this.layer.measureText(text), 198);
     }
     protected drawAmount(element: HTMLDivElement, value: string, y: number) { super.drawAmount(element, BigInt.asIntN(32, BigInt(value)).toString(), y); }

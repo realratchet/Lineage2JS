@@ -5,6 +5,7 @@ import type { NDomButton_T, NDomEdit_T } from "./ndom";
 import { DEFAULT_CHAT_FILTERS, type ChatFilter_T } from "./nc-chat-filter-wnd";
 import SystemMessage_T from "./system-message";
 import SysString_T from "./sys-string";
+import NWindowStyle from "./nwindow-style";
 
 const chatScoreFactor = Math.fround(0.1);
 const chatTimerPeriod = 1000 * Math.fround(0.001);
@@ -24,8 +25,8 @@ const TEX_MSN2 = "L2UI_CH3.Msn.chatting_msn5_down";
 const MIN_HEIGHT = 187;
 const MAX_HEIGHT = 502;
 const RESIZE_STEP = 15;
-const DEFAULT_COLOR = 0xffdcdcdc;
-const LABEL_COLOR = 0xffe6dcbe;
+const DEFAULT_COLOR = NWindowStyle.DEFAULT_COLOR;
+const LABEL_COLOR = NWindowStyle.LABEL_COLOR;
 const WIDTH = 348;
 const WINDOW_NAME = "ChatWnd";
 
@@ -33,7 +34,7 @@ const TABS: [number, number, string][] = [[SysString_T.AllChat, Say2_T.ALL, ""],
 
 const CHAT_FILTER_TYPES: { [type: number]: keyof ChatFilter_T } = { [Say2_T.ALL]: "normal", [Say2_T.SHOUT]: "shout", [Say2_T.TELL]: "tell", [Say2_T.PARTY]: "party", [Say2_T.CLAN]: "pledge", [Say2_T.TRADE]: "market", [Say2_T.ALLIANCE]: "ally", [Say2_T.HERO_VOICE]: "hero" };
 
-const CHAT_COLORS: { [type: number]: [number, number] } = { [Say2_T.SHOUT]: [0xffff7200, Say2_T.SHOUT], [Say2_T.TELL]: [0xffff00ff, Say2_T.TELL], [Say2_T.PARTY]: [0xff00ff00, Say2_T.PARTY], [Say2_T.CLAN]: [0xff7d77ff, Say2_T.CLAN], [Say2_T.PETITION_PLAYER]: [0xff80ffff, Say2_T.PETITION_PLAYER], [Say2_T.PETITION_GM]: [0xff80ffff, Say2_T.PETITION_GM], [Say2_T.TRADE]: [0xffeaa5f5, Say2_T.TRADE], [Say2_T.ALLIANCE]: [0xff77ff99, Say2_T.ALLIANCE], [Say2_T.ANNOUNCEMENT]: [0xff80ffff, Say2_T.ANNOUNCEMENT], 11: [0xffff7200, Say2_T.SHOUT], [Say2_T.PARTYROOM_ALL]: [0xffdcdcdc, Say2_T.PARTYROOM_ALL], [Say2_T.PARTYROOM_COMMANDER]: [0xffffe87b, Say2_T.PARTYROOM_COMMANDER], [Say2_T.CHANNEL_ALL]: [0xff7b7df2, Say2_T.CHANNEL_ALL], [Say2_T.HERO_VOICE]: [0xff408cff, Say2_T.HERO_VOICE], [Say2_T.CRITICAL_ANNOUNCE]: [0xff00ffff, Say2_T.CRITICAL_ANNOUNCE] }; // NConsoleWnd 0x1007d200: [color, routed type]; anything missing takes the default branch 0x1007d352 (0xffdcdcdc, type 0).
+const CHAT_COLORS: { [type: number]: [number, number] } = { [Say2_T.SHOUT]: [NWindowStyle.CHAT_SHOUT_COLOR, Say2_T.SHOUT], [Say2_T.TELL]: [NWindowStyle.MAGENTA_COLOR, Say2_T.TELL], [Say2_T.PARTY]: [NWindowStyle.GREEN_COLOR, Say2_T.PARTY], [Say2_T.CLAN]: [NWindowStyle.CHAT_CLAN_COLOR, Say2_T.CLAN], [Say2_T.PETITION_PLAYER]: [NWindowStyle.CHAT_ANNOUNCEMENT_COLOR, Say2_T.PETITION_PLAYER], [Say2_T.PETITION_GM]: [NWindowStyle.CHAT_ANNOUNCEMENT_COLOR, Say2_T.PETITION_GM], [Say2_T.TRADE]: [NWindowStyle.CHAT_TRADE_COLOR, Say2_T.TRADE], [Say2_T.ALLIANCE]: [NWindowStyle.CHAT_ALLIANCE_COLOR, Say2_T.ALLIANCE], [Say2_T.ANNOUNCEMENT]: [NWindowStyle.CHAT_ANNOUNCEMENT_COLOR, Say2_T.ANNOUNCEMENT], 11: [NWindowStyle.CHAT_SHOUT_COLOR, Say2_T.SHOUT], [Say2_T.PARTYROOM_ALL]: [NWindowStyle.DEFAULT_COLOR, Say2_T.PARTYROOM_ALL], [Say2_T.PARTYROOM_COMMANDER]: [NWindowStyle.CHAT_COMMANDER_COLOR, Say2_T.PARTYROOM_COMMANDER], [Say2_T.CHANNEL_ALL]: [NWindowStyle.CHAT_CHANNEL_COLOR, Say2_T.CHANNEL_ALL], [Say2_T.HERO_VOICE]: [NWindowStyle.CHAT_HERO_COLOR, Say2_T.HERO_VOICE], [Say2_T.CRITICAL_ANNOUNCE]: [NWindowStyle.CYAN_COLOR, Say2_T.CRITICAL_ANNOUNCE] }; // NConsoleWnd 0x1007d200: [color, routed type]; anything missing takes the default branch 0x1007d352 (0xffdcdcdc, type 0).
 
 const CHAT_PREFIXES = new Map<string, number>([["~", Say2_T.ALL], ["～", Say2_T.ALL], ["!", Say2_T.SHOUT], ["！", Say2_T.SHOUT], ["\"", Say2_T.TELL], ["”", Say2_T.TELL], ["#", Say2_T.PARTY], ["＃", Say2_T.PARTY], ["@", Say2_T.CLAN], ["＠", Say2_T.CLAN], ["&", Say2_T.PETITION_PLAYER], ["＆", Say2_T.PETITION_PLAYER], ["*", Say2_T.PETITION_GM], ["＊", Say2_T.PETITION_GM], ["+", Say2_T.TRADE], ["＋", Say2_T.TRADE], ["$", Say2_T.ALLIANCE], ["＄", Say2_T.ALLIANCE], ["%", Say2_T.HERO_VOICE], ["％", Say2_T.HERO_VOICE]]); // Prefix table 0x1023dbb8 (ASCII, fullwidth per type).
 
@@ -417,7 +418,7 @@ export class NCChatWnd { // NCChatWnd (vtable 0x101acbc8): NCConsole 0x10062948 
     }
 
     protected addChatWarning(id: number) {
-        this.addSystemMessage(this.layer.getManager().getSystemMessage(id), 0xffb09b79);
+        this.addSystemMessage(this.layer.getManager().getSystemMessage(id), NWindowStyle.VALUE_COLOR);
     }
 
     public tick(deltaSeconds: number) { // NConsole 0x1007fa5c and NCChatWnd 0x10053e50; main-thread CTRL=0x027f.
