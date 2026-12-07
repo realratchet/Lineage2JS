@@ -20,7 +20,7 @@ import { type ShortcutEntry_T } from "./nc-shortcut-wnd";
 import NCCoolTimeIcon from "./nc-cool-time-icon";
 import { listReplayFiles, readReplayFile, saveReplayFile, deleteReplayFile } from "../network/replay-files";
 import L2ReplayFile from "../network/l2-replay-file";
-import { type LobbyPawnLabel_T } from "./nc-lobby-wnd";
+import { TEX_START_BACK, type LobbyPawnLabel_T } from "./nc-lobby-wnd";
 import { type PawnCreateSelection_T } from "./nc-pawn-create-wnd";
 import { type InventoryEntry_T } from "./nc-inventory-wnd";
 import { type GMClanInfo_T } from "./nc-gm-detail-status-wnd";
@@ -43,6 +43,7 @@ import SystemMessage_T from "./system-message";
 import SysString_T from "./sys-string";
 import { CommandType_T } from "../network/command-parser";
 import { EInputKey_T, EInputAction_T } from "@l2js/engine/un-interactions";
+import NWindowStyle from "./nwindow-style";
 
 export type Nameplate_T = { actor: BaseActor, name: string, title: string, isNpc: boolean, hasQuestMark: boolean, isSummon: boolean, isAttackable: boolean, isSelf: boolean, isPartyMember: boolean, isPledgeMember: boolean, isDead: boolean, isSitting: boolean, isChairSitting: boolean, abnormalState: number, karma: number, pvpFlag: number, recommendations: number, nameColor: number, titleColor: number, clanCrestId: number, allyCrestId: number, isTarget: boolean, isMouseTarget: boolean, isChatRange: boolean, privateStoreType: GamePackets.PrivateStoreType_T, matchedStoreType: GamePackets.PrivateStoreType_T, storeMessage: string, chatMessage: string };
 
@@ -52,9 +53,9 @@ const arrGaugeTextures = ["L2UI_CH3.Etc.Minibar_Magic", "L2UI_CH3.Etc.Minibar_Ar
 const arrGaugeBack = ["L2UI_CH3.Etc.Minibar_Back21", "L2UI_CH3.Etc.Minibar_Back22", "L2UI_CH3.Etc.Minibar_Back23"];
 const arrGaugeOrder = [GamePackets.GaugeColor_T.CYAN, GamePackets.GaugeColor_T.RED, GamePackets.GaugeColor_T.BLUE, GamePackets.GaugeColor_T.GREEN];
 const arrBalloonTextures = ["L2UI_ch3.ChatBack.balloon1_1", "L2UI_ch3.ChatBack.balloon1_2", "L2UI_ch3.ChatBack.balloon1_3", "L2UI_ch3.ChatBack.balloon1_4", "L2UI_ch3.ChatBack.balloon2_1", "L2UI_ch3.ChatBack.balloon2_2", "L2UI_ch3.ChatBack.balloon2_3", "L2UI_ch3.ChatBack.balloon2_4"];
-const storeMatchColors: Record<number, [number, number]> = { [GamePackets.PrivateStoreType_T.STORE_PRIVATE_SELL]: [0xff00ff00, 0xff3cff3c], [GamePackets.PrivateStoreType_T.STORE_PRIVATE_BUY]: [0xff00ffff, 0xff3cffc8], [GamePackets.PrivateStoreType_T.STORE_PRIVATE_MANUFACTURE]: [0xffffff00, 0xffc0ff00], [GamePackets.PrivateStoreType_T.STORE_PRIVATE_PACKAGE_SELL]: [0xff3cc8ff, 0xff1788f2] };
+const storeMatchColors: Record<number, [number, number]> = { [GamePackets.PrivateStoreType_T.STORE_PRIVATE_SELL]: [NWindowStyle.GREEN_COLOR, NWindowStyle.STORE_SELL_MATCH_COLOR], [GamePackets.PrivateStoreType_T.STORE_PRIVATE_BUY]: [NWindowStyle.CYAN_COLOR, NWindowStyle.STORE_BUY_MATCH_COLOR], [GamePackets.PrivateStoreType_T.STORE_PRIVATE_MANUFACTURE]: [NWindowStyle.YELLOW_COLOR, NWindowStyle.STORE_MANUFACTURE_MATCH_COLOR], [GamePackets.PrivateStoreType_T.STORE_PRIVATE_PACKAGE_SELL]: [NWindowStyle.STORE_PACKAGE_SELL_COLOR, NWindowStyle.STORE_PACKAGE_SELL_MATCH_COLOR] };
 const arrChatStoreTypes = [GamePackets.PrivateStoreType_T.STORE_PRIVATE_NONE, GamePackets.PrivateStoreType_T.STORE_PRIVATE_SELL_MANAGE, GamePackets.PrivateStoreType_T.STORE_PRIVATE_BUY_MANAGE, GamePackets.PrivateStoreType_T.STORE_PRIVATE_MANUFACTURE_MANAGE];
-const storeBalloons: Record<number, [SysString_T, number]> = { [GamePackets.PrivateStoreType_T.STORE_PRIVATE_SELL]: [SysString_T.PrivateStoreSell, 0xffeaa5f5], [GamePackets.PrivateStoreType_T.STORE_PRIVATE_BUY]: [SysString_T.PrivateStoreBuy, 0xfffdfea5], [GamePackets.PrivateStoreType_T.STORE_PRIVATE_MANUFACTURE]: [SysString_T.PrivateCreation, 0xffffbb33], [GamePackets.PrivateStoreType_T.STORE_PRIVATE_PACKAGE_SELL]: [SysString_T.PrivateStoreSaleByBulk, 0xfffc7575] }; // FDynamicActor::DrawChat 0x106185ef..0x1061889d: sysstring label, text colour.
+const storeBalloons: Record<number, [SysString_T, number]> = { [GamePackets.PrivateStoreType_T.STORE_PRIVATE_SELL]: [SysString_T.PrivateStoreSell, NWindowStyle.CHAT_TRADE_COLOR], [GamePackets.PrivateStoreType_T.STORE_PRIVATE_BUY]: [SysString_T.PrivateStoreBuy, NWindowStyle.STORE_BUY_BALLOON_COLOR], [GamePackets.PrivateStoreType_T.STORE_PRIVATE_MANUFACTURE]: [SysString_T.PrivateCreation, NWindowStyle.STORE_MANUFACTURE_BALLOON_COLOR], [GamePackets.PrivateStoreType_T.STORE_PRIVATE_PACKAGE_SELL]: [SysString_T.PrivateStoreSaleByBulk, NWindowStyle.STORE_PACKAGE_SELL_BALLOON_COLOR] }; // FDynamicActor::DrawChat 0x106185ef..0x1061889d: sysstring label, text colour.
 const equipmentSlots: Record<number, number> = { 1: 0, 8: 4, 64: 1, 128: 5, 256: 7, 512: 10, 1024: 6, 2048: 11, 4096: 12, 8192: 2, 16384: 5, 32768: 6, 65536: 3, 131072: 6 }; // NWindow 0x100744e0, primary cells for 16 / 15 / 17.
 const tmpNameplateAnchor = new Vector3();
 const tmpBalloonAnchor = new Vector3();
@@ -72,20 +73,20 @@ function getNameColor(plate: Nameplate_T): number { // User::GetNameColor 0x1046
     if (plate.karma > 0) {
         const k = Math.min(255, Math.max(plate.karma, Math.trunc(plate.karma / 16) + 100));
 
-        return (0xffff0000 | (255 - k) << 8 | (255 - k)) >>> 0;
+        return (NWindowStyle.RED_COLOR | (255 - k) << 8 | (255 - k)) >>> 0;
     }
 
-    if (plate.pvpFlag === 1) return 0xffff00ff;
+    if (plate.pvpFlag === 1) return NWindowStyle.MAGENTA_COLOR;
     if (!plate.isNpc && plate.nameColor !== 0xffffffff) return (0xff000000 | plate.nameColor) >>> 0;
-    if (plate.recommendations >= 1 && plate.recommendations <= 255) return (0xff0000ff | (255 - plate.recommendations) << 16 | (255 - Math.trunc(plate.recommendations / 2)) << 8) >>> 0;
+    if (plate.recommendations >= 1 && plate.recommendations <= 255) return (NWindowStyle.BLUE_COLOR | (255 - plate.recommendations) << 16 | (255 - Math.trunc(plate.recommendations / 2)) << 8) >>> 0;
 
-    return 0xffffffff;
+    return NWindowStyle.WHITE_COLOR;
 }
 
 function getTitleColor(plate: Nameplate_T): number { // DrawTargetName 0x1051e746: nonzero NPC colour overrides green; summons blue, players cyan.
-    if (plate.isNpc) return plate.isSummon ? 0xff9cb3ec : plate.titleColor || 0xffa9ec9c;
+    if (plate.isNpc) return plate.isSummon ? NWindowStyle.SUMMON_TITLE_COLOR : plate.titleColor || NWindowStyle.NPC_TITLE_COLOR;
 
-    return 0xffa2f9ec;
+    return NWindowStyle.CHARACTER_TITLE_COLOR;
 }
 
 type Screen_T = "login" | "replay" | "servers" | "lobby" | "create" | "loading" | "world";
@@ -138,6 +139,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
     protected loginServerWnd: LoginServerWndView_T = null;
     protected lobbyWnd: LobbyWndView_T = null;
     protected pawnCreateWnd: PawnCreateWndView_T = null;
+    protected readonly characterLoadingStatus = document.createElement("div");
     protected loadingWnd: LoadingWndView_T = null;
     protected npcItemHtmlViewer: NPCHtmlViewerView_T = null;
     protected npcHtmlViewer: NPCHtmlViewerView_T = null;
@@ -583,7 +585,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
 
         await this.nwindow.ready;
 
-        await this.layer.loadTextures(this.skin.getTextures(this.strings));
+        await this.layer.loadTextures([...new Set([...this.skin.getTextures(this.strings), TEX_START_BACK])]);
 
         const network = this.manNetwork, render = this.manRender;
 
@@ -717,6 +719,17 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.pawnCreateWnd.onChange = selection => network.previewCreate(selection);
         this.pawnCreateWnd.onRotate = direction => network.rotateCreatePreview(direction);
         this.pawnCreateWnd.onZoom = isIn => network.zoomCreatePreview(isIn);
+
+        const status = this.characterLoadingStatus;
+
+        status.className = "character-loading-status ndom-opaque";
+        status.setAttribute("role", "status");
+        status.hidden = true;
+        status.style.width = "140px";
+        status.style.height = "49px";
+        this.layer.setTile(status, 140, 49, 0, 0, 140, 49, TEX_START_BACK);
+        this.layer.text(status, "Loading models…", NWindowStyle.LABEL_COLOR);
+        this.layer.root.appendChild(status);
 
         this.loadingWnd = this.skin.createLoadingWnd(this.layer);
         for (const wnd of [this.loginWnd, this.loginServerWnd, this.lobbyWnd, this.pawnCreateWnd, this.loadingWnd]) this.layer.setBackground(wnd.element);
@@ -1400,7 +1413,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.petitionBeginWnd.onSubmit = (text, category) => {
             network.petition(text, category);
             this.petitionWnd.reset();
-            this.petitionWnd.addString(`${this.nwindow.getSysString(SysString_T.ContentsOfAPetition)} : ${text}`, 0xffdcdcdc);
+            this.petitionWnd.addString(`${this.nwindow.getSysString(SysString_T.ContentsOfAPetition)} : ${text}`, NWindowStyle.DEFAULT_COLOR);
         };
         this.petitionBeginWnd.onCancel = () => network.cancelPetition();
         this.petitionBeginWnd.onValidation = id => this.dialogBox.show(this.nwindow.getSystemMessage(id), DialogType_T.OK, null, true, 0, id);
@@ -1419,7 +1432,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
 
         godWindows.add(network.getParent().getComponent("ui").getStatsWindow());
         this.layer.setConsoleWindows(Array.from(this.layer.root.children).filter(wnd => !godWindows.has(wnd)) as HTMLElement[]);
-        this.layer.setRootWindows([this.lobbyWnd.element, this.pawnCreateWnd.element, this.loadingWnd.element, this.petitionWnd.element, this.petitionFeedBackWnd.element, this.layer.consoleRoot, this.layer.root, this.fishViewportWnd.element, this.replayLogoWnd.element]);
+        this.layer.setRootWindows([this.lobbyWnd.element, this.pawnCreateWnd.element, this.characterLoadingStatus, this.loadingWnd.element, this.petitionWnd.element, this.petitionFeedBackWnd.element, this.layer.consoleRoot, this.layer.root, this.fishViewportWnd.element, this.replayLogoWnd.element]);
         this.placeScreens();
         this.show(null);
     }
@@ -1451,6 +1464,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.lobbyWnd.setVisible(screen === "lobby");
         if (screen !== "lobby") this.lobbyDialogBox.hide();
         this.pawnCreateWnd.setVisible(screen === "create");
+        this.setCharacterLoading(false);
         this.loadingWnd.setVisible(screen === "loading");
         this.manRender.radar.isVisible = screen === "world";
         this.layer.setTransparencyMode(screen === "world" && this.options.game.transparencyMode); // 0x10038e93: only children of the game console root take the flag.
@@ -1468,7 +1482,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
     }
 
     public showMessage(text: string) { // NCGodWnd::ShowMessage 0x10090bd0 fills the bottom NCMessageWnd bar; in the world, messages go to chat.
-        if (this.screen === "world") this.chatWnd.addSystemMessage(text, 0xffb09b79);
+        if (this.screen === "world") this.chatWnd.addSystemMessage(text, NWindowStyle.VALUE_COLOR);
         else this.messageWnd.show(text);
     }
 
@@ -1600,6 +1614,14 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
     public setSelectedCharacter(index: number) { this.lobbyWnd.setSelected(index); }
     public pickCharacter(index: number) { this.lobbyWnd.pick(index); }
     public setPawnLabels(labels: LobbyPawnLabel_T[]) { this.lobbyWnd.setPawnLabels(labels); }
+    public setCharacterLoading(isLoading: boolean) {
+        const status = this.characterLoadingStatus;
+        const hasMessage = isLoading && !this.messageWnd.element.hidden;
+
+        status.toggleAttribute("hidden", !isLoading);
+        status.classList.toggle("above-message", hasMessage);
+        status.classList.toggle("above-start", hasMessage && this.screen === "lobby");
+    }
     public isLobbyVisible() { return this.screen === "lobby"; }
     public getScreen() { return this.screen; }
     public getScreenCanvas() { return this.nwindow.canvas; }
@@ -1954,7 +1976,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
 
             const matchColors = !isChat && plate.matchedStoreType === plate.privateStoreType ? storeMatchColors[plate.privateStoreType] : null;
 
-            balloon.setText(canvas, text, isChat ? 0xffffffff : matchColors ? matchColors[1] : store[1], isChat, matchColors ? matchColors[0] : 0);
+            balloon.setText(canvas, text, isChat ? NWindowStyle.WHITE_COLOR : matchColors ? matchColors[1] : store[1], isChat, matchColors ? matchColors[0] : 0);
             tmpBalloonAnchor.x = Math.trunc((tmpBalloonAnchor.x + 1) * 0.5 * width) / width * 2 - 1;
             tmpBalloonAnchor.y = 1 - Math.trunc((1 - tmpBalloonAnchor.y) * 0.5 * height) / height * 2;
             balloon.position.copy(tmpBalloonAnchor.unproject(camera));
@@ -3224,7 +3246,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
 
     public addChat(name: string, text: string, type: GamePackets.Say2_T) {
         if (type === GamePackets.Say2_T.PETITION_PLAYER || type === GamePackets.Say2_T.PETITION_GM) {
-            this.gmPetitionWnd.addString(`${name}: ${text}`, type === GamePackets.Say2_T.PETITION_PLAYER ? 0xffdcdcdc : 0xff80ffff);
+            this.gmPetitionWnd.addString(`${name}: ${text}`, type === GamePackets.Say2_T.PETITION_PLAYER ? NWindowStyle.DEFAULT_COLOR : NWindowStyle.CHAT_ANNOUNCEMENT_COLOR);
             if (!this.gmPetitionWnd.isVisible()) this.petitionWnd.addChat(name, text, type);
         }
         else if (type === GamePackets.Say2_T.PARTYROOM_ALL) this.partyRoomWnd.appendChat(`${name}: ${text}`);
@@ -3233,9 +3255,9 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
     }
     public addSystemMessage(text: string, color: number, group: number = 0) {
         if (group === 6) { // NCChatWnd 0x1005357d..0x100535f7 routes petition notices separately in cyan.
-            this.gmPetitionWnd.addString(text, 0xff80ffff);
+            this.gmPetitionWnd.addString(text, NWindowStyle.CHAT_ANNOUNCEMENT_COLOR);
             if (!this.gmPetitionWnd.isVisible()) {
-                this.petitionWnd.addString(text, 0xff80ffff);
+                this.petitionWnd.addString(text, NWindowStyle.CHAT_ANNOUNCEMENT_COLOR);
                 this.petitionWnd.setVisible(true);
             }
         } else this.chatWnd.addSystemMessage(text, color, group);

@@ -1,4 +1,5 @@
 import NDomLayer from "./ndom";
+import NWindowStyle from "./nwindow-style";
 
 const caretBlinkPeriod = 500 * Math.fround(0.001);
 const keyRepeatPeriod = 200 * Math.fround(0.001);
@@ -72,7 +73,7 @@ export class CHtmlMultiEdit {
         this.input = document.createElement("textarea");
         this.input.spellcheck = false;
         this.input.wrap = "off";
-        this.input.style.cssText = `position:absolute;box-sizing:border-box;resize:none;background:transparent;color:transparent;caret-color:transparent;border:0;outline:none;font:${layer.getManager().canvas.getFont().css};font-kerning:none;line-height:${this.rowHeight}px;padding:2px;overflow:hidden;`;
+        this.input.style.cssText = `position:absolute;box-sizing:border-box;resize:none;background:${NWindowStyle.cssColor(NWindowStyle.TRANSPARENT_COLOR)};color:${NWindowStyle.cssColor(NWindowStyle.TRANSPARENT_COLOR)};caret-color:${NWindowStyle.cssColor(NWindowStyle.TRANSPARENT_COLOR)};border:0;outline:none;font:${layer.getManager().canvas.getFont().css};font-kerning:none;line-height:${this.rowHeight}px;padding:2px;overflow:hidden;`;
         layer.place(this.input, 0, 0, width - 15, height);
         this.element.append(this.text, this.input);
 
@@ -228,7 +229,7 @@ export class CHtmlMultiEdit {
 
         this.text.replaceChildren();
         for (let i = 0; i < this.visibleRows && i + this.firstRow < this.arrRows.length; i++)
-            this.layer.text(this.text, this.arrRows[i + this.firstRow].text, 0xffdcdcdc, undefined, 2, 2 + i * this.rowHeight);
+            this.layer.text(this.text, this.arrRows[i + this.firstRow].text, NWindowStyle.DEFAULT_COLOR, undefined, 2, 2 + i * this.rowHeight);
 
         if (document.activeElement !== this.input || !this.isCaretVisible) return;
 
@@ -236,7 +237,7 @@ export class CHtmlMultiEdit {
         const position = rawIndex(this.value, this.input.selectionDirection === "backward" ? this.input.selectionStart : this.input.selectionEnd);
 
         if (entry && row >= this.firstRow && row < this.firstRow + this.visibleRows)
-            this.layer.text(this.text, "|", 0xffdcdcdc, undefined, Math.trunc(2 + canvas.measureText(this.value.slice(entry.start, Math.min(position, entry.end))) - 3), 2 + (row - this.firstRow) * this.rowHeight);
+            this.layer.text(this.text, "|", NWindowStyle.DEFAULT_COLOR, undefined, Math.trunc(2 + canvas.measureText(this.value.slice(entry.start, Math.min(position, entry.end))) - 3), 2 + (row - this.firstRow) * this.rowHeight);
     }
 
     protected updateThumb() {

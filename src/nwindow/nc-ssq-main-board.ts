@@ -5,6 +5,7 @@ import { SSQPage_T, type SSQStatus_T, type SSQRecord_T, type SSQFestival_T, type
 import { SKIN_SLOTS } from "./skin-textures";
 import SystemMessage_T from "./system-message";
 import SysString_T from "./sys-string";
+import NWindowStyle from "./nwindow-style";
 
 const scoreBarScale = Math.fround(0.01) * 140;
 
@@ -28,9 +29,9 @@ const TEX_UP = "L2UI_CH3.QuestWnd.QuestWndUpBtn";
 const TEX_SELECT = SKIN_SLOTS.listSelect;
 const TEX_SELECT_END = SKIN_SLOTS.listSelectEnd;
 const arrStatusPages = [SSQPage_T.RECORD, SSQPage_T.FESTIVAL, SSQPage_T.SEALS];
-const GRAY = 0xff808080;
-const WHITE = 0xffdcdcdc;
-const GOLD = 0xffb09b79;
+const GRAY = NWindowStyle.GRAY_COLOR;
+const WHITE = NWindowStyle.DEFAULT_COLOR;
+const GOLD = NWindowStyle.VALUE_COLOR;
 
 export class NCSSQMainBoard {
     public static getTextures() { return [TEX_BACK, TEX_RECORD, TEX_PROJECTION, TEX_LIST, TEX_BUTTON, TEX_BUTTON_DOWN, TEX_TAB, TEX_TAB_SELECTED, TEX_TEXT_BACK, ...arrBars, ...arrSealBars, ...arrPanels, ...[1, 2, 3].map(index => `${TEX_TEXT}${index}`), TEX_PLUS, TEX_MINUS, TEX_DOWN, TEX_UP, TEX_SELECT, TEX_SELECT_END, ...NCFrameCtrl.getTextures(), ...NDOM_SCROLL_TEXTURES]; }

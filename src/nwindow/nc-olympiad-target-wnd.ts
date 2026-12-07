@@ -1,6 +1,7 @@
 import NCFrameCtrl from "./nc-frame-ctrl";
 import type NDomLayer from "./ndom";
 import type { OlympiadUserInfo_T } from "../network/game-packets";
+import NWindowStyle from "./nwindow-style";
 
 const TEX_BACK = "L2UI_CH3.SmallWnd.SmallWindow_Back";
 const TEX_STRIP = "L2UI_CH3.FrameCtrl.smallbar";
@@ -32,7 +33,7 @@ export class NCOlympiadTargetWnd {
         layer.tile(this.element, 16, 33, 150, 6, 0, 0, 8, 6, TEX_HP_BACK);
         this.cpBar = layer.tile(this.element, 16, 26, 0, 6, 0, 0, 8, 6, TEX_CP);
         this.hpBar = layer.tile(this.element, 16, 33, 0, 6, 0, 0, 8, 6, TEX_HP);
-        this.name = layer.text(this.element, "", 0xffdcdcdc, undefined, 25, 6);
+        this.name = layer.text(this.element, "", NWindowStyle.DEFAULT_COLOR, undefined, 25, 6);
         NCFrameCtrl.createGrip(layer, this.element, 0, 0, 12, 46);
         this.update();
     }
@@ -51,7 +52,7 @@ export class NCOlympiadTargetWnd {
 
         this.layer.placeTile(this.cpBar, 16, 26, info && info.maxCp ? Math.trunc(Math.imul(info.curCp, 150) / info.maxCp) : 0, 6, 0, 0, 8, 6, TEX_CP);
         this.layer.placeTile(this.hpBar, 16, 33, info && info.maxHp ? Math.trunc(Math.imul(info.curHp, 150) / info.maxHp) : 0, 6, 0, 0, 8, 6, TEX_HP);
-        this.layer.renderText(this.name, info ? info.name : "", 0xffdcdcdc);
+        this.layer.renderText(this.name, info ? info.name : "", NWindowStyle.DEFAULT_COLOR);
     }
 }
 

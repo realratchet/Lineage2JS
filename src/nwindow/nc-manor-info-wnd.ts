@@ -5,6 +5,7 @@ import type { default as NDomLayer, NDomButton_T } from "./ndom";
 import type { ManorCropInfo_T, ManorDefaultInfo_T, ManorEntry_T, ManorRewards_T, ManorSeedInfo_T } from "../network/game-packets";
 import SystemMessage_T from "./system-message";
 import SysString_T from "./sys-string";
+import NWindowStyle from "./nwindow-style";
 
 type Manager_T = ReturnType<NDomLayer["getManager"]>;
 
@@ -48,7 +49,7 @@ class NCManorInfoDownWnd { // NCManorInfoDownWnd: OnCreate 0x10136960, paint 0x1
 
     protected paint() {
         this.content.replaceChildren();
-        this.layer.text(this.content, this.layer.getManager().getSysString(this.label), 0xffdcdcdc, undefined, 16, 15);
+        this.layer.text(this.content, this.layer.getManager().getSysString(this.label), NWindowStyle.DEFAULT_COLOR, undefined, 16, 15);
     }
 
     protected bypass(command: string) { if (this.onBypass) this.onBypass(command); }
@@ -96,7 +97,7 @@ class NCManorSeedInfoWnd extends NCManorInfoDownWnd { // NCManorSeedInfoWnd: OnC
 
         const manager = this.layer.getManager(), name = getManorName(manager, this.shownManorId);
 
-        if (!this.isButtonHidden && name) this.layer.text(this.content, manager.getSystemMessage(SystemMessage_T.ManorSeedPurchaseRestriction).replace("$s1", name), 0xffdcdcdc, undefined, 16, 250);
+        if (!this.isButtonHidden && name) this.layer.text(this.content, manager.getSystemMessage(SystemMessage_T.ManorSeedPurchaseRestriction).replace("$s1", name), NWindowStyle.DEFAULT_COLOR, undefined, 16, 250);
     }
 }
 

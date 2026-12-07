@@ -1,7 +1,8 @@
 import NDomLayer from "./ndom";
 import { FontType_T } from "./nwindow-canvas";
+import NWindowStyle from "./nwindow-style";
 
-const TEXT_COLOR = 0xffdcdcdc;
+const TEXT_COLOR = NWindowStyle.DEFAULT_COLOR;
 const BAR_HEIGHT = 52;
 const TEX_BACK = "sek.cbui141";
 

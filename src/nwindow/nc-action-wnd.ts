@@ -4,6 +4,7 @@ import { FontType_T } from "./nwindow-canvas";
 import type { GameStrings_T } from "../assets/decode-worker/decode-protocol";
 import SysString_T from "./sys-string";
 import { ActionType_T } from "../network/command-parser";
+import NWindowStyle from "./nwindow-style";
 
 const TEX_BACK = "L2UI_CH3.ActionWnd.Action_Back";
 const TEX_OUTLINE = "L2UI_CH3.InventoryWnd.Inventory_OutLine";
@@ -23,7 +24,7 @@ export class NCActionWnd { // C4 NWindow RVA 0x506a0 (groups), 0x4d2a0 (labels).
         this.element = layer.createWindow(0, 66, 256, 335, parent);
         layer.tile(this.element, 0, 0, 256, 335, 0, 0, 256, 335, TEX_BACK);
         [[SysString_T.BasicActions, 11, 25, 104], [SysString_T.PartyActions, 141, 155, 34], [SysString_T.SocialActions, 201, 215, 104]].forEach(([id, labelY, y, height]) => {
-            layer.text(this.element, layer.getManager().getSysString(id), 0xffdcdcdc, FontType_T.SMALL, 22, labelY);
+            layer.text(this.element, layer.getManager().getSysString(id), NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 22, labelY);
             const list = layer.createWindow(18, y, 219, height, this.element);
 
             list.style.overflow = "hidden";

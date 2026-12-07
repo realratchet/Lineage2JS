@@ -5,6 +5,7 @@ import type { PartyMatchDetail_T } from "../network/game-packets";
 import { SKIN_SLOTS } from "./skin-textures";
 import SystemMessage_T from "./system-message";
 import SysString_T from "./sys-string";
+import NWindowStyle from "./nwindow-style";
 
 const TEX_BACK = "L2UI_CH3.PartyMatchWnd.PartyMatch3_Back";
 const TEX_BUTTON = SKIN_SLOTS.button;
@@ -41,7 +42,7 @@ export class NCPartyRoomMakingWnd {
         [[SysString_T.RoomTitle, 94, 20], [SysString_T.MaxMembers, 94, 40], [SysString_T.LevelLimit, 94, 60], [SysString_T.Min, 127, 60], [SysString_T.Max, 197, 60]].forEach(([id, x, y]) => {
             const text = manager.getSysString(id);
 
-            layer.text(this.element, text, 0xffdcdcdc, FontType_T.SMALL, x - layer.measureText(text), y);
+            layer.text(this.element, text, NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, x - layer.measureText(text), y);
         });
         layer.button(this.element, 101, 110, 76, 23, TEX_BUTTON, TEX_BUTTON_DOWN, null, manager.getSysString(SysString_T.OK), () => this.submit());
         layer.button(this.element, 181, 110, 76, 23, TEX_BUTTON, TEX_BUTTON_DOWN, null, manager.getSysString(SysString_T.Cancel), () => this.setVisible(false));

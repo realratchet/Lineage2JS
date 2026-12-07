@@ -3,6 +3,7 @@ import NDomLayer, { NDOM_SCROLL_TEXTURES } from "./ndom";
 import { FontType_T } from "./nwindow-canvas";
 import type { HennaEquipEntry_T, HennaEquipList_T } from "../network/game-packets";
 import SysString_T from "./sys-string";
+import NWindowStyle from "./nwindow-style";
 
 const TEX_BACK = "L2UI_CH3.HennaWnd.henna1_back";
 const TEX_EMPTY = "NWindow.BlackTexture";
@@ -33,8 +34,8 @@ export class NCHennaListWnd {
         this.element.hidden = true;
         layer.tile(this.element, 0, 20, 256, 381, 0, 0, 256, 381, TEX_BACK);
         this.caption = NCFrameCtrl.createDOM(layer, this.element, 256, "", false, () => this.setVisible(false));
-        this.heading = layer.text(this.element, "", 0xffdcdcdc, FontType_T.SMALL, 15, 28);
-        this.adena = layer.text(this.element, "", 0xffdcdcdc, FontType_T.SMALL, 230, 374);
+        this.heading = layer.text(this.element, "", NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 15, 28);
+        this.adena = layer.text(this.element, "", NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 230, 374);
         this.list = layer.createWindow(7, 46, 241, 309, this.element);
         this.list.style.overflow = "hidden";
         this.content = layer.createWindow(0, 0, 226, 309, this.list);
@@ -138,9 +139,9 @@ export class NCHennaListWnd {
         const title = manager.getSysString(isRemove ? SysString_T.DeletingASymbol : SysString_T.SymbolDrawing), adena = String(list.adena);
 
         this.element.setAttribute("aria-label", title);
-        this.layer.renderText(this.caption, title, 0xffc8d2dc);
-        this.layer.renderText(this.heading, manager.getSysString(isRemove ? SysString_T.ListOfSymbols : SysString_T.DyeList), 0xffdcdcdc);
-        this.layer.renderText(this.adena, adena, 0xffdcdcdc);
+        this.layer.renderText(this.caption, title, NWindowStyle.WINDOW_TITLE_COLOR);
+        this.layer.renderText(this.heading, manager.getSysString(isRemove ? SysString_T.ListOfSymbols : SysString_T.DyeList), NWindowStyle.DEFAULT_COLOR);
+        this.layer.renderText(this.adena, adena, NWindowStyle.DEFAULT_COLOR);
         this.layer.place(this.adena, 230 - this.layer.measureText(adena), 374);
         this.content.replaceChildren();
         this.updateScroll();
@@ -173,9 +174,9 @@ export class NCHennaListWnd {
             layer.tile(element, 5, 13, 32, 32, 0, 0, 32, 32, row.icon && layer.hasTexture(row.icon) ? row.icon : TEX_EMPTY);
             const lines = row.description ? [row.name] : manager.canvas.wrapText(row.name, 181);
 
-            lines.forEach((line, index) => layer.text(element, line, 0xffdcdcdc, FontType_T.SMALL, 47, 11 + index * manager.canvas.getLineHeight(FontType_T.SMALL)));
-            layer.text(element, row.description, 0xffdcdcdc, FontType_T.SMALL, 47, 23);
-            layer.text(element, `${manager.getSysString(SysString_T.SymbolFee)} ${row.price}`, 0xffdcdcdc, FontType_T.SMALL, 47, 36);
+            lines.forEach((line, index) => layer.text(element, line, NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 47, 11 + index * manager.canvas.getLineHeight(FontType_T.SMALL)));
+            layer.text(element, row.description, NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 47, 23);
+            layer.text(element, `${manager.getSysString(SysString_T.SymbolFee)} ${row.price}`, NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 47, 36);
         });
     }
 }

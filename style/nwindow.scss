@@ -47,7 +47,7 @@ html.nwindow-default-cursor, html.nwindow-default-cursor * { cursor: var(--nwind
     left: 5px;
     bottom: 100%;
     margin-bottom: 8px;
-    color: rgba(202, 163, 68, 0.75);
+    color: color-mix(in srgb, var(--nwindow-cp-color) 75%, transparent);
     font: 13px/1.6 L2Tahoma, Tahoma, sans-serif;
     white-space: nowrap;
     pointer-events: none;
@@ -55,6 +55,39 @@ html.nwindow-default-cursor, html.nwindow-default-cursor * { cursor: var(--nwind
 }
 
 .has-system-messages > .chat-loading-status { bottom: calc(100% + 130px); }
+
+.character-loading-status {
+    position: absolute;
+    bottom: 3px;
+    left: 34px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    color: var(--nwindow-label-color);
+    pointer-events: none;
+
+    &.above-message { bottom: 56px; left: calc(50% - 70px); }
+    &.above-start { bottom: 112px; }
+
+    &::before {
+        content: "";
+        flex: 0 0 8px;
+        height: 8px;
+        border: 2px solid currentColor;
+        border-left-color: transparent;
+        border-radius: 50%;
+        animation: character-loading-spin 0.8s linear infinite;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        &::before { animation: none; }
+    }
+}
+
+@keyframes character-loading-spin {
+    to { transform: rotate(360deg); }
+}
 
 .ndom-tile, .ndom-button {
     background-repeat: repeat;

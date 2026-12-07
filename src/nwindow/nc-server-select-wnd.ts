@@ -3,9 +3,10 @@ import NCHtmlViewer from "./nc-html-viewer";
 import { FontType_T } from "./nwindow-canvas";
 import { SKIN_SLOTS } from "./skin-textures";
 import SysString_T from "./sys-string";
+import NWindowStyle from "./nwindow-style";
 
-const TEXT_COLOR = 0xffdcdcdc;
-const HEADER_COLOR = 0xffe6dcbe;
+const TEXT_COLOR = NWindowStyle.DEFAULT_COLOR;
+const HEADER_COLOR = NWindowStyle.LABEL_COLOR;
 const TEX_SELECT_BACK = "L2UI_CH3.Serverselectwnd.Serverselect_back";
 const TEX_INFO_BACK = "L2UI_CH3.Serverselectwnd.Serverinfo_back";
 const TEX_BUTTON = SKIN_SLOTS.button;
@@ -46,15 +47,15 @@ function getNumberText(row: ServerRow_T) { // AddServer 0x100ffe30.
 }
 
 function getTraffic(row: ServerRow_T): Traffic_T { // AddServer 0x10100753-0x10100893.
-    if (!row.isUp) return { id: SysString_T.Down, color: 0xffff0000 };
-    if (row.maxPlayers <= 0) return { id: SysString_T.TrafficNormal, color: 0xffbfae64 };
+    if (!row.isUp) return { id: SysString_T.Down, color: NWindowStyle.RED_COLOR };
+    if (row.maxPlayers <= 0) return { id: SysString_T.TrafficNormal, color: NWindowStyle.SERVER_TRAFFIC_NORMAL_COLOR };
 
     const ratio = row.currentPlayers / row.maxPlayers * 100;
 
-    if (ratio >= 80 || row.currentPlayers >= 3700) return { id: SysString_T.TrafficHeavy, color: 0xffff8080 };
-    if (ratio <= 50) return { id: SysString_T.TrafficLight, color: 0xff64a3d9 };
+    if (ratio >= 80 || row.currentPlayers >= 3700) return { id: SysString_T.TrafficHeavy, color: NWindowStyle.SERVER_TRAFFIC_HEAVY_COLOR };
+    if (ratio <= 50) return { id: SysString_T.TrafficLight, color: NWindowStyle.SERVER_TRAFFIC_LIGHT_COLOR };
 
-    return { id: SysString_T.TrafficNormal, color: 0xffbfae64 };
+    return { id: SysString_T.TrafficNormal, color: NWindowStyle.SERVER_TRAFFIC_NORMAL_COLOR };
 }
 
 function getPingBucket(ping: number) { // Quality sort 0x10100df0: ping < 10, 10..50 and 51..9998 are each re-sorted by player count.

@@ -5,6 +5,7 @@ import { FontType_T } from "./nwindow-canvas";
 import type { EnchantSkill_T, EnchantSkillInfo_T, AquireSkillEntry_T, AquireSkillInfo_T } from "../network/game-packets";
 import { SKIN_SLOTS } from "./skin-textures";
 import SysString_T from "./sys-string";
+import NWindowStyle from "./nwindow-style";
 
 const TEX_LIST = "L2UI_CH3.SkillTrainWnd.SkillTrain1";
 const TEX_AQUIRE_INFO = "L2UI_CH3.SkillTrainWnd.SkillTrain2";
@@ -54,9 +55,9 @@ export class NCTrainWnd {
         NCFrameCtrl.createDOM(layer, this.element, 256, manager.getSysString(SysString_T.SkillTrainer), false, () => this.setVisible(false));
         this.listView = layer.createWindow(0, 20, 256, 381, this.element);
         layer.tile(this.listView, 0, 0, 256, 381, 0, 0, 256, 381, TEX_LIST);
-        layer.text(this.listView, manager.getSysString(SysString_T.SkillList), 0xffdcdcdc, FontType_T.SMALL, 11, 12);
-        layer.text(this.listView, manager.getSysString(SysString_T.SP), 0xffdcdcdc, FontType_T.SMALL, 130, 326);
-        this.listSp = layer.text(this.listView, "", 0xffdcdcdc, FontType_T.SMALL, 224, 326);
+        layer.text(this.listView, manager.getSysString(SysString_T.SkillList), NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 11, 12);
+        layer.text(this.listView, manager.getSysString(SysString_T.SP), NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 130, 326);
+        this.listSp = layer.text(this.listView, "", NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 224, 326);
         this.list = layer.scrollPane(this.listView, 20, 27, 230, 274, 40);
         this.list.addEventListener("mousedown", event => {
             if (event.button !== 0 || event.detail === 2 || !this.list.content.contains(event.target as Node) && event.target !== this.list) return;
@@ -82,12 +83,12 @@ export class NCTrainWnd {
         this.infoView = layer.createWindow(0, 20, 256, 381, this.element);
         this.infoView.hidden = true;
         this.infoBack = layer.tile(this.infoView, 0, 0, 256, 381, 0, 0, 256, 381, TEX_INFO);
-        layer.text(this.infoView, manager.getSysString(SysString_T.SkillExplanation), 0xffdcdcdc, FontType_T.SMALL, 11, 12);
-        this.learningHeading = layer.text(this.infoView, manager.getSysString(SysString_T.LearningCondition), 0xffdcdcdc, FontType_T.SMALL, 11, 155);
+        layer.text(this.infoView, manager.getSysString(SysString_T.SkillExplanation), NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 11, 12);
+        this.learningHeading = layer.text(this.infoView, manager.getSysString(SysString_T.LearningCondition), NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 11, 155);
         this.details = layer.createWindow(0, 0, 256, 349, this.infoView);
-        this.infoExp = layer.text(this.infoView, "", 0xffdcdcdc, FontType_T.SMALL, 224, 306);
-        this.infoSp = layer.text(this.infoView, "", 0xffdcdcdc, FontType_T.SMALL, 224, 326);
-        this.infoSpLabel = layer.text(this.infoView, manager.getSysString(SysString_T.SP), 0xffdcdcdc, FontType_T.SMALL, 130, 326);
+        this.infoExp = layer.text(this.infoView, "", NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 224, 306);
+        this.infoSp = layer.text(this.infoView, "", NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 224, 326);
+        this.infoSpLabel = layer.text(this.infoView, manager.getSysString(SysString_T.SP), NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 130, 326);
         this.infoSpLabel.hidden = true;
         layer.button(this.infoView, 51, 352, 76, 23, TEX_BUTTON, TEX_BUTTON_DOWN, null, manager.getSysString(SysString_T.Learn), () => {
             if (!this.info) return;
@@ -116,7 +117,7 @@ export class NCTrainWnd {
         const exp = status && status.level >= 1 && status.level <= 78 ? String(status.exp - EXPERIENCE_TABLE[status.level]) : "";
 
         [[this.listSp, sp, 326], [this.infoSp, sp, 326], [this.infoExp, exp, 306]].forEach(([element, value, y]) => {
-            layer.renderText(element as HTMLDivElement, value as string, 0xffdcdcdc);
+            layer.renderText(element as HTMLDivElement, value as string, NWindowStyle.DEFAULT_COLOR);
             layer.place(element as HTMLDivElement, 224 - layer.measureText(value as string), y as number);
         });
     }
@@ -201,14 +202,14 @@ export class NCTrainWnd {
             layer.tile(element, -1, -1, 34, 34, 0, 0, 34, 34, TEX_OUTLINE_DOWN);
             layer.tile(element, -1, -1, 35, 35, 0, 0, 35, 35, TEX_OUTLINE);
             layer.tile(element, 0, 0, 32, 32, 0, 0, 32, 32, icon);
-            layer.text(element, skill?.name || (this.isEnchantList ? strings.skillNames[row.id] : "") || "", 0xffdcdcdc, FontType_T.SMALL, 34, 3);
-            if (this.isEnchantList) layer.text(element, skill?.enchantName || "", 0xffb09b79, FontType_T.SMALL, 34, 19);
+            layer.text(element, skill?.name || (this.isEnchantList ? strings.skillNames[row.id] : "") || "", NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 34, 3);
+            if (this.isEnchantList) layer.text(element, skill?.enchantName || "", NWindowStyle.VALUE_COLOR, FontType_T.SMALL, 34, 19);
             else {
                 const levelLabel = layer.getManager().getSysString(SysString_T.Level);
                 const level = row.nextLevel > 0 ? String(row.nextLevel) : layer.getManager().getSysString(SysString_T.UnacquiredState);
 
-                layer.text(element, levelLabel, 0xffa3a3a3, FontType_T.SMALL, 34, 19);
-                layer.text(element, level, 0xffb09b79, FontType_T.SMALL, 36 + layer.measureText(levelLabel), 19);
+                layer.text(element, levelLabel, NWindowStyle.MUTED_LABEL_COLOR, FontType_T.SMALL, 34, 19);
+                layer.text(element, level, NWindowStyle.VALUE_COLOR, FontType_T.SMALL, 36 + layer.measureText(levelLabel), 19);
                 this.drawCost(element, SysString_T.RequiredSP, (row as AquireSkillEntry_T).spCost, 76, 19);
             }
         });
@@ -225,26 +226,26 @@ export class NCTrainWnd {
         layer.tile(this.details, 13, 29, 34, 34, 0, 0, 34, 34, TEX_OUTLINE_DOWN);
         layer.tile(this.details, 13, 29, 35, 35, 0, 0, 35, 35, TEX_OUTLINE);
         layer.tile(this.details, 14, 30, 32, 32, 0, 0, 32, 32, icon);
-        layer.text(this.details, skill?.name || (this.isEnchantInfo ? strings.skillNames[info.id] : "") || "", 0xffdcdcdc, FontType_T.SMALL, 51, 32);
+        layer.text(this.details, skill?.name || (this.isEnchantInfo ? strings.skillNames[info.id] : "") || "", NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 51, 32);
         if (this.isEnchantInfo) {
             const enchantInfo = info as EnchantSkillInfo_T;
             const rateLabel = manager.getSysString(SysString_T.SuccessRate);
 
-            layer.text(this.details, skill?.enchantName || "", 0xffb09b79, FontType_T.SMALL, 51, 48);
-            layer.text(this.details, rateLabel, 0xffa3a3a3, FontType_T.SMALL, 13, 68);
-            layer.text(this.details, `${enchantInfo.rate}%`, 0xffb09b79, FontType_T.SMALL, 18 + layer.measureText(rateLabel), 68);
-            this.drawWrapped(skill?.enchantDescription || "", 13, 91, 230, 0xffb2becf);
+            layer.text(this.details, skill?.enchantName || "", NWindowStyle.VALUE_COLOR, FontType_T.SMALL, 51, 48);
+            layer.text(this.details, rateLabel, NWindowStyle.MUTED_LABEL_COLOR, FontType_T.SMALL, 13, 68);
+            layer.text(this.details, `${enchantInfo.rate}%`, NWindowStyle.VALUE_COLOR, FontType_T.SMALL, 18 + layer.measureText(rateLabel), 68);
+            this.drawWrapped(skill?.enchantDescription || "", 13, 91, 230, NWindowStyle.DESCRIPTION_COLOR);
             this.drawCost(this.details, SysString_T.RequiredEXP, enchantInfo.expCost, 13, 175);
             this.drawCost(this.details, SysString_T.RequiredSP, info.spCost, 13, 191);
         } else {
             const label = manager.getSysString(SysString_T.Level), level = String(info.level), x = 53 + layer.measureText(label);
 
-            layer.text(this.details, label, 0xffa3a3a3, FontType_T.SMALL, 51, 48);
-            layer.text(this.details, level, 0xffb09b79, FontType_T.SMALL, x, 48);
-            layer.text(this.details, skill ? manager.getSysString(skill.type) : "", 0xffb09b79, FontType_T.SMALL, x + layer.measureText(level) + 10, 48);
+            layer.text(this.details, label, NWindowStyle.MUTED_LABEL_COLOR, FontType_T.SMALL, 51, 48);
+            layer.text(this.details, level, NWindowStyle.VALUE_COLOR, FontType_T.SMALL, x, 48);
+            layer.text(this.details, skill ? manager.getSysString(skill.type) : "", NWindowStyle.VALUE_COLOR, FontType_T.SMALL, x + layer.measureText(level) + 10, 48);
             this.drawCost(this.details, SysString_T.MPCost, skill ? skill.mpConsume : 0, 13, 68);
             if (skill && skill.hpConsume > 0) this.drawCost(this.details, SysString_T.Range, skill.hpConsume, 13, 80);
-            this.drawWrapped(skill?.description || "", 13, 102, 230, 0xffb2becf);
+            this.drawWrapped(skill?.description || "", 13, 102, 230, NWindowStyle.DESCRIPTION_COLOR);
             this.drawCost(this.details, SysString_T.RequiredSP, info.spCost, 13, 220);
         }
         this.getRequirements().forEach((row, index) => {
@@ -253,15 +254,15 @@ export class NCTrainWnd {
             const texture = requested && layer.hasTexture(requested) ? requested : TEX_DEFAULT_ICON;
 
             layer.tile(this.details, 13, y, 32, 32, 0, 0, 32, 32, texture);
-            this.drawWrapped(`${strings.itemNames[row.itemId] || ""} X ${row.count}`, 49, y, 140, 0xffdcdcdc);
+            this.drawWrapped(`${strings.itemNames[row.itemId] || ""} X ${row.count}`, 49, y, 140, NWindowStyle.DEFAULT_COLOR);
         });
     }
     protected drawCost(parent: HTMLElement, id: number, value: number, x: number, y: number) {
         const layer = this.layer, label = layer.getManager().getSysString(id);
 
-        layer.text(parent, label, 0xffa3a3a3, FontType_T.SMALL, x, y);
-        layer.text(parent, " : ", 0xffdcdcdc, FontType_T.SMALL, x + layer.measureText(label), y);
-        layer.text(parent, String(value), 0xffb09b79, FontType_T.SMALL, x + layer.measureText(`${label} : `), y);
+        layer.text(parent, label, NWindowStyle.MUTED_LABEL_COLOR, FontType_T.SMALL, x, y);
+        layer.text(parent, " : ", NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, x + layer.measureText(label), y);
+        layer.text(parent, String(value), NWindowStyle.VALUE_COLOR, FontType_T.SMALL, x + layer.measureText(`${label} : `), y);
     }
     protected getRequirements() {
         const strings = this.layer.getManager().strings;

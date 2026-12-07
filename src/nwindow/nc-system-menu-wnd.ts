@@ -3,9 +3,10 @@ import NCFrameCtrl from "./nc-frame-ctrl";
 import NCMinimizedWnd from "./nc-minimized-wnd";
 import { FontType_T } from "./nwindow-canvas";
 import SysString_T from "./sys-string";
+import NWindowStyle from "./nwindow-style";
 
 const TEX_BACK = "L2UI_CH3.SystemMenuWnd.systemmenu_back";
-const TEXT_COLOR = 0xffdcdcdc;
+const TEXT_COLOR = NWindowStyle.DEFAULT_COLOR;
 const WIDTH = 172;
 const HEIGHT = 295;
 const TEX_FOLDED = "L2UI_CH3.MenuIcon.Menuicon4";

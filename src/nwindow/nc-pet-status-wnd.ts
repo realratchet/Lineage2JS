@@ -3,6 +3,7 @@ import type NDomLayer from "./ndom";
 import type { NDomButton_T } from "./ndom";
 import type { PetStatus_T, AbnormalStatus_T } from "../network/game-packets";
 import SysString_T from "./sys-string";
+import NWindowStyle from "./nwindow-style";
 
 const TEX_BACK = "L2UI_CH3.SmallWnd.smallwindow_back";
 const arrBars = ["HPBAR", "MPBAR", "FATIGUEBAR"].map(name => `L2UI_CH3.SmallWnd.${name}`);
@@ -128,7 +129,7 @@ export class NCPetStatusWnd extends NCStatusWnd {
         const layer = this.layer, width = this.width, barWidth = width - 22, info = this.info;
 
         this.layoutFrame(HEIGHT, [`${TEX_BACK}1`, `${TEX_BACK}2`, `${TEX_BACK}3_ex`], HEIGHT);
-        this.setName(info ? info.name || "" : "", 0xffdcdcdc, 12, 6, width - 12);
+        this.setName(info ? info.name || "" : "", NWindowStyle.DEFAULT_COLOR, 12, 6, width - 12);
         this.effects.replaceChildren();
 
         for (let i = 0; i < 3; i++) {

@@ -6,6 +6,7 @@ import { FontType_T } from "./nwindow-canvas";
 import type { QuestLocation_T } from "./nc-quest-wnd";
 import { SKIN_SLOTS } from "./skin-textures";
 import SysString_T from "./sys-string";
+import NWindowStyle from "./nwindow-style";
 
 const markerHeadingOffset = Math.PI * 0.5;
 
@@ -133,9 +134,9 @@ export class NCMapWnd {
         this.grid.style.overflow = "hidden";
         this.grid.style.pointerEvents = "none";
         for (const arr of [this.arrGridColumns, this.arrGridRows]) for (let i = 0; i < 6; i++) {
-            const line = layer.createWindow(0, 0, 1, 1, this.grid), label = layer.text(this.grid, "", 0xffdcdcdc, undefined, 0, 0);
+            const line = layer.createWindow(0, 0, 1, 1, this.grid), label = layer.text(this.grid, "", NWindowStyle.DEFAULT_COLOR, undefined, 0, 0);
 
-            line.style.background = "#00000040";
+            line.style.background = NWindowStyle.cssColor(NWindowStyle.MAP_GRID_COLOR);
             arr.push({ line, label, text: "" });
         }
         for (let i = 1; i < arrMapInfo.length; i++) {
@@ -186,9 +187,9 @@ export class NCMapWnd {
 
         shadow.style.pointerEvents = "none";
         shadow.style.overflow = "hidden";
-        this.zoneCaption = layer.text(shadow, "", 0xffdcdcdc, undefined, 22, 3);
+        this.zoneCaption = layer.text(shadow, "", NWindowStyle.DEFAULT_COLOR, undefined, 22, 3);
         this.clockIcon = layer.tile(this.element, 7, 27, 25, 25, 0, 0, 25, 25, TEX_MOON);
-        this.clock = layer.text(this.element, "", 0xffdcdcdc, FontType_T.LARGE, 32, 40);
+        this.clock = layer.text(this.element, "", NWindowStyle.DEFAULT_COLOR, FontType_T.LARGE, 32, 40);
         this.clockIcon.style.pointerEvents = this.clock.style.pointerEvents = "none";
 
         const label = layer.getManager().getSysString(SysString_T.CurrentLocation);
@@ -410,7 +411,7 @@ export class NCMapWnd {
 
                 if (entry.text !== text) {
                     entry.text = text;
-                    this.layer.renderText(entry.label, text, 0xffdcdcdc);
+                    this.layer.renderText(entry.label, text, NWindowStyle.DEFAULT_COLOR);
                     entry.label.setAttribute("aria-label", text);
                 }
                 const width = Math.trunc(this.layer.measureText(text)), height = this.layer.getManager().canvas.getLineHeight();
@@ -475,8 +476,8 @@ export class NCMapWnd {
         const widths = [8, width - 16, 8], heights = [8, height - 16, 8], xs = [0, 8, width - 8], ys = [0, 8, height - 8];
 
         for (let i = 0; i < 9; i++) this.layer.tile(this.questCaption, xs[i % 3], ys[Math.trunc(i / 3)], widths[i % 3], heights[Math.trunc(i / 3)], 0, 0, 8, 8, `L2UI_ch3.Tooltip.Tooltip${i + 1}`);
-        this.layer.text(this.questCaption, name, 0xffdcdcdc, undefined, 8, 8);
-        this.layer.text(this.questCaption, title, 0xffdcdcdc, undefined, 8, lineHeight + 10);
+        this.layer.text(this.questCaption, name, NWindowStyle.DEFAULT_COLOR, undefined, 8, 8);
+        this.layer.text(this.questCaption, title, NWindowStyle.DEFAULT_COLOR, undefined, 8, lineHeight + 10);
     }
 
     public setFacing(yaw: number) { this.marker.style.transform = `rotate(${yaw + markerHeadingOffset}rad)`; }
@@ -494,7 +495,7 @@ export class NCMapWnd {
 
         if (text !== this.clockText) {
             this.clockText = text;
-            this.layer.renderText(this.clock, text, 0xffdcdcdc, FontType_T.LARGE);
+            this.layer.renderText(this.clock, text, NWindowStyle.DEFAULT_COLOR, FontType_T.LARGE);
             this.clock.setAttribute("aria-label", text);
         }
         if (day !== this.clockDay) {
@@ -594,7 +595,7 @@ export class NCMapWnd {
             this.zoneName = name;
             const text = `${this.layer.getManager().getSysString(SysString_T.CurrentPosition)} : ${name}`;
 
-            this.layer.renderText(this.zoneCaption, text, 0xffdcdcdc);
+            this.layer.renderText(this.zoneCaption, text, NWindowStyle.DEFAULT_COLOR);
             this.zoneCaption.setAttribute("aria-label", text);
         }
 

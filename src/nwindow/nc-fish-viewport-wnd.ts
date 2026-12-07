@@ -2,6 +2,7 @@ import NDomLayer from "./ndom";
 import { DigitFont_T, FontType_T } from "./nwindow-canvas";
 import SystemMessage_T from "./system-message";
 import SysString_T from "./sys-string";
+import NWindowStyle from "./nwindow-style";
 
 const effectFlashEnd = Math.fround(.04);
 const effectFadeStart = Math.fround(.05);
@@ -69,7 +70,7 @@ export class NCFishViewportWnd {
         layer.tile(frame, 16, 0, 224, 20, 0, 0, 32, 20, TEX_FRAME[1]);
         layer.tile(frame, 240, 0, 16, 20, 0, 0, 16, 20, TEX_FRAME[2]);
         const height = layer.getManager().canvas.getLineHeight(FontType_T.SMALL);
-        layer.text(frame, layer.getManager().getSysString(SysString_T.Fishing), 0xffc8d2dc, FontType_T.SMALL, 20, 12 - Math.trunc(height / 2));
+        layer.text(frame, layer.getManager().getSysString(SysString_T.Fishing), NWindowStyle.WINDOW_TITLE_COLOR, FontType_T.SMALL, 20, 12 - Math.trunc(height / 2));
         frame.addEventListener("mousedown", event => {
             if (event.button !== 0) return;
 
@@ -177,11 +178,12 @@ export class NCFishViewportWnd {
 
         hud.replaceChildren();
         const alpha = this.messageFade >= 1 ? 255 : Math.trunc(this.messageFade * 255);
-        layer.text(hud, this.message, ((alpha << 24) | (this.redMessage ? 0xff0000 : 0xdcdcdc)) >>> 0, FontType_T.SMALL, 13, 256);
-        if (this.delta) layer.text(hud, String(this.delta), ((alpha << 24) | (this.delta > 0 ? 0xff0000 : 0xdcdcdc)) >>> 0, FontType_T.SMALL, 242 - canvas.measureText(String(this.delta)), 256);
+        const color = NWindowStyle.DEFAULT_COLOR & 0xffffff;
+        layer.text(hud, this.message, ((alpha << 24) | (this.redMessage ? (NWindowStyle.RED_COLOR & 0xffffff) : color)) >>> 0, FontType_T.SMALL, 13, 256);
+        if (this.delta) layer.text(hud, String(this.delta), ((alpha << 24) | (this.delta > 0 ? (NWindowStyle.RED_COLOR & 0xffffff) : color)) >>> 0, FontType_T.SMALL, 242 - canvas.measureText(String(this.delta)), 256);
         if (this.hasCombatUI) {
             this.paintTile(TEX_CLOCK, 110, 215, 12, 16, 12, 16);
-            layer.digits(hud, String(this.time), 0xffdcdcdc, DigitFont_T.LARGE, 125, 216);
+            layer.digits(hud, String(this.time), NWindowStyle.DEFAULT_COLOR, DigitFont_T.LARGE, 125, 216);
             if (this.maxHp !== 0) {
                 const filled = Math.trunc(Math.imul(this.hp, 115) / this.maxHp);
                 this.paintTile(TEX_BAR, 13, 236, filled, 11, 8, 11);
@@ -192,7 +194,7 @@ export class NCFishViewportWnd {
         const phase = this.hintPhase;
         if (this.hintsEnabled && (phase >= 0 && phase < hintFirstEnd || phase >= hintSecondStart && phase < hintSecondEnd || phase >= hintLastStart)) {
             this.paintTile(TEX_HINT[this.mode === 0 ? 0 : 1], 13, 33, 32, 32, 32, 32);
-            layer.wrappedText(hud, 53, 33, 0xffe7dcb6, layer.getManager().getSystemMessage(this.mode === 0 ? SystemMessage_T.FishExhausted : SystemMessage_T.FishResisting), 193);
+            layer.wrappedText(hud, 53, 33, NWindowStyle.FISHING_STATUS_COLOR, layer.getManager().getSystemMessage(this.mode === 0 ? SystemMessage_T.FishExhausted : SystemMessage_T.FishResisting), 193);
         }
     }
 }

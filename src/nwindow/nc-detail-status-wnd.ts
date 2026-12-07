@@ -3,6 +3,7 @@ import { FontType_T } from "./nwindow-canvas";
 import EXPERIENCE_TABLE from "../game/experience";
 import type { UserInfo_T, ClanInfo_T, HennaStatus_T } from "../network/game-packets";
 import SysString_T from "./sys-string";
+import NWindowStyle from "./nwindow-style";
 
 export type DetailStatus_T = Pick<UserInfo_T, "name" | "title" | "classId" | "clanId" | "level" | "exp" | "sp" | "str" | "dex" | "con" | "int" | "wit" | "men" | "curHp" | "maxHp" | "curMp" | "maxMp" | "curCp" | "maxCp" | "curLoad" | "maxLoad" | "pAtk" | "pDef" | "accuracy" | "critical" | "atkSpd" | "mAtk" | "mDef" | "evasion" | "castSpd" | "runSpd" | "walkSpd" | "moveMultiplier" | "karma" | "pkKills" | "pvpKills" | "recommendations" | "recommendationsLeft" | "isHero" | "isNoble"> & { isRunning?: boolean };
 
@@ -14,7 +15,7 @@ const TEX_EXP = "L2UI_CH3.PlayerStatusWnd.ps_expbar";
 const arrWeight = [1, 2, 3, 4, 5].map(index => `L2UI_CH3.PlayerStatusWnd.ps_weightBar${index}`);
 const TEX_HERO = "L2UI_CH3.PlayerStatusWnd.myinfo_heroicon";
 const TEX_NOBLE = "L2UI_CH3.PlayerStatusWnd.myinfo_nobleicon";
-const VALUE_COLOR = 0xffb09b79;
+const VALUE_COLOR = NWindowStyle.VALUE_COLOR;
 const arrLabels = [[SysString_T.ClanNameLabel, 15, 25], [SysString_T.Level, 15, 46], [SysString_T.Combat, 22, 110], [SysString_T.PhysicalAttack, 16, 132], [SysString_T.PhysicalDefense, 16, 147], [SysString_T.Accuracy, 16, 162], [SysString_T.Critical, 16, 177], [SysString_T.AttackSpeed, 16, 192], [SysString_T.BasicStats, 22, 214], [SysString_T.MagicAttack, 137, 132], [SysString_T.MagicDefense, 137, 148], [SysString_T.Evasion, 137, 163], [SysString_T.Speed, 137, 178], [SysString_T.CastingSpeed, 137, 193], [SysString_T.Strength, 16, 236], [SysString_T.Dexterity, 96, 236], [SysString_T.Constitution, 177, 236], [SysString_T.Intelligence, 16, 252], [SysString_T.Wit, 96, 252], [SysString_T.Mentality, 177, 252], [SysString_T.SocialStats, 22, 273], [SysString_T.Karma, 16, 294], [SysString_T.PvPPK, 137, 294], [SysString_T.EvalScore, 16, 310], [SysString_T.RecRemaining, 137, 310]];
 
 export class NCDetailStatusWnd { // C4 NWindow RVA 0x110c90 (paint), 0x10def0 (textures).
@@ -30,7 +31,7 @@ export class NCDetailStatusWnd { // C4 NWindow RVA 0x110c90 (paint), 0x10def0 (t
     public constructor(protected readonly layer: NDomLayer, parent: HTMLElement) {
         this.element = layer.createWindow(0, 66, 256, 335, parent);
         layer.tile(this.element, 0, 0, 256, 335, 0, 0, 256, 335, TEX_BACK);
-        for (const [id, x, y] of arrLabels) layer.text(this.element, layer.getManager().getSysString(id), [SysString_T.Combat, SysString_T.BasicStats, SysString_T.SocialStats].includes(id) ? 0xffdcdcdc : 0xffa3a3a3, FontType_T.SMALL, x, y);
+        for (const [id, x, y] of arrLabels) layer.text(this.element, layer.getManager().getSysString(id), [SysString_T.Combat, SysString_T.BasicStats, SysString_T.SocialStats].includes(id) ? NWindowStyle.DEFAULT_COLOR : NWindowStyle.MUTED_LABEL_COLOR, FontType_T.SMALL, x, y);
 
         this.bars = [[35, 59, TEX_HP], [35, 73, TEX_MP], [156, 59, TEX_CP], [35, 87, TEX_EXP], [156, 73, arrWeight[0]]].map(([x, y, texture]) => layer.tile(this.element, x as number, y as number, 85, 12, 0, 0, 8, 12, texture as string));
         this.rank = layer.tile(this.element, 192, 40, 13, 15, 0, 0, 13, 15, TEX_HERO);
@@ -88,14 +89,14 @@ export class NCDetailStatusWnd { // C4 NWindow RVA 0x110c90 (paint), 0x10def0 (t
         this.values.replaceChildren();
 
         for (const [x, y, current, maximum] of [[77, 61, info.curHp, info.maxHp], [77, 75, info.curMp, info.maxMp], [198, 61, info.curCp, info.maxCp]]) {
-            layer.digits(this.values, "/", 0xffdcdcdc, undefined, x - Math.trunc(layer.measureText("/") / 2), y);
-            layer.digits(this.values, String(current), 0xffdcdcdc, undefined, x - 10 - layer.measureText(String(current)), y);
-            layer.digits(this.values, String(maximum), 0xffdcdcdc, undefined, x + 6, y);
+            layer.digits(this.values, "/", NWindowStyle.DEFAULT_COLOR, undefined, x - Math.trunc(layer.measureText("/") / 2), y);
+            layer.digits(this.values, String(current), NWindowStyle.DEFAULT_COLOR, undefined, x - 10 - layer.measureText(String(current)), y);
+            layer.digits(this.values, String(maximum), NWindowStyle.DEFAULT_COLOR, undefined, x + 6, y);
         }
         for (const [x, y, value] of [[77, 89, exp], [198, 75, weight]]) {
             const text = `${(y === 75 ? weightPercent : value * 100).toFixed(2)}%`;
 
-            layer.digits(this.values, text, y === 89 ? 0xffb4b4b4 : 0xffdcdcdc, undefined, x - Math.trunc(layer.measureText(text) / 2), y);
+            layer.digits(this.values, text, y === 89 ? NWindowStyle.LIGHT_GRAY_COLOR : NWindowStyle.DEFAULT_COLOR, undefined, x - Math.trunc(layer.measureText(text) / 2), y);
         }
         this.drawText(198, 88, String(info.sp), VALUE_COLOR, "center");
 
@@ -107,13 +108,13 @@ export class NCDetailStatusWnd { // C4 NWindow RVA 0x110c90 (paint), 0x10def0 (t
         }
         const karmaColor = info.karma > 0 ? Math.min(255, Math.max(info.karma, Math.trunc(info.karma / 16) + 100)) : 0;
 
-        if (title) this.drawText(15, 9, title, 0xffa2f9ec);
-        this.drawText(title ? layer.measureText(title) + 21 : 15, 9, name, (0xffff0000 | (255 - karmaColor) << 8 | (255 - karmaColor)) >>> 0);
+        if (title) this.drawText(15, 9, title, NWindowStyle.CHARACTER_TITLE_COLOR);
+        this.drawText(title ? layer.measureText(title) + 21 : 15, 9, name, (NWindowStyle.RED_COLOR | (255 - karmaColor) << 8 | (255 - karmaColor)) >>> 0);
         this.drawText(
             layer.measureText(layer.getManager().getSysString(SysString_T.ClanNameLabel)) + 20,
             25,
             this.clan && this.clan.clanId === info.clanId ? this.clan.name : layer.getManager().getSysString(SysString_T.NoClan),
-            0xffdcdcdc
+            NWindowStyle.DEFAULT_COLOR
         );
         this.drawText(35, 46, `${info.level} ${layer.getManager().getClassName(info.classId)}`);
 

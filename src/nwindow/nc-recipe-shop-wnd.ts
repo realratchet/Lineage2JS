@@ -5,6 +5,7 @@ import type { RecipeInfo_T } from "../assets/decode-worker/decode-protocol";
 import type { RecipeShopManageList_T, RecipeShopListEntry_T } from "../network/game-packets";
 import { SKIN_SLOTS } from "./skin-textures";
 import SysString_T from "./sys-string";
+import NWindowStyle from "./nwindow-style";
 
 const TEX_BACK = "L2UI_CH3.RecipeWnd.Recipe1_Back";
 const TEX_SELECTED = "L2UI.NWindow.item_click";
@@ -40,9 +41,9 @@ export class NCRecipeShopWnd {
         this.element.hidden = true;
         layer.tile(this.element, 0, 20, 256, 381, 0, 0, 256, 381, TEX_BACK);
         this.caption = NCFrameCtrl.createDOM(layer, this.element, 256, manager.getSysString(SysString_T.ItemCreation), false, () => this.setVisible(false), () => { if (this.onQuit) this.onQuit(); });
-        layer.text(this.element, manager.getSysString(SysString_T.RecipeList), 0xffdcdcdc, FontType_T.SMALL, 11, 32);
-        layer.text(this.element, manager.getSysString(SysString_T.ProductionList), 0xffdcdcdc, FontType_T.SMALL, 11, 198);
-        this.counter = layer.text(this.element, "", 0xffb09b79, FontType_T.SMALL, 251, 198);
+        layer.text(this.element, manager.getSysString(SysString_T.RecipeList), NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 11, 32);
+        layer.text(this.element, manager.getSysString(SysString_T.ProductionList), NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 11, 198);
+        this.counter = layer.text(this.element, "", NWindowStyle.VALUE_COLOR, FontType_T.SMALL, 251, 198);
         [48, 215].forEach((y, side) => {
             const list = layer.scrollPane(this.element, 9, y, 239, 139, 35);
 
@@ -157,7 +158,7 @@ export class NCRecipeShopWnd {
 
         list.recipes.forEach(entry => add(0, entry.recipeId, entry.index, 0));
         list.items.forEach(entry => add(1, entry.recipeId, entry.unknown, entry.cost));
-        this.layer.renderText(this.caption, title, 0xffc8d2dc);
+        this.layer.renderText(this.caption, title, NWindowStyle.WINDOW_TITLE_COLOR);
         this.element.setAttribute("aria-label", title);
         this.drawCounter();
         this.setVisible(true);
@@ -235,7 +236,7 @@ export class NCRecipeShopWnd {
     protected drawCounter() {
         const text = `(${this.items[1].length}/20)`;
 
-        this.layer.renderText(this.counter, text, 0xffb09b79);
+        this.layer.renderText(this.counter, text, NWindowStyle.VALUE_COLOR);
         this.layer.place(this.counter, 251 - this.layer.measureText(text), 198);
     }
     protected endDrag() {

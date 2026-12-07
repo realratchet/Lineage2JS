@@ -4,6 +4,7 @@ import CBBSHtmlViewer from "./cbbs-html-viewer";
 import { FontType_T } from "./nwindow-canvas";
 import { SKIN_SLOTS } from "./skin-textures";
 import SysString_T from "./sys-string";
+import NWindowStyle from "./nwindow-style";
 
 const TEX_PATH = "L2UI_CH3.BoardWnd.";
 const TEX_TAB = `${TEX_PATH}Board_tab2`;
@@ -76,7 +77,7 @@ export class NCCommunityWnd {
         this.caption.hidden = true;
         this.caption.style.pointerEvents = "none";
         layer.tile(this.caption, 0, 0, width, height, 0, 0, texture.width, texture.height, TEX_CAPTION);
-        layer.text(this.caption, captionText, 0xffdcdcdc, FontType_T.SMALL, 0, 0);
+        layer.text(this.caption, captionText, NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 0, 0);
         this.folded.addEventListener("mousedown", event => {
             if (event.button !== 0 || event.detail === 2) return;
 

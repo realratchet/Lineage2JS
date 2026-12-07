@@ -3,6 +3,7 @@ import NCFrameCtrl from "./nc-frame-ctrl";
 import type NDomLayer from "./ndom";
 import type { UserInfo_T, GMViewCharacterInfo_T } from "../network/game-packets";
 import SysString_T from "./sys-string";
+import NWindowStyle from "./nwindow-style";
 
 const cacheCrestUrls = new WeakMap<CanvasImageSource, string>();
 
@@ -28,7 +29,7 @@ class NCGMDetailStatusPage extends NCDetailStatusWnd {
         this.crest = crest;
         this.paint();
     }
-    protected drawText(x: number, y: number, text: string, color: number = 0xffb09b79, align: CanvasTextAlign = "left") {
+    protected drawText(x: number, y: number, text: string, color: number = NWindowStyle.VALUE_COLOR, align: CanvasTextAlign = "left") {
         if (y === 25) return;
         if (x === 235 && y === 177) return;
         if (x === 235 && y === 192) y++;
@@ -50,13 +51,13 @@ class NCGMDetailStatusPage extends NCDetailStatusWnd {
                 crest.style.background = `url(${getCrestUrl(this.crest)}) 0 -4px no-repeat`;
             }
             if (clan.name) super.drawText(x + (clan.crestId > 0 ? 20 : 0), 25, clan.name);
-        } else super.drawText(x, 25, layer.getManager().getSysString(SysString_T.NoClan), 0xffdcdcdc);
+        } else super.drawText(x, 25, layer.getManager().getSysString(SysString_T.NoClan), NWindowStyle.DEFAULT_COLOR);
 
         const speeds = [info.swimRunSpd, info.swimWalkSpd, info.flyRunSpd, info.flyWalkSpd, info.runSpd, info.walkSpd].map(speed => Math.trunc(speed * info.moveMultiplier));
         const text = `${speeds[0]},${speeds[1]}/${speeds[2]},${speeds[3]}/${speeds[4]},${speeds[5]}`;
 
-        super.drawText(235, 208, text, 0xffb09b79, "right");
-        super.drawText(235 - layer.measureText(text), 220, "Water/Air/Ground", 0xffa3a3a3);
+        super.drawText(235, 208, text, NWindowStyle.VALUE_COLOR, "right");
+        super.drawText(235 - layer.measureText(text), 220, "Water/Air/Ground", NWindowStyle.MUTED_LABEL_COLOR);
     }
 }
 

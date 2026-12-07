@@ -7,6 +7,7 @@ import { MAX_MACRO_COMMANDS, SHORTCUT_SLOTS_PER_PAGE, isValidShortCut, MacroComm
 import { SKIN_SLOTS } from "./skin-textures";
 import SystemMessage_T from "./system-message";
 import SysString_T from "./sys-string";
+import NWindowStyle from "./nwindow-style";
 
 const arrBack = ["macro2_back", "macro1_back", "macro3_back"].map(name => `L2UI_CH3.MacroWnd.${name}`);
 const arrIcons = Array.from({ length: 7 }, (_, i) => `L2UI.MacroWnd.Macro_Icon${i + 1}`);
@@ -72,16 +73,16 @@ export class NCMacroWnd {
                 index === 0 ? () => this.minimized.minimize() : index === 1 ? () => { this.setEditorVisible(false); this.editorMinimized.minimize(); } : null
             );
         });
-        layer.text(this.element, manager.getSysString(SysString_T.MacroList), 0xffdcdcdc, FontType_T.SMALL, 11, 32);
-        this.count = layer.text(this.element, "(00/24)", 0xffdcdcdc, FontType_T.SMALL, 200, 32);
+        layer.text(this.element, manager.getSysString(SysString_T.MacroList), NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 11, 32);
+        this.count = layer.text(this.element, "(00/24)", NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 200, 32);
         this.list = layer.createWindow(6, 45, 244, 285, this.element);
         layer.button(this.element, 11, 347, 76, 23, TEX_BUTTON, TEX_BUTTON_DOWN, null, manager.getSysString(SysString_T.Add), () => this.edit(null)).setAttribute("aria-label", manager.getSysString(SysString_T.Add));
         layer.button(this.element, 11, 372, 76, 23, TEX_BUTTON, TEX_BUTTON_DOWN, null, manager.getSysString(SysString_T.Help), () => { if (this.onHelp) this.onHelp(); }).setAttribute("aria-label", manager.getSysString(SysString_T.Help));
         layer.tile(this.element, 169, 347, 34, 34, 0, 0, 34, 34, TEX_EDIT);
         layer.tile(this.element, 208, 347, 34, 34, 0, 0, 34, 34, TEX_TRASH);
-        layer.text(this.editor, manager.getSysString(SysString_T.MacroEdit), 0xffdcdcdc, FontType_T.SMALL, 11, 32);
-        layer.text(this.editor, manager.getSysString(SysString_T.Name), 0xffa3a3a3, FontType_T.SMALL, 65, 63);
-        layer.text(this.editor, manager.getSysString(SysString_T.Acronym), 0xffa3a3a3, FontType_T.SMALL, 65, 86);
+        layer.text(this.editor, manager.getSysString(SysString_T.MacroEdit), NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 11, 32);
+        layer.text(this.editor, manager.getSysString(SysString_T.Name), NWindowStyle.MUTED_LABEL_COLOR, FontType_T.SMALL, 65, 63);
+        layer.text(this.editor, manager.getSysString(SysString_T.Acronym), NWindowStyle.MUTED_LABEL_COLOR, FontType_T.SMALL, 65, 86);
         this.name = layer.edit(this.editor, 93, 60, 148, 17, false, 12);
         this.acronym = layer.edit(this.editor, 117, 83, 54, 17, false, 4);
         this.name.input.setAttribute("aria-label", manager.getSysString(SysString_T.Name));
@@ -93,7 +94,7 @@ export class NCMacroWnd {
         const rows = this.commandList = layer.scrollPane(this.editor, 7, 125, 242, 239, 26);
 
         for (let i = 0; i < MAX_MACRO_COMMANDS; i++) {
-            layer.text(rows.content, String(i + 1).padStart(2, "0"), 0xffdcdcdc, FontType_T.SMALL, 1, 9 + i * 26);
+            layer.text(rows.content, String(i + 1).padStart(2, "0"), NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 1, 9 + i * 26);
             const edit = layer.edit(rows.content, 20, 7 + i * 26, 202, 17, false, 32);
 
             edit.input.setAttribute("aria-label", `Command ${i + 1}`);
@@ -109,19 +110,19 @@ export class NCMacroWnd {
         layer.button(this.editor, 11, 372, 76, 23, TEX_BUTTON, TEX_BUTTON_DOWN, null, manager.getSysString(SysString_T.Help), () => { if (this.onHelp) this.onHelp(); }).setAttribute("aria-label", manager.getSysString(SysString_T.Help));
         layer.button(this.editor, 91, 372, 76, 23, TEX_BUTTON, TEX_BUTTON_DOWN, null, manager.getSysString(SysString_T.Save), () => this.save()).setAttribute("aria-label", manager.getSysString(SysString_T.Save));
         layer.button(this.editor, 171, 372, 76, 23, TEX_BUTTON, TEX_BUTTON_DOWN, null, manager.getSysString(SysString_T.Cancel), () => this.setEditorVisible(false)).setAttribute("aria-label", manager.getSysString(SysString_T.Cancel));
-        layer.text(this.info, manager.getSysString(SysString_T.Description), 0xffdcdcdc, FontType_T.SMALL, 9, 30);
+        layer.text(this.info, manager.getSysString(SysString_T.Description), NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 9, 30);
         this.description = document.createElement("textarea");
         this.description.maxLength = 32;
         this.description.spellcheck = false;
         this.description.setAttribute("aria-label", manager.getSysString(SysString_T.Description));
-        this.description.style.cssText = `position:absolute;box-sizing:border-box;resize:none;background:transparent;color:transparent;caret-color:#dcdcdc;border:0;outline:none;font:${manager.canvas.getFont().css};font-kerning:none;line-height:${manager.canvas.getLineHeight()}px;padding:2px;`;
+        this.description.style.cssText = `position:absolute;box-sizing:border-box;resize:none;background:${NWindowStyle.cssColor(NWindowStyle.TRANSPARENT_COLOR)};color:${NWindowStyle.cssColor(NWindowStyle.TRANSPARENT_COLOR)};caret-color:var(--nwindow-default-color);border:0;outline:none;font:${manager.canvas.getFont().css};font-kerning:none;line-height:${manager.canvas.getLineHeight()}px;padding:2px;`;
         const descriptionText = layer.createWindow(9, 48, 238, 77, this.info);
 
         descriptionText.style.overflow = "hidden";
         descriptionText.style.pointerEvents = "none";
         const drawDescription = () => {
             descriptionText.replaceChildren();
-            layer.wrappedText(descriptionText, 2, 2, 0xffdcdcdc, this.description.value, 234);
+            layer.wrappedText(descriptionText, 2, 2, NWindowStyle.DEFAULT_COLOR, this.description.value, 234);
         };
         this.description.addEventListener("input", drawDescription);
         this.description.addEventListener("change", drawDescription);
@@ -299,7 +300,7 @@ export class NCMacroWnd {
     public setMacros(macros: Macro_T[]) {
         this.macros = macros;
         this.list.replaceChildren();
-        this.layer.renderText(this.count, `(${String(macros.length).padStart(2, "0")}/24)`, 0xffdcdcdc);
+        this.layer.renderText(this.count, `(${String(macros.length).padStart(2, "0")}/24)`, NWindowStyle.DEFAULT_COLOR);
         macros.slice(0, 24).forEach((macro, index) => {
             const button = document.createElement("button");
 
@@ -310,7 +311,7 @@ export class NCMacroWnd {
             this.layer.tile(button, 0, 0, 32, 32, 0, 0, 32, 32, arrIcons[macro.icon]);
             this.layer.tooltip(this.element, button, macro.name);
             for (let i = 0; i < macro.acronym.length; i++)
-                this.layer.text(button, macro.acronym[i], 0xffdcdcdc, FontType_T.SMALL, 4 + i % 2 * 13, 4 + Math.trunc(i / 2) * 13);
+                this.layer.text(button, macro.acronym[i], NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 4 + i % 2 * 13, 4 + Math.trunc(i / 2) * 13);
             const selected = this.layer.tile(button, 0, 0, 32, 32, 0, 0, 32, 32, TEX_SELECTED);
 
             selected.hidden = true;

@@ -3,8 +3,9 @@ import NCHtmlViewer from "./nc-html-viewer";
 import { FontType_T } from "./nwindow-canvas";
 import { SKIN_SLOTS } from "./skin-textures";
 import SysString_T from "./sys-string";
+import NWindowStyle from "./nwindow-style";
 
-const TITLE_COLOR = 0xffc8d2dc;
+const TITLE_COLOR = NWindowStyle.WINDOW_TITLE_COLOR;
 const WIDTH = 310;
 const HEIGHT = 401;
 const TITLE_HEIGHT = 20;

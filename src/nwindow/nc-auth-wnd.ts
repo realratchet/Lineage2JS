@@ -3,8 +3,9 @@ import { FontType_T } from "./nwindow-canvas";
 import { SKIN_SLOTS } from "./skin-textures";
 import SystemMessage_T from "./system-message";
 import SysString_T from "./sys-string";
+import NWindowStyle from "./nwindow-style";
 
-const TEXT_COLOR = 0xffdcdcdc;
+const TEXT_COLOR = NWindowStyle.DEFAULT_COLOR;
 const TEX_BACK = "L2UI_CH3.LoginWnd.logon_back";
 const TEX_BUTTON = SKIN_SLOTS.bigButton;
 const TEX_BUTTON_DOWN = SKIN_SLOTS.bigButtonDown;

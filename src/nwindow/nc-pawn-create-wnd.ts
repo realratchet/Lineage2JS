@@ -3,12 +3,13 @@ import { FontType_T } from "./nwindow-canvas";
 import { NDOM_EDIT_TEXTURES, NDomLayer, NDomButton_T, NDomEdit_T } from "./ndom";
 import { SKIN_SLOTS } from "./skin-textures";
 import SysString_T from "./sys-string";
+import NWindowStyle from "./nwindow-style";
 
 export type PawnCreateStep_T = "race" | "class" | "sex" | "appearance";
 export type PawnCreateSelection_T = { race: number, isMystic: boolean, sex: number, hairStyle: number, hairColor: number, face: number, step: PawnCreateStep_T };
 export type PawnCreateTemplate_T = { race: number, classId: number };
 
-const TEXT_COLOR = 0xffdcdcdc;
+const TEXT_COLOR = NWindowStyle.DEFAULT_COLOR;
 const BOTTOM_STRIP = 52;
 const RACE_DWARF = 4;
 

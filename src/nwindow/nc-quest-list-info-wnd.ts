@@ -4,13 +4,14 @@ import { createQuestHelp } from "./nc-quest-wnd";
 import type NDomLayer from "./ndom";
 import type { QuestInfo_T } from "../assets/decode-worker/decode-protocol";
 import SysString_T from "./sys-string";
+import NWindowStyle from "./nwindow-style";
 
 const TEX_PATH = "L2UI_CH3.QUESTWND.";
 
 class QuestListCtrl extends NCListCtrl {
     protected paintCell(cell: HTMLElement, row: ListRow_T, index: number) {
         if (index === 3) this.layer.tile(cell, 10, 0, 15, 15, 0, 0, 15, 15, `${TEX_PATH}QuestWndInfoIcon_${Number(row.cells[index]) % 2 + 1}`);
-        else this.layer.text(cell, row.cells[index], 0xffdcdcdc, undefined, 10, 1);
+        else this.layer.text(cell, row.cells[index], NWindowStyle.DEFAULT_COLOR, undefined, 10, 1);
     }
 }
 

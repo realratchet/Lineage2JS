@@ -5,6 +5,7 @@ import type { ShopItem_T } from "../network/game-packets";
 import { SKIN_SLOTS } from "./skin-textures";
 import SysString_T from "./sys-string";
 import NCItemSearch from "./nc-item-search";
+import NWindowStyle from "./nwindow-style";
 
 const TEX_BACK = "L2UI_CH3.StoreWnd.Store1_back";
 const TEX_SELECTED = "L2UI.NWindow.item_click";
@@ -55,15 +56,15 @@ export class NCShopWnd {
         layer.tile(this.element, 0, 20, 256, 381, 0, 0, 256, 381, TEX_BACK);
         this.caption = NCFrameCtrl.createDOM(layer, this.element, 256, layer.getManager().getSysString(isPreview ? SysString_T.TryingOn : SysString_T.Store), false, () => this.setVisible(false), () => { if (this.onClose) this.onClose(); });
         this.labels.push(
-            layer.text(this.element, "", 0xffdcdcdc, FontType_T.SMALL, 11, 32),
-            layer.text(this.element, "", 0xffdcdcdc, FontType_T.SMALL, 11, 198),
-            layer.text(this.element, "", 0xffdcdcdc, FontType_T.SMALL, 0, 331)
+            layer.text(this.element, "", NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 11, 32),
+            layer.text(this.element, "", NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 11, 198),
+            layer.text(this.element, "", NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 0, 331)
         );
         const adena = layer.getManager().getSysString(SysString_T.Adena);
 
-        layer.text(this.element, adena, 0xffdcdcdc, FontType_T.SMALL, 156 - layer.measureText(adena), 350);
-        this.total = layer.text(this.element, "", 0xffdcdcdc, FontType_T.SMALL, 247, 331);
-        this.money = layer.text(this.element, "", 0xffdcdcdc, FontType_T.SMALL, 247, 350);
+        layer.text(this.element, adena, NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 156 - layer.measureText(adena), 350);
+        this.total = layer.text(this.element, "", NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 247, 331);
+        this.money = layer.text(this.element, "", NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 247, 350);
         [48, 215].forEach((y, side) => {
             const rows = side ? 3 : 4;
             const list = layer.scrollPane(this.element, 9, y, 239, rows * 35 - 1, 35);
@@ -192,7 +193,7 @@ export class NCShopWnd {
 
         const labels = this.getLabelIds();
 
-        labels.forEach((id, index) => this.layer.renderText(this.labels[index], strings.getSysString(id), 0xffdcdcdc));
+        labels.forEach((id, index) => this.layer.renderText(this.labels[index], strings.getSysString(id), NWindowStyle.DEFAULT_COLOR));
         this.layer.place(this.labels[2], 156 - this.layer.measureText(strings.getSysString(labels[2])), 331);
         this.drawAmount(this.money, String(money), 350);
         this.drawTotal();
@@ -313,7 +314,7 @@ export class NCShopWnd {
                 frame.dataset.selected = "";
                 frame.hidden = item !== this.selected[side];
                 this.layer.tile(button, 1, 1, 32, 32, 0, 0, 32, 32, this.getIcon(item));
-                if (!this.isSell && !this.isPreview && !this.isStore && side === 0 && item.count > 0) this.layer.text(button, String(item.count), 0xffff0000, FontType_T.SMALL, 1, 1);
+                if (!this.isSell && !this.isPreview && !this.isStore && side === 0 && item.count > 0) this.layer.text(button, String(item.count), NWindowStyle.RED_COLOR, FontType_T.SMALL, 1, 1);
                 button.addEventListener("mouseenter", event => this.hoverItem(side, index, event.buttons));
                 button.addEventListener("mouseleave", () => {
                     if (this.hoveredSide !== side) return;
@@ -340,7 +341,7 @@ export class NCShopWnd {
     protected drawAmount(element: HTMLDivElement, value: string, y: number) {
         const text = value.replace(/(.)(?=(.{3})+$)/g, "$1,");
 
-        this.layer.renderText(element, text, 0xffdcdcdc);
+        this.layer.renderText(element, text, NWindowStyle.DEFAULT_COLOR);
         this.layer.place(element, 247 - this.layer.measureText(text), y);
     }
 }

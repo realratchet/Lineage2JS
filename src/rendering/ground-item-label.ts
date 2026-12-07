@@ -1,5 +1,6 @@
 import type NWindowCanvas from "../nwindow/nwindow-canvas";
 import Nameplate from "./nameplate";
+import NWindowStyle from "../nwindow/nwindow-style";
 
 export class GroundItemLabel extends Nameplate {
     public setLabel(canvas: NWindowCanvas, text: string) {
@@ -17,7 +18,7 @@ export class GroundItemLabel extends Nameplate {
         const context = this.canvas.getContext("2d");
 
         context.imageSmoothingEnabled = false;
-        canvas.renderText(context, 0, 0, 0xffdcdcdc, text);
+        canvas.renderText(context, 0, 0, NWindowStyle.DEFAULT_COLOR, text);
         if (isResized) {
             this.material.map.dispose();
             this.material.map = this.createTexture();

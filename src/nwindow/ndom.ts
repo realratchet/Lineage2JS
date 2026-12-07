@@ -3,11 +3,12 @@ import { DIGIT_CELLS, DIGIT_FONTS, DigitFont_T, FontType_T } from "./nwindow-can
 import type NWindowManager from "./nwindow-manager";
 import { SKIN_SLOTS } from "./skin-textures";
 import { supportsBitmap } from "../browser";
+import NWindowStyle from "./nwindow-style";
 
 const CARET_BLINK = 500;
-const TEXT_COLOR = 0xffdcdcdc;
-const LABEL_ENABLED = 0xffe6dcbe;
-const LABEL_DISABLED = 0xffa0a0a0;
+const TEXT_COLOR = NWindowStyle.DEFAULT_COLOR;
+const LABEL_ENABLED = NWindowStyle.LABEL_COLOR;
+const LABEL_DISABLED = NWindowStyle.DISABLED_LABEL_COLOR;
 const ATLAS_WIDTH = 256; // chrome drops idle decoded images, a repaint then decodes whole pages while the frame waits
 const MIN_THUMB = 15;
 
@@ -72,6 +73,7 @@ export class NDomLayer {
     public constructor(manager: NWindowManager) {
         this.manager = manager;
         this.root.className = "ndom-layer";
+        NWindowStyle.setCSSVariables(this.root);
         this.consoleRoot.className = "ndom-console";
         this.root.appendChild(this.consoleRoot);
 
@@ -350,10 +352,10 @@ export class NDomLayer {
 
         await canvas.loadTextures([...paths, ...tinted.map(([path]) => path)], useIntrinsicAlpha);
 
-        const requests = [...new Map<string, [string, number]>([...paths.map(path => [path, 0xffffff] as [string, number]), ...tinted].map(([path, tint]) => {
+        const requests = [...new Map<string, [string, number]>([...paths.map(path => [path, NWindowStyle.NO_TINT] as [string, number]), ...tinted].map(([path, tint]) => {
             const key = path.replace(/^\?/, "").toLowerCase();
             const imageKey = canvas.getTextureKey(key, useIntrinsicAlpha);
-            const atlasKey = tint === 0xffffff ? imageKey : `${imageKey}:${tint & 0xffffff}`;
+            const atlasKey = tint === NWindowStyle.NO_TINT ? imageKey : `${imageKey}:${tint & 0xffffff}`;
 
             return [atlasKey, [key, tint]];
         })).entries()].filter(([atlasKey, [key]]) => !this.atlas.has(atlasKey) && canvas.hasTexture(key, useIntrinsicAlpha));
@@ -361,7 +363,7 @@ export class NDomLayer {
         if (requests.length === 0) return;
 
         const keys = requests.map(([atlasKey]) => atlasKey);
-        const animations: { frames: (ImageBitmap | HTMLCanvasElement)[], frameTime: number }[] = requests.map(([, [key, tint]]) => tint === 0xffffff ? canvas.getTextureAnimation(key, useIntrinsicAlpha) : { frames: [canvas.getTintedImage(key, tint, -1, useIntrinsicAlpha)], frameTime: 0 });
+        const animations: { frames: (ImageBitmap | HTMLCanvasElement)[], frameTime: number }[] = requests.map(([, [key, tint]]) => tint === NWindowStyle.NO_TINT ? canvas.getTextureAnimation(key, useIntrinsicAlpha) : { frames: [canvas.getTintedImage(key, tint, -1, useIntrinsicAlpha)], frameTime: 0 });
         const images = animations.flatMap(image => image.frames);
         const places: [number, number][] = [];
         const arrPages: number[][] = [[]];
@@ -448,11 +450,11 @@ export class NDomLayer {
         if (height !== null) element.style.height = `${height}px`;
     }
 
-    public setTile(element: HTMLElement, w: number, h: number, u: number, v: number, uw: number, vh: number, path: string, color: number = 0xffffff, useIntrinsicAlpha = true) {
+    public setTile(element: HTMLElement, w: number, h: number, u: number, v: number, uw: number, vh: number, path: string, color: number = NWindowStyle.NO_TINT, useIntrinsicAlpha = true) {
         const imageKey = this.manager.canvas.getTextureKey(path, useIntrinsicAlpha);
-        const tinted = color === 0xffffff ? null : this.atlas.get(`${imageKey}:${color & 0xffffff}`);
+        const tinted = color === NWindowStyle.NO_TINT ? null : this.atlas.get(`${imageKey}:${color & 0xffffff}`);
 
-        if (tinted) color = 0xffffff;
+        if (tinted) color = NWindowStyle.NO_TINT;
 
         const entry = tinted || this.atlas.get(imageKey);
 
@@ -464,8 +466,8 @@ export class NDomLayer {
 
         if (previous) { previous.cancel(); this.tileAnimations.delete(element); }
 
-        if (color !== 0xffffff || u < 0 || v < 0 || u + uw > entry.width || v + vh > entry.height) { // Wrapping and tinted tiles need the texture on its own.
-            element.style.backgroundImage = `url(${color === 0xffffff ? this.getWrapUrl(path, useIntrinsicAlpha) : this.getTintUrl(path, color, -1, useIntrinsicAlpha)})`;
+        if (color !== NWindowStyle.NO_TINT || u < 0 || v < 0 || u + uw > entry.width || v + vh > entry.height) { // Wrapping and tinted tiles need the texture on its own.
+            element.style.backgroundImage = `url(${color === NWindowStyle.NO_TINT ? this.getWrapUrl(path, useIntrinsicAlpha) : this.getTintUrl(path, color, -1, useIntrinsicAlpha)})`;
             element.style.backgroundSize = `${entry.width * scaleX}px ${entry.height * scaleY}px`;
             element.style.backgroundPosition = `${-u * scaleX}px ${-v * scaleY}px`;
             return;
@@ -483,7 +485,7 @@ export class NDomLayer {
         }
     }
 
-    public tile(parent: HTMLElement, x: number, y: number, w: number, h: number, u: number, v: number, uw: number, vh: number, path: string, color: number = 0xffffff, useIntrinsicAlpha = true): HTMLDivElement {
+    public tile(parent: HTMLElement, x: number, y: number, w: number, h: number, u: number, v: number, uw: number, vh: number, path: string, color: number = NWindowStyle.NO_TINT, useIntrinsicAlpha = true): HTMLDivElement {
         const element = document.createElement("div");
 
         element.className = "ndom-tile";
@@ -494,7 +496,7 @@ export class NDomLayer {
         return element;
     }
 
-    public placeTile(element: HTMLElement, x: number, y: number, w: number, h: number, u: number, v: number, uw: number, vh: number, path: string, color: number = 0xffffff) {
+    public placeTile(element: HTMLElement, x: number, y: number, w: number, h: number, u: number, v: number, uw: number, vh: number, path: string, color: number = NWindowStyle.NO_TINT) {
         element.hidden = w <= 0 || h <= 0;
 
         if (element.hidden) return;
@@ -721,7 +723,7 @@ export class NDomLayer {
 
         element.setAttribute("role", "checkbox");
         element.setAttribute("aria-label", label);
-        this.text(element, label, 0xffdcdcdc, FontType_T.SMALL, 16, 0);
+        this.text(element, label, NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 16, 0);
         element.getChecked = () => checked;
         element.setChecked = value => {
             checked = value;

@@ -1,4 +1,5 @@
 import type { NDomLayer } from "./ndom";
+import NWindowStyle from "./nwindow-style";
 
 const TEX_LOADING = "L2Font-e.loading02-e"; // SetLoading 0x1009a600: localization.ini [English] English_LoadingTexture.
 
@@ -22,7 +23,7 @@ export class NCLoadingWnd { // NCLoadingWnd OnPaint 0x1009a7b0: the 1024x768 loa
     }
 
     public setVisible(isVisible: boolean) { this.element.hidden = !isVisible; }
-    public setBlack(isBlack: boolean) { this.image.hidden = isBlack; this.element.style.backgroundColor = isBlack ? "black" : ""; }
+    public setBlack(isBlack: boolean) { this.image.hidden = isBlack; this.element.style.backgroundColor = isBlack ? NWindowStyle.cssColor(NWindowStyle.BLACK_COLOR) : ""; }
 }
 
 export default NCLoadingWnd;

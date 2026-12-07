@@ -6,6 +6,7 @@ import type { RecipeInfo_T } from "../assets/decode-worker/decode-protocol";
 import { ItemType2_T, type InventoryItem_T } from "../network/game-packets";
 import { SKIN_SLOTS } from "./skin-textures";
 import SysString_T from "./sys-string";
+import NWindowStyle from "./nwindow-style";
 
 const TEX_BACK = "L2UI_CH3.RecipeWnd.Recipe5_Back";
 const TEX_NODE = "L2UI.RecipeWnd.RecipeTreeIconBack";
@@ -84,16 +85,16 @@ export class NCRecipeTreeWnd {
         const name = strings.itemNames[recipe.productId];
 
         this.layer.tile(this.header, 16, 29, 32, 32, 0, 0, 32, 32, strings.itemIcons[recipe.productId]);
-        this.layer.text(this.header, name, 0xffdcdcdc, FontType_T.SMALL, 58, 28);
+        this.layer.text(this.header, name, NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 58, 28);
         if (grade) this.layer.tile(this.header, 60 + this.layer.measureText(name), 28, 12, 12, 0, 0, 12, 12, strings.symbols[getCrystalGradeSymbol(grade)]);
         [[SysString_T.MPCost, String(recipe.mpCost)], [SysString_T.SuccessRate, `${recipe.successRate}%`]].forEach(([id, value], index) => {
             const label = this.layer.getManager().getSysString(id as number), x = 58 + this.layer.measureText(label);
 
-            this.layer.text(this.header, label, 0xffa3a3a3, FontType_T.SMALL, 58, 44 + index * 16);
-            this.layer.text(this.header, " : ", 0xffdcdcdc, FontType_T.SMALL, x, 44 + index * 16);
-            this.layer.text(this.header, value as string, 0xffb09b79, FontType_T.SMALL, x + this.layer.measureText(" : "), 44 + index * 16);
+            this.layer.text(this.header, label, NWindowStyle.MUTED_LABEL_COLOR, FontType_T.SMALL, 58, 44 + index * 16);
+            this.layer.text(this.header, " : ", NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, x, 44 + index * 16);
+            this.layer.text(this.header, value as string, NWindowStyle.VALUE_COLOR, FontType_T.SMALL, x + this.layer.measureText(" : "), 44 + index * 16);
         });
-        this.layer.text(this.header, `Lv.${recipe.level}`, 0xffdcdcdc, FontType_T.SMALL, 214, 57);
+        this.layer.text(this.header, `Lv.${recipe.level}`, NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 214, 57);
         this.paintRows();
     }
 
@@ -113,9 +114,9 @@ export class NCRecipeTreeWnd {
             this.layer.tile(row, 0, 0, 32, 32, 0, 0, 32, 32, strings.itemIcons[node.itemId]);
             this.layer.tile(row, 0, 0, 32, 32, 0, 0, 32, 32, node.isExpanded ? TEX_OPEN : node.children.length ? TEX_NODE : TEX_LEAF);
             if (node.children.length) this.layer.tile(row, -14, 10, 12, 12, 0, 0, 12, 12, node.isExpanded ? TEX_MINUS : TEX_PLUS);
-            this.layer.text(row, name, 0xffdcdcdc, FontType_T.SMALL, 37, 4);
+            this.layer.text(row, name, NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 37, 4);
             if (node !== this.root) {
-                this.layer.text(row, `(${node.available}/${node.required})`, 0xffdcdcdc, FontType_T.SMALL, 37, 18);
+                this.layer.text(row, `(${node.available}/${node.required})`, NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 37, 18);
                 if (node.available < node.required) this.layer.tile(row, 0, 0, 32, 32, 0, 0, 32, 32, TEX_SHORTAGE);
             }
             row.addEventListener("mousedown", event => {

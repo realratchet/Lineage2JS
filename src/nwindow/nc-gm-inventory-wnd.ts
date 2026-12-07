@@ -2,6 +2,7 @@ import NCInventoryWnd, { type InventoryEntry_T } from "./nc-inventory-wnd";
 import NCFrameCtrl from "./nc-frame-ctrl";
 import type NDomLayer from "./ndom";
 import type { GMViewItemList_T } from "../network/game-packets";
+import NWindowStyle from "./nwindow-style";
 
 export class NCGMInventoryWnd extends NCInventoryWnd {
     public onRequest: (targetName: string, kind: number) => void = null;
@@ -81,7 +82,7 @@ export class NCGMInventoryWnd extends NCInventoryWnd {
             if (item.slot < 0 && !item.isQuest && item.itemId === 57) money = money + item.count | 0;
         const text = money.toLocaleString("en-US");
 
-        this.layer.renderText(this.adena, text, 0xffdcdcdc);
+        this.layer.renderText(this.adena, text, NWindowStyle.DEFAULT_COLOR);
         this.layer.place(this.adena, 199 - this.layer.measureText(text), 356);
     }
     protected addItem(parent: HTMLElement, x: number, y: number, item: InventoryEntry_T, icon = item.icon, isSecondary = false) {

@@ -2,6 +2,7 @@ import NCStoreWnd from "./nc-store-wnd";
 import { WarehouseType_T, type GMViewWarehouseWithdrawList_T, type ShopItem_T } from "../network/game-packets";
 import type { default as NDomLayer, NDomButton_T } from "./ndom";
 import SysString_T from "./sys-string";
+import NWindowStyle from "./nwindow-style";
 
 export class NCGMStoreWnd extends NCStoreWnd {
     public onRequest: (targetName: string, kind: number) => void = null;
@@ -11,9 +12,9 @@ export class NCGMStoreWnd extends NCStoreWnd {
         super(layer);
 
         this.type = 0 as WarehouseType_T;
-        layer.renderText(this.caption, "", 0xffc8d2dc);
+        layer.renderText(this.caption, "", NWindowStyle.WINDOW_TITLE_COLOR);
         this.element.setAttribute("aria-label", "");
-        this.getLabelIds().forEach((id, index) => layer.renderText(this.labels[index], layer.getManager().getSysString(id), 0xffdcdcdc));
+        this.getLabelIds().forEach((id, index) => layer.renderText(this.labels[index], layer.getManager().getSysString(id), NWindowStyle.DEFAULT_COLOR));
         layer.place(this.labels[2], 156 - layer.measureText(layer.getManager().getSysString(SysString_T.WarehouseFee)), 331);
         this.drawAmount(this.money, "0", 350);
         this.drawTotal();

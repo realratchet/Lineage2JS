@@ -2,6 +2,7 @@ import { type default as NDomLayer, NDOM_SCROLL_TEXTURES, type NDomScrollPane_T 
 import type { FriendEntry_T } from "../network/game-packets";
 import { SKIN_SLOTS } from "./skin-textures";
 import SysString_T from "./sys-string";
+import NWindowStyle from "./nwindow-style";
 
 const TEX_PLUS = "L2UI_CH3.QUESTWND.QuestWndPlusBtn";
 const TEX_MINUS = "L2UI_CH3.QUESTWND.QuestWndMinusBtn";
@@ -129,7 +130,7 @@ export class L2FriendTree {
             layer.tile(row, x, 0, 171, 14, 0, 0, 16, 13, SKIN_SLOTS.listSelect);
             layer.tile(row, x + 171, 0, 32, 14, 0, 0, 32, 13, SKIN_SLOTS.listSelectEnd);
         }
-        layer.text(row, label, 0xffdcdcdc, undefined, friend ? 21 : 18, 2);
+        layer.text(row, label, NWindowStyle.DEFAULT_COLOR, undefined, friend ? 21 : 18, 2);
     }
 }
 

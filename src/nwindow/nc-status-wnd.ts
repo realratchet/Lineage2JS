@@ -1,5 +1,6 @@
 import NCFrameCtrl from "./nc-frame-ctrl";
 import type NDomLayer from "./ndom";
+import NWindowStyle from "./nwindow-style";
 
 const TEX_FRAME = "L2UI_CH3.FrameCtrl.smallbar";
 const MIN_WIDTH = 172;
@@ -34,7 +35,7 @@ export abstract class NCStatusWnd {
         this.arrFrame = [1, 2, 3].map(index => layer.tile(this.element, 0, 0, 12, 8, 0, 0, 12, 8, `${TEX_FRAME}${index}`));
         this.arrBack = [0, 1, 2].map(() => layer.tile(this.element, 0, 0, 0, 0, 0, 0, 1, 1, `${TEX_FRAME}1`));
         this.grip = NCFrameCtrl.createGrip(layer, this.element, 0, gripY, 12, height - gripY);
-        this.name = layer.text(this.element, "", 0xffdcdcdc, undefined, 0, 0);
+        this.name = layer.text(this.element, "", NWindowStyle.DEFAULT_COLOR, undefined, 0, 0);
         this.name.style.pointerEvents = "none";
     }
 

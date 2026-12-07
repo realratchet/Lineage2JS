@@ -4,6 +4,7 @@ import { FontType_T } from "./nwindow-canvas";
 import type { InventoryEntry_T } from "./nc-inventory-wnd";
 import { SKIN_SLOTS } from "./skin-textures";
 import SysString_T from "./sys-string";
+import NWindowStyle from "./nwindow-style";
 
 const TEX_BACK = "L2UI_CH3.InventoryWnd.itemenchant_back";
 const TEX_OUTLINE = "L2UI_CH3.etc.iconbox";
@@ -32,7 +33,7 @@ export class NCItemEnchantWnd {
         layer.tile(this.element, 0, 20, 256, 381, 0, 0, 256, 381, TEX_BACK);
         this.caption = NCFrameCtrl.createDOM(layer, this.element, 256, manager.getSysString(SysString_T.ItemEnchant), false, () => this.setVisible(false));
         this.caption.parentElement.style.overflow = "hidden";
-        layer.text(this.element, manager.getSysString(SysString_T.ChooseEnchantTarget), 0xffdcdcdc, FontType_T.SMALL, 11, 32);
+        layer.text(this.element, manager.getSysString(SysString_T.ChooseEnchantTarget), NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 11, 32);
         this.list = layer.scrollPane(this.element, 9, 48, 240, 318, 35, false, 9);
         this.list.content.addEventListener("mousedown", event => {
             if (event.button !== 0 || event.target !== this.list.content) return;
@@ -74,7 +75,7 @@ export class NCItemEnchantWnd {
         const manager = this.layer.getManager();
         const title = `${manager.strings.itemNames[itemId]}(${manager.getSysString(SysString_T.ItemEnchant)})`;
 
-        this.layer.renderText(this.caption, title, 0xffc8d2dc);
+        this.layer.renderText(this.caption, title, NWindowStyle.WINDOW_TITLE_COLOR);
         this.element.setAttribute("aria-label", title);
         this.list.setContentHeight(Math.max(9, Math.ceil(items.length / 6)) * 35);
         this.list.setScroll(0);

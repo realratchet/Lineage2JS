@@ -4,6 +4,7 @@ import type { NDomButton_T } from "./ndom";
 import type { TooltipInfo_T } from "./nc-tooltip";
 import type { PartyMember_T, AbnormalStatus_T } from "../network/game-packets";
 import SysString_T from "./sys-string";
+import NWindowStyle from "./nwindow-style";
 
 const TEX_FRAME = "L2UI_CH3.FrameCtrl.smallbar";
 const TEX_BACK = "L2UI_CH3.SmallWnd.SmallWindow_back";
@@ -53,7 +54,7 @@ class NCPartyStatusWnd { // NCPartyStatusWnd: OnCreate 0x10114d80, paint 0x10115
         this.arrBack = [1, 2, 3].map(index => layer.tile(this.element, 0, 0, 0, 0, 0, 0, 16, MEMBER_HEIGHT, `${TEX_BACK}${index === 3 ? "3_ex" : index}`));
         this.arrBarBacks = arrBarBacks.map(texture => layer.tile(this.element, 4, 0, 0, 6, 0, 0, 8, 6, texture));
         this.arrBarFills = arrBars.map(texture => layer.tile(this.element, 4, 0, 0, 5, 0, 0, 8, 6, texture));
-        this.name = layer.text(this.element, "", 0xffdcdcdc, undefined, 0, 8);
+        this.name = layer.text(this.element, "", NWindowStyle.DEFAULT_COLOR, undefined, 0, 8);
         this.name.style.pointerEvents = "none";
         this.leader = layer.tile(this.element, 0, 8, 11, 11, 0, 0, 11, 11, TEX_LEADER);
         this.leader.hidden = true;
@@ -123,7 +124,7 @@ class NCPartyStatusWnd { // NCPartyStatusWnd: OnCreate 0x10114d80, paint 0x10115
 
         const text = fitCentered(layer, member.name, width);
 
-        layer.renderText(this.name, text, 0xffdcdcdc);
+        layer.renderText(this.name, text, NWindowStyle.DEFAULT_COLOR);
         layer.place(this.name, Math.trunc(width * 0.5 - Math.trunc(layer.measureText(text) / 2)), 8);
 
         this.leader.hidden = member.objectId !== this.leaderId;

@@ -5,20 +5,21 @@ import type { NDomLayer, NDomButton_T } from "./ndom";
 import { SKIN_SLOTS } from "./skin-textures";
 import SystemMessage_T from "./system-message";
 import SysString_T from "./sys-string";
+import NWindowStyle from "./nwindow-style";
 
 export type LobbyCharacter_T = { name: string, level: number, className: string, curHp: number, maxHp: number, curMp: number, maxMp: number, sp: number, exp: number, karma: number, deleteSeconds: number };
 export type LobbyPawnLabel_T = { x: number, y: number, name: string, karma: number, deleteSeconds: number };
 
 type PawnLabelElements_T = { name: HTMLDivElement, time: HTMLDivElement, text: string, color: number, timeText: string };
 
-const TEXT_COLOR = 0xffdcdcdc;
-const LABEL_COLOR = 0xffa3a3a3;
-const VALUE_COLOR = 0xffb09b79;
+const TEXT_COLOR = NWindowStyle.DEFAULT_COLOR;
+const LABEL_COLOR = NWindowStyle.MUTED_LABEL_COLOR;
+const VALUE_COLOR = NWindowStyle.VALUE_COLOR;
 const MAX_CHARACTERS = 7;
 const BOTTOM_STRIP = 52;
 
 const TEX_SELECT_BACK = "L2UI_CH3.LobbyWnd.select1_back";
-const TEX_START_BACK = "L2UI_CH3.LobbyWnd.lobby_startbtnback";
+export const TEX_START_BACK = "L2UI_CH3.LobbyWnd.lobby_startbtnback";
 const TEX_MENU_BACK = "L2UI_CH3.LobbyWnd.lobby_menuback";
 const TEX_HPBAR = "L2UI_CH3.PlayerStatusWnd.ps_hpbar";
 const TEX_MPBAR = "L2UI_CH3.PlayerStatusWnd.ps_mpbar";
@@ -38,7 +39,7 @@ function karmaColor(karma: number): number { // NCLobbyWnd paint 0x1009c8cd: whi
         a = karma < floor ? floor : Math.min(karma, 255);
     }
 
-    return (0xffff0000 | ((255 - a) << 8) | (255 - a)) >>> 0;
+    return (NWindowStyle.RED_COLOR | ((255 - a) << 8) | (255 - a)) >>> 0;
 }
 
 function makeTimeStr(layer: NDomLayer, seconds: number): string { // NWndUtil::MakeTimeStr 0x10037bc0: "%d%s %d%s %d%s" with sysstring 1109/1110/1111.

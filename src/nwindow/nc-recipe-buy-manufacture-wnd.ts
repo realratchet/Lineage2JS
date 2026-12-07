@@ -2,6 +2,7 @@ import NCRecipeManufactureWnd from "./nc-recipe-manufacture-wnd";
 import type NDomLayer from "./ndom";
 import type { RecipeInfo_T } from "../assets/decode-worker/decode-protocol";
 import { ItemType2_T, type InventoryItem_T, type RecipeShopItemInfo_T } from "../network/game-packets";
+import NWindowStyle from "./nwindow-style";
 
 export class NCRecipeBuyManufactureWnd extends NCRecipeManufactureWnd {
     public onShopCreate: (objectId: number, recipeId: number, price: number) => void = null;
@@ -35,7 +36,7 @@ export class NCRecipeBuyManufactureWnd extends NCRecipeManufactureWnd {
             if (!normal[i]) throw new Error(`Recipe retained-item count reads outside the normal inventory at '${i}'.`);
             count = count + normal[i].count | 0; // NCRecipeBuyManufactureWnd::Paint 100f15a2 indexes the normal bag after matching a quest item.
         }
-        this.layer.renderText(this.inventoryCount, String(count), 0xffb09b79);
+        this.layer.renderText(this.inventoryCount, String(count), NWindowStyle.VALUE_COLOR);
     }
     protected close() { this.setVisible(false); }
 }
