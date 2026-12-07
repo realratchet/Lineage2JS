@@ -773,7 +773,7 @@ export class DecodeEngine {
             const packageCache = await this.openPackageCache(pkg, settings);
             const library = buildDecodeLibrary(pkg, sectorName, settings, packageCache);
 
-            await this.pullSectorScriptAssets(library, settings, packageCache);
+            await this.pullSectorScriptAssets(sectorName, library, settings, packageCache);
             await packageCache.flush();
             buildStaticMeshBatchData(library);
             prepareLibraryForTransfer(library, this.collectPackageBuffers(), SCRIPT_KEYS.map(key => library[key]));
@@ -804,7 +804,7 @@ export class DecodeEngine {
         const packageCache = await this.openPackageCache(pkg, settings);
         const library = buildDecodeLibrary(pkg, sectorName, settings, packageCache);
 
-        await this.pullSectorScriptAssets(library, settings, packageCache);
+        await this.pullSectorScriptAssets(sectorName, library, settings, packageCache);
         await packageCache.flush();
         buildStaticMeshBatchData(library);
 
@@ -837,7 +837,7 @@ export class DecodeEngine {
         const packageCache = await this.openPackageCache(pkg, settings);
         const library = buildDecodeLibrary(pkg, sectorName, settings, packageCache);
 
-        await this.pullSectorScriptAssets(library, settings, packageCache);
+        await this.pullSectorScriptAssets(sectorName, library, settings, packageCache);
         await packageCache.flush();
         buildStaticMeshBatchData(library);
         prepareLibraryForTransfer(library, this.collectPackageBuffers(), SCRIPT_KEYS.map(key => library[key]));
@@ -1340,7 +1340,7 @@ export class DecodeEngine {
             }
     }
 
-    protected async pullSectorScriptAssets(library: DecodeLibrary, settings: LoadSettings_T, packageCache: PackageCache = null): Promise<void> {
+    protected async pullSectorScriptAssets(sectorName: string, library: DecodeLibrary, settings: LoadSettings_T, packageCache: PackageCache = null): Promise<void> {
         const [, cls] = await this.fetchScriptClass("Engine.DefaultPhysicsVolume"), [, modifier] = await this.fetchScriptClass("Engine.L2ColorModifier");
         const builder = this.createDecodeBuilder(library, settings, packageCache);
 
@@ -1365,7 +1365,7 @@ export class DecodeEngine {
         }
         for (const sound of sounds) library.sounds[sound] = await this.pullSoundPath(builder, sound, false, settings.loadAudio === false);
         await this.pullStepSounds(library, builder, settings);
-        await this.pullWaterVolumeEffects(library, settings);
+        if (sectorName.toLowerCase() !== "lobby") await this.pullWaterVolumeEffects(library, settings);
     }
 
     protected async pullStepSounds(library: DecodeLibrary, builder: DecodeLibraryBuilder, settings: LoadSettings_T): Promise<void> {

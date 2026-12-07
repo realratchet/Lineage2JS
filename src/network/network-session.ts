@@ -12,7 +12,7 @@ import * as GamePackets from "./game-packets";
 import PacketReader from "./packet-reader";
 import type { PawnCreateSelection_T } from "../nwindow/nc-pawn-create-wnd";
 import { setVector } from "./network-location";
-import { setLoadingProgress, loadingTexts } from "../loading-progress";
+import { setLoadingProgress, showLoadingError, loadingTexts } from "../loading-progress";
 import SystemMessage_T from "../nwindow/system-message";
 
 export enum GMTransferPhase_T { Idle, Queued, Restart, Reconnect, Login, SelectServer, SelectCharacter, Complete }
@@ -294,7 +294,46 @@ export class NetworkSession {
         render.player.teleportTo(setVector(new Vector3(), selected), true);
         this.network.getParent().getComponent("input").resetFollowCamera();
 
-        void this.network.actors.enterWorld(entry);
+        void this.enterSelectedWorld(entry);
+    }
+
+    protected async enterSelectedWorld(entry: GamePackets.Appearance_T): Promise<void> {
+        const game = this.game, actors = this.network.actors, generation = actors.teleportGeneration;
+
+        try {
+            await actors.enterWorld(entry);
+        } catch (error) {
+            if (this.game !== game || actors.teleportGeneration !== generation) return;
+
+            await this.reportWorldEntryFailure("Unable to enter the world", error, async reason => {
+                game.onClose = null;
+                game.close();
+                await this.onDisconnected(reason);
+            });
+        }
+    }
+
+    protected async reportWorldEntryFailure(title: string, error: unknown, recover: (reason: string) => Promise<void>): Promise<string> {
+        const detail = (error instanceof Error ? error.message : String(error ?? "")).trim();
+        const reason = `${title}. ${detail || "No error details were provided."}`;
+        const login = this.login, game = this.game;
+
+        console.error(`[network] ${title}:`, error);
+        try {
+            await recover(reason);
+            return reason;
+        } catch (recoveryError) {
+            console.error("[network] Could not restore the login screen:", recoveryError);
+            const detail = (recoveryError instanceof Error ? recoveryError.message : String(recoveryError ?? "")).trim();
+            const message = `${reason}\nCould not restore the login screen.${detail ? ` ${detail}` : ""} Reload the page to retry.`;
+
+            if (this.login === login && (!this.game || this.game === game)) {
+                this.game = null;
+                setLoadingProgress(0, { stage: title }, true, false);
+                showLoadingError(message);
+            }
+            return message;
+        }
     }
 
     public requestRestart() { if (this.game?.isPlayingReplay()) void this.stopReplayPlayback(); else if (this.network.actors.inWorld) this.game.requestRestart(); }
@@ -357,8 +396,9 @@ export class NetworkSession {
             game.tickReplayPlayback(0);
             this.replayLoading = false;
         } catch (error) {
-            if (this.game === game) await this.stopReplayPlayback();
-            throw error;
+            if (this.game !== game) throw error;
+            const reason = await this.reportWorldEntryFailure("Unable to enter the replay world", error, () => this.stopReplayPlayback());
+            throw new Error(reason, { cause: error });
         }
     }
 

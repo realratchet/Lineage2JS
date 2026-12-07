@@ -54,6 +54,7 @@ export class WaterHitEffectComponent extends PhysicsComponent<BaseActor> {
         const foot = owner.getUnrealScriptProperty("FootVolume") as unknown as PhysicsVolume;
         const entered = foot && foot === this.waterEntryVolume;
         this.waterEntryVolume = null;
+        if (this.renderManager.getEnvironment().isEntryMap()) return;
         if (!owner.getComponent<PawnRenderableComponent>("pawnRenderable").isRendered || !isInShadowRange(owner.position, this.renderManager.player.position) || !foot || !foot.getUnrealScriptProperty("bL2WaterVolume")) return;
         const volumeLevel = foot.getUnrealScriptProperty("Level");
         const sector = this.renderManager.getLoadedSectors().find(sector => sector.levelInfoActor === volumeLevel);

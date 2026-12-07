@@ -205,10 +205,10 @@ export class AssetLoader extends AAssetLoader<APackage, UCorePackage, UEnginePac
 
     public decodeLibraryBuilder: DecodeLibraryBuilder = null;
     public packageCacheSettings: LoadSettings_T = {};
+    protected readonly incompleteLoads = new Set<APackage>();
 
     public async load<T extends APackage = APackage>(pkg: T): Promise<T> {
-        await super.load(pkg);
-        const packages = this.getDependencies(pkg).filter(path => path !== this.getNativePackage().path).map(path => this.getPackage(path));
+        const packages = await this.loadPackageDependencies(pkg);
         for (const entry of packages as any[]) if (entry.requiresRawDependencies) await this.retainPackageSources(entry);
         const restored = packages.filter((entry: any) => !!entry.cachedResolver);
         if (!restored.length) return pkg;
@@ -227,9 +227,23 @@ export class AssetLoader extends AAssetLoader<APackage, UCorePackage, UEnginePac
         for (const entry of stale as any[]) {
             entry.resetRawPackage();
             this.pkgDependencies.delete(entry.path);
-            await super.load(entry);
+            await this.loadPackageDependencies(entry);
         }
         return this.load(pkg);
+    }
+
+    protected async loadPackageDependencies(pkg: APackage): Promise<APackage[]> {
+        try {
+            if (this.incompleteLoads.has(pkg)) await this.preparePackages(pkg, 1, null);
+            else await super.load(pkg);
+
+            const paths = this.getDependencies(pkg);
+            this.incompleteLoads.delete(pkg);
+            return paths.filter(path => path !== this.getNativePackage().path).map(path => this.getPackage(path));
+        } catch (error) {
+            this.incompleteLoads.add(pkg);
+            throw error;
+        }
     }
 
     public async preparePackages(pkg: APackage, concurrency: number, ready: (packages: APackage[]) => Promise<void>, meshPackages: APackage[] = null): Promise<void> {

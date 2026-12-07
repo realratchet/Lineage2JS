@@ -300,6 +300,14 @@ export class NetworkActors {
         const sectorName = `${x}_${y}`;
 
         asset.setStreaming(render, false);
+        try {
+            await asset.prepareGameplayEffects();
+        } catch (error) {
+            if (generation !== this.teleportGeneration) return;
+            throw error;
+        }
+        if (generation !== this.teleportGeneration) return;
+
         if (!asset.hasSector(sectorName) && !this.network.session.game.isPlayingReplay()) {
             this.missingSector = sectorName;
             render.player.visible = false;
