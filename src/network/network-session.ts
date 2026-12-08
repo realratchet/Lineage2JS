@@ -10,6 +10,8 @@ import { isReplayCameraInput } from "./l2-replay-input";
 import { saveReplayFile } from "./replay-files";
 import * as GamePackets from "./game-packets";
 import PacketReader from "./packet-reader";
+import PacketWriter from "./packet-writer";
+import type PawnMovementComponent from "../physics/components/pawn-movement-component";
 import type { PawnCreateSelection_T } from "../nwindow/nc-pawn-create-wnd";
 import { setVector } from "./network-location";
 import { setLoadingProgress, showLoadingError, loadingTexts } from "../loading-progress";
@@ -394,7 +396,13 @@ export class NetworkSession {
             input.startReplayCamera(scene);
             this.network.movement.cameraMode = scene.cameraMode;
             game.tickReplayPlayback(0);
+            const vehicle = this.network.movement.vehicles.get(this.network.movement.getVehicleId());
+
+            if (vehicle) await vehicle.actorReady;
+            if (this.game !== game) return;
+
             this.replayLoading = false;
+            this.network.ui.showWorld();
         } catch (error) {
             if (this.game !== game) throw error;
             const reason = await this.reportWorldEntryFailure("Unable to enter the replay world", error, () => this.stopReplayPlayback());
@@ -416,6 +424,7 @@ export class NetworkSession {
         const game = this.game;
 
         if (!game || !game.isPlayingReplay()) return;
+        if (this.network.actors.inWorld) this.network.getParent().getComponent("render").player.setUnrealScriptProperty("bGetOnVehicle", false);
         this.network.leaveWorld();
         game.close();
         this.game = null;
@@ -451,7 +460,51 @@ export class NetworkSession {
             fixedCamera
         });
         file.arrUserIds = [...this.network.actors.objects.keys()];
-        this.game.startRecording(file);
+        const player = render.player, object = this.network.actors.objects.get(this.network.actors.userId);
+        const vehicle = this.network.movement.vehicles.get(this.network.movement.getVehicleId());
+        const arrPackets: Uint8Array[] = [], opcodes = GamePackets.GameServerPacket_T;
+        let local: Vector3 = null;
+
+        if (object && vehicle && vehicle.actor) {
+            const { x, y, z } = vehicle.actor.position;
+            local = player.getBaseActor() === vehicle.actor
+                ? vehicle.actor.getLocalLocation(new Vector3().fromArray(player.getUnrealScriptProperty("Location") as number[]), new Vector3())
+                : vehicle.riders.get(object.objectId);
+
+            arrPackets.push(new PacketWriter().c(opcodes.VehicleInfo).d(vehicle.objectId).d(x).d(y).d(z).d(vehicle.heading).toBytes());
+            if (vehicle.destination) {
+                const { x, y, z } = vehicle.destination;
+
+                arrPackets.push(new PacketWriter().c(opcodes.VehicleDeparture).d(vehicle.objectId).d(vehicle.moveSpeed).d(vehicle.rotationSpeed).d(x).d(y).d(z).toBytes());
+            }
+            arrPackets.push(new PacketWriter().c(opcodes.GetOnVehicle).d(object.objectId).d(vehicle.objectId).d(local.x).d(local.y).d(local.z).toBytes());
+        }
+        if (object && object.waitType === GamePackets.WaitType_T.WT_SITTING) {
+            const { x, y, z } = player.position;
+
+            arrPackets.push(new PacketWriter().c(opcodes.ChangeWaitType).d(object.objectId).d(object.waitType).d(x).d(y).d(z).toBytes());
+        } else if (object && object.waitType === GamePackets.WaitType_T.WT_STANDING) {
+            const move = player.getComponent<PawnMovementComponent>("pawnMovement").getMoveDestination();
+
+            if (move && (local ? move.vehicleId === vehicle.objectId : !move.vehicleId)) {
+                const { objectId } = object, destination = move.position;
+                const environment = player.getUnrealScriptProperty("Environment") as number;
+
+                arrPackets.push(new PacketWriter().c(opcodes.ChangeMoveType).d(objectId).d(this.network.movement.isRunning ? 1 : 0).d(environment).toBytes());
+                if (local) {
+                    arrPackets.push(new PacketWriter().c(opcodes.MoveToLocationInVehicle).d(objectId).d(move.vehicleId).d(destination.x).d(destination.y).d(destination.z).d(local.x).d(local.y).d(local.z).toBytes());
+                } else {
+                    const { x, y, z } = player.position, targetId = this.network.getActorObjectId(move.actor);
+
+                    arrPackets.push(new PacketWriter().c(opcodes.ValidateLocation).d(objectId).d(x).d(y).d(z).d(player.getRotationYaw()).toBytes());
+                    if (targetId)
+                        arrPackets.push(new PacketWriter().c(opcodes.MoveToPawn).d(objectId).d(targetId).d(move.offset).d(x).d(y).d(z).d(destination.x).d(destination.y).d(destination.z).toBytes());
+                    else
+                        arrPackets.push(new PacketWriter().c(opcodes.CharMoveToLocation).d(objectId).d(destination.x).d(destination.y).d(destination.z).d(x).d(y).d(z).toBytes());
+                }
+            }
+        }
+        this.game.startRecording(file, arrPackets);
         this.network.ui.setReplayRecording(true);
         this.network.ui.addSystemMessage(this.network.ui.getSystemMessage(SystemMessage_T.ReplayRecordingStarted), this.network.ui.getStrings().systemMessageColors[SystemMessage_T.ReplayRecordingStarted]);
     }

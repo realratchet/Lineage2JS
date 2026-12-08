@@ -1562,7 +1562,7 @@ export class NetworkManager implements IEngineComponent<GameManager> {
         this.actors.updateDisappearNpcActions(deltaTime);
         this.updateGNOManager(deltaTime);
         this.macroExecutor.tick(deltaTime);
-        this.movement.updateVehicles(deltaTime);
+        if (!this.session.replayLoading) this.movement.updateVehicles(deltaTime);
         this.monRace.tick(deltaTime / 1000);
 
         this.movement.tick(currentTime);

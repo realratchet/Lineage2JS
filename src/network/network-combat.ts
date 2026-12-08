@@ -493,9 +493,11 @@ export class NetworkCombat {
         }
 
         object.waitType = waitType === GamePackets.WaitType_T.WT_STOP_FAKEDEATH ? GamePackets.WaitType_T.WT_STANDING : waitType;
-        this.setIdleAnimation(object, false);
+        const isReplaySnapshot = this.network.session.replayLoading && waitType === GamePackets.WaitType_T.WT_SITTING;
 
-        if (!actor) return;
+        this.setIdleAnimation(object, isReplaySnapshot);
+
+        if (!actor || isReplaySnapshot) return;
 
         const animation = (actor.getUnrealScriptProperty(field) as string[])[actor.getUnrealScriptProperty("CurWeaponType") as number];
         const rate = actor.getUnrealScriptProperty(rateField) as number;

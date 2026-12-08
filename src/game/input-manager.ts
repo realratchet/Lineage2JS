@@ -315,12 +315,14 @@ export class InputManager implements IEngineComponent<GameManager> {
     public getOrbitTarget(): Vector3 { return this.controls.orbit.target; }
     public isUsingOrbitControls(): boolean { return this.isOrbitControls; }
     public isFollowingPlayer(): boolean { return this.followPlayer || this.isPawnFreeCamera; }
-    public isCameraInputLocked(): boolean { return this.isCameraLocked; }
+    public isCameraInputLocked(): boolean { return this.isCameraLocked || this.isReplayCameraLocked(); }
     public isFreeCameraEnabled(): boolean { return this.isFreeCamera; }
     public setInvertMouseWheel(isInverted: boolean): void { this.controls.orbit.invertWheel = isInverted; }
 
+    protected isReplayCameraLocked(): boolean { return !!this.manGame.getComponent("network").getGameClient()?.useCameraInst(); }
+
     public setFreeCamera(enabled: boolean): void {
-        if (enabled && this.isCameraLocked) return;
+        if (enabled && this.isCameraInputLocked()) return;
         if (enabled === this.isFreeCamera) return;
 
         this.isFreeCamera = enabled;
@@ -333,7 +335,7 @@ export class InputManager implements IEngineComponent<GameManager> {
         if (isLocked) this.specialView.reset();
 
         this.isCameraLocked = isLocked;
-        this.controls.orbit.enabled = !isLocked;
+        this.controls.orbit.enabled = !this.isCameraInputLocked();
 
         if (isLocked) {
             this.setFreeCamera(false);
@@ -470,6 +472,7 @@ export class InputManager implements IEngineComponent<GameManager> {
         render.camera.position.copy(this.controls.orbit.target).addScaledVector(dirForward, -distance);
         lookAtCameraRotation(render.camera, pitch, yaw);
         this.setFollowPlayer(true);
+        this.controls.orbit.enabled = this.isOrbitControls && !this.isCameraInputLocked();
         render.updateCameraMatrices();
     }
 
@@ -496,6 +499,7 @@ export class InputManager implements IEngineComponent<GameManager> {
         if (player.ridePawn) player.ridePawn.setUnrealScriptProperty("bHidden", state.hidden);
 
         this.controls.orbit.enableRotate = state.enableRotate;
+        this.controls.orbit.enabled = this.isOrbitControls && !this.isCameraInputLocked();
         this.controls.orbit.unclippedOffset = null;
         this.isCameraHeightAdjusted = state.adjusted;
         this.rightMouseDownTime = state.rightMouseDownTime;
@@ -1240,7 +1244,7 @@ export class InputManager implements IEngineComponent<GameManager> {
         if (!loginServer) this.isFreeCamera = false;
 
         this.isOrbitControls = true;
-        this.controls.orbit.enabled = !this.isCameraLocked;
+        this.controls.orbit.enabled = !this.isCameraInputLocked();
         if (this.isPawnFreeCamera && !this.isFreeCamera) {
             this.isPawnFreeCamera = false;
             this.renderManager.setPawnCullingCamera(false);
@@ -1365,6 +1369,8 @@ export class InputManager implements IEngineComponent<GameManager> {
             return;
         }
 
+        if (this.isReplayCameraLocked()) return;
+
         if (event.key === "F1" || event.code === "F1") {
             event.preventDefault();
             event.stopPropagation();
@@ -1475,6 +1481,7 @@ export class InputManager implements IEngineComponent<GameManager> {
             case "c":
                 const target = event.target as HTMLElement;
 
+                if (this.isReplayCameraLocked()) return;
                 if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable) return;
                 if (loginServer && !this.isFreeCamera) return;
                 if (this.isOrbitControls) this.controls.fps.lock();
@@ -1490,6 +1497,7 @@ export class InputManager implements IEngineComponent<GameManager> {
 
     protected onHandleMouseDown(event: MouseEvent): void {
         if (event.button === 2) {
+            if (this.isReplayCameraLocked()) return;
             this.rightMouseDownTime = event.ctrlKey || event.altKey || event.shiftKey || event.metaKey ? -Infinity : event.timeStamp;
             return;
         }
@@ -1589,6 +1597,7 @@ export class InputManager implements IEngineComponent<GameManager> {
 
     protected onHandleMouseUp(event: MouseEvent): void {
         if (event.button === 2) {
+            if (this.isReplayCameraLocked()) return;
             const held = event.timeStamp - this.rightMouseDownTime;
 
             this.rightMouseDownTime = -Infinity;
