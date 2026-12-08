@@ -103,6 +103,7 @@ export class NCOptionWnd {
     protected readonly titleStatusMp: NDomCheckBox_T;
     protected readonly invertMouseWheel: NDomCheckBox_T;
     protected readonly forceAttackKey: NCComboBox;
+    protected readonly fixedAttackKey: NCComboBox;
     protected readonly corpseSelectKey: NCComboBox;
     protected readonly modifierKeys: ModifierKey_T[] = ["ctrl", "alt", "shift"];
     protected lootType = 0;
@@ -382,9 +383,10 @@ export class NCOptionWnd {
             this.partyLooting.setOpen(false);
         });
         this.forceAttackKey = new NCComboBox(layer, this.controls, 0, 0, 125, 17);
+        this.fixedAttackKey = new NCComboBox(layer, this.controls, 0, 0, 125, 17);
         this.corpseSelectKey = new NCComboBox(layer, this.controls, 0, 0, 125, 17);
-        const modifierRows = [this.forceAttackKey, this.corpseSelectKey].map((combo, index) => {
-            const label = ["Forced attack", "Corpse select"][index];
+        const modifierRows = [this.forceAttackKey, this.fixedAttackKey, this.corpseSelectKey].map((combo, index) => {
+            const label = ["Forced attack", "Fixed attack", "Corpse select"][index];
 
             combo.setItems(["Ctrl", "Alt", "Shift"]);
             combo.element.tabIndex = 0;
@@ -511,6 +513,7 @@ export class NCOptionWnd {
         this.skillEffectLighting.setOpen(false);
         this.partyLooting.setOpen(false);
         this.forceAttackKey.setOpen(false);
+        this.fixedAttackKey.setOpen(false);
         this.corpseSelectKey.setOpen(false);
         this.uiScale.setOpen(false);
         this.audioCombos.forEach(combo => combo.setOpen(false));
@@ -569,6 +572,7 @@ export class NCOptionWnd {
             this.partyLooting.setSelected(this.lootType);
             this.invertMouseWheel.setChecked(options.invertMouseWheel);
             this.forceAttackKey.setSelected(this.modifierKeys.indexOf(options.forceAttackKey));
+            this.fixedAttackKey.setSelected(this.modifierKeys.indexOf(options.fixedAttackKey));
             this.corpseSelectKey.setSelected(this.modifierKeys.indexOf(options.corpseSelectKey));
             this.windowKeyBindings = { ...options.windowKeyBindings };
             this.updateKeyBindings();
@@ -710,6 +714,7 @@ export class NCOptionWnd {
         this.controls.hidden = index !== 3;
         this.partyLooting.setOpen(false);
         this.forceAttackKey.setOpen(false);
+        this.fixedAttackKey.setOpen(false);
         this.corpseSelectKey.setOpen(false);
         this.uiScale.setOpen(false);
         this.audioCombos.forEach(combo => combo.setOpen(false));
@@ -793,7 +798,7 @@ export class NCOptionWnd {
             this.partyLooting.setSelected(this.lootType);
         }
         this.onApplyAudio({ ...Object.fromEntries(this.audioKeys.map((key, index) => [key, this.audioGains[this.audioCombos[index].getSelected()]])), backgroundAudio: this.backgroundAudioModes[this.backgroundAudio.getSelected()] } as AudioConfig_T);
-        this.onApply({ renderActorLimitOpt: 6 - this.pawnLimit.getSelected(), antiAliasing: this.antiAliasingLevels[this.antiAliasing.getSelected()], postProcessType: this.shader.getSelected(), textureDetail: this.textureDetail.getSelected(), useTrilinear: this.useTrilinear.getChecked(), renderDeco: this.renderDeco.getChecked(), pawnShadow: this.pawnShadow.getChecked(), sortTransparent: this.sortTransparent.getChecked(), staticMeshLod: this.staticMeshLod.getChecked(), ambientOcclusion: AMBIENT_OCCLUSION_MODES[this.ambientOcclusion.getSelected()], lightShafts: this.lightShafts.getChecked(), skillEffectLighting: this.skillEffectLightingModes[this.skillEffectLighting.getSelected()], ...Object.fromEntries(this.nameKeys.map((key, index) => [key, this.nameChecks[index].getChecked()])), autoTrackingPawn: this.autoTrackingPawn.getChecked(), useColorCursor: this.useColorCursor.getChecked(), arrowMode: this.arrowMode.getChecked(), showZoneTitle: this.showZoneTitle.getChecked(), enterChatting: this.enterChatting.getChecked(), oldChatting: this.oldChatting.getChecked(), transparencyMode: this.transparencyMode.getChecked(), systemMsgWnd: this.systemMsgWnd.getChecked(), systemMsgWndDamage: this.systemMsgWndDamage.getChecked(), systemMsgWndExpendableItem: this.systemMsgWndExpendableItem.getChecked(), partyLooting: this.lootType, invertMouseWheel: this.invertMouseWheel.getChecked(), forceAttackKey: this.modifierKeys[this.forceAttackKey.getSelected()], corpseSelectKey: this.modifierKeys[this.corpseSelectKey.getSelected()], windowKeyBindings: { ...this.windowKeyBindings }, titleStatus: this.titleStatus.getChecked(), titleStatusCp: this.titleStatusCp.getChecked(), titleStatusHp: this.titleStatusHp.getChecked(), titleStatusMp: this.titleStatusMp.getChecked() } as GameOptions_T);
+        this.onApply({ renderActorLimitOpt: 6 - this.pawnLimit.getSelected(), antiAliasing: this.antiAliasingLevels[this.antiAliasing.getSelected()], postProcessType: this.shader.getSelected(), textureDetail: this.textureDetail.getSelected(), useTrilinear: this.useTrilinear.getChecked(), renderDeco: this.renderDeco.getChecked(), pawnShadow: this.pawnShadow.getChecked(), sortTransparent: this.sortTransparent.getChecked(), staticMeshLod: this.staticMeshLod.getChecked(), ambientOcclusion: AMBIENT_OCCLUSION_MODES[this.ambientOcclusion.getSelected()], lightShafts: this.lightShafts.getChecked(), skillEffectLighting: this.skillEffectLightingModes[this.skillEffectLighting.getSelected()], ...Object.fromEntries(this.nameKeys.map((key, index) => [key, this.nameChecks[index].getChecked()])), autoTrackingPawn: this.autoTrackingPawn.getChecked(), useColorCursor: this.useColorCursor.getChecked(), arrowMode: this.arrowMode.getChecked(), showZoneTitle: this.showZoneTitle.getChecked(), enterChatting: this.enterChatting.getChecked(), oldChatting: this.oldChatting.getChecked(), transparencyMode: this.transparencyMode.getChecked(), systemMsgWnd: this.systemMsgWnd.getChecked(), systemMsgWndDamage: this.systemMsgWndDamage.getChecked(), systemMsgWndExpendableItem: this.systemMsgWndExpendableItem.getChecked(), partyLooting: this.lootType, invertMouseWheel: this.invertMouseWheel.getChecked(), forceAttackKey: this.modifierKeys[this.forceAttackKey.getSelected()], fixedAttackKey: this.modifierKeys[this.fixedAttackKey.getSelected()], corpseSelectKey: this.modifierKeys[this.corpseSelectKey.getSelected()], windowKeyBindings: { ...this.windowKeyBindings }, titleStatus: this.titleStatus.getChecked(), titleStatusCp: this.titleStatusCp.getChecked(), titleStatusHp: this.titleStatusHp.getChecked(), titleStatusMp: this.titleStatusMp.getChecked() } as GameOptions_T);
     }
 }
 
