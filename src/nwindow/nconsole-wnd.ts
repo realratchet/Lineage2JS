@@ -259,16 +259,16 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         if (this.layer.getModalWindows().length || this.optionWnd.element.contains(target)) return;
 
         const chord = getWindowKeyChord(event), bindings = this.options.game.windowKeyBindings;
-        const action = WINDOW_ACTIONS.find(action => bindings[action.id] === chord);
+        const action = WINDOW_ACTIONS.find(action => bindings[action.id] === chord)?.id ?? (chord === "Tab" ? "inventory" : null);
 
         if (!action) return;
-        if ((action.id === "gm" || action.id === "gmPetitions") && (this.windowGroup !== 0 || !this.statusInfo || !(this.statusInfo.gmLevel > 0 && this.statusInfo.gmLevel < 7))) return;
+        if ((action === "gm" || action === "gmPetitions") && (this.windowGroup !== 0 || !this.statusInfo || !(this.statusInfo.gmLevel > 0 && this.statusInfo.gmLevel < 7))) return;
 
         event.preventDefault();
         event.stopImmediatePropagation();
         if (event.repeat) return;
 
-        switch (action.id) {
+        switch (action) {
             case "character": this.toggleCharacterStatus(); break;
             case "status": this.toggleSkillTab("status"); break;
             case "skills": this.toggleSkills(); break;
@@ -282,7 +282,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
             case "macro": this.macroWnd.setVisible(!this.macroWnd.isVisible()); break;
             case "gm": this.gmWnd.toggle(); break;
             case "gmPetitions": this.gmPetitionWnd.setVisible(true); this.gmPetitionWnd.focus(); break;
-            default: throw new Error(`Unknown window action '${action.id}'.`);
+            default: throw new Error(`Unknown window action '${action}'.`);
         }
     }
 
