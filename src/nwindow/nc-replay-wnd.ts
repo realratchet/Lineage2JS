@@ -11,6 +11,7 @@ export class NCReplayWnd {
     public readonly element: HTMLDivElement;
     public onPlay: (name: string, lockCamera: boolean, showChat: boolean) => void = null;
     public onDelete: (name: string) => void = null;
+    public onDownload: (name: string) => void = null;
     public onCancel: () => void = null;
     public onImport: (files: File[]) => void = null;
 
@@ -34,13 +35,17 @@ export class NCReplayWnd {
             const row = this.list.getSelectedRow();
 
             if (row && this.onDelete) this.onDelete(String(row.id));
+        }, () => {
+            const row = this.list.getSelectedRow();
+
+            if (row && this.onDownload) this.onDownload(String(row.id));
         }, () => { if (this.onCancel) this.onCancel(); }];
 
-        [SysString_T.OK, SysString_T.DeleteReplay, SysString_T.Cancel].forEach((label, index) => {
-            const button = layer.button(this.element, 41 + index * 80, 317, 76, 23, SKIN_SLOTS.button, SKIN_SLOTS.buttonDown, null, manager.getSysString(label), commands[index]);
+        [manager.getSysString(SysString_T.OK), manager.getSysString(SysString_T.DeleteReplay), "Download", manager.getSysString(SysString_T.Cancel)].forEach((label, index) => {
+            const button = layer.button(this.element, 8 + index * 76, 317, 72, 23, SKIN_SLOTS.button, SKIN_SLOTS.buttonDown, null, label, commands[index], null, 76);
 
             button.setAttribute("role", "button");
-            button.setAttribute("aria-label", manager.getSysString(label));
+            button.setAttribute("aria-label", label);
             button.tabIndex = 0;
             button.addEventListener("keydown", event => {
                 if (event.repeat || event.key !== " " && event.key !== "Enter") return;

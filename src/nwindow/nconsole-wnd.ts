@@ -694,6 +694,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.replayWnd.onCancel = () => { this.replayRequest++; this.showLogin(); };
         this.replayWnd.onPlay = (name, lockCamera, showChat) => void this.playReplayFile(name, lockCamera, showChat);
         this.replayWnd.onDelete = name => void this.removeReplayFile(name);
+        this.replayWnd.onDownload = name => void this.downloadReplayFile(name);
         this.replayWnd.onImport = files => void this.importReplayFiles(files);
 
         this.loginServerWnd = this.skin.createLoginServerWnd(this.layer);
@@ -1594,6 +1595,18 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
     protected async removeReplayFile(name: string) {
         try { await deleteReplayFile(name); await this.refreshReplayList(); }
         catch (error) { this.showMessage((error as Error).message); }
+    }
+
+    protected async downloadReplayFile(name: string) {
+        try {
+            const file = await readReplayFile(name), link = document.createElement("a");
+            const url = URL.createObjectURL(file);
+
+            link.href = url;
+            link.download = name;
+            link.click();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+        } catch (error) { this.showMessage((error as Error).message); }
     }
 
     protected async importReplayFiles(files: File[]) {
