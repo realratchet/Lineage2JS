@@ -604,7 +604,12 @@ export class NetworkMovement {
         render.queueShaderCompile(actor);
         render.needsUpdate = true;
         vehicle.actor = actor;
-        for (const objectId of vehicle.riders.keys()) this.placeVehicleRider(vehicle, objectId);
+        for (const objectId of vehicle.riders.keys()) {
+            this.placeVehicleRider(vehicle, objectId);
+            const object = this.network.actors.objects.get(objectId), move = object?.pendingVehicleMove;
+
+            if (move && move.vehicleId === vehicle.objectId) this.moveInVehicle(object, move.vehicleId, move.position);
+        }
     }
 
     public removeVehicle(objectId: number): void {
@@ -664,12 +669,13 @@ export class NetworkMovement {
 
     public placeVehicleRider(vehicle: NetVehicle_T, objectId: number) {
         const object = this.network.actors.objects.get(objectId);
+        const isLocal = objectId === this.network.actors.userId;
 
-        if (!object || !object.actor || objectId === this.network.actors.userId || !vehicle.actor) return;
+        if (!object || !object.actor || !vehicle.actor || isLocal && !this.network.isPlayingReplay()) return;
 
         const base = object.actor.getBaseActor();
 
-        if (base && (base as any).isVehicle) return;
+        if (base && (isLocal ? base === vehicle.actor : (base as any).isVehicle)) return;
 
         const local = vehicle.riders.get(objectId), rotation = vehicle.actor.getUnrealScriptProperty("Rotation") as number[];
         const sine = sinRotator(rotation[1]), cosine = sinRotator(rotation[1] + 16384);
@@ -677,7 +683,11 @@ export class NetworkMovement {
 
         // UGameEngine::OnGetOnVehicle 0x1047618d..0x104761e9 passes the center plus10 to FarMoveActor.
         location.z += 10;
-        this.network.getParent().getComponent("physics").farMoveActor(object.actor, location);
+        if (isLocal) {
+            location.z -= object.actor.getCollisionHeight();
+            object.actor.setUnrealScriptProperty("bGetOnVehicle", true);
+            object.actor.l2Teleport(location, vehicle.actor);
+        } else this.network.getParent().getComponent("physics").farMoveActor(object.actor, location);
 
         object.position.copy(object.actor.position);
         object.destination = null;
@@ -714,9 +724,19 @@ export class NetworkMovement {
         object.pendingVehicleMove = null;
 
         if (object.actor) object.actor.setUnrealScriptProperty("bGetOnVehicle", false); // UGameEngine::OnGetOffVehicle 0x10476264.
-        if (!object.actor || rider.objectId === this.network.actors.userId || !vehicle || !vehicle.actor) return;
+        if (!object.actor) return;
 
-        this.network.getParent().getComponent("physics").farMoveActor(object.actor, setVector(new Vector3(), rider));
+        if (rider.objectId === this.network.actors.userId) {
+            if (!this.network.isPlayingReplay()) return;
+            const location = setVector(new Vector3(), rider);
+
+            location.z -= object.actor.getCollisionHeight();
+            object.actor.l2Teleport(location);
+        } else {
+            if (!vehicle || !vehicle.actor) return;
+
+            this.network.getParent().getComponent("physics").farMoveActor(object.actor, setVector(new Vector3(), rider));
+        }
         object.position.copy(object.actor.position);
         object.destination = null;
         object.pendingFly = null;
@@ -728,7 +748,19 @@ export class NetworkMovement {
 
         if (!vehicle || !object) return;
 
-        this.moveInVehicle(object, move.vehicleId, setVector(new Vector3(), move.destination));
+        const destination = setVector(new Vector3(), move.destination);
+
+        if (object.objectId === this.network.actors.userId && this.network.isPlayingReplay()) {
+            if (!vehicle.actor || object.actor.getBaseActor() !== vehicle.actor) {
+                this.setVehicleRider(vehicle, object.objectId, move.origin);
+                this.placeVehicleRider(vehicle, object.objectId);
+            }
+            if (!vehicle.actor) {
+                object.pendingVehicleMove = { vehicleId: move.vehicleId, position: destination };
+                return;
+            }
+        }
+        this.moveInVehicle(object, move.vehicleId, destination);
     }
 
     public moveInVehicle(object: NetObject_T, vehicleId: number, position: Vector3): void {
@@ -760,6 +792,10 @@ export class NetworkMovement {
         if (getProperty(controller, "bDead")) return;
         // UGameEngine::OnStopMoveInVehicle 0x104767c0: local StopMove, no heading assignment.
         if (stop.objectId === this.network.actors.userId) {
+            if (this.network.isPlayingReplay() && (!vehicle.actor || object.actor.getBaseActor() !== vehicle.actor)) {
+                this.setVehicleRider(vehicle, stop.objectId, stop);
+                this.placeVehicleRider(vehicle, stop.objectId);
+            }
             object.destination = null;
             object.pendingVehicleMove = null;
             object.actor.stopMoving();
@@ -773,7 +809,15 @@ export class NetworkMovement {
         const stop = GamePackets.readVehicleRiderStop(packet);
         const vehicle = this.vehicles.get(stop.vehicleId), object = this.network.actors.objects.get(stop.objectId);
 
-        if (!vehicle || !vehicle.actor || !object || !object.actor) return;
+        if (!vehicle || !object || !object.actor) return;
+
+        const isLocalReplay = stop.objectId === this.network.actors.userId && this.network.isPlayingReplay();
+
+        if (isLocalReplay) {
+            this.setVehicleRider(vehicle, stop.objectId, stop);
+            object.actor.setUnrealScriptProperty("bGetOnVehicle", true);
+        }
+        if (!vehicle.actor) return;
 
         const actor = object.actor, controller = actor.getUnrealScriptProperty("Controller") as ScriptHost_T;
 

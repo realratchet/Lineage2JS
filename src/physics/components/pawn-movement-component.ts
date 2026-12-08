@@ -1751,6 +1751,19 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
         this.vehicleMovePoint.copy(position);
     }
 
+    public getMoveDestination() {
+        if (this.vehicleId) return { vehicleId: this.vehicleId, position: this.vehicleMovePoint.clone(), actor: null, offset: 0 };
+        if (!this.actorState.locomotion || this.validateLocationPending) return null;
+
+        const { position, actor, offset } = this.actorState.desired;
+        const destination = position.clone();
+
+        if (actor) destination.fromArray(getProperty(actor as unknown as ScriptHost_T, "Location") as Vector3Arr);
+        else if (this.getParent().getUnrealScriptProperty("Controller")) destination.z += this.collisionHeight;
+
+        return { vehicleId: 0, position: destination, actor, offset };
+    }
+
     protected tickMoveInVehicle(): void {
         const vehicleId = this.vehicleId;
         const vehicle = this.renderManager.getParent().getComponent("network").getVehicleActor(vehicleId);

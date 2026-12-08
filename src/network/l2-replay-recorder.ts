@@ -21,7 +21,7 @@ export class L2ReplayRecorder {
     protected readonly arrRecordedCameraAngles = [0, 0];
     public readonly file: L2ReplayFile;
 
-    public constructor(file: L2ReplayFile) {
+    public constructor(file: L2ReplayFile, protected readonly arrInitialPackets: Uint8Array[] = []) {
         if (file.arrPackets.length || file.arrCameraInstructions.length) throw new Error(`Replay recording requires an empty file.`);
         file.toBytes();
         this.file = file;
@@ -31,12 +31,15 @@ export class L2ReplayRecorder {
         if (!Number.isFinite(time)) throw new Error(`Invalid replay clock '${time}'.`);
         const reader = new PacketReader(body), opcode = reader.c(), extendedOpcode = opcode === 254 ? reader.h() << 16 >> 16 : -1;
 
-        if (this.startTime === null && opcode === 4) this.startTime = time;
+        const isFirst = this.startTime === null && opcode === 4;
+
+        if (isFirst) this.startTime = time;
         // FL2ReplayManager::PrepareSave 0x75798d/0x757ba2 enables NPC_SAY and SAY before recording.
         if (this.startTime === null || !isReplayPacket(opcode, extendedOpcode, true)) return;
         if (time < this.startTime) throw new Error(`Replay clock precedes recording start.`);
 
         this.file.arrPackets.push({ time: time - this.startTime, opcode, extendedOpcode, payload: reader.b(reader.getRemaining()), extraByte: 0 });
+        if (isFirst) for (const packet of this.arrInitialPackets) this.addPacket(packet, time);
     }
 
     public addCameraInput(action: "press" | "release" | "axis" | "wheel", yaw: number, pitch: number, time: number): void {

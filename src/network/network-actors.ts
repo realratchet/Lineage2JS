@@ -633,7 +633,7 @@ export class NetworkActors {
 
         render.setZoneMusicEnabled(true);
         this.network.items.requestManorList(); // NConsole 0x1006fa20 -> 0x1006db90 on the switch into the game console
-        this.network.ui.showWorld();
+        if (!this.network.session.replayLoading) this.network.ui.showWorld();
     }
 
     public onCharInfo(packet: PacketReader) {

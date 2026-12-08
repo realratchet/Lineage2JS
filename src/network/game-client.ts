@@ -216,11 +216,11 @@ export class GameClient {
     public isPlayingReplay(): boolean { return this.replayPlayback !== null; }
     public useChatData(): boolean { return !!this.replayPlayback?.useChatData; }
 
-    public startRecording(file: L2ReplayFile): void {
+    public startRecording(file: L2ReplayFile, arrInitialPackets: Uint8Array[] = []): void {
         if (this.replayRecorder) throw new Error(`Replay recording is already active.`);
         if (!this.isConnected()) throw new Error(`Replay recording requires a game connection.`);
 
-        this.replayRecorder = new L2ReplayRecorder(file);
+        this.replayRecorder = new L2ReplayRecorder(file, arrInitialPackets);
         try { this.requestRecordInfo(); }
         catch (error) {
             this.replayRecorder = null;
