@@ -145,6 +145,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
     protected npcHtmlViewer: NPCHtmlViewerView_T = null;
     protected communityWnd: CommunityWndView_T = null;
     protected helpWnd: NPCHtmlViewerView_T = null;
+    protected helpPath = "";
     protected inventoryWnd: InventoryWndView_T = null;
     protected petWnd: PetWndView_T = null;
     protected summonedWnd: SummonedWndView_T = null;
@@ -301,19 +302,19 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         const render = this.manGame.getComponent("render");
 
         this.manNetwork = network;
-        this.options = { ...asset.userConfig, game: { ...asset.userConfig.game, invertMouseWheel: false, forceAttackKey: "ctrl", corpseSelectKey: "shift", windowKeyBindings: getDefaultWindowKeyBindings(), titleStatus: true, titleStatusCp: false, titleStatusHp: true, titleStatusMp: true }, audio: { ...asset.userConfig.audio, backgroundAudio: "notices" }, display: { ...asset.userConfig.display } };
+        this.options = { ...asset.userConfig, game: { ...asset.userConfig.game, invertMouseWheel: false, forceAttackKey: "ctrl", fixedAttackKey: "shift", corpseSelectKey: "shift", windowKeyBindings: getDefaultWindowKeyBindings(), titleStatus: true, titleStatusCp: false, titleStatusHp: true, titleStatusMp: true }, audio: { ...asset.userConfig.audio, backgroundAudio: "notices" }, display: { ...asset.userConfig.display } };
         this.manRender = render;
         this.nwindow = new NWindowManager(asset, this.skin.textures);
         this.layer = new NDomLayer(this.nwindow);
         this.applyUIScale(Number(localStorage.getItem("option:UIScale") ?? 1));
         this.manRender.setPawnRelightDistance(Number(localStorage.getItem("option:PawnRelightDistance") ?? 0));
         this.strings = this.nwindow.strings;
-        for (const type of ["keydown", "keyup", "mousedown", "mouseup", "mousemove"])
+        for (const type of ["keydown", "keyup", "mousedown", "mouseup", "mousemove", "pointerup"])
             window.addEventListener(type, (event: KeyboardEvent | MouseEvent) => {
-                const { forceAttackKey, corpseSelectKey } = this.options.game;
+                const { forceAttackKey, fixedAttackKey, corpseSelectKey } = this.options.game;
 
                 this.inputCtrl = event[`${forceAttackKey}Key`];
-                this.inputShift = forceAttackKey === "shift" ? event.ctrlKey : event.shiftKey;
+                this.inputShift = event[`${fixedAttackKey}Key`];
                 this.inputCorpseSelect = event[`${corpseSelectKey}Key`] && (!this.inputCtrl || corpseSelectKey === forceAttackKey);
                 if (type === "mousedown" && (event as MouseEvent).button === 0) network.resetMacros();
                 if (type === "keydown" && !event.altKey && this.screen === "world" && this.chatWnd.isInputFocused()) {
@@ -380,6 +381,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
             if (asset.playerController.isEnterChatting || this.screen !== "world" || event.key.length !== 1 && !event.key.startsWith("Arrow") || event.ctrlKey || event.altKey || event.metaKey) return;
             if (this.chatWnd.isInputFocused() || target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable) return;
             if (event.key === " " && target.closest('[role="checkbox"], [role="tab"], [role="button"], [role="combobox"]')) return;
+            if ((event.key === "ArrowUp" || event.key === "ArrowDown") && target.closest('[role="combobox"]')) return;
 
             event.stopPropagation();
             this.chatWnd.focusInput();
@@ -671,7 +673,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.playerStatusWnd.onClick = () => network.requestAction(render.player, this.inputShift);
         this.chatWnd.onSend = (text, type, target) => network.say(text, type, target);
         this.chatWnd.onBuildCommand = command => network.sendBypassBuildCmd(command);
-        this.chatWnd.onCommand = (command, isShift) => network.execCommand(command, isShift);
+        this.chatWnd.onCommand = (command, isShift) => network.execCommand(command, isShift, this.inputCtrl, this.inputShift);
         this.chatWnd.onExpandText = text => network.expandChatText(text);
         this.chatWnd.setSystemMsgWnd(this.options.game.systemMsgWnd);
         this.chatWnd.setOldChatting(this.options.game.oldChatting);
@@ -1530,7 +1532,22 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
 
     protected async showServerHelp(name: string) { await this.loginServerWnd.serverInfo.viewer.setHtml(await this.manNetwork.getParent().getComponent("asset").getL2Text(name)); }
     protected async loadHtmlFile(wnd: Pick<NPCHtmlViewerView_T, "isVisible" | "show">, path: string) {
-        const html = await this.manNetwork.getParent().getComponent("asset").getL2Text(path.replace(/^\.\.[\\/]L2text[\\/]/i, ""));
+        const name = path.replace(/^\.\.[\\/]L2text[\\/]/i, ""), isHelp = wnd === this.helpWnd;
+
+        if (isHelp) this.helpPath = name;
+
+        let html = await this.manNetwork.getParent().getComponent("asset").getL2Text(name);
+
+        if (isHelp) {
+            if (this.helpPath !== name) return;
+
+            const { forceAttackKey, fixedAttackKey } = this.options.game;
+            const modifiers = { ctrl: "Ctrl", alt: "Alt", shift: "Shift" };
+
+            html = html.replace(/\b(Ctrl|Shift)\b/g, key => modifiers[key === "Ctrl" ? forceAttackKey : fixedAttackKey]);
+            html = this.nwindow.formatWindowKeyText(html);
+            html = html.replace(/(>Fixed Attack:?<\/font>(?:<br1?>:)?[^.\r\n]*\.)/i, "$1 Attacks from your current position. You can also use /attackstand.");
+        }
 
         if (this.screen === "world" && wnd.isVisible()) await wnd.show(html);
     }
@@ -2798,6 +2815,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
                     if (!Number.isInteger(value) || (value as number) < 0 || (value as number) > 4) throw new Error(`Invalid game option '${key}'.`);
                     break;
                 case "forceAttackKey":
+                case "fixedAttackKey":
                 case "corpseSelectKey":
                     if (value !== "ctrl" && value !== "alt" && value !== "shift") throw new Error(`Invalid game option '${key}'.`);
                     break;
@@ -2819,7 +2837,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
 
         const asset = this.manNetwork.getParent().getComponent("asset");
 
-        this.options.game = { ...asset.userConfig.game, staticMeshLod: asset.userConfig.game.staticMeshLod ?? false, skillEffectLighting: "pawnOnly", invertMouseWheel: false, forceAttackKey: "ctrl", corpseSelectKey: "shift", titleStatus: true, titleStatusCp: false, titleStatusHp: true, titleStatusMp: true, ...options, windowKeyBindings: options.windowKeyBindings === undefined ? getDefaultWindowKeyBindings() : validateWindowKeyBindings(options.windowKeyBindings) };
+        this.options.game = { ...asset.userConfig.game, staticMeshLod: asset.userConfig.game.staticMeshLod ?? false, skillEffectLighting: "pawnOnly", invertMouseWheel: false, forceAttackKey: "ctrl", fixedAttackKey: options.forceAttackKey === "shift" ? "ctrl" : "shift", corpseSelectKey: "shift", titleStatus: true, titleStatusCp: false, titleStatusHp: true, titleStatusMp: true, ...options, windowKeyBindings: options.windowKeyBindings === undefined ? getDefaultWindowKeyBindings() : validateWindowKeyBindings(options.windowKeyBindings) };
         this.nwindow.setWindowKeyBindings(this.options.game.windowKeyBindings);
 
         for (const wnd of [this.inventoryWnd, this.menuWnd, this.mainWnd, this.systemMenuWnd]) {
@@ -2876,6 +2894,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
     public setGameOptions(options: Partial<GameOptions_T>) {
         this.applyGameOptions(options);
         localStorage.setItem("option:*", JSON.stringify(options));
+        if (this.helpPath && this.helpWnd.isVisible()) void this.loadHtmlFile(this.helpWnd, this.helpPath);
     }
 
     public isAutoTrackingPawnEnabled() { return this.options.game.autoTrackingPawn; }

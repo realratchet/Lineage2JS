@@ -171,7 +171,7 @@ export class NetworkManager implements IEngineComponent<GameManager> {
         }
     }
 
-    public execCommand(text: string, isShift: boolean = false) {
+    public execCommand(text: string, isShift: boolean = false, isCtrl: boolean = false, isFixed: boolean = isShift) {
         if (!this.actors.inWorld) return;
         if (text.startsWith("//")) {
             this.sendBypassBuildCmd(text.slice(2));
@@ -202,7 +202,7 @@ export class NetworkManager implements IEngineComponent<GameManager> {
             case CommandType_T.findprivatestore: this.items.findPrivateStore(tokens[1] || ""); break;
             case CommandType_T.sit: case CommandType_T.stand: this.session.game.changeWaitType(type === CommandType_T.stand); break;
             case CommandType_T.walk: case CommandType_T.run: this.session.game.changeMoveType(type === CommandType_T.run); break;
-            case CommandType_T.attack: case CommandType_T.attackforce: case CommandType_T.attackstand: this.useAction(ActionType_T.attack, type === CommandType_T.attackforce, type === CommandType_T.attackstand); break;
+            case CommandType_T.attack: case CommandType_T.attackforce: case CommandType_T.attackstand: this.useAction(ActionType_T.attack, type === CommandType_T.attackforce || type === CommandType_T.attack && isCtrl, type === CommandType_T.attackstand || type === CommandType_T.attack && isFixed); break;
             case CommandType_T.trade: this.useAction(ActionType_T.trade); break;
             case CommandType_T.targetnext: this.useAction(ActionType_T.targetnext, false, isShift); break;
             case CommandType_T.pickup: this.useAction(ActionType_T.Pickup, false, isShift); break;
@@ -321,7 +321,7 @@ export class NetworkManager implements IEngineComponent<GameManager> {
 
                 const id = getSkillCommandId(strings.skillCommands, tokens.slice(1).join(" "));
 
-                if (id) this.session.game.requestMagicSkillUse(id, type === CommandType_T.useskillforce, type === CommandType_T.useskillstand);
+                if (id) this.session.game.requestMagicSkillUse(id, type === CommandType_T.useskillforce || type === CommandType_T.useskill && isCtrl, type === CommandType_T.useskillstand || type === CommandType_T.useskill && isFixed);
                 break;
             }
             case CommandType_T.useshortcut: case CommandType_T.useshortcutforce: case CommandType_T.useshortcutstand: case CommandType_T.equip: {
@@ -329,7 +329,7 @@ export class NetworkManager implements IEngineComponent<GameManager> {
 
                 if (GamePackets.isValidShortCut(page, slot)) {
                     if (type === CommandType_T.equip) this.items.equipShortCut(page, slot);
-                    else this.items.useShortCut(page, slot, type === CommandType_T.useshortcutforce, type === CommandType_T.useshortcutstand);
+                    else this.items.useShortCut(page, slot, type === CommandType_T.useshortcutforce || type === CommandType_T.useshortcut && isCtrl, type === CommandType_T.useshortcutstand || type === CommandType_T.useshortcut && isFixed);
                 }
                 break;
             }
