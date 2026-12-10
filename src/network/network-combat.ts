@@ -671,7 +671,7 @@ export class NetworkCombat {
 
         if (!object || object.fishing || object.actor && object.actor.getUnrealScriptProperty("bFish")) return;
 
-        object.fishing = { fishType, x, y, z, isFighting: false, time: 0, maxTime: 0, fishHp: 0, maxFishHp: 0, mode: 0, lureType: 0, isGoodUse: false, animation: 0, penalty: 0 };
+        object.fishing = { fishType, x, y, z, isFighting: false, time: 0, maxTime: 0, fishHp: 0, maxFishHp: 0, mode: GamePackets.FishingMode_T.Exhausted, lureType: GamePackets.FishingLureType_T.Beginner, isGoodUse: false, animation: GamePackets.FishingAnimation_T.None, penalty: 0 };
         this.startFishing(object);
     }
 
@@ -704,7 +704,7 @@ export class NetworkCombat {
 
     public onFishingStartCombat(packet: PacketReader) {
         const object = this.network.actors.objects.get(packet.d());
-        const time = packet.d(), maxFishHp = packet.d(), mode = packet.c(), lureType = packet.c();
+        const time = packet.d(), maxFishHp = packet.d(), mode = packet.c() as GamePackets.FishingMode_T, lureType = packet.c() as GamePackets.FishingLureType_T;
 
         if (packet.getRemaining()) throw new Error("Invalid ExFishingStartCombat payload.");
         if (!object || !object.fishing) return;
@@ -730,7 +730,7 @@ export class NetworkCombat {
 
     public onFishingHpRegen(packet: PacketReader) {
         const object = this.network.actors.objects.get(packet.d());
-        const time = packet.d(), fishHp = packet.d(), mode = packet.c(), isGoodUse = packet.c() !== 0, animation = packet.c(), penalty = packet.d();
+        const time = packet.d(), fishHp = packet.d(), mode = packet.c() as GamePackets.FishingMode_T, isGoodUse = packet.c() !== 0, animation = packet.c() as GamePackets.FishingAnimation_T, penalty = packet.d();
 
         if (packet.getRemaining()) throw new Error("Invalid ExFishingHpRegen payload.");
         if (!object || !object.fishing) return; // Broadcast: a fisher seen mid-fight never sent us ExFishingStart.

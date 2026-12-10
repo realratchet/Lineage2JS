@@ -4,8 +4,8 @@ import NCFrameCtrl from "./nc-frame-ctrl";
 import NCTooltip from "./nc-tooltip";
 import { FontType_T } from "./nwindow-canvas";
 import { InventoryEntry_T } from "./nc-inventory-wnd";
-import type { GameStrings_T } from "../assets/decode-worker/decode-protocol";
-import type { PetStatus_T } from "../network/game-packets";
+import { ActionCategory_T, type GameStrings_T } from "../assets/decode-worker/decode-protocol";
+import { PetStatusType_T, type PetStatus_T } from "../network/game-packets";
 import { SKIN_SLOTS } from "./skin-textures";
 import type { InventoryWndView_T } from "./skin";
 import SysString_T from "./sys-string";
@@ -32,6 +32,8 @@ function formatPercent(value: number) {
     return `${Number.isNaN(value) ? "-1.#J" : Number.isFinite(value) ? value.toFixed(2) : value < 0 ? "-1.#J" : "1.#J"}%`;
 }
 
+enum PetTab_T { Information = 0, Actions = 1, Inventory = 2 }
+
 export class NCPetWnd {
     public static getTextures(): string[] { return [`${TEX_BACK}1`, `${TEX_BACK}2`, `${TEX_BACK}31`, `${TEX_BACK}32`, `${TEX_BACK}33`, TEX_TAB, TEX_TAB_SELECTED, `${TEX_TAB}_over`, TEX_FOLDED, TEX_CAPTION, TEX_OUTLINE, TEX_PRESSED, TEX_SELECTED, TEX_EQUIPPED, TEX_BUTTON, TEX_BUTTON_DOWN, "L2UI.NWindow.Number", ...arrBars, ...arrWeight, ...NCFrameCtrl.getTextures(), ...NDOM_SCROLL_TEXTURES, ...new NCTooltip().getTextures()]; }
     public readonly element: HTMLDivElement;
@@ -55,7 +57,7 @@ export class NCPetWnd {
     protected info: PetStatus_T = null;
     protected items: PetInventoryEntry_T[] = [];
     protected order: number[] = [];
-    protected tab = 0;
+    protected tab = PetTab_T.Information;
     protected selected = -1;
     protected highlighted = -1;
     protected canRename = true;
@@ -94,14 +96,14 @@ export class NCPetWnd {
 
             layer.tile(pane, 0, 0, 256, 91, 0, 0, 256, 91, `${TEX_BACK}${31 + index}`);
             this.panes.push(pane);
-            this.tabs.push(layer.tab(this.element, 12 + index * 74, 115, 74, 23, TEX_TAB, TEX_TAB_SELECTED, manager.getSysString(SysString_T.Information + index), null, () => this.selectTab(index)));
+            this.tabs.push(layer.tab(this.element, 12 + index * 74, 115, 74, 23, TEX_TAB, TEX_TAB_SELECTED, manager.getSysString(SysString_T.Information + index), null, () => this.selectTab(index as PetTab_T)));
         }
-        this.stats = this.createValues(this.panes[0], 256, 91);
-        this.actionGrid = layer.createWindow(18, 9, 219, 69, this.panes[1]);
+        this.stats = this.createValues(this.panes[PetTab_T.Information], 256, 91);
+        this.actionGrid = layer.createWindow(18, 9, 219, 69, this.panes[PetTab_T.Actions]);
         this.actionGrid.style.overflow = "hidden";
-        this.inventoryGrid = layer.scrollPane(this.panes[2], 18, 9, 235, 69, 35);
+        this.inventoryGrid = layer.scrollPane(this.panes[PetTab_T.Inventory], 18, 9, 235, 69, 35);
         this.inventoryGrid.tabIndex = -1;
-        this.selectTab(0);
+        this.selectTab(PetTab_T.Information);
 
         this.folded = layer.createWindow(172, 76, 32, 32);
         this.folded.hidden = true;
@@ -209,8 +211,8 @@ export class NCPetWnd {
         this.layer.place(this.caption, Math.min(0, this.layer.getManager().canvas.width - parseFloat(this.caption.style.width) - this.folded.offsetLeft), 32);
     }
 
-    protected selectTab(index: number) {
-        if (this.tab === 2 && index !== 2 && this.onHideBag) this.onHideBag(this.inventoryGrid);
+    protected selectTab(index: PetTab_T) {
+        if (this.tab === PetTab_T.Inventory && index !== PetTab_T.Inventory && this.onHideBag) this.onHideBag(this.inventoryGrid);
         this.tab = index;
         this.inventory.hideTooltip();
         this.endDrag();
@@ -288,7 +290,7 @@ export class NCPetWnd {
 
     public async setActions(strings: GameStrings_T) {
         this.actionsReady = false;
-        await this.layer.loadTextures([...new Set(Object.values(strings.actions).filter(action => action.category === 4).map(action => action.icon))]);
+        await this.layer.loadTextures([...new Set(Object.values(strings.actions).filter(action => action.category === ActionCategory_T.Pet).map(action => action.icon))]);
         this.actionsReady = true;
         if (this.isVisible()) this.paintActions();
     }
@@ -301,14 +303,14 @@ export class NCPetWnd {
     protected paintActions() {
         this.clearAction();
         this.actionGrid.replaceChildren();
-        this.panes[1].querySelectorAll(".ndom-tooltip").forEach(tooltip => tooltip.remove());
-        if (!this.actionsReady || !this.info || this.info.objectId === -1 || this.info.statusType !== 2) return;
+        this.panes[PetTab_T.Actions].querySelectorAll(".ndom-tooltip").forEach(tooltip => tooltip.remove());
+        if (!this.actionsReady || !this.info || this.info.objectId === -1 || this.info.statusType !== PetStatusType_T.Pet) return;
 
         let index = 0;
         const strings = this.layer.getManager().strings;
 
         for (const [id, action] of Object.entries(strings.actions)) {
-            if (action.category !== 4 || action.allowedNpcIds[0] !== -2 && !action.allowedNpcIds.includes(this.info.npcId)) continue;
+            if (action.category !== ActionCategory_T.Pet || action.allowedNpcIds[0] !== -2 && !action.allowedNpcIds.includes(this.info.npcId)) continue;
 
             const button = document.createElement("button");
 
@@ -324,7 +326,7 @@ export class NCPetWnd {
             const pressed = this.layer.tile(button, 0, 0, 34, 34, 0, 0, 34, 34, TEX_PRESSED);
 
             pressed.hidden = true;
-            this.layer.tooltip(this.panes[1], button, NCTooltip.action(strings, Number(id)));
+            this.layer.tooltip(this.panes[PetTab_T.Actions], button, NCTooltip.action(strings, Number(id)));
             button.addEventListener("mousedown", event => {
                 if (event.button !== 0 || event.detail === 2) return;
 

@@ -1,3 +1,4 @@
+import { PartyLootType_T } from "../network/game-packets";
 import { type default as NDomLayer, NDOM_SCROLL_TEXTURES, type NDomButton_T, type NDomCheckBox_T, type NDomScrollPane_T } from "./ndom";
 import NCFrameCtrl from "./nc-frame-ctrl";
 import NCComboBox from "./nc-combo-box";
@@ -6,8 +7,7 @@ import { AMBIENT_OCCLUSION_OPTIONS, type AudioConfig_T, type BackgroundAudio_T, 
 import { SKIN_SLOTS } from "./skin-textures";
 import { GAMMA_STEPS } from "../rendering/display-gamma";
 import SysString_T from "./sys-string";
-import { WINDOW_ACTIONS, getDefaultWindowKeyBindings, getWindowKeyChord, isWindowKeyChord, formatWindowKeyChord } from "../game/window-key-bindings";
-import type { WindowAction_T, WindowKeyBindings_T } from "../game/window-key-bindings";
+import { WINDOW_ACTIONS, getDefaultWindowKeyBindings, getWindowKeyChord, isWindowKeyChord, formatWindowKeyChord, type WindowAction_T, type WindowKeyBindings_T } from "../game/window-key-bindings";
 import NWindowStyle from "./nwindow-style";
 
 const TEX_BACK = "L2UI_ch3.OptionWnd.option3_back";
@@ -106,7 +106,7 @@ export class NCOptionWnd {
     protected readonly fixedAttackKey: NCComboBox;
     protected readonly corpseSelectKey: NCComboBox;
     protected readonly modifierKeys: ModifierKey_T[] = ["ctrl", "alt", "shift"];
-    protected lootType = 0;
+    protected lootType = PartyLootType_T.ITEM_LOOTER;
     protected lootEnabled = true;
 
     public constructor(protected readonly layer: NDomLayer) {
@@ -370,7 +370,7 @@ export class NCOptionWnd {
         const lootText = layer.text(game, lootLabel, NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 79 - layer.measureText(lootLabel), 377);
         this.partyLooting = new NCComboBox(layer, game, 87, 374, 125, 17);
         this.partyLooting.setItems([SysString_T.FindersKeepers, SysString_T.Random, SysString_T.RandomIncludingSpoil, SysString_T.ByTurn, SysString_T.ByTurnIncludingSpoil].map(id => manager.getSysString(id)));
-        this.partyLooting.onChange = index => { this.lootType = index; };
+        this.partyLooting.onChange = index => { this.lootType = index as PartyLootType_T; };
         this.partyLooting.element.tabIndex = 0;
         this.partyLooting.element.setAttribute("role", "combobox");
         this.partyLooting.element.setAttribute("aria-label", lootLabel);
@@ -378,7 +378,7 @@ export class NCOptionWnd {
             if (!this.lootEnabled || event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
 
             event.preventDefault();
-            this.lootType = Math.max(0, Math.min(4, this.lootType + (event.key === "ArrowDown" ? 1 : -1)));
+            this.lootType = Math.max(PartyLootType_T.ITEM_LOOTER, Math.min(PartyLootType_T.ITEM_ORDER_SPOIL, this.lootType + (event.key === "ArrowDown" ? 1 : -1))) as PartyLootType_T;
             this.partyLooting.setSelected(this.lootType);
             this.partyLooting.setOpen(false);
         });

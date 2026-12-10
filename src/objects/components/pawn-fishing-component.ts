@@ -8,6 +8,7 @@ import type RenderManager from "../../rendering/render-manager";
 import type PhysicsManager from "../../physics/physics-manager";
 import type PawnEquipmentComponent from "./pawn-equipment-component";
 import type { DecodeLibrary } from "@l2js/engine";
+import { FishingMode_T, FishingAnimation_T } from "../../network/game-packets";
 
 export enum FishingType_T {
     FST_NONE,
@@ -151,7 +152,7 @@ export class PawnFishingComponent extends ObjectComponent<BaseActor> {
         }
     }
 
-    public startCombat(mode: number): void {
+    public startCombat(mode: FishingMode_T): void {
         if (!this.active || !this.float) return;
 
         const pawn = this.getParent();
@@ -159,18 +160,18 @@ export class PawnFishingComponent extends ObjectComponent<BaseActor> {
 
         pawn.setUnrealScriptProperty("CurFishingType", FishingType_T.FST_BATTLE);
 
-        this.float.startCombat(!!(mode & 1));
+        this.float.startCombat(!!(mode & FishingMode_T.Resisting));
         if (this.controller) this.controller.setCalcStep(ECALCSTEP_T.STEP_MOVE_FLOAT, this.rotation, this.float.position, this.float.getSkeleton());
     }
 
-    public updateCombat(mode: number, animation: number): void {
+    public updateCombat(mode: FishingMode_T, animation: FishingAnimation_T): void {
         if (!this.active || this.getParent().getUnrealScriptProperty("CurFishingType") !== FishingType_T.FST_BATTLE) return;
 
-        if (animation > 0) this.playAnimation("FishPullAnimName");
+        if (animation > FishingAnimation_T.None) this.playAnimation("FishPullAnimName");
         if (!this.float) return;
 
-        if (animation > 0) this.float.setEffectType(animation);
-        this.float.setMode(!!(mode & 1));
+        if (animation > FishingAnimation_T.None) this.float.setEffectType(animation);
+        this.float.setMode(!!(mode & FishingMode_T.Resisting));
     }
 
     public end(isWin: boolean): void {

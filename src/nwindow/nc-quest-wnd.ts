@@ -13,7 +13,9 @@ const TEX_SELECT = SKIN_SLOTS.listSelect;
 const TEX_SELECT_END = SKIN_SLOTS.listSelectEnd;
 const TEX_OUTLINE = "L2UI_CH3.Etc.menu_outline";
 
-type QuestNode_T = { kind: number, info: QuestInfo_T, completed: boolean, expanded: boolean, selected: boolean, children: QuestNode_T[], available: number[] };
+enum QuestNodeKind_T { Group = 1, Quest = 2, Description = 3 }
+
+type QuestNode_T = { kind: QuestNodeKind_T, info: QuestInfo_T, completed: boolean, expanded: boolean, selected: boolean, children: QuestNode_T[], available: number[] };
 export type QuestLocation_T = { id: number, name: string, x: number, y: number, z: number, isHuntingTarget: boolean };
 
 export function createQuestHelp(layer: NDomLayer, parent: HTMLElement, anchor: HTMLElement, count: number) {
@@ -151,14 +153,14 @@ export class NCQuestWnd {
                     return;
                 }
                 if (progressId === 1) {
-                    parent = { kind: 1, info, completed: false, expanded: false, selected: false, children: [], available: [] };
+                    parent = { kind: QuestNodeKind_T.Group, info, completed: false, expanded: false, selected: false, children: [], available: [] };
                     nodes.push(parent);
                 }
                 if (!parent) return;
 
                 const completed = index !== progress.length - 1;
-                const description: QuestNode_T = { kind: 3, info, completed, expanded: false, selected: false, children: [], available: info.itemIds.map(() => 0) };
-                const node: QuestNode_T = { kind: 2, info, completed, expanded: false, selected: false, children: [description], available: [] };
+                const description: QuestNode_T = { kind: QuestNodeKind_T.Description, info, completed, expanded: false, selected: false, children: [], available: info.itemIds.map(() => 0) };
+                const node: QuestNode_T = { kind: QuestNodeKind_T.Quest, info, completed, expanded: false, selected: false, children: [description], available: [] };
 
                 parent.children.push(node);
                 info.itemIds.forEach(id => textures.push(this.strings.itemIcons[id]));
@@ -196,7 +198,7 @@ export class NCQuestWnd {
             this.cachedQuestId = this.current.expanded ? this.current.info.id : 0;
             const description = this.current.children[this.current.children.length - 1];
 
-            if (description && description.kind === 3) description.available = description.info.itemIds.map(id => {
+            if (description && description.kind === QuestNodeKind_T.Description) description.available = description.info.itemIds.map(id => {
                 let count = 0;
 
                 for (const item of this.inventory) if (!item.isEquipped && item.type2 !== ItemType2_T.TYPE2_MONEY && item.itemId === id) count = count + item.count | 0;
@@ -217,7 +219,7 @@ export class NCQuestWnd {
         const lineHeight = canvas.getLineHeight();
         let height = 0;
 
-        if (node.kind === 3) {
+        if (node.kind === QuestNodeKind_T.Description) {
             const button = layer.createWindow(x, y, 34, 32, this.list.content);
 
             button.style.zIndex = "1";
@@ -234,7 +236,7 @@ export class NCQuestWnd {
             return this.paintDescription(node, x, y);
         }
 
-        const title = node.kind === 1 ? info.title : info.progressTitle || info.title;
+        const title = node.kind === QuestNodeKind_T.Group ? info.title : info.progressTitle || info.title;
         const width = canvas.measureText(title);
         const button = layer.createWindow(x, y, width + 32, 14, this.list.content);
 
@@ -244,7 +246,7 @@ export class NCQuestWnd {
         button.setAttribute("aria-expanded", String(node.expanded));
         button.setAttribute("aria-selected", String(node.selected));
         button.dataset.questId = String(info.id);
-        button.dataset.progressId = String(node.kind === 1 ? 0 : info.progressId);
+        button.dataset.progressId = String(node.kind === QuestNodeKind_T.Group ? 0 : info.progressId);
         button.addEventListener("mousedown", event => {
             if (event.button !== 0 || event.detail === 2) return;
 
@@ -255,7 +257,7 @@ export class NCQuestWnd {
             node.expanded = !node.expanded;
             if (node.expanded) node.selected = true;
             if (layer.toUI(event.clientX - rect.left) === 0 && layer.toUI(event.clientY - rect.top) === 0) node.expanded = !node.expanded;
-            if (node.kind === 1 && node.expanded) {
+            if (node.kind === QuestNodeKind_T.Group && node.expanded) {
                 siblings.forEach(sibling => {
                     if (sibling !== node) sibling.expanded = false;
                 });
@@ -267,10 +269,10 @@ export class NCQuestWnd {
             this.paint();
             this.list.focus();
         });
-        const texture = node.kind === 1 ? node.expanded ? "QuestWndMinusBtn" : "QuestWndPlusBtn" : node.expanded ? "QuestWndUpBtn" : "QuestWndDownBtn";
+        const texture = node.kind === QuestNodeKind_T.Group ? node.expanded ? "QuestWndMinusBtn" : "QuestWndPlusBtn" : node.expanded ? "QuestWndUpBtn" : "QuestWndDownBtn";
 
         layer.tile(button, 0, 0, 14, 14, 0, 0, 14, 14, `${TEX_PATH}${texture}`);
-        if (node.kind === 1) {
+        if (node.kind === QuestNodeKind_T.Group) {
             if (node.expanded) {
                 layer.tile(this.list.content, x + 14, y + 1, 177, 13, 0, 0, 16, 13, TEX_SELECT);
                 layer.tile(this.list.content, x + 191, y + 1, 32, 13, 0, 0, 32, 13, TEX_SELECT_END);
@@ -323,7 +325,7 @@ export class NCQuestWnd {
     protected updateLocation() {
         const node = this.current;
 
-        if (!this.isLocationChecked || !node || node.kind !== 2 || node.completed || !node.info.entityName) { this.clearLocation(); return; }
+        if (!this.isLocationChecked || !node || node.kind !== QuestNodeKind_T.Quest || node.completed || !node.info.entityName) { this.clearLocation(); return; }
 
         const info = node.info;
         const location = { id: info.id, name: info.entityName, x: info.questX, y: info.questY, z: info.questZ, isHuntingTarget: info.isHuntingTarget };

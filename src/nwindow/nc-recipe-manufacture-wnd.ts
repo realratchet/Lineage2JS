@@ -2,7 +2,7 @@ import NCFrameCtrl from "./nc-frame-ctrl";
 import NDomLayer, { NDOM_SCROLL_TEXTURES, type NDomScrollPane_T } from "./ndom";
 import { FontType_T } from "./nwindow-canvas";
 import type { RecipeInfo_T } from "../assets/decode-worker/decode-protocol";
-import type { InventoryItem_T, RecipeItemMakeInfo_T } from "../network/game-packets";
+import { RecipeMakeStatus_T, type InventoryItem_T, type RecipeItemMakeInfo_T } from "../network/game-packets";
 import { SKIN_SLOTS } from "./skin-textures";
 import SystemMessage_T from "./system-message";
 import SysString_T from "./sys-string";
@@ -167,8 +167,8 @@ export class NCRecipeManufactureWnd {
             this.layer.place(this.mp, 75, 261, width, 12);
             this.layer.setTile(this.mp, width, 12, 0, 0, 8, 12, TEX_MP);
         }
-        if (state.status === 0 || state.status === 1) {
-            const text = manager.getSystemMessage(state.status === 0 ? SystemMessage_T.ManufacturingFailure : SystemMessage_T.ManufacturingSuccess).replace(/\$[sc](\d)/g, (match, index) => [strings.itemNames[recipe.productId], state.status === 0 ? "0" : String(recipe.count)][Number(index) - 1] ?? match);
+        if (state.status === RecipeMakeStatus_T.Failure || state.status === RecipeMakeStatus_T.Success) {
+            const text = manager.getSystemMessage(state.status === RecipeMakeStatus_T.Failure ? SystemMessage_T.ManufacturingFailure : SystemMessage_T.ManufacturingSuccess).replace(/\$[sc](\d)/g, (match, index) => [strings.itemNames[recipe.productId], state.status === RecipeMakeStatus_T.Failure ? "0" : String(recipe.count)][Number(index) - 1] ?? match);
             const lines = manager.canvas.wrapText(text.replace(/\\n/g, "\n"), 226);
 
             lines.forEach((line, index) => this.layer.text(this.result, line, NWindowStyle.DESCRIPTION_COLOR, FontType_T.SMALL, 0, index * manager.canvas.getLineHeight(FontType_T.SMALL)));

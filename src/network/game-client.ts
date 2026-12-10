@@ -269,7 +269,7 @@ export class GameClient {
     public appearing() { this.send(this.write(GamePackets.GameClientPacket_T.Appearing)); }
     public logout() { this.send(this.write(GamePackets.GameClientPacket_T.Logout)); }
     public requestRestart() { this.send(this.write(GamePackets.GameClientPacket_T.RequestRestart)); }
-    public requestRestartPoint(type: number) { this.send(this.write(GamePackets.GameClientPacket_T.RequestRestartPoint).d(type)); }
+    public requestRestartPoint(type: GamePackets.RestartPointType_T) { this.send(this.write(GamePackets.GameClientPacket_T.RequestRestartPoint).d(type)); }
     public requestTargetCanceld() { this.send(this.write(GamePackets.GameClientPacket_T.RequestTargetCanceld).h(0)); }
     public changeMoveType(isRunning: boolean) { this.send(this.write(GamePackets.GameClientPacket_T.ChangeMoveType2).d(isRunning ? 1 : 0)); }
     public changeWaitType(isStanding: boolean) { this.send(this.write(GamePackets.GameClientPacket_T.ChangeWaitType2).d(isStanding ? 1 : 0)); }
@@ -279,7 +279,7 @@ export class GameClient {
     public requestBypassToServer(command: string) { this.send(this.write(GamePackets.GameClientPacket_T.RequestBypassToServer).S(command)); }
     public requestJoinPledge(objectId: number) { this.send(this.write(GamePackets.GameClientPacket_T.RequestJoinPledge).d(objectId)); }
     public answerJoinPledge(isAccepted: boolean) { this.send(this.write(GamePackets.GameClientPacket_T.RequestAnswerJoinPledge).d(isAccepted ? 1 : 0)); }
-    public requestJoinParty(name: string, itemDistribution: number) { this.send(this.write(GamePackets.GameClientPacket_T.RequestJoinParty).S(name).d(itemDistribution)); }
+    public requestJoinParty(name: string, itemDistribution: GamePackets.PartyLootType_T) { this.send(this.write(GamePackets.GameClientPacket_T.RequestJoinParty).S(name).d(itemDistribution)); }
     public answerJoinParty(isAccepted: boolean) { this.send(this.write(GamePackets.GameClientPacket_T.RequestAnswerJoinParty).d(isAccepted ? 1 : 0)); }
     public requestFriendInvite(name: string) { this.send(this.write(GamePackets.GameClientPacket_T.RequestFriendInvite).S(name)); }
     public answerFriendInvite(isAccepted: boolean) { this.send(this.write(GamePackets.GameClientPacket_T.RequestAnswerFriendInvite).d(isAccepted ? 1 : 0)); }
@@ -574,7 +574,7 @@ export class GameClient {
     public requestHennaUnequipInfo(symbolId: number) { this.send(this.write(GamePackets.GameClientPacket_T.RequestHennaUnequipInfo).d(symbolId)); }
     public requestHennaUnequip(symbolId: number) { this.send(this.write(GamePackets.GameClientPacket_T.RequestHennaUnequip).d(symbolId)); }
     public requestPartyMatchConfig(page: number, location: number, limit: number) { this.send(this.write(GamePackets.GameClientPacket_T.RequestPartyMatchConfig).d(page).d(location).d(limit)); }
-    public requestPartyMatchList(roomId: number, maxMembers: number, minLevel: number, maxLevel: number, lootType: number, title: string) { this.send(this.write(GamePackets.GameClientPacket_T.RequestPartyMatchList)
+    public requestPartyMatchList(roomId: number, maxMembers: number, minLevel: number, maxLevel: number, lootType: GamePackets.PartyLootType_T, title: string) { this.send(this.write(GamePackets.GameClientPacket_T.RequestPartyMatchList)
         .d(roomId)
         .d(maxMembers)
         .d(minLevel)
@@ -588,7 +588,7 @@ export class GameClient {
     public requestTutorialPassCmdToServer(command: string) { this.send(this.write(GamePackets.GameClientPacket_T.RequestTutorialPassCmdToServer).S(command)); }
     public requestTutorialQuestionMark(id: number) { this.send(this.write(GamePackets.GameClientPacket_T.RequestTutorialQuestionMark).d(id)); }
     public requestTutorialClientEvent(eventId: number) { this.send(this.write(GamePackets.GameClientPacket_T.RequestTutorialClientEvent).d(eventId)); }
-    public requestGMCommand(targetName: string, command: number) { this.send(this.write(GamePackets.GameClientPacket_T.RequestGMCommand).S(targetName).d(command).d(0)); }
+    public requestGMCommand(targetName: string, command: GamePackets.GMCommand_T) { this.send(this.write(GamePackets.GameClientPacket_T.RequestGMCommand).S(targetName).d(command).d(0)); }
     public requestGmList() { this.send(this.write(GamePackets.GameClientPacket_T.RequestGmList)); }
     public snoopQuit(objectId: number) { this.send(this.write(GamePackets.GameClientPacket_T.SnoopQuit).d(objectId)); }
     public requestPetition(content: string, type: number) { this.send(this.write(GamePackets.GameClientPacket_T.RequestPetition).S(content).d(type)); }

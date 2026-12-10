@@ -1,3 +1,5 @@
+import { ItemConsumeType_T } from "../assets/decode-worker/decode-protocol";
+import { TradePane_T } from "../nwindow/nc-trade-wnd";
 import type NetworkManager from "./network-manager";
 import { CHARACTER_FULL_ARMOR_SLOT, CHARACTER_ALLDRESS_SLOT } from "@l2js/engine/datafile/schema/armorgrp.schema";
 import * as GamePackets from "./game-packets";
@@ -90,7 +92,7 @@ export class NetworkItems {
 
     public onInventoryUpdate(packet: PacketReader) {
         for (let i = 0, count = packet.h(); i < count; i++) {
-            const change = packet.h();
+            const change = packet.h() as GamePackets.InventoryChange_T;
             const item = GamePackets.readInventoryItem(packet);
 
             this.network.ui.updateInventoryOrder(change, item);
@@ -185,16 +187,16 @@ export class NetworkItems {
         return items;
     }
 
-    protected addTradeItems(target: GamePackets.TradeItem_T[], items: GamePackets.TradeItem_T[], mode: number) {
+    protected addTradeItems(target: GamePackets.TradeItem_T[], items: GamePackets.TradeItem_T[], mode: TradePane_T) {
         const infos = this.network.ui.getStrings().itemInfos;
 
         for (const item of items) {
             if (target.length >= 160) continue;
 
             const previous = target.find(entry => entry.objectId === item.objectId);
-            const consumeType = previous ? infos[previous.itemId].consumeType : 0;
+            const consumeType = previous ? infos[previous.itemId].consumeType : ItemConsumeType_T.Normal;
 
-            if (previous && consumeType >= 1 && consumeType <= 3) previous.count += item.count;
+            if (previous && consumeType >= ItemConsumeType_T.Charge && consumeType <= ItemConsumeType_T.Asset) previous.count += item.count;
             else target.push(item);
             this.network.ui.recalculateTradeRows(mode, target.length);
         }
@@ -217,8 +219,8 @@ export class NetworkItems {
         this.network.ui.startTrade(own ? own.name : null, other ? other.name : null);
 
         if (!own || !other) this.network.session.game.tradeDone(false);
-        this.addTradeItems(this.tradeAvailableItems, items, 0);
-        this.network.ui.setTradeItems(0, this.tradeAvailableItems, null);
+        this.addTradeItems(this.tradeAvailableItems, items, TradePane_T.Available);
+        this.network.ui.setTradeItems(TradePane_T.Available, this.tradeAvailableItems, null);
     }
 
     public onTradeOwnAdd(packet: PacketReader) {
@@ -226,8 +228,8 @@ export class NetworkItems {
 
         if (packet.getRemaining()) throw new Error("Invalid TradeOwnAdd trailing data.");
 
-        this.addTradeItems(this.tradeOwnItems, items, 1);
-        this.network.ui.setTradeItems(1, this.tradeOwnItems, null);
+        this.addTradeItems(this.tradeOwnItems, items, TradePane_T.OwnOffer);
+        this.network.ui.setTradeItems(TradePane_T.OwnOffer, this.tradeOwnItems, null);
     }
 
     public onTradeOtherAdd(packet: PacketReader) {
@@ -235,8 +237,8 @@ export class NetworkItems {
 
         if (packet.getRemaining()) throw new Error("Invalid TradeOtherAdd trailing data.");
 
-        this.addTradeItems(this.tradeOtherItems, items, 2);
-        this.network.ui.setTradeItems(2, this.tradeOtherItems, null);
+        this.addTradeItems(this.tradeOtherItems, items, TradePane_T.OtherOffer);
+        this.network.ui.setTradeItems(TradePane_T.OtherOffer, this.tradeOtherItems, null);
     }
 
     public onTradeUpdate(packet: PacketReader) {
@@ -258,7 +260,7 @@ export class NetworkItems {
             else this.tradeAvailableItems.splice(index, 1);
         }
 
-        this.network.ui.setTradeItems(0, this.tradeAvailableItems, null);
+        this.network.ui.setTradeItems(TradePane_T.Available, this.tradeAvailableItems, null);
     }
 
     public onSendTradeRequest(packet: PacketReader) {
@@ -443,21 +445,21 @@ export class NetworkItems {
     }
 
     public onAquireSkillList(packet: PacketReader) {
-        const fishing = packet.d(), count = packet.d();
+        const fishing = packet.d() as GamePackets.AquireSkillMode_T, count = packet.d();
 
-        if (fishing !== 0 && fishing !== 1 || count < 0 || count > Math.trunc(packet.getRemaining() / 20)) throw new Error(`Invalid AquireSkillList payload (count ${count}).`);
+        if (fishing !== GamePackets.AquireSkillMode_T.Class && fishing !== GamePackets.AquireSkillMode_T.Fishing || count < 0 || count > Math.trunc(packet.getRemaining() / 20)) throw new Error(`Invalid AquireSkillList payload (count ${count}).`);
 
         const skills: GamePackets.AquireSkillEntry_T[] = [];
         for (let i = 0; i < count; i++) skills.push({ id: packet.d(), nextLevel: packet.d(), maxLevel: packet.d(), spCost: packet.d(), requirements: packet.d() });
         if (packet.getRemaining()) throw new Error("Invalid AquireSkillList trailing data.");
 
-        this.aquireSkillFishing = fishing !== 0;
+        this.aquireSkillFishing = fishing !== GamePackets.AquireSkillMode_T.Class;
         this.aquireSkills = skills;
         this.network.ui.showAquireSkillList(skills, fishing);
     }
 
     public onAquireSkillInfo(packet: PacketReader) {
-        const id = packet.d(), level = packet.d(), spCost = packet.d(), mode = packet.d(), count = packet.d();
+        const id = packet.d(), level = packet.d(), spCost = packet.d(), mode = packet.d() as GamePackets.AquireSkillMode_T, count = packet.d();
 
         if (count < 0 || count > Math.trunc(packet.getRemaining() / 16)) throw new Error(`Invalid AquireSkillInfo payload (count ${count}).`);
 
@@ -661,7 +663,7 @@ export class NetworkItems {
 
         const changes: { change: number, item: GamePackets.InventoryItem_T }[] = [];
         for (let i = 0; i < count; i++) {
-            const change = packet.h();
+            const change = packet.h() as GamePackets.InventoryChange_T;
             if (change < GamePackets.InventoryChange_T.ADD || change > GamePackets.InventoryChange_T.REMOVE) throw new Error(`Unknown pet inventory change '${change}'.`);
             changes.push({ change, item: this.readPetInventoryItem(packet, change === GamePackets.InventoryChange_T.REMOVE) });
         }

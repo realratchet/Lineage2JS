@@ -1,7 +1,7 @@
 import NCFrameCtrl from "./nc-frame-ctrl";
 import NDomLayer, { NDOM_SCROLL_TEXTURES, type NDomButton_T, type NDomScrollPane_T } from "./ndom";
 import { FontType_T } from "./nwindow-canvas";
-import { SSQPage_T, type SSQStatus_T, type SSQRecord_T, type SSQFestival_T, type SSQSealStatus_T, type SSQSealPrediction_T } from "../network/game-packets";
+import { SSQPeriod_T, SSQPage_T, type SSQStatus_T, type SSQRecord_T, type SSQFestival_T, type SSQSealStatus_T, type SSQSealPrediction_T } from "../network/game-packets";
 import { SKIN_SLOTS } from "./skin-textures";
 import SystemMessage_T from "./system-message";
 import SysString_T from "./sys-string";
@@ -50,8 +50,8 @@ export class NCSSQMainBoard {
     protected selectedFestival = -1;
     protected selectedSeal = -1;
     protected isProjection = false;
-    protected period = 0;
-    protected festivalPeriod = 0;
+    protected period = SSQPeriod_T.PERIOD_COMP_RECRUITING;
+    protected festivalPeriod = SSQPeriod_T.PERIOD_COMP_RECRUITING;
     protected readonly expandedFestivalGroups = new Set<number>();
     protected selectedFestivalGroup = -1;
     protected festivalGroups: number[] = [];
@@ -261,7 +261,7 @@ export class NCSSQMainBoard {
         const total = manager.getSysString(SysString_T.GeneralRecord);
 
         this.text(content, total, 11, 168);
-        this.text(content, ` - ${manager.getSysString(this.period === 3 ? SysString_T.LastWeekSTotal : SysString_T.CurrentTotal)}`, 11 + layer.measureText(total), 168, GOLD);
+        this.text(content, ` - ${manager.getSysString(this.period === SSQPeriod_T.PERIOD_SEAL_VALIDATION ? SysString_T.LastWeekSTotal : SysString_T.CurrentTotal)}`, 11 + layer.measureText(total), 168, GOLD);
         [record.dusk, record.dawn].forEach((score, index) => {
             const y = 192 + index * 18;
 
@@ -325,7 +325,7 @@ export class NCSSQMainBoard {
                     this.paintFestivals();
                 }, true, this.selectedFestival === key);
                 this.text(list.content, label, 41, y + 2, GRAY);
-                const result = this.festivalPeriod === 1 ? manager.getSysString(SysString_T.InProgress) : festival.duskScore === festival.dawnScore ? `(${manager.getSysString(SysString_T.Tie)})` : `(${manager.getSysString(festival.duskScore > festival.dawnScore ? SysString_T.Dusk : SysString_T.Dawn)} ${manager.getSysString(SysString_T.Victory)})`;
+                const result = this.festivalPeriod === SSQPeriod_T.PERIOD_COMPETITION ? manager.getSysString(SysString_T.InProgress) : festival.duskScore === festival.dawnScore ? `(${manager.getSysString(SysString_T.Tie)})` : `(${manager.getSysString(festival.duskScore > festival.dawnScore ? SysString_T.Dusk : SysString_T.Dawn)} ${manager.getSysString(SysString_T.Victory)})`;
 
                 this.text(list.content, result, 46 + layer.measureText(label), y + 2, GOLD);
                 const scoreLabel = `${manager.getSysString(SysString_T.Score)} : `;

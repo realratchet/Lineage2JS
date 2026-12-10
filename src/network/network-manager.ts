@@ -364,7 +364,7 @@ export class NetworkManager implements IEngineComponent<GameManager> {
     public sendBypassBuildCmd(command: string) { this.session.game.sendBypassBuildCmd(command); }
     public bypass(command: string) { this.session.game.requestBypassToServer(command); }
     public link(link: string) { this.session.game.requestLinkHtml(link); }
-    public requestRestartPoint(type: number) { this.session.game.requestRestartPoint(type); }
+    public requestRestartPoint(type: GamePackets.RestartPointType_T) { this.session.game.requestRestartPoint(type); }
     public cancelTarget() { this.session.game.requestTargetCanceld(); }
 
     public requestMoveTo(point: Vector3, actor: ICollidable = null) {
@@ -624,7 +624,7 @@ export class NetworkManager implements IEngineComponent<GameManager> {
         this.community.partyJoinResult = -1;
         this.community.pledgeJoinId = 0;
         this.community.partyLeaderId = 0;
-        this.community.partyLootDistribution = 0;
+        this.community.partyLootDistribution = GamePackets.PartyLootType_T.ITEM_LOOTER;
         this.community.clanInfo = null;
         this.community.pledgeInfos.clear();
         this.community.clanMembers.clear();
@@ -648,7 +648,7 @@ export class NetworkManager implements IEngineComponent<GameManager> {
         this.items.storageMaxCount = null;
         this.items.etcStatus = null;
         this.community.signsSky = 0;
-        this.actors.petStatusType = -1;
+        this.actors.petStatusType = GamePackets.PetStatusType_T.Unset;
         this.actors.deletedPetId = 0;
         Object.assign(this.actors.petInfo, { objectId: -1, name: "", field60: 0, isMountable: false });
         this.movement.isMounted = false;
@@ -732,13 +732,13 @@ export class NetworkManager implements IEngineComponent<GameManager> {
         this.community.questMarkId = 0;
         this.community.hasNewMail = false;
         this.community.heroes = [];
-        this.community.partyRoomMode = -1;
+        this.community.partyRoomMode = GamePackets.PartyRoomRole_T.Closed;
         this.community.partyRoomMembers.clear();
         this.community.isInCommandChannel = false;
         this.community.commandChannel = null;
         this.ui.closeCommandChannel();
         this.community.commandChannelInviter = null;
-        this.community.olympiadMode = 0;
+        this.community.olympiadMode = GamePackets.OlympiadMode_T.None;
         this.community.olympiadUsers.clear();
         this.community.olympiadEffects.clear();
         this.items.manors = [];
@@ -1461,9 +1461,9 @@ export class NetworkManager implements IEngineComponent<GameManager> {
     public getTutorialClientEvents() { return this.community.getTutorialClientEvents(); }
     public getSnoops() { return this.community.getSnoops(); }
     public requestPartyMatchConfig(page: number, location: number, limit: number) { return this.community.requestPartyMatchConfig(page, location, limit); }
-    public requestPartyMatchList(roomId: number, maxMembers: number, minLevel: number, maxLevel: number, lootType: number, title: string) { return this.community.requestPartyMatchList(roomId, maxMembers, minLevel, maxLevel, lootType, title); }
+    public requestPartyMatchList(roomId: number, maxMembers: number, minLevel: number, maxLevel: number, lootType: GamePackets.PartyLootType_T, title: string) { return this.community.requestPartyMatchList(roomId, maxMembers, minLevel, maxLevel, lootType, title); }
     public requestPartyMatchDetail(roomId: number, location = 0) { return this.community.requestPartyMatchDetail(roomId, location); }
-    public inviteToParty(name: string, lootType: number) { return this.community.inviteToParty(name, lootType); }
+    public inviteToParty(name: string, lootType: GamePackets.PartyLootType_T) { return this.community.inviteToParty(name, lootType); }
     public withdrawParty() { return this.community.withdrawParty(); }
     public oustPartyMember(name: string) { return this.community.oustPartyMember(name); }
     public tutorialLink(link: string) { return this.community.tutorialLink(link); }
@@ -1471,7 +1471,7 @@ export class NetworkManager implements IEngineComponent<GameManager> {
     public tutorialClientEvent(eventId: number) { return this.community.tutorialClientEvent(eventId); }
     public checkTutorialClientEvent(eventId: number) { return this.community.checkTutorialClientEvent(eventId); }
     public tutorialQuestionMark(id: number) { return this.community.tutorialQuestionMark(id); }
-    public gmCommand(targetName: string, command: number) { return this.community.gmCommand(targetName, command); }
+    public gmCommand(targetName: string, command: GamePackets.GMCommand_T) { return this.community.gmCommand(targetName, command); }
     public requestGmList() { return this.community.requestGmList(); }
     public snoopQuit(objectId: number) { return this.community.snoopQuit(objectId); }
     public petition(content: string, type: number) { return this.community.petition(content, type); }

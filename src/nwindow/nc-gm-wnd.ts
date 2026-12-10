@@ -1,3 +1,4 @@
+import { GMCommand_T } from "../network/game-packets";
 import NCFrameCtrl from "./nc-frame-ctrl";
 import type { default as NDomLayer, NDomButton_T, NDomEdit_T } from "./ndom";
 import SystemMessage_T from "./system-message";
@@ -15,7 +16,7 @@ export class NCGMWnd {
     public static getTextures() { return [...NCFrameCtrl.getTextures(), TEX_BACK, TEX_BUTTON, TEX_DOWN, "NWindow.ChatBack"]; }
     public readonly element: HTMLDivElement;
     public readonly target: NDomEdit_T;
-    public onView: (targetName: string, kind: number) => void = null;
+    public onView: (targetName: string, kind: GMCommand_T) => void = null;
     public onCommand: (command: string) => void = null;
     public onConfirm: (systemMessage: number, targetName: string, onReply: (isOk: boolean) => void) => void = null;
     public onInfo: (text: string) => void = null;
@@ -69,7 +70,7 @@ export class NCGMWnd {
         if (index >= 0) {
             if (!target) { if (this.onMessage) this.onMessage(SystemMessage_T.EnterSearchName); return; }
 
-            if (this.onView) this.onView(target, index + 1);
+            if (this.onView) this.onView(target, (index + GMCommand_T.Character) as GMCommand_T);
             return;
         }
         if (id === GMControl_T.InstantMove) { this.command("instant_move"); return; }

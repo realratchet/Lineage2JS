@@ -1,3 +1,5 @@
+import { ItemConsumeType_T } from "../assets/decode-worker/decode-protocol";
+import { ItemTooltipContext_T } from "./nc-inventory-wnd";
 import NCPrivateShopWnd from "./nc-private-shop-wnd";
 import type { ShopItem_T, PrivateStoreBuyList_T, PrivateStoreManageBuy_T, PrivateStoreBuyItem_T } from "../network/game-packets";
 import SysString_T from "./sys-string";
@@ -45,7 +47,7 @@ export class NCPrivateBuyWnd extends NCPrivateShopWnd {
         if (!source.includes(entry) || count <= 0 || !this.isOwn && !this.canMove(item)) return;
 
         const consumeType = this.layer.getManager().strings.itemInfos[item.itemId].consumeType;
-        const isStackable = consumeType >= 1 && consumeType <= 3;
+        const isStackable = consumeType >= ItemConsumeType_T.Charge && consumeType <= ItemConsumeType_T.Asset;
 
         if (this.isOwn) {
             this.selected[side] = null;
@@ -90,7 +92,10 @@ export class NCPrivateBuyWnd extends NCPrivateShopWnd {
         return { ...item, ownedCount: item.count, type1: item.type2, customType2: info.weight, enchantLevel: info.templateClass === "weapon" ? info.soulshots : item.enchantLevel, type2: info.templateClass === "armor" ? info.mpBonus : item.type2, maxCount: isListed ? item.maxCount : -1 };
     }
     protected getLabelIds() { return this.isOwn ? [SysString_T.Inventory, SysString_T.WishList, SysString_T.BuyListPrice] : [SysString_T.ForSale, SysString_T.ItemsOnSale, SysString_T.SellListPrice]; }
-    protected getTooltipContext(side: number) { return this.isOwn ? side ? 0x808 : 0 : side ? 0 : 0x808; }
+    protected getTooltipContext(side: number) {
+        const purchase = ItemTooltipContext_T.UnitPrice | ItemTooltipContext_T.PurchaseLimit;
+
+        return this.isOwn ? side ? purchase : ItemTooltipContext_T.None : side ? ItemTooltipContext_T.None : purchase; }
     public async paintItems(scrollSide = -1) {
         const generation = this.generation + 1;
 

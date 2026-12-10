@@ -1,7 +1,7 @@
 import NCClanWnd from "./nc-clan-wnd";
 import NCFrameCtrl from "./nc-frame-ctrl";
 import type NDomLayer from "./ndom";
-import type { ClanInfo_T, ClanMember_T, GMViewPledgeInfo_T, UserInfo_T } from "../network/game-packets";
+import { GMCommand_T, type ClanInfo_T, type ClanMember_T, type GMViewPledgeInfo_T, type UserInfo_T } from "../network/game-packets";
 import type { GameStrings_T } from "../assets/decode-worker/decode-protocol";
 import SysString_T from "./sys-string";
 import NWindowStyle from "./nwindow-style";
@@ -58,7 +58,7 @@ export class NCGMClanWnd {
     public static getTextures() { return [...NCFrameCtrl.getTextures(), ...NCClanWnd.getTextures()]; }
     public readonly element: HTMLDivElement;
     public readonly clanWnd: NCGMClanPage;
-    public onRequest: (targetName: string, kind: number) => void = null;
+    public onRequest: (targetName: string, kind: GMCommand_T) => void = null;
     public onAction: (action: string, selected: ClanMember_T) => void = null;
 
     public constructor(protected readonly layer: NDomLayer, parent: HTMLElement = layer.root) {
@@ -86,7 +86,7 @@ export class NCGMClanWnd {
     public toggle(targetName: string) {
         if (this.isVisible()) { this.setVisible(false); return; }
 
-        if (this.onRequest) this.onRequest(targetName, 2);
+        if (this.onRequest) this.onRequest(targetName, GMCommand_T.Pledge);
         this.setVisible(true);
         this.layer.activate(this.element);
         this.element.focus();

@@ -1,3 +1,4 @@
+import { SystemMessageGroup_T } from "../assets/decode-worker/decode-protocol";
 import type NetworkManager from "./network-manager";
 import BaseActor from "../base-actor";
 import { PLEDGE_CREST_MAX_BYTES, PLEDGE_LARGE_CREST_MAX_BYTES, ALLY_CREST_MAX_BYTES } from "./crest-encoder";
@@ -30,7 +31,7 @@ export class NetworkCommunity {
     public readonly pledgeInfos = new Map<number, PledgeInfo_T>();
     public readonly clanMembers = new Map<string, GamePackets.ClanMember_T>();
     public partyLeaderId = 0;
-    public partyLootDistribution = 0;
+    public partyLootDistribution = GamePackets.PartyLootType_T.ITEM_LOOTER;
     public signsSky = 0;
     public allyInvite: GamePackets.AllyInvite_T = null;
     public pledgePower = new Uint8Array(32);
@@ -74,12 +75,12 @@ export class NetworkCommunity {
     public questMarkId = 0;
     public hasNewMail = false;
     public heroes: GamePackets.HeroEntry_T[] = [];
-    public partyRoomMode = -1;
+    public partyRoomMode = GamePackets.PartyRoomRole_T.Closed;
     public readonly partyRoomMembers = new Map<number, GamePackets.PartyRoomMember_T>();
     public isInCommandChannel = false;
     public commandChannel: GamePackets.CommandChannelInfo_T = null;
     public commandChannelInviter: string = null;
-    public olympiadMode = 0;
+    public olympiadMode = GamePackets.OlympiadMode_T.None;
     public readonly olympiadUsers = new Map<number, GamePackets.OlympiadUserInfo_T>();
     public readonly olympiadEffects = new Map<number, GamePackets.AbnormalStatus_T[]>();
 
@@ -188,7 +189,7 @@ export class NetworkCommunity {
     }
 
     public onPartySmallWindowAll(packet: PacketReader) {
-        const leaderId = packet.d(), lootDistribution = packet.d(), count = packet.d();
+        const leaderId = packet.d(), lootDistribution = packet.d() as GamePackets.PartyLootType_T, count = packet.d();
 
         if (count < 0) throw new Error(`Invalid PartySmallWindowAll count '${count}'.`);
 
@@ -211,7 +212,7 @@ export class NetworkCommunity {
     }
 
     public onPartySmallWindowAdd(packet: PacketReader) {
-        const leaderId = packet.d(), lootDistribution = packet.d(), member = this.readPartyMember(packet, true);
+        const leaderId = packet.d(), lootDistribution = packet.d() as GamePackets.PartyLootType_T, member = this.readPartyMember(packet, true);
 
         this.partyLeaderId = leaderId;
         this.partyLootDistribution = lootDistribution;
@@ -228,7 +229,7 @@ export class NetworkCommunity {
         this.partyPositions.clear();
         this.partyEffects.clear();
         this.partyLeaderId = 0;
-        this.partyLootDistribution = 0;
+        this.partyLootDistribution = GamePackets.PartyLootType_T.ITEM_LOOTER;
         this.network.ui.deleteAllPartyMembers();
         this.network.ui.setMapPartyMembers(this.partyMembers, this.partyPositions, this.network.actors.userId);
     }
@@ -547,7 +548,7 @@ export class NetworkCommunity {
         if (GamePackets.StatusUpdate_T.CUR_MP in status) object.curMp = status[GamePackets.StatusUpdate_T.CUR_MP];
         if (GamePackets.StatusUpdate_T.MAX_MP in status) object.maxMp = status[GamePackets.StatusUpdate_T.MAX_MP];
         if (GamePackets.StatusUpdate_T.KARMA in status) object.karma = status[GamePackets.StatusUpdate_T.KARMA];
-        if (GamePackets.StatusUpdate_T.PVP_FLAG in status) object.pvpFlag = status[GamePackets.StatusUpdate_T.PVP_FLAG];
+        if (GamePackets.StatusUpdate_T.PVP_FLAG in status) object.pvpFlag = status[GamePackets.StatusUpdate_T.PVP_FLAG] as GamePackets.PvpFlag_T;
         if (objectId === this.network.actors.userId) this.network.ui.updateStatus(status);
         if (objectId === this.network.getTargetId()) this.network.combat.updateTarget();
     }
@@ -568,7 +569,7 @@ export class NetworkCommunity {
         packet.d();
         const isAttackable = packet.d() !== 0;
         const karma = packet.d();
-        const pvpFlag = packet.d();
+        const pvpFlag = packet.d() as GamePackets.PvpFlag_T;
 
         if (!object) return;
 
@@ -610,7 +611,7 @@ export class NetworkCommunity {
     public onSystemMessage(packet: PacketReader) {
         const message = this.readSystemMessage(packet);
 
-        this.network.ui.addSystemMessage(message.text, this.network.ui.getStrings().systemMessageColors[message.id] ?? 0xffb09b79, this.network.ui.getStrings().systemMessageGroups[message.id] ?? 0);
+        this.network.ui.addSystemMessage(message.text, this.network.ui.getStrings().systemMessageColors[message.id] ?? 0xffb09b79, this.network.ui.getStrings().systemMessageGroups[message.id] ?? SystemMessageGroup_T.Default);
         this.playSystemMessageSound(message.id);
     }
 
@@ -956,11 +957,11 @@ export class NetworkCommunity {
 
     public requestPartyMatchConfig(page: number, location: number, limit: number) { if (this.network.actors.inWorld) this.network.session.game.requestPartyMatchConfig(page, location, limit); }
 
-    public requestPartyMatchList(roomId: number, maxMembers: number, minLevel: number, maxLevel: number, lootType: number, title: string) { if (this.network.actors.inWorld) this.network.session.game.requestPartyMatchList(roomId, maxMembers, minLevel, maxLevel, lootType, title); } // Creates (roomId 0) or edits a party room.
+    public requestPartyMatchList(roomId: number, maxMembers: number, minLevel: number, maxLevel: number, lootType: GamePackets.PartyLootType_T, title: string) { if (this.network.actors.inWorld) this.network.session.game.requestPartyMatchList(roomId, maxMembers, minLevel, maxLevel, lootType, title); } // Creates (roomId 0) or edits a party room.
 
     public requestPartyMatchDetail(roomId: number, location = 0) { if (this.network.actors.inWorld) this.network.session.game.requestPartyMatchDetail(roomId, location); }
 
-    public inviteToParty(name: string, lootType: number) { if (this.network.actors.inWorld) this.network.session.game.requestJoinParty(name, lootType); }
+    public inviteToParty(name: string, lootType: GamePackets.PartyLootType_T) { if (this.network.actors.inWorld) this.network.session.game.requestJoinParty(name, lootType); }
 
     public withdrawParty() { if (this.network.actors.inWorld) this.network.session.game.requestWithDrawalParty(); }
 
@@ -986,7 +987,7 @@ export class NetworkCommunity {
         this.tutorialQuestionMarks.delete(id);
     }
 
-    public gmCommand(targetName: string, command: number) { if (this.network.actors.inWorld) this.network.session.game.requestGMCommand(targetName, command); }
+    public gmCommand(targetName: string, command: GamePackets.GMCommand_T) { if (this.network.actors.inWorld) this.network.session.game.requestGMCommand(targetName, command); }
 
     public requestGmList() { if (this.network.actors.inWorld) this.network.session.game.requestGmList(); }
 
@@ -1061,14 +1062,14 @@ export class NetworkCommunity {
             default: throw new Error(`Invalid ExManagePartyRoomMember mode ${mode}.`);
         }
         if (member.objectId === this.network.actors.userId)
-            this.partyRoomMode = mode === GamePackets.PartyRoomMemberChange_T.REMOVE || mode === GamePackets.PartyRoomMemberChange_T.MODIFY && !this.partyRoomMembers.has(member.objectId) ? 0 : member.role;
+            this.partyRoomMode = mode === GamePackets.PartyRoomMemberChange_T.REMOVE || mode === GamePackets.PartyRoomMemberChange_T.MODIFY && !this.partyRoomMembers.has(member.objectId) ? GamePackets.PartyRoomRole_T.Candidate : member.role;
         this.network.ui.setPartyRoomMembers(this.partyRoomMode, Array.from(this.partyRoomMembers.values()), false);
     }
 
     public onClosePartyRoom(packet: PacketReader) {
         if (packet.getRemaining()) throw new Error("Invalid ExClosePartyRoom payload.");
 
-        this.partyRoomMode = -1;
+        this.partyRoomMode = GamePackets.PartyRoomRole_T.Closed;
         this.partyRoomMembers.clear();
         this.network.ui.closePartyRoom();
     }
@@ -1110,9 +1111,9 @@ export class NetworkCommunity {
     }
 
     public onOlympiadMode(packet: PacketReader) {
-        const mode = packet.c();
+        const mode = packet.c() as GamePackets.OlympiadMode_T;
 
-        if (mode > 3 || packet.getRemaining()) throw new Error(`Invalid ExOlympiadMode ${mode}.`);
+        if (mode > GamePackets.OlympiadMode_T.Observer || packet.getRemaining()) throw new Error(`Invalid ExOlympiadMode ${mode}.`);
 
         this.olympiadMode = mode;
         this.network.ui.setOlympiadMode(mode);

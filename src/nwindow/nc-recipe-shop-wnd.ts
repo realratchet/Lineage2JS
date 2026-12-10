@@ -1,3 +1,4 @@
+import { ItemTooltipContext_T } from "./nc-inventory-wnd";
 import NCFrameCtrl from "./nc-frame-ctrl";
 import NDomLayer, { NDOM_SCROLL_TEXTURES, type NDomScrollPane_T } from "./ndom";
 import { FontType_T } from "./nwindow-canvas";
@@ -23,7 +24,7 @@ export class NCRecipeShopWnd {
     public onStart: (entries: RecipeShopListEntry_T[]) => void = null;
     public onQuit: () => void = null;
     public onCancel: () => void = null;
-    public onTooltip: (row: RecipeShopRow_T, button: HTMLElement, context: number, isDetailed: boolean) => void = null;
+    public onTooltip: (row: RecipeShopRow_T, button: HTMLElement, context: ItemTooltipContext_T, isDetailed: boolean) => void = null;
     public onHideTooltip: () => void = null;
     protected readonly lists: NDomScrollPane_T[] = [];
     protected readonly caption: HTMLDivElement;
@@ -71,7 +72,7 @@ export class NCRecipeShopWnd {
                 this.paintSelection(side);
                 this.drag = { side, item, isDragging: false };
                 manager.playPickupSound();
-                if (this.onTooltip) this.onTooltip(item, list.content.children[index] as HTMLElement, side ? 0x20 : 0, true);
+                if (this.onTooltip) this.onTooltip(item, list.content.children[index] as HTMLElement, side ? ItemTooltipContext_T.ManufacturingCost : ItemTooltipContext_T.None, true);
             });
         });
         layer.button(this.element, 112, 194, 15, 15, "L2UI_CH3.ScrollBar.ScrollBarUpBtn", "L2UI_CH3.ScrollBar.ScrollBarUpOnBtn", null, null, () => {
@@ -227,7 +228,7 @@ export class NCRecipeShopWnd {
                 frame.dataset.selected = "";
                 frame.hidden = item !== this.selected[side];
                 if (strings.itemIcons[item.recipe.productId]) this.layer.tile(button, 1, 1, 32, 32, 0, 0, 32, 32, strings.itemIcons[item.recipe.productId]);
-                button.addEventListener("mouseenter", () => { if (this.onTooltip) this.onTooltip(item, button, side ? 0x20 : 0, item === this.selected[side]); });
+                button.addEventListener("mouseenter", () => { if (this.onTooltip) this.onTooltip(item, button, side ? ItemTooltipContext_T.ManufacturingCost : ItemTooltipContext_T.None, item === this.selected[side]); });
                 button.addEventListener("mouseleave", () => { if (this.onHideTooltip) this.onHideTooltip(); });
                 list.content.appendChild(button);
             });

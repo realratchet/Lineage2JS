@@ -15,6 +15,17 @@ export enum MacroCommandType_T { SKILL = 1, ACTION = 2, CHAT = 3, SHORTCUT = 4, 
 export enum InventoryChange_T { ADD = 1, MODIFY = 2, REMOVE = 3 }
 export enum TradeChange_T { ADD = 1, REMOVE = 2, MODIFY = 3 }
 export enum MacroListChange_T { DELETE = 0, UPDATE = 2 }
+export enum PartyLootType_T { ITEM_LOOTER = 0, ITEM_RANDOM = 1, ITEM_RANDOM_SPOIL = 2, ITEM_ORDER = 3, ITEM_ORDER_SPOIL = 4 }
+export enum PartyRoomRole_T { Closed = -1, Candidate = 0, Owner = 1, PartyMember = 2 }
+export enum RecipeMakeStatus_T { Failure = 0, Success = 1 }
+export enum PetStatusType_T { Unset = -1, None = 0, Summon = 1, Pet = 2 }
+export enum OlympiadSide_T { None = 0, PlayerOne = 1, PlayerTwo = 2 }
+export enum OlympiadMode_T { None = 0, PlayerOne = 1, PlayerTwo = 2, Observer = 3 }
+export enum AquireSkillMode_T { Class = 0, Fishing = 1 }
+export enum ClanRelation_T { None = 0, PledgeMaster = 0x40 } // User::IsPledgeMaster 0x10352f50.
+export enum PvpFlag_T { None = 0, Flagged = 1, Expiring = 2 }
+export enum GMCommand_T { Character = 1, Pledge = 2, Skill = 3, Quest = 4, Inventory = 5, Warehouse = 6 }
+export enum RestartPointType_T { Village = 0, Hideaway = 1, Castle = 2, SiegeHQ = 3, Fixed = 4 }
 export enum RadarAction_T { ADD, REMOVE, CLEAR }
 export enum RadarType_T { RADAR, MAP, BOTH }
 export type MacroCommand_T = { index: number, type: MacroCommandType_T, data1: number, data2: number, command: string };
@@ -29,7 +40,7 @@ export type ClanInfo_T = { leaderId: number, clanId: number, name: string, leade
 export type ClanMember_T = { name: string, level: number, classId: number, objectId: number, isOnline: boolean };
 export type AquireSkillEntry_T = { id: number, nextLevel: number, maxLevel: number, spCost: number, requirements: number };
 export type AquireSkillRequirement_T = { type: number, itemId: number, count: number, unknown: number };
-export type AquireSkillInfo_T = { id: number, level: number, spCost: number, mode: number, requirements: AquireSkillRequirement_T[] };
+export type AquireSkillInfo_T = { id: number, level: number, spCost: number, mode: AquireSkillMode_T, requirements: AquireSkillRequirement_T[] };
 export type TradeItem_T = { tradeType: number, type1: number, objectId: number, itemId: number, count: number, initialCount: number, type2: number, bodyPart: number, enchantLevel: number, customType2: number };
 export type ShopItem_T = { type1: number, objectId: number, itemId: number, count: number, type2: number, bodyPart: number, enchantLevel: number, customType2?: number, price: number };
 export type StorageMaxCount_T = { inventory: number, warehouse: number, freight: number, privateSell: number, privateBuy: number, recipeDwarf: number, recipe: number };
@@ -612,11 +623,11 @@ export type CharSelectEntry_T = Appearance_T & {
 
 export type CharSelected_T = Location_T & { name: string, charId: number, title: string, sex: number, race: Race_T, classId: number, curHp: number, curMp: number, level: number, gameTime: number };
 
-export type CreatureInfo_T = Location_T & Speeds_T & { objectId: number, heading: number, name: string, title: string, isRunning: boolean, isInCombat: boolean, isAlikeDead: boolean, karma: number, pvpFlag: number, recommendations: number, nameColor: number, abnormalState: number };
+export type CreatureInfo_T = Location_T & Speeds_T & { objectId: number, heading: number, name: string, title: string, isRunning: boolean, isInCombat: boolean, isAlikeDead: boolean, karma: number, pvpFlag: PvpFlag_T, recommendations: number, nameColor: number, abnormalState: number };
 
-export type UserInfo_T = CreatureInfo_T & Appearance_T & { level: number, exp: number, str: number, dex: number, con: number, int: number, wit: number, men: number, sp: number, curLoad: number, maxLoad: number, pAtk: number, atkSpd: number, pDef: number, evasion: number, accuracy: number, critical: number, mAtk: number, castSpd: number, mDef: number, maxHp: number, curHp: number, maxMp: number, curMp: number, maxCp: number, curCp: number, clanId: number, clanCrestId: number, allyId: number, allyCrestId: number, largeCrestId: number, clanRelation: number, pledgePrivileges: Uint8Array, mountType: number, mountNpcId: number, privateStoreType: PrivateStoreType_T, hasDwarvenCraft: boolean, pkKills: number, pvpKills: number, recommendationsLeft: number, isNoble: boolean, isHero: boolean, gmLevel: number, isGM: boolean, paperdollObjects: number[], cubics: number[], team: number };
+export type UserInfo_T = CreatureInfo_T & Appearance_T & { level: number, exp: number, str: number, dex: number, con: number, int: number, wit: number, men: number, sp: number, curLoad: number, maxLoad: number, pAtk: number, atkSpd: number, pDef: number, evasion: number, accuracy: number, critical: number, mAtk: number, castSpd: number, mDef: number, maxHp: number, curHp: number, maxMp: number, curMp: number, maxCp: number, curCp: number, clanId: number, clanCrestId: number, allyId: number, allyCrestId: number, largeCrestId: number, clanRelation: ClanRelation_T, pledgePrivileges: Uint8Array, mountType: number, mountNpcId: number, privateStoreType: PrivateStoreType_T, hasDwarvenCraft: boolean, pkKills: number, pvpKills: number, recommendationsLeft: number, isNoble: boolean, isHero: boolean, gmLevel: number, isGM: boolean, paperdollObjects: number[], cubics: number[], team: number };
 
-export type CharInfo_T = CreatureInfo_T & Appearance_T & { isHero: boolean, clanId: number, clanCrestId: number, allyId: number, allyCrestId: number, clanRelation: number, largeCrestId: number, isSitting: boolean, mountType: number, mountNpcId: number, privateStoreType: PrivateStoreType_T, cubics: number[], team: number };
+export type CharInfo_T = CreatureInfo_T & Appearance_T & { isHero: boolean, clanId: number, clanCrestId: number, allyId: number, allyCrestId: number, clanRelation: ClanRelation_T, largeCrestId: number, isSitting: boolean, mountType: number, mountNpcId: number, privateStoreType: PrivateStoreType_T, cubics: number[], team: number };
 
 export type NpcInfo_T = CreatureInfo_T & { npcId: number, isAttackable: boolean, rightHand: number, chest: number, leftHand: number, spawnType: number, isSummon: boolean };
 export type ServerObjectInfo_T = NpcInfo_T & { curHp: number, maxHp: number, objectType: number, state: number };
@@ -746,7 +757,7 @@ export function readUserInfo(packet: PacketReader): UserInfo_T {
     packet.d();
     info.mDef = packet.d();
 
-    info.pvpFlag = packet.d();
+    info.pvpFlag = packet.d() as PvpFlag_T;
     info.karma = packet.d();
 
     readSpeeds(packet, info);
@@ -762,7 +773,7 @@ export function readUserInfo(packet: PacketReader): UserInfo_T {
     info.clanCrestId = packet.d();
     info.allyId = packet.d();
     info.allyCrestId = packet.d();
-    info.clanRelation = packet.d();
+    info.clanRelation = packet.d() as ClanRelation_T;
     info.mountType = packet.c();
     info.privateStoreType = packet.c();
     info.hasDwarvenCraft = packet.c() !== 0;
@@ -807,7 +818,7 @@ export function readCharInfo(packet: PacketReader): CharInfo_T {
         paperdoll[slot] = packet.d();
 
     info.paperdoll = paperdoll;
-    info.pvpFlag = packet.d();
+    info.pvpFlag = packet.d() as PvpFlag_T;
     info.karma = packet.d();
 
     packet.skip(4 * 4);
@@ -822,7 +833,7 @@ export function readCharInfo(packet: PacketReader): CharInfo_T {
     info.clanCrestId = packet.d();
     info.allyId = packet.d();
     info.allyCrestId = packet.d();
-    info.clanRelation = packet.d();
+    info.clanRelation = packet.d() as ClanRelation_T;
 
     info.isSitting = packet.c() === 0;
     info.isRunning = packet.c() !== 0;
@@ -873,7 +884,7 @@ export function readNpcInfo(packet: PacketReader): NpcInfo_T {
     info.name = packet.S();
     info.title = packet.S();
     info.isSummon = packet.d() !== 0;
-    info.pvpFlag = packet.d();
+    info.pvpFlag = packet.d() as PvpFlag_T;
     info.karma = packet.d();
     info.recommendations = 0;
     info.nameColor = 0xffffffff;
@@ -903,12 +914,12 @@ export function readServerObjectInfo(packet: PacketReader): ServerObjectInfo_T {
     return { objectId, npcId, isAttackable, x, y, z, heading, name, title: "", isRunning: true, isInCombat: false, isAlikeDead: false, karma: 0, pvpFlag: 0, recommendations: 0, nameColor: 0xffffffff, runSpd: 0, walkSpd: 0, swimRunSpd: 0, swimWalkSpd: 0, moveMultiplier, attackSpeedMultiplier, collisionRadius, collisionHeight, rightHand: 0, chest: 0, leftHand: 0, spawnType: 0, isSummon: false, abnormalState: 0, curHp, maxHp, objectType, state };
 }
 
-export type PetStatus_T = { objectId: number, npcId: number, name: string, x: number, y: number, z: number, statusType: number, curFood: number, maxFood: number, curHp: number, maxHp: number, curMp: number, maxMp: number, field42: number, level: number, exp: number, minExp: number, nextExp: number, weight: number, maxWeight: number, pAtk: number, pDef: number, mAtk: number, mDef: number, accuracy: number, evasion: number, critical: number, speed: number, attackSpeed: number, castSpeed: number, field60: number, isMountable: boolean, soulshotsUsed: number, spiritshotsUsed: number };
+export type PetStatus_T = { objectId: number, npcId: number, name: string, x: number, y: number, z: number, statusType: PetStatusType_T, curFood: number, maxFood: number, curHp: number, maxHp: number, curMp: number, maxMp: number, field42: number, level: number, exp: number, minExp: number, nextExp: number, weight: number, maxWeight: number, pAtk: number, pDef: number, mAtk: number, mDef: number, accuracy: number, evasion: number, critical: number, speed: number, attackSpeed: number, castSpeed: number, field60: number, isMountable: boolean, soulshotsUsed: number, spiritshotsUsed: number };
 
 export type PetInfo_T = NpcInfo_T & PetStatus_T & { environment: number, team: number };
 
 export function readPetInfo(packet: PacketReader): PetInfo_T { // Engine 0x1041cdf0, format 0x107c6e58.
-    const statusType = packet.d();
+    const statusType = packet.d() as PetStatusType_T;
 
     const info = readNpcInfo(packet);
 
@@ -1018,7 +1029,9 @@ export type PrivateStoreManageBuy_T = { playerId: number, adena: number, items: 
 export type PrivateStoreBuyList_T = { storePlayerId: number, adena: number, items: PrivateStoreBuyItem_T[] };
 export type MultiSellProduct_T = { itemId: number, bodyPart: number, type2: number, count: number, enchantLevel: number };
 export type MultiSellIngredient_T = { itemId: number, type2: number, count: number, enchantLevel: number };
-export type MultiSellEntry_T = { entryId: number, mode: number, products: MultiSellProduct_T[], ingredients: MultiSellIngredient_T[] };
+export enum MultiSellMode_T { Single = 0, Multiple = 1 }
+
+export type MultiSellEntry_T = { entryId: number, mode: MultiSellMode_T, products: MultiSellProduct_T[], ingredients: MultiSellIngredient_T[] };
 export type MultiSellList_T = { listId: number, page: number, isFinished: boolean, pageSize: number, entries: MultiSellEntry_T[] };
 export type ShopPreviewItem_T = { itemId: number, type2: number, bodyPart: number, price: number };
 export type ShopPreviewList_T = { unknown: number, adena: number, listId: number, items: ShopPreviewItem_T[] };
@@ -1183,7 +1196,7 @@ export function readMultiSellList(packet: PacketReader): MultiSellList_T {
     const entries: MultiSellEntry_T[] = [];
 
     for (let i = 0; i < count; i++) {
-        const entryId = packet.d(), mode = packet.c();
+        const entryId = packet.d(), mode = packet.c() as MultiSellMode_T;
 
         const productCount = packet.h(), ingredientCount = packet.h();
 
@@ -1276,6 +1289,7 @@ export type TownMap_T = { texture: string, x: number, y: number };
 export type MonRaceRunner_T = { objectId: number, npcId: number, origin: Location_T, destination: Location_T, collisionHeight: number, collisionRadius: number, unknown: number, speeds: number[], trailer: number };
 export type MonRaceInfo_T = { unknown1: number, unknown2: number, runners: MonRaceRunner_T[] };
 export type Dice_T = Location_T & { objectId: number, itemId: number, number: number };
+export enum SSQPeriod_T { PERIOD_COMP_RECRUITING = 0, PERIOD_COMPETITION = 1, PERIOD_COMP_RESULTS = 2, PERIOD_SEAL_VALIDATION = 3 }
 export enum SSQPage_T { RECORD = 1, FESTIVAL = 2, SEALS = 3, PREDICTION = 4 }
 
 export type SSQCabalScore_T = { stoneScore: number, festivalScore: number, totalScore: number, percent: number };
@@ -1283,10 +1297,12 @@ export type SSQRecord_T = { cycle: number, periodMessageId: number, periodEndMes
 export type SSQFestival_T = { groupId: number, id: number, levelScore: number, duskScore: number, duskMembers: string[], dawnScore: number, dawnMembers: string[] };
 export type SSQSealStatus_T = { id: number, owner: number, duskPercent: number, dawnPercent: number };
 export type SSQSealPrediction_T = { id: number, cabal: number, messageId: number, unknown: number };
-export type SSQStatus_T = { page: SSQPage_T.RECORD, period: number, record: SSQRecord_T } | { page: SSQPage_T.FESTIVAL, period: number, groups: number[], festivals: SSQFestival_T[] } | { page: SSQPage_T.SEALS, period: number, retainLimit: number, claimLimit: number, seals: SSQSealStatus_T[] } | { page: SSQPage_T.PREDICTION, period: number, predictedWinner: number, predictions: SSQSealPrediction_T[] };
+export type SSQStatus_T = { page: SSQPage_T.RECORD, period: SSQPeriod_T, record: SSQRecord_T } | { page: SSQPage_T.FESTIVAL, period: SSQPeriod_T, groups: number[], festivals: SSQFestival_T[] } | { page: SSQPage_T.SEALS, period: SSQPeriod_T, retainLimit: number, claimLimit: number, seals: SSQSealStatus_T[] } | { page: SSQPage_T.PREDICTION, period: SSQPeriod_T, predictedWinner: number, predictions: SSQSealPrediction_T[] };
 export type ClanHallDecoration_T = { clanHallId: number, status: Uint8Array, restoreHp: number, restoreMp: number[], restoreExp: number, teleport: number, unknown: number, curtains: number, itemCreate: number, support: number[], frontPlatform: number, itemCreate2: number, trailer: number[] };
 export type SiegeInfo_T = { castleId: number, ownerPrivileges: number, ownerId: number, ownerName: string, ownerLeaderName: string, ownerAllyId: number, ownerAllyName: string, serverTime: number, siegeTime: number, choices: number };
-export type SiegeClan_T = { clanId: number, name: string, leaderName: string, crestId: number, signedTime: number, type: number, allyId: number, allyName: string, allyLeaderName: string, allyCrestId: number };
+export enum SiegeClanType_T { Attacker = -1, None = 0, Owner = 1, Waiting = 2, Approved = 3, Refused = 4 }
+
+export type SiegeClan_T = { clanId: number, name: string, leaderName: string, crestId: number, signedTime: number, type: SiegeClanType_T, allyId: number, allyName: string, allyLeaderName: string, allyCrestId: number };
 export type SiegeClanList_T = { castleId: number, unknown: number[], totalCount: number, clans: SiegeClan_T[] };
 
 export function readPoint(packet: PacketReader): Location_T { return { x: packet.d(), y: packet.d(), z: packet.d() }; }
@@ -1381,7 +1397,7 @@ function readSSQMembers(packet: PacketReader): string[] {
 }
 
 export function readSSQStatus(packet: PacketReader): SSQStatus_T {
-    const page = packet.c(), period = packet.c();
+    const page = packet.c(), period = packet.c() as SSQPeriod_T;
 
     switch (page) {
         case SSQPage_T.RECORD: {
@@ -1479,7 +1495,7 @@ export function readSiegeClanList(packet: PacketReader, hasType: boolean): Siege
     const clans: SiegeClan_T[] = [];
 
     for (let i = 0; i < count; i++) {
-        const clanId = packet.d(), name = packet.S(), leaderName = packet.S(), crestId = packet.d(), signedTime = packet.d(), type = hasType ? packet.d() : -1;
+        const clanId = packet.d(), name = packet.S(), leaderName = packet.S(), crestId = packet.d(), signedTime = packet.d(), type = hasType ? packet.d() as SiegeClanType_T : SiegeClanType_T.Attacker;
         const allyId = packet.d(), allyName = packet.S(), allyLeaderName = packet.S(), allyCrestId = packet.d();
 
         clans.push({ clanId, name, leaderName, crestId, signedTime, type, allyId, allyName, allyLeaderName, allyCrestId });
@@ -1492,17 +1508,17 @@ export type RecipeBookEntry_T = { recipeId: number, index: number };
 export type RecipeShopItem_T = { recipeId: number, unknown: number, cost: number };
 export type RecipeShopListEntry_T = { recipeId: number, cost: number };
 export type RecipeBook_T = { isDwarven: boolean, maxMp: number, recipes: RecipeBookEntry_T[] };
-export type RecipeItemMakeInfo_T = { recipeId: number, isDwarven: boolean, curMp: number, maxMp: number, status: number };
+export type RecipeItemMakeInfo_T = { recipeId: number, isDwarven: boolean, curMp: number, maxMp: number, status: RecipeMakeStatus_T };
 export type RecipeShopManageList_T = RecipeBook_T & { curMp: number, items: RecipeShopItem_T[] };
 export type RecipeShopSellList_T = { objectId: number, curMp: number, maxMp: number, adena: number, items: RecipeShopItem_T[] };
-export type RecipeShopItemInfo_T = { objectId: number, recipeId: number, curMp: number, maxMp: number, status: number, price: number };
+export type RecipeShopItemInfo_T = { objectId: number, recipeId: number, curMp: number, maxMp: number, status: RecipeMakeStatus_T, price: number };
 export type RecipeShopMsg_T = { objectId: number, storeName: string };
 export type HennaEquipEntry_T = { symbolId: number, dyeItemId: number, dyeCount: number, price: number, isAvailable: boolean };
 export type HennaEquipList_T = { adena: number, slots: number, hennas: HennaEquipEntry_T[] };
 export type HennaItemInfo_T = HennaEquipEntry_T & { adena: number, stats: number[], equippedStats: number[] };
 export type PartyMatchRoom_T = { roomId: number, title: string, location: number, minLevel: number, maxLevel: number, members: number, maxMembers: number, ownerName: string };
 export type PartyMatchList_T = { page: number, rooms: PartyMatchRoom_T[] };
-export type PartyMatchDetail_T = { roomId: number, maxMembers: number, minLevel: number, maxLevel: number, lootType: number, location: number, title: string };
+export type PartyMatchDetail_T = { roomId: number, maxMembers: number, minLevel: number, maxLevel: number, lootType: PartyLootType_T, location: number, title: string };
 export type PartySpelled_T = { type: PartySpelledType_T, objectId: number, effects: AbnormalStatus_T[] };
 export type Snoop_T = { conversationId: number, name: string, unknown: number, type: Say2_T, speaker: string, message: string };
 export type GMViewPledgeInfo_T = { charName: string, clan: ClanInfo_T, members: ClanMember_T[] };
@@ -1513,7 +1529,7 @@ export type GMViewItemList_T = { charName: string, inventoryLimit: number, showW
 export type GMWarehouseItem_T = { type1: number, objectId: number, itemId: number, count: number, type2: number, customType1: number, isEquipable: boolean, bodyPart: number, enchantLevel: number };
 export type GMViewWarehouseWithdrawList_T = { charName: string, adena: number, items: GMWarehouseItem_T[] };
 
-export type GMViewCharacterInfo_T = Location_T & Speeds_T & { flyRunSpd: number, flyWalkSpd: number, heading: number, objectId: number, name: string, race: Race_T, sex: number, classId: number, level: number, exp: number, str: number, dex: number, con: number, int: number, wit: number, men: number, maxHp: number, curHp: number, maxMp: number, curMp: number, sp: number, curLoad: number, maxLoad: number, hasWeapon: boolean, paperdollObjects: number[], paperdoll: number[], pAtk: number, atkSpd: number, pDef: number, evasion: number, accuracy: number, critical: number, mAtk: number, castSpd: number, mDef: number, pvpFlag: number, karma: number, hairStyle: number, hairColor: number, face: number, isGM: boolean, title: string, clanId: number, clanCrestId: number, allyId: number, mountType: number, privateStoreType: number, hasDwarvenCraft: boolean, pkKills: number, pvpKills: number, recommendationsLeft: number, recommendations: number, maxCp: number, curCp: number };
+export type GMViewCharacterInfo_T = Location_T & Speeds_T & { flyRunSpd: number, flyWalkSpd: number, heading: number, objectId: number, name: string, race: Race_T, sex: number, classId: number, level: number, exp: number, str: number, dex: number, con: number, int: number, wit: number, men: number, maxHp: number, curHp: number, maxMp: number, curMp: number, sp: number, curLoad: number, maxLoad: number, hasWeapon: boolean, paperdollObjects: number[], paperdoll: number[], pAtk: number, atkSpd: number, pDef: number, evasion: number, accuracy: number, critical: number, mAtk: number, castSpd: number, mDef: number, pvpFlag: PvpFlag_T, karma: number, hairStyle: number, hairColor: number, face: number, isGM: boolean, title: string, clanId: number, clanCrestId: number, allyId: number, mountType: number, privateStoreType: number, hasDwarvenCraft: boolean, pkKills: number, pvpKills: number, recommendationsLeft: number, recommendations: number, maxCp: number, curCp: number };
 
 function readCraftType(packet: PacketReader): boolean {
     const type = packet.d();
@@ -1548,7 +1564,7 @@ export function readRecipeBookItemList(packet: PacketReader): RecipeBook_T {
 }
 
 export function readRecipeItemMakeInfo(packet: PacketReader): RecipeItemMakeInfo_T {
-    const recipeId = packet.d(), isDwarven = readCraftType(packet), curMp = packet.d(), maxMp = packet.d(), status = packet.d();
+    const recipeId = packet.d(), isDwarven = readCraftType(packet), curMp = packet.d(), maxMp = packet.d(), status = packet.d() as RecipeMakeStatus_T;
 
     if (packet.getRemaining()) throw new Error("Invalid RecipeItemMakeInfo trailing data.");
 
@@ -1572,7 +1588,7 @@ export function readRecipeShopSellList(packet: PacketReader): RecipeShopSellList
 }
 
 export function readRecipeShopItemInfo(packet: PacketReader): RecipeShopItemInfo_T {
-    const objectId = packet.d(), recipeId = packet.d(), curMp = packet.d(), maxMp = packet.d(), status = packet.d(), price = packet.d();
+    const objectId = packet.d(), recipeId = packet.d(), curMp = packet.d(), maxMp = packet.d(), status = packet.d() as RecipeMakeStatus_T, price = packet.d();
 
     if (objectId <= 0 || packet.getRemaining()) throw new Error("Invalid RecipeShopItemInfo payload.");
 
@@ -1634,7 +1650,7 @@ export function readPartyMatchList(packet: PacketReader): PartyMatchList_T {
 }
 
 export function readPartyMatchDetail(packet: PacketReader): PartyMatchDetail_T {
-    const detail = { roomId: packet.d(), maxMembers: packet.d(), minLevel: packet.d(), maxLevel: packet.d(), lootType: packet.d(), location: packet.d(), title: packet.S() };
+    const detail = { roomId: packet.d(), maxMembers: packet.d(), minLevel: packet.d(), maxLevel: packet.d(), lootType: packet.d() as PartyLootType_T, location: packet.d(), title: packet.S() };
 
     if (packet.getRemaining()) throw new Error("Invalid PartyMatchDetail trailing data.");
 
@@ -1692,7 +1708,7 @@ export function readGMViewCharacterInfo(packet: PacketReader): GMViewCharacterIn
     info.castSpd = packet.d();
     packet.d();
     info.mDef = packet.d();
-    info.pvpFlag = packet.d();
+    info.pvpFlag = packet.d() as PvpFlag_T;
     info.karma = packet.d();
     info.runSpd = packet.d();
     info.walkSpd = packet.d();
@@ -1859,11 +1875,15 @@ export type EnchantSkillInfo_T = { id: number, level: number, spCost: number, ex
 export type HeroEntry_T = { name: string, classId: number, clanName: string, clanCrestId: number, allyName: string, allyCrestId: number, count: number };
 export type CommandChannelParty_T = { leaderName: string, memberCount: number };
 export type CommandChannelInfo_T = { leaderName: string, memberCount: number, partyCount?: number, parties: CommandChannelParty_T[] };
-export type OlympiadUserInfo_T = { side: number, objectId: number, name: string, classId: number, curHp: number, maxHp: number, curCp: number, maxCp: number };
+export type OlympiadUserInfo_T = { side: OlympiadSide_T, objectId: number, name: string, classId: number, curHp: number, maxHp: number, curCp: number, maxCp: number };
 export type OlympiadSpelledInfo_T = { objectId: number, effects: AbnormalStatus_T[] };
-export type PartyRoomMember_T = { objectId: number, name: string, classId: number, level: number, location: number, role: number };
-export type PartyRoomMembers_T = { mode: number, members: PartyRoomMember_T[] };
-export type FishingState_T = { fishType: number, x: number, y: number, z: number, isFighting: boolean, time: number, maxTime: number, fishHp: number, maxFishHp: number, mode: number, lureType: number, isGoodUse: boolean, animation: number, penalty: number };
+export type PartyRoomMember_T = { objectId: number, name: string, classId: number, level: number, location: number, role: PartyRoomRole_T };
+export type PartyRoomMembers_T = { mode: PartyRoomRole_T, members: PartyRoomMember_T[] };
+export enum FishingMode_T { Exhausted = 0, Resisting = 1 }
+export enum FishingLureType_T { Beginner = 0, Normal = 1 }
+export enum FishingAnimation_T { None = 0, Pumping = 1, Reeling = 2, Bite = 3, Caught = 4 }
+
+export type FishingState_T = { fishType: number, x: number, y: number, z: number, isFighting: boolean, time: number, maxTime: number, fishHp: number, maxFishHp: number, mode: FishingMode_T, lureType: FishingLureType_T, isGoodUse: boolean, animation: FishingAnimation_T, penalty: number };
 export type ManorEntry_T = { id: number, name: string };
 export type ManorRewards_T = { reward1Type: number, reward1ItemId: number, reward2Type: number, reward2ItemId: number };
 export type ManorSeed_T = ManorRewards_T & { seedId: number, remaining: number, startAmount: number, price: number, level: number };
@@ -1940,7 +1960,7 @@ export function readCommandChannelInfo(packet: PacketReader): CommandChannelInfo
 }
 
 export function readOlympiadUserInfo(packet: PacketReader): OlympiadUserInfo_T {
-    const info = { side: packet.c(), objectId: packet.d(), name: packet.S(), classId: packet.d(), curHp: packet.d(), maxHp: packet.d(), curCp: packet.d(), maxCp: packet.d() };
+    const info = { side: packet.c() as OlympiadSide_T, objectId: packet.d(), name: packet.S(), classId: packet.d(), curHp: packet.d(), maxHp: packet.d(), curCp: packet.d(), maxCp: packet.d() };
 
     if (info.objectId <= 0 || packet.getRemaining()) throw new Error("Invalid ExOlympiadUserInfo payload.");
 
@@ -1958,15 +1978,15 @@ export function readOlympiadSpelledInfo(packet: PacketReader): OlympiadSpelledIn
 }
 
 export function readPartyRoomMember(packet: PacketReader): PartyRoomMember_T {
-    const member = { objectId: packet.d(), name: packet.S(), classId: packet.d(), level: packet.d(), location: packet.d(), role: packet.d() };
+    const member = { objectId: packet.d(), name: packet.S(), classId: packet.d(), level: packet.d(), location: packet.d(), role: packet.d() as PartyRoomRole_T };
 
-    if (member.objectId <= 0 || !member.name || member.role < 0 || member.role > 2) throw new Error(`Invalid party room member '${member.name}'.`);
+    if (member.objectId <= 0 || !member.name || member.role < PartyRoomRole_T.Candidate || member.role > PartyRoomRole_T.PartyMember) throw new Error(`Invalid party room member '${member.name}'.`);
 
     return member;
 }
 
 export function readPartyRoomMembers(packet: PacketReader): PartyRoomMembers_T {
-    const mode = packet.d();
+    const mode = packet.d() as PartyRoomRole_T;
     const count = readListCount(packet, 22, "ExPartyRoomMember");
     const members = Array.from({ length: count }, () => readPartyRoomMember(packet));
 
