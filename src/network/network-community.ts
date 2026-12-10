@@ -549,7 +549,18 @@ export class NetworkCommunity {
         if (GamePackets.StatusUpdate_T.MAX_MP in status) object.maxMp = status[GamePackets.StatusUpdate_T.MAX_MP];
         if (GamePackets.StatusUpdate_T.KARMA in status) object.karma = status[GamePackets.StatusUpdate_T.KARMA];
         if (GamePackets.StatusUpdate_T.PVP_FLAG in status) object.pvpFlag = status[GamePackets.StatusUpdate_T.PVP_FLAG] as GamePackets.PvpFlag_T;
-        if (objectId === this.network.actors.userId) this.network.ui.updateStatus(status);
+        if (objectId === this.network.actors.userId) {
+            const info = this.network.actors.userInfo;
+            const hp = status[GamePackets.StatusUpdate_T.CUR_HP], cp = status[GamePackets.StatusUpdate_T.CUR_CP];
+            const damaged = info && (hp < info.curHp || cp < info.curCp);
+
+            if (info) {
+                if (hp !== undefined) info.curHp = hp;
+                if (cp !== undefined) info.curCp = cp;
+            }
+            if (damaged) this.network.plugins.publishEvent("playerDamaged", undefined, hp !== 0);
+            this.network.ui.updateStatus(status);
+        }
         if (objectId === this.network.getTargetId()) this.network.combat.updateTarget();
     }
 
@@ -611,8 +622,18 @@ export class NetworkCommunity {
     public onSystemMessage(packet: PacketReader) {
         const message = this.readSystemMessage(packet);
 
-        this.network.ui.addSystemMessage(message.text, this.network.ui.getStrings().systemMessageColors[message.id] ?? 0xffb09b79, this.network.ui.getStrings().systemMessageGroups[message.id] ?? SystemMessageGroup_T.Default);
-        this.playSystemMessageSound(message.id);
+        this.showSystemMessage(message.id, message.text);
+        this.network.combat.onSystemMessage(message.id);
+        this.network.plugins.onSystemMessage(message);
+    }
+
+    public showSystemMessage(id: SystemMessage_T, text?: string) {
+        const strings = this.network.ui.getStrings(), template = strings.systemMessages[id];
+
+        if (text === undefined && (template === undefined || /\$[sc]\d/.test(template))) return;
+
+        this.network.ui.addSystemMessage(text ?? template, strings.systemMessageColors[id] ?? 0xffb09b79, strings.systemMessageGroups[id] ?? SystemMessageGroup_T.Default);
+        this.playSystemMessageSound(id);
     }
 
     public onConfirmDlg(packet: PacketReader) {
@@ -663,7 +684,7 @@ export class NetworkCommunity {
 
         const text = template === undefined ? `SystemMessage ${messageId} ${params.join(" ")}` : template.replace(/\$[sc](\d)/g, (_match, index) => params[Number(index) - 1] ?? "");
 
-        return { id: messageId, text };
+        return { id: messageId, text, params };
     }
 
     public onManagePledgePower(packet: PacketReader) {

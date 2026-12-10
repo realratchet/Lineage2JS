@@ -1,4 +1,4 @@
-import { ItemConsumeType_T } from "../assets/decode-worker/decode-protocol";
+import { ItemConsumeType_T, ItemEtcType_T, ItemWeaponType_T, CrystalGrade_T } from "../assets/decode-worker/decode-protocol";
 import { TradePane_T } from "../nwindow/nc-trade-wnd";
 import type NetworkManager from "./network-manager";
 import { CHARACTER_FULL_ARMOR_SLOT, CHARACTER_ALLDRESS_SLOT } from "@l2js/engine/datafile/schema/armorgrp.schema";
@@ -6,6 +6,8 @@ import * as GamePackets from "./game-packets";
 import PacketReader from "./packet-reader";
 import SystemMessage_T from "../nwindow/system-message";
 import NWindowStyle from "../nwindow/nwindow-style";
+
+export type EquippedItem_T = { id: number, objectId: number, count: number, grade: string, etcType: string, weaponType: string };
 
 export class NetworkItems {
     public readonly shortcuts = new Map<number, GamePackets.ShortCut_T>();
@@ -409,6 +411,7 @@ export class NetworkItems {
 
     protected updateInventory(showWindow: boolean = false, isFull: boolean = false) {
         this.network.ui.setInventory([...this.inventory.values()], showWindow, isFull);
+        this.network.plugins.onInventory();
 
         for (const shortcut of this.shortcuts.values())
             if (shortcut.type === GamePackets.ShortCutType_T.TYPE_ITEM) this.setShortCut(shortcut);
@@ -622,8 +625,21 @@ export class NetworkItems {
             const id = packet.d();
 
             packet.d();
-            this.network.ui.setSkillCoolTime(id, packet.d(), packet.d());
+            const duration = packet.d(), remaining = packet.d();
+
+            this.network.ui.setSkillCoolTime(id, duration, remaining);
+            this.network.plugins.onSkillReuse(id, remaining * 1000);
         }
+    }
+
+    public getEquippedItem(slot: GamePackets.Paperdoll_T): EquippedItem_T {
+        const objectId = this.network.actors.userInfo?.paperdollObjects[slot];
+        const item = this.inventory.get(objectId);
+
+        if (!item || !item.isEquipped) return null;
+
+        const info = this.network.ui.getStrings().itemInfos[item.itemId];
+        return { id: item.itemId, objectId, count: item.count, grade: CrystalGrade_T[info?.crystalType], etcType: ItemEtcType_T[info?.etcType], weaponType: ItemWeaponType_T[info?.weaponType] };
     }
 
     public requestSkillList() { if (this.network.actors.inWorld) this.network.session.game.requestSkillList(); }
@@ -696,7 +712,7 @@ export class NetworkItems {
 
         if (shortcut.type === GamePackets.ShortCutType_T.TYPE_ITEM && shortcut.characterType === 2 && !item) return;
         this.shortcuts.set(shortcut.slot, shortcut);
-        this.network.ui.setShortCut(shortcut, item, !!item && this.autoSoulShots.has(item.itemId), this.macros.get(shortcut.id));
+        this.network.ui.setShortCut(shortcut, item, !!item && (this.autoSoulShots.has(item.itemId) || shortcut.characterType !== 2 && this.network.plugins.isItemToggled(item.itemId)), this.macros.get(shortcut.id));
     }
 
     public onShortCutDelete(packet: PacketReader) { // Engine 0x10403f30 reads one "d"; NWindow 0x10108500 only clears the slot.
@@ -856,7 +872,10 @@ export class NetworkItems {
         if (!shortcut) return;
 
         switch (shortcut.type) {
-            case GamePackets.ShortCutType_T.TYPE_SKILL: this.network.session.game.requestMagicSkillUse(shortcut.id, ctrl, shift); break;
+            case GamePackets.ShortCutType_T.TYPE_SKILL:
+                if (shortcut.characterType === 2) this.network.session.game.requestMagicSkillUse(shortcut.id, ctrl, shift);
+                else this.network.combat.requestManualSkill(shortcut.id, ctrl, shift);
+                break;
             case GamePackets.ShortCutType_T.TYPE_ACTION: this.network.useAction(shortcut.id, ctrl, shift); break;
             case GamePackets.ShortCutType_T.TYPE_ITEM:
                 if (shortcut.characterType === 2) this.usePetItem(shortcut.id);
@@ -1113,10 +1132,11 @@ export class NetworkItems {
         const source = this.shortcuts.get(index);
         const item = source.type === GamePackets.ShortCutType_T.TYPE_ITEM ? this.getShortCutItem(source) : null;
 
-        if (item && this.autoSoulShots.has(item.itemId)) {
+        if (item && (this.autoSoulShots.has(item.itemId) || this.network.plugins.isItemToggled(item.itemId))) {
             const isKept = [...this.shortcuts.values()].some(shortcut => shortcut.slot !== index && shortcut.type === GamePackets.ShortCutType_T.TYPE_ITEM && this.getShortCutItem(shortcut)?.itemId === item.itemId);
 
-            if (!isKept) this.network.session.game.requestAutoSoulShot(item.itemId, false);
+            if (!isKept && this.autoSoulShots.has(item.itemId)) this.network.session.game.requestAutoSoulShot(item.itemId, false);
+            if (!isKept && this.network.plugins.isItemToggled(item.itemId)) this.network.plugins.toggleItem(item.itemId);
         }
 
         this.network.session.game.requestShortCutDel(index);

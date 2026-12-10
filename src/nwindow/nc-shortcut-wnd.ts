@@ -35,7 +35,7 @@ const RECT_PREV = [[1, 13, 14, 14], [13, 31, 14, 14]];
 const RECT_ROTATE = [[16, 489, 15, 15], [489, 16, 15, 15]];
 const RECT_GRIP = [[0, 0, 46, 12], [0, 0, 12, 46]];
 
-export type ShortcutEntry_T = { icon: string, label: string, tooltip: string | TooltipInfo_T, skillKey?: string, skillId?: number, isAutoSoulShot?: boolean, acronym?: string };
+export type ShortcutEntry_T = { icon: string, label: string, tooltip: string | TooltipInfo_T, skillKey?: string, skillId?: number, isAutoSoulShot?: boolean, isPluginActive?: boolean, acronym?: string };
 
 type ShortcutSlot_T = { icon: HTMLDivElement, outline: HTMLDivElement, outlineDown: HTMLDivElement, toggle: HTMLDivElement, acronym: HTMLDivElement, coolTime: HTMLDivElement, fkey: HTMLDivElement, coolTexture: string, coolColor: number };
 
@@ -381,7 +381,7 @@ export class NCShortCutWnd { // NCShortCutWnd: NCConsole 0x10061d76 SetWindowPos
             this.placeSlotTile(slot.outline, 6, offset - 1, 34, TEX_OUTLINE);
 
             if (isPressed) this.placeSlotTile(slot.outlineDown, 6, offset - 1, 34, TEX_OUTLINE_DOWN);
-            if (entry.isAutoSoulShot || this.activeSkills.has(entry.skillKey)) this.placeSlotTile(slot.toggle, 7, offset, ICON_SIZE, TEX_TOGGLE);
+            if (entry.isAutoSoulShot || entry.isPluginActive || this.activeSkills.has(entry.skillKey)) this.placeSlotTile(slot.toggle, 7, offset, ICON_SIZE, TEX_TOGGLE);
 
             if (entry.acronym) {
                 for (let j = 0; j < entry.acronym.length; j++) {

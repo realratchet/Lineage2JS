@@ -12,6 +12,7 @@ import type { CharacterCreate_T } from "./game-client";
 import type { GameGUI_T, Nameplate_T } from "../nwindow/nconsole-wnd";
 import getCommandTokens, { CommandType_T, ActionType_T, getSkillCommandId } from "./command-parser";
 import MacroExecutor from "./macro-executor";
+import PluginHost from "../plugins/plugin-host";
 import Vehicle from "../objects/vehicle";
 import GroundPickup from "../objects/ground-pickup";
 import * as GamePackets from "./game-packets";
@@ -48,6 +49,7 @@ export class NetworkManager implements IEngineComponent<GameManager> {
     protected gnoObjectId = -1;
     protected gnoElapsed = 0;
     protected nextTargetLock = false;
+    public readonly plugins = new PluginHost(this);
     public readonly macroExecutor = new MacroExecutor(this, this.items.macros, this.actors.objects, this.items.shortcuts);
     protected nextTick: Promise<void> = null;
     protected resolveNextTick: () => void = null;
@@ -321,7 +323,7 @@ export class NetworkManager implements IEngineComponent<GameManager> {
 
                 const id = getSkillCommandId(strings.skillCommands, tokens.slice(1).join(" "));
 
-                if (id) this.session.game.requestMagicSkillUse(id, type === CommandType_T.useskillforce || type === CommandType_T.useskill && isCtrl, type === CommandType_T.useskillstand || type === CommandType_T.useskill && isFixed);
+                if (id) this.combat.requestManualSkill(id, type === CommandType_T.useskillforce || type === CommandType_T.useskill && isCtrl, type === CommandType_T.useskillstand || type === CommandType_T.useskill && isFixed);
                 break;
             }
             case CommandType_T.useshortcut: case CommandType_T.useshortcutforce: case CommandType_T.useshortcutstand: case CommandType_T.equip: {
@@ -368,6 +370,7 @@ export class NetworkManager implements IEngineComponent<GameManager> {
     public cancelTarget() { this.session.game.requestTargetCanceld(); }
 
     public requestMoveTo(point: Vector3, actor: ICollidable = null) {
+        this.plugins.publishEvent("playerMove");
         if (this.actors.missingSector) return;
 
         if (actor && (actor as Vehicle).isVehicle) {
@@ -539,6 +542,8 @@ export class NetworkManager implements IEngineComponent<GameManager> {
     }
 
     public leaveWorld() {
+        this.plugins.leaveWorld();
+        this.combat.leaveWorld();
         this.pawnSimulation.clear();
         this.movement.cancelTeleport();
         const render = this.manGame.getComponent("render");
@@ -1190,7 +1195,9 @@ export class NetworkManager implements IEngineComponent<GameManager> {
 
     public requestSkillList() { return this.items.requestSkillList(); }
 
-    public useSkill(id: number, ctrl: boolean = false, shift: boolean = false) { return this.combat.useSkill(id, ctrl, shift); }
+    public useSkill(id: number, ctrl: boolean = false, shift: boolean = false) {
+        return this.combat.useSkill(id, ctrl, shift);
+    }
 
     public useAction(id: ActionType_T, ctrl: boolean = false, shift: boolean = false) {
         if (!this.actors.inWorld) return;
@@ -1313,7 +1320,15 @@ export class NetworkManager implements IEngineComponent<GameManager> {
     public requestItemList() { return this.items.requestItemList(); }
     public useItem(objectId: number) { return this.items.useItem(objectId); }
     public chooseInventoryItem(objectId: number) { return this.items.chooseInventoryItem(objectId); }
-    public toggleAutoSoulShot(page: number, slot: number) { return this.items.toggleAutoSoulShot(page, slot); }
+    public toggleShortCut(page: number, slot: number) {
+        const shortcut = this.items.shortcuts.get(page * GamePackets.SHORTCUT_SLOTS_PER_PAGE + slot);
+
+        const item = shortcut?.type === GamePackets.ShortCutType_T.TYPE_ITEM && shortcut.characterType !== 2 ? this.items.inventory.get(shortcut.id) : null;
+
+        if (shortcut?.type === GamePackets.ShortCutType_T.TYPE_SKILL && shortcut.characterType !== 2)
+            this.plugins.toggleShortcut(shortcut.id);
+        else if (!item || !this.plugins.toggleItem(item.itemId)) this.items.toggleAutoSoulShot(page, slot);
+    }
     public registerSkillShortCut(id: number, page: number, slot: number) { return this.items.registerSkillShortCut(id, page, slot); }
     public registerRecipeShortCut(id: number, page: number, slot: number) { return this.items.registerRecipeShortCut(id, page, slot); }
     public registerMacroShortCut(id: number, page: number, slot: number) { return this.items.registerMacroShortCut(id, page, slot); }

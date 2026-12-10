@@ -45,6 +45,7 @@ export type DecodeItemMessage_T = { type: "decodeItem"; requestId: number; setti
 export type MatineeAction_T = { action: string; duration: number; pathStyle: "linear" | "bezier"; startControlPoint: [number, number, number]; endControlPoint: [number, number, number]; constantPathVelocity: boolean; pathVelocity: number; location: [number, number, number]; rotation: [number, number, number]; };
 export type MatineeScene_T = { tag: string; actions: MatineeAction_T[]; };
 export type UITexture_T = { path: string; width: number; height: number; frames: ArrayBuffer[]; frameTime: number; };
+export enum ItemWeaponType_T { Sword = 1, Blunt = 2, Dagger = 3, Pole = 4, Fist = 5, Bow = 6, Etc = 7, Dual = 8, FishingRod = 10 }
 export enum ItemEtcType_T { NotEtc = -1, None = 0, Scroll = 1, Arrow = 2, Potion = 3, Spellbook = 4, Recipe = 5, Material = 6, PetCollar = 7, CastleGuard = 8, Dye = 9, Seed = 10, Seed2 = 11, Harvest = 12, Lotto = 13, RaceTicket = 14, TicketOfLord = 15, Lure = 16 } // Engine.dll etcitem_type table 0x10951540.
 export enum ItemConsumeType_T { Normal = 0, Charge = 1, Stackable = 2, Asset = 3 } // Engine.dll consume_type table 0x10946ff8.
 export enum ItemArmorType_T { None = 0, Light = 1, Heavy = 2, Robe = 3 }

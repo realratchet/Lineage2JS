@@ -21,7 +21,6 @@ export class MacroExecutor {
     public constructor(protected readonly network: NetworkManager, protected readonly macros: ReadonlyMap<number, GamePackets.Macro_T>, protected readonly objects: ReadonlyMap<number, NetObject_T>, protected readonly shortcuts: ReadonlyMap<number, GamePackets.ShortCut_T>) {}
 
     protected get ui() { return this.network.getParent().getComponent("gui"); }
-    protected get game() { return this.network.getGameClient(); }
 
     public clear() { this.executions.clear(); }
 
@@ -78,7 +77,7 @@ export class MacroExecutor {
         let animation = -1;
 
         switch (command.type) {
-            case GamePackets.MacroCommandType_T.SKILL: this.game.requestMagicSkillUse(command.data1, ctrl, shift); return;
+            case GamePackets.MacroCommandType_T.SKILL: this.network.combat.requestManualSkill(command.data1, ctrl, shift); return;
             case GamePackets.MacroCommandType_T.ACTION: {
                 animation = command.data1 === 0 ? this.objects.get(this.network.getUserId()).waitType === GamePackets.WaitType_T.WT_SITTING ? 0 : 1 : actionsById[command.data1] ?? -1;
                 break;

@@ -330,3 +330,51 @@ textarea.ndom-input {
     height: 30px !important;
     white-space: normal;
 }
+
+.ndom-plugins-body {
+    position: absolute;
+    inset: 20px 0 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 11px;
+    box-sizing: border-box;
+    color: var(--nwindow-default-color);
+}
+
+.ndom-plugins-toolbar, .ndom-plugins-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+
+    > .ndom-button {
+        position: relative;
+        flex-shrink: 0;
+    }
+}
+
+.ndom-plugins-toolbar { min-height: 24px; }
+
+.ndom-plugins-list {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+
+    &::after {
+        content: "";
+        position: absolute;
+        inset: 0 15px 0 auto;
+        border-right: 1px solid var(--nwindow-cp-border);
+        pointer-events: none;
+    }
+}
+
+.ndom-plugins-list-content {
+    box-sizing: border-box;
+    padding: 8px;
+}
+
+.ndom-plugins-row {
+    padding: 7px 0 8px;
+    > div:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; white-space: pre-line; }
+}

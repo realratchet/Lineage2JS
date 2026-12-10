@@ -9,6 +9,8 @@ import InputManager from "./input-manager";
 import NetworkManager from "../network/network-manager";
 import NConsoleWnd, { type GameGUI_T } from "../nwindow/nconsole-wnd";
 import Skin from "../nwindow/skin";
+import SkinTextures from "../nwindow/skin-textures";
+import { loadBuiltInPlugins, loadPlugins, type InstalledPlugin_T } from "../plugins/plugin-file";
 import type { LoadSettings_T } from "@l2js/engine/contracts/config";
 
 export class GameManager implements IEngineComponent<GameManager> {
@@ -87,11 +89,41 @@ export class GameManager implements IEngineComponent<GameManager> {
     }
 
     protected async createGUI(): Promise<GameGUI_T> {
-        const skin = new Skin(), url = new URLSearchParams(location.search).get("skin");
+        let plugins: InstalledPlugin_T[] = [];
+        const pluginErrors: string[] = [];
+
+        await loadBuiltInPlugins();
+        try {
+            plugins = loadPlugins();
+        } catch (error) {
+            pluginErrors.push(error instanceof Error ? error.message : String(error));
+        }
+
+        const params = new URLSearchParams(location.search), url = params.get("skin");
+        const skins = params.has("skipPluginSkins") ? [] : plugins.flatMap(({ enabled, plugin }) => enabled && plugin.kind === "skin" ? [plugin] : []);
+        const slots = Object.assign({}, ...skins.map(plugin => plugin.slots));
+        const textures = Object.assign({}, ...skins.map(plugin => plugin.textures));
+        const skin = new Skin(new SkinTextures({ slots, textures }));
+
+        for (const plugin of skins) {
+            if (!plugin.source) continue;
+
+            const module = URL.createObjectURL(new Blob([plugin.source], { type: "text/javascript" }));
+            try {
+                const { overrides } = (await import(/* webpackIgnore: true */ module)).default();
+
+                if (overrides !== undefined && (!overrides || typeof overrides !== "object")) throw new Error("Expected an object of Skin overrides.");
+                Object.assign(skin, overrides);
+            } catch (error) {
+                pluginErrors.push(`${plugin.name}: ${error instanceof Error ? error.message : String(error)}`);
+            } finally {
+                URL.revokeObjectURL(module);
+            }
+        }
 
         if (url) Object.assign(skin, (await import(/* webpackIgnore: true */ url)).default); // user skins duck-type their factory overrides onto the retail skin
 
-        return new NConsoleWnd(skin);
+        return new NConsoleWnd(skin, plugins, pluginErrors);
     }
 
     protected attach<T extends IEngineComponent<any>>(comp: T): T {

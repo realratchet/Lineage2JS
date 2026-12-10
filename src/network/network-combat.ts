@@ -15,9 +15,13 @@ import { PStopType_T, type NpcLifecycleComponent } from "../objects/components/n
 import PacketReader from "./packet-reader";
 import NPawnLightComponent from "../rendering/components/pawn-light-component";
 import type { NetSkill_T, NetObject_T } from "./network-actors";
+import SystemMessage_T from "../nwindow/system-message";
 
 const CUBIC_SKILLS = new Set([4049, 4050, 4051, 4052, 4053, 4054, 4055, 4164, 4165, 4166]);
 const FERRY_SOUNDS = new Set(["itemsound.ship_arrival_departure", "itemsound.ship_5min", "itemsound.ship_1min"]);
+const FISHING = 1312, PUMPING = 1313, REELING = 1314;
+const FISHING_REQUEST_TIMEOUT = 5000;
+const FISHING_REFUSALS = new Set([SystemMessage_T.FishingPoleNotEquipped, SystemMessage_T.BaitOnHookBeforeFishing, SystemMessage_T.CannotFishUnderWater, SystemMessage_T.CannotFishOnBoat, SystemMessage_T.CannotFishHere, SystemMessage_T.CannotFishWhileUsingRecipeBook]);
 
 const tmpEarthquakePosition = new Vector3();
 const tmpSpoilLightPosition = new Vector3();
@@ -28,14 +32,28 @@ const tmpEarthquakeRotationVelocity = new Vector3(0, 1000, 0);
 
 const tmpEarthquakePositionAmplitude = new Vector3();
 
+type FishingRequest_T = { owner: symbol, cancel: boolean, timeout: number, expired: boolean, ambiguous: boolean };
+
 export class NetworkCombat {
+    protected fishingRequest: FishingRequest_T = null;
+    protected fishingOwner: symbol = null;
 
     public constructor(protected readonly network: NetworkManager) {}
 
     public useSkill(id: number, ctrl: boolean = false, shift: boolean = false) {
         const skill = this.network.items.skills.get(id);
 
-        if (this.network.actors.inWorld && skill) this.network.session.game.requestMagicSkillUse(id, ctrl, shift);
+        if (this.network.actors.inWorld && skill) this.requestManualSkill(id, ctrl, shift);
+    }
+
+    public requestManualSkill(id: number, ctrl: boolean, shift: boolean) {
+        this.network.plugins.onManualSkill(id);
+        if (id === FISHING) {
+            this.clearFishingRequest();
+            this.fishingOwner = null;
+            if (!this.network.actors.objects.get(this.network.getUserId())?.fishing) this.holdFishingRequest(false);
+        }
+        this.network.session.game.requestMagicSkillUse(id, ctrl, shift);
     }
 
     public onAttack(packet: PacketReader) {
@@ -48,6 +66,7 @@ export class NetworkCombat {
 
         for (let i = 0; i < count; i++) hits.push(this.readAttackHit(packet));
 
+        if (hits.some(hit => hit.targetObjectId === this.network.actors.userId)) this.network.plugins.publishEvent("playerAttacked");
         if (!attacker || attacker.isDead || hits[0].targetObjectId === attacker.objectId) return;
 
         attacker.destination = null;
@@ -65,6 +84,7 @@ export class NetworkCombat {
     }
 
     public onActionFailed() {
+        this.network.plugins.onActionFailed();
         const object = this.network.actors.objects.get(this.network.actors.userId);
 
         if (!object) return;
@@ -126,7 +146,11 @@ export class NetworkCombat {
 
         if (caster && caster.isDead) return;
 
-        if (caster && caster.objectId === this.network.actors.userId) this.network.ui.setSkillCoolTime(id, Math.trunc(reuseDelay / 1000), Math.trunc(reuseDelay / 1000)); // OnReceiveMagicSkillUse 0x7505a2 / 0x750690.
+        if (caster && caster.objectId === this.network.actors.userId) {
+            this.network.ui.setSkillCoolTime(id, Math.trunc(reuseDelay / 1000), Math.trunc(reuseDelay / 1000)); // OnReceiveMagicSkillUse 0x7505a2 / 0x750690.
+            this.network.plugins.onSkillReuse(id, reuseDelay);
+            if (id !== FISHING) this.network.plugins.onSkillConfirmed(id);
+        }
 
         const isTransient = CUBIC_SKILLS.has(id) || this.network.ui.getStrings().skillCastStyles[`${id}:${level}`] === 0;
 
@@ -312,6 +336,7 @@ export class NetworkCombat {
         if (!object) return;
 
         object.isDead = true;
+        if (objectId === this.network.actors.userId) this.network.plugins.stop(false);
         object.pendingRotation = null;
         object.pendingAttack = null;
         object.pendingTransientSkills.length = 0;
@@ -663,6 +688,66 @@ export class NetworkCombat {
         this.network.ui.setTarget({ npcId: object.npcId, name: object.name, curHp: object.curHp, maxHp: object.maxHp, curMp: object.curMp, maxMp: object.maxMp, showHp, showMp: !isNpc || object.isSummon || !object.isAttackable, levelDifference: object.levelDifference }); // 0x101137a3: no MP bar for attackable npcs.
     }
 
+    public canUsePluginSkill(id: number) {
+        const fishing = this.network.actors.objects.get(this.network.getUserId())?.fishing;
+
+        if (id === FISHING) return !fishing && (!this.fishingRequest || this.fishingRequest.expired);
+        if (id === PUMPING || id === REELING) return !!fishing?.isFighting;
+        return true;
+    }
+
+    public requestPluginSkill(id: number, owner: symbol) {
+        if (id === FISHING) this.fishingRequest = { owner, cancel: false, timeout: 0, expired: false, ambiguous: !!this.fishingRequest };
+        this.network.session.game.requestMagicSkillUse(id, false, false);
+    }
+
+    public onSystemMessage(id: number) {
+        if (!FISHING_REFUSALS.has(id) || !this.fishingRequest) return;
+
+        this.clearFishingRequest();
+        this.network.plugins.onSkillRefused(FISHING);
+    }
+
+    public failPluginSkill(owner: symbol) {
+        if (this.fishingRequest?.owner === owner) this.holdFishingRequest(false);
+    }
+
+    public releasePluginSkills(owner: symbol, cancel: boolean) {
+        if (this.fishingRequest?.owner === owner) this.holdFishingRequest(cancel);
+        if (this.fishingOwner === owner) {
+            this.fishingOwner = null;
+            if (cancel) this.network.session.game.requestMagicSkillUse(FISHING, false, false);
+        }
+    }
+
+    public leaveWorld() {
+        this.clearFishingRequest();
+        this.fishingOwner = null;
+    }
+
+    protected holdFishingRequest(cancel: boolean) {
+        const request: FishingRequest_T = { owner: null, cancel, timeout: 0, expired: false, ambiguous: this.fishingRequest?.ambiguous ?? false };
+
+        request.timeout = window.setTimeout(() => {
+            request.expired = true;
+            this.network.plugins.publishEvent("fishing");
+        }, FISHING_REQUEST_TIMEOUT);
+
+        this.fishingRequest = request;
+    }
+
+    protected clearFishingRequest() {
+        if (this.fishingRequest) window.clearTimeout(this.fishingRequest.timeout);
+        this.fishingRequest = null;
+    }
+
+    protected publishFishing(fishing: NetObject_T["fishing"]) {
+        const animation = fishing?.animation === GamePackets.FishingAnimation_T.Pumping ? "pumping" : fishing?.animation === GamePackets.FishingAnimation_T.Reeling ? "reeling" : null;
+
+        this.network.plugins.setState("fishing", fishing ? { fighting: fishing.isFighting, time: fishing.time, hp: fishing.fishHp, mode: fishing.mode === GamePackets.FishingMode_T.Resisting ? "resisting" : "exhausted", animation } : null);
+        this.network.plugins.publishEvent("fishing");
+    }
+
     public onFishingStart(packet: PacketReader) {
         const object = this.network.actors.objects.get(packet.d());
         const fishType = packet.d(), x = packet.d(), y = packet.d(), z = packet.d();
@@ -673,6 +758,15 @@ export class NetworkCombat {
 
         object.fishing = { fishType, x, y, z, isFighting: false, time: 0, maxTime: 0, fishHp: 0, maxFishHp: 0, mode: GamePackets.FishingMode_T.Exhausted, lureType: GamePackets.FishingLureType_T.Beginner, isGoodUse: false, animation: GamePackets.FishingAnimation_T.None, penalty: 0 };
         this.startFishing(object);
+        if (object.objectId !== this.network.actors.userId) return;
+
+        const request = this.fishingRequest;
+
+        this.clearFishingRequest();
+        this.fishingOwner = request?.ambiguous ? null : request?.owner ?? null;
+        if (request?.cancel && !request.ambiguous) this.network.session.game.requestMagicSkillUse(FISHING, false, false);
+        if (request?.owner) this.network.plugins.onSkillConfirmed(FISHING);
+        this.publishFishing(object.fishing);
     }
 
     public startFishing(object: NetObject_T) {
@@ -694,6 +788,15 @@ export class NetworkCombat {
         if (!object) return;
 
         object.fishing = null;
+        if (object.objectId === this.network.actors.userId) {
+            if (this.fishingRequest?.owner) this.network.plugins.onSkillConfirmed(FISHING);
+            this.clearFishingRequest();
+            this.fishingOwner = null;
+            this.network.plugins.onSkillConfirmed(PUMPING);
+            this.network.plugins.onSkillConfirmed(REELING);
+            this.network.plugins.setState("fishing", null);
+            this.network.plugins.publishEvent("fishingEnd", { won: isWin !== 0 });
+        }
         if (!object.actor || !object.actor.getUnrealScriptProperty("bFish")) return;
 
         const component = object.actor.findComponent<PawnFishingComponent>("pawnFishing");
@@ -711,6 +814,7 @@ export class NetworkCombat {
 
         Object.assign(object.fishing, { isFighting: true, time, maxTime: time, fishHp: maxFishHp, maxFishHp, mode, lureType });
         this.startFishingCombat(object);
+        if (object.objectId === this.network.actors.userId) this.publishFishing(object.fishing);
     }
 
     protected startFishingCombat(object: NetObject_T) {
@@ -736,6 +840,7 @@ export class NetworkCombat {
         if (!object || !object.fishing) return; // Broadcast: a fisher seen mid-fight never sent us ExFishingStart.
 
         Object.assign(object.fishing, { isFighting: true, time, fishHp, mode, isGoodUse, animation, penalty });
+        if (object.objectId === this.network.actors.userId) this.publishFishing(object.fishing);
         if (!object.actor || !object.actor.getUnrealScriptProperty("bFish") || object.actor.getUnrealScriptProperty("CurFishingType") !== FishingType_T.FST_BATTLE) return;
         const component = object.actor.findComponent<PawnFishingComponent>("pawnFishing");
 
