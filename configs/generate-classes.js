@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { AAssetLoader, UObject, ObjectFlags_T, UProperty, UClass } from "@l2js/core";
+import { isPackageFile } from "@l2js/core/supported-extensions";
 import * as Library from "../src/assets/unreal/un-package";
 import InstallShieldCabinet from "../src/assets/install-shield-cabinet";
 import templateClass from "!!raw-loader!./templates/prebuilt-class.js";
@@ -35,7 +36,7 @@ async function scan(source) {
             if (match) volumes.set(Number(match[1]), await fs.openAsBlob(path.join(source.cabinet, name)));
         }
         cabinet = await InstallShieldCabinet.open(await fs.openAsBlob(path.join(source.cabinet, header)), volumes);
-        entries = new Map(cabinet.files.filter(file => /\.(u|unr|utx|usx|uax|ukx|usk)$/i.test(file.path)).map(file => [file.path, file]));
+        entries = new Map(cabinet.files.filter(file => isPackageFile(file.path)).map(file => [file.path, file]));
         files = Object.fromEntries(Array.from(entries.keys(), file => [file, file]));
     }
 

@@ -5,10 +5,11 @@ const webpack = require("webpack");
 const CopyWebpackPlugin = require("copy-webpack-plugin");
 const { initChunkerMiddleware } = require("./chunker-middleware");
 const { walkSync, readServedAssetRules, findServedAssets } = require("./served-assets");
-const prebuiltClasses = process.env.PREBUILT_CLASSES !== "0" && (process.env.PREBUILT_CLASSES === "1" || process.env.CLASS_CABINET_SOURCE || fs.existsSync(path.resolve(__dirname, "../assets-c4"))) ? require("./prebuild-classes") : null;
+const { ASSET_EXTENSIONS } = require("@l2js/core/src/supported-extensions");
+const dirAssets = path.resolve(__dirname, "../assets-c4") + path.sep;
+const assetListPath = path.resolve(__dirname, "../asset-list.json");
+const prebuiltClasses = process.env.PREBUILT_CLASSES !== "0" && (process.env.PREBUILT_CLASSES === "1" || process.env.CLASS_CABINET_SOURCE || fs.existsSync(dirAssets)) ? require("./prebuild-classes") : null;
 // const { SourceMapDevToolPlugin } = require("webpack");
-
-const SUPPORTED_EXTENSIONS = ["UNR", "UTX", "USX", "UAX", "U", "UKX", "USK", "U", "OGG"];
 
 function createModuleConfig({ name, resolve, entry: _entry, library, isWorker }) {
     return function ({ bundleAnalyzer, mode, devtool, minimize, dirOutput, stats, httpAssets, copyServedAssets = false, defaultLoginServer, preloadSectors = [], characterCreationRaces = [0, 1, 2, 3, 4], loginExitUrl = "", clientDownloadUrl = "" }) {
@@ -25,7 +26,6 @@ function createModuleConfig({ name, resolve, entry: _entry, library, isWorker })
                 "sass-loader",
             ]);
 
-        const dirAssets = path.resolve(__dirname, "../assets-c4") + path.sep;
         const plugins = [new webpack.DefinePlugin({
             BITMAP_NAMEPLATES: JSON.stringify(process.env.BITMAP_NAMEPLATES !== "0"),
             ENABLE_CLOAKS: JSON.stringify(process.env.ENABLE_CLOAKS === "1"),
@@ -91,7 +91,7 @@ function createModuleConfig({ name, resolve, entry: _entry, library, isWorker })
                 const ext = path.extname(fname).slice(1).toUpperCase();
                 const relPath = fname.replace(dirAssets, "");
 
-                if (!SUPPORTED_EXTENSIONS.includes(ext)) {
+                if (!ASSET_EXTENSIONS.includes(ext)) {
                     fileList.unsupported.push(relPath);
                     continue;
                 }
@@ -99,7 +99,7 @@ function createModuleConfig({ name, resolve, entry: _entry, library, isWorker })
                 fileList.supported[relPath.toLowerCase()] = relPath;
             }
 
-            fs.writeFileSync(path.join(__dirname, "../asset-list.json"), JSON.stringify(fileList, undefined, 4));
+            fs.writeFileSync(assetListPath, JSON.stringify(fileList, undefined, 4));
         }
 
         if (!isWorker) {
@@ -107,7 +107,7 @@ function createModuleConfig({ name, resolve, entry: _entry, library, isWorker })
                 patterns: [
                     { from: "../html", to: "" },
                     { from: path.join(path.dirname(require.resolve("zlib-streams/package.json")), "LICENSE"), to: "zlib-streams.LICENSE" },
-                    ...(httpAssets ? [{ from: "../asset-list.json", to: "asset-list.json" }] : []),
+                    ...(httpAssets ? [{ from: assetListPath, to: "asset-list.json" }] : []),
                     ...(copyServedAssets ? Object.values(servedAssets.files).map(file => ({ from: path.join(dirAssets, file), to: `assets/${file}`, toType: "file" })) : []),
                     // ...copyFiles
                 ],
@@ -187,7 +187,7 @@ function createModuleConfig({ name, resolve, entry: _entry, library, isWorker })
             }
         }, {
             test: /\.(js|jsx|ts|tsx)$/,
-            exclude: /(node_modules|submodules|three-wasm)/,
+            exclude: /(node_modules(?![\\/]@l2js[\\/]core[\\/]src[\\/])|submodules|three-wasm)/,
             use: [
                 {
                     loader: "babel-loader",

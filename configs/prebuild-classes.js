@@ -4,6 +4,7 @@ const os = require("os");
 const crypto = require("crypto");
 const webpack = require("webpack");
 const { execFileSync } = require("child_process");
+const { isPackageFile } = require("@l2js/core/src/supported-extensions");
 
 const root = path.resolve(__dirname, "..");
 const output = path.join(root, "build/prebuilt-classes.js");
@@ -16,7 +17,7 @@ function walk(dir) {
 
 async function generate() {
     const dirAssets = path.join(root, "assets-c4");
-    const files = Object.fromEntries((fs.existsSync(dirAssets) ? walk(dirAssets) : []).filter(file => /\.(u|unr|utx|usx|uax|ukx|usk)$/i.test(file)).map(file => [path.relative(dirAssets, file), file]));
+    const files = Object.fromEntries((fs.existsSync(dirAssets) ? walk(dirAssets) : []).filter(isPackageFile).map(file => [path.relative(dirAssets, file), file]));
     const cabinet = process.env.CLASS_CABINET_SOURCE ? path.resolve(process.env.CLASS_CABINET_SOURCE) : null;
     if (!Object.keys(files).length && !cabinet) throw new Error(`No assets available for class generation.`);
     const cabinetFiles = cabinet ? fs.readdirSync(cabinet).filter(file => /^data\d+\.(cab|hdr)$/i.test(file)).sort().map(file => path.join(cabinet, file)) : [];

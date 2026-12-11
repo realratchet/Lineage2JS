@@ -1,6 +1,7 @@
 node_modules/
 bin/
 /assets*
+/html/fonts/*.ttf
 .vscode/*
 /build/*
 *cpp/
