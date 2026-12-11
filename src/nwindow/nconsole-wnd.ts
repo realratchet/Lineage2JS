@@ -1820,7 +1820,6 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
 
         const deltaSeconds = deltaTime / 1000;
 
-        this.chatWnd.tick(deltaSeconds);
         this.chatWnd.setLoadingAssets(this.screen === "world" ? this.manNetwork.getParent().getComponent("asset").getPendingAssetCount() : 0);
         if (this.screen === "world") {
             this.zoneTitleWnd.updateZone(deltaSeconds, this.manRender.player.position, this.options.game.showZoneTitle);

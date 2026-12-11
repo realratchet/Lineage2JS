@@ -3,12 +3,8 @@ import NCChatListBox from "./nc-chat-list-box";
 import type NDomLayer from "./ndom";
 import type { NDomButton_T, NDomEdit_T } from "./ndom";
 import { DEFAULT_CHAT_FILTERS, type ChatFilter_T } from "./nc-chat-filter-wnd";
-import SystemMessage_T from "./system-message";
 import SysString_T from "./sys-string";
 import NWindowStyle from "./nwindow-style";
-
-const chatScoreFactor = Math.fround(0.1);
-const chatTimerPeriod = 1000 * Math.fround(0.001);
 
 const TEX_BACK1 = "L2UI_CH3.ChatWnd.Chatting_Back1";
 const TEX_BACK2 = "L2UI_CH3.ChatWnd.Chatting_Back2";
@@ -64,10 +60,6 @@ export class NCChatWnd { // NCChatWnd (vtable 0x101acbc8): NCConsole 0x10062948 
     protected height = MIN_HEIGHT;
     protected resizeDelta = 0;
     protected filters: ChatFilter_T[];
-    protected chatScore = 0;
-    protected readonly chatScores = new Map<string, number>();
-    protected isChatBlocked = false;
-    protected chatTimer = 0;
     protected readonly tellTargets: string[] = [];
     protected tellTargetIndex = -1;
     protected isReplyMode = false;
@@ -397,51 +389,7 @@ export class NCChatWnd { // NCChatWnd (vtable 0x101acbc8): NCConsole 0x10062948 
     }
 
     protected sendMessage(text: string, type: number, target: string) {
-        if (type === Say2_T.ALL || type === Say2_T.SHOUT || type === Say2_T.TELL || type === Say2_T.TRADE) {
-            const factor = chatScoreFactor, previous = this.chatScores.get(text);
-            const score = previous === undefined ? 2000 : previous + Math.trunc(previous * factor + 2000) | 0;
-
-            this.chatScore = this.chatScore + Math.trunc(this.chatScore * factor + (text.length * 60 + 100 | 0)) | 0;
-            this.chatScores.set(text, score);
-
-            if (!this.isChatBlocked && (this.chatScore > 20000 || score > 20000)) {
-                this.isChatBlocked = true;
-                this.addChatWarning(SystemMessage_T.ChatBannedOneMinute);
-                this.addChatWarning(SystemMessage_T.ChatSpamWarning);
-            }
-            if (this.isChatBlocked) {
-                this.addChatWarning(SystemMessage_T.ChatProhibited);
-                return;
-            }
-        }
         if (this.onSend) this.onSend(text, type, target);
-    }
-
-    protected addChatWarning(id: number) {
-        this.addSystemMessage(this.layer.getManager().getSystemMessage(id), NWindowStyle.VALUE_COLOR);
-    }
-
-    public tick(deltaSeconds: number) { // NConsole 0x1007fa5c and NCChatWnd 0x10053e50; main-thread CTRL=0x027f.
-        const elapsed = Math.fround(deltaSeconds) + this.chatTimer, period = chatTimerPeriod;
-
-        this.chatTimer = Math.fround(elapsed);
-        if (elapsed <= period) return;
-
-        this.chatTimer = Math.fround(elapsed - period);
-        this.chatScore = Math.max(0, this.chatScore - 200 | 0);
-
-        let isBlocked = this.chatScore > 10000;
-
-        for (const [text, score] of this.chatScores) {
-            const next = Math.max(0, score - 200 | 0);
-
-            this.chatScores.set(text, next);
-            if (next > 10000) isBlocked = true;
-        }
-        if (this.isChatBlocked && !isBlocked) {
-            this.isChatBlocked = false;
-            this.addChatWarning(SystemMessage_T.ChatBanRemoved);
-        }
     }
 
     public onResizeWnd(delta: number, save = true) { // OnResizeWnd 0x10054d50: 15 px steps, 187 <= H <= 502, grows upward; the delta resets either way.
