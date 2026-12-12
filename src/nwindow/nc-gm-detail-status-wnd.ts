@@ -1,7 +1,7 @@
 import NCDetailStatusWnd from "./nc-detail-status-wnd";
 import NCFrameCtrl from "./nc-frame-ctrl";
 import type NDomLayer from "./ndom";
-import type { UserInfo_T, GMViewCharacterInfo_T } from "../network/game-packets";
+import { GMCommand_T, type UserInfo_T, type GMViewCharacterInfo_T } from "../network/game-packets";
 import SysString_T from "./sys-string";
 import NWindowStyle from "./nwindow-style";
 
@@ -65,7 +65,7 @@ export class NCGMDetailStatusWnd {
     public static getTextures() { return [...NCFrameCtrl.getTextures(), ...NCDetailStatusWnd.getTextures()]; }
     public readonly element: HTMLDivElement;
     public readonly statusWnd: NCGMDetailStatusPage;
-    public onRequest: (targetName: string, kind: number) => void = null;
+    public onRequest: (targetName: string, kind: GMCommand_T) => void = null;
 
     public constructor(protected readonly layer: NDomLayer, parent: HTMLElement = layer.root) {
         this.element = layer.createWindow(0, 100, 256, 355, parent);
@@ -85,7 +85,7 @@ export class NCGMDetailStatusWnd {
     public toggle(targetName: string) {
         if (this.isVisible()) { this.setVisible(false); return; }
 
-        if (this.onRequest) this.onRequest(targetName, 1);
+        if (this.onRequest) this.onRequest(targetName, GMCommand_T.Character);
         this.setVisible(true);
         this.layer.activate(this.element);
         this.element.focus();

@@ -1,7 +1,7 @@
 import NCFrameCtrl from "./nc-frame-ctrl";
 import type NDomLayer from "./ndom";
 import type { NDomButton_T } from "./ndom";
-import type { OlympiadUserInfo_T } from "../network/game-packets";
+import { OlympiadSide_T, type OlympiadUserInfo_T } from "../network/game-packets";
 import NWindowStyle from "./nwindow-style";
 
 const TEX_BACK = "L2UI_CH3.SmallWnd.SmallWindow_Back";
@@ -33,11 +33,11 @@ export class NCOlympiadPlayerWnd {
     protected readonly messages: string[] = ["", "", "", "", ""];
     protected messageIndex = 0;
     protected isExpanded = false;
-    protected readonly side: number;
+    protected readonly side: OlympiadSide_T;
 
     public onExpand: (delta: number) => void = null;
 
-    public constructor(protected readonly layer: NDomLayer, side: number) {
+    public constructor(protected readonly layer: NDomLayer, side: OlympiadSide_T) {
         this.side = side;
         this.element = layer.createWindow(0, 0, WIDTH, 46);
         this.element.hidden = true;
@@ -61,7 +61,7 @@ export class NCOlympiadPlayerWnd {
     public getInfo() { return this.info; }
     public getMessages() { return this.messages; }
     public getExpanded() { return this.isExpanded; }
-    public placeOnScreen(width: number) { this.layer.place(this.element, this.side === 1 ? 0 : Math.trunc(width - WIDTH), 0); }
+    public placeOnScreen(width: number) { this.layer.place(this.element, this.side === OlympiadSide_T.PlayerOne ? 0 : Math.trunc(width - WIDTH), 0); }
     public setInfo(info: OlympiadUserInfo_T) { this.info = info; this.update(); }
 
     public reset() {

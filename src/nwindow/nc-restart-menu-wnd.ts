@@ -1,6 +1,7 @@
 import type NDomLayer from "./ndom";
 import type { NDomButton_T } from "./ndom";
 import { SKIN_SLOTS } from "./skin-textures";
+import { RestartPointType_T } from "../network/game-packets";
 import SysString_T from "./sys-string";
 
 const TEX_BACK = "L2UI_CH3.SystemMenuWnd.system2_back";
@@ -17,7 +18,7 @@ export class NCRestartMenuWnd { // NCRestartMenuWnd: NCConsole 0x10064824 SetWin
     protected readonly buttons: NDomButton_T[] = [];
     protected isActive = false;
 
-    public onRestart: (type: number) => void = null;
+    public onRestart: (type: RestartPointType_T) => void = null;
 
     public constructor(protected readonly layer: NDomLayer) {
         const manager = layer.getManager();
@@ -28,7 +29,7 @@ export class NCRestartMenuWnd { // NCRestartMenuWnd: NCConsole 0x10064824 SetWin
         layer.tile(this.element, 0, 0, 141, 131, 0, 0, 141, 131, TEX_BACK); // 0x100b6b15 draws a 141x131 rect; only the part inside the window is decoded.
 
         for (let i = 0; i < BUTTON_LABELS.length; i++)
-            this.buttons.push(layer.button(this.element, 16, BUTTON_Y[i], 96, 23, TEX_BUTTON, TEX_BUTTON_DOWN, null, manager.getSysString(BUTTON_LABELS[i]), () => this.restart(i)));
+            this.buttons.push(layer.button(this.element, 16, BUTTON_Y[i], 96, 23, TEX_BUTTON, TEX_BUTTON_DOWN, null, manager.getSysString(BUTTON_LABELS[i]), () => this.restart(i as RestartPointType_T)));
     }
 
     public isVisible() { return !this.element.hidden; }
@@ -43,7 +44,7 @@ export class NCRestartMenuWnd { // NCRestartMenuWnd: NCConsole 0x10064824 SetWin
         this.isActive = true;
     }
 
-    protected restart(type: number) { // 0x100b62c0..0x100b6500: send the type, then hide.
+    protected restart(type: RestartPointType_T) { // 0x100b62c0..0x100b6500: send the type, then hide.
         if (this.onRestart) this.onRestart(type);
 
         this.setVisible(false);

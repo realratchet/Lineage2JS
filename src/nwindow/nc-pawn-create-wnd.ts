@@ -6,7 +6,7 @@ import SysString_T from "./sys-string";
 import NWindowStyle from "./nwindow-style";
 
 export type PawnCreateStep_T = "race" | "class" | "sex" | "appearance";
-export type PawnCreateSelection_T = { race: number, isMystic: boolean, sex: number, hairStyle: number, hairColor: number, face: number, step: PawnCreateStep_T };
+export type PawnCreateSelection_T = { race: number, isMystic: boolean, sex: PawnCreateSex_T, hairStyle: number, hairColor: number, face: number, step: PawnCreateStep_T };
 export type PawnCreateTemplate_T = { race: number, classId: number };
 
 const TEXT_COLOR = NWindowStyle.DEFAULT_COLOR;
@@ -35,6 +35,9 @@ const TEX_ZOOMOUT = "l2ui.LobbyWnd.zoomout";
 const TEX_ZOOMOUT_DOWN = "l2ui.LobbyWnd.zoomout_click";
 
 const RACE_OPTIONS = [SysString_T.Human, SysString_T.Elf, SysString_T.DarkElf, SysString_T.Orc, SysString_T.Dwarf]; // NCPawnSetupWnd init 0x100ce9c0 / sex pick 0x100ceff0: sysstring ids per selector.
+enum PawnCreateClass_T { Unselected = -1, Fighter = 0, Mystic = 1 }
+enum PawnCreateSex_T { Unselected = -1, Male = 0, Female = 1 }
+
 const CLASS_OPTIONS = [SysString_T.Fighter, SysString_T.Mystic];
 const SEX_OPTIONS = [SysString_T.Male, SysString_T.Female];
 const HAIR_STYLE_MALE = [SysString_T.TypeA, SysString_T.TypeB, SysString_T.TypeC, SysString_T.TypeD, SysString_T.TypeE];
@@ -106,8 +109,8 @@ export class NCPawnSetupWnd { // NCPawnSetupWnd OnCreate 0x100cf680, OnPaint 0x1
     public readonly nameEdit: NDomEdit_T;
     public onPick: (step: PawnCreateStep_T) => void = null;
     public race = -1;
-    public classType = -1;
-    public sex = -1;
+    public classType = PawnCreateClass_T.Unselected;
+    public sex = PawnCreateSex_T.Unselected;
     public hairStyle = -1;
     public hairColor = -1;
     public face = -1;
@@ -144,8 +147,8 @@ export class NCPawnSetupWnd { // NCPawnSetupWnd OnCreate 0x100cf680, OnPaint 0x1
         this.setEnabled(1);
 
         this.raceCtrl.onChange = index => this.pickRace(characterCreationRaces[index]);
-        this.classCtrl.onChange = index => this.pickClass(index);
-        this.sexCtrl.onChange = index => this.pickSex(index);
+        this.classCtrl.onChange = index => this.pickClass(index as PawnCreateClass_T);
+        this.sexCtrl.onChange = index => this.pickSex(index as PawnCreateSex_T);
         this.hairStyleCtrl.onChange = index => { this.hairStyle = index; this.pick("appearance"); };
         this.hairColorCtrl.onChange = index => { this.hairColor = index; this.pick("appearance"); };
         this.faceCtrl.onChange = index => { this.face = index; this.pick("appearance"); };
@@ -168,36 +171,42 @@ export class NCPawnSetupWnd { // NCPawnSetupWnd OnCreate 0x100cf680, OnPaint 0x1
 
     protected pickRace(race: number) { // slot74 0x100ceba0
         this.race = race;
-        this.classType = this.sex = this.hairStyle = this.hairColor = this.face = -1;
-        this.classCtrl.setOptions(race === RACE_DWARF ? [CLASS_OPTIONS[0]] : CLASS_OPTIONS);
+        this.classType = PawnCreateClass_T.Unselected;
+        this.sex = PawnCreateSex_T.Unselected;
+        this.hairStyle = this.hairColor = this.face = -1;
+        this.classCtrl.setOptions(race === RACE_DWARF ? [CLASS_OPTIONS[PawnCreateClass_T.Fighter]] : CLASS_OPTIONS);
         this.syncIndices();
         this.setEnabled(2);
         this.pick("race");
     }
 
-    protected pickClass(classType: number) { // slot75 0x100ced90
+    protected pickClass(classType: PawnCreateClass_T) { // slot75 0x100ced90
         this.classType = classType;
-        this.sex = this.hairStyle = this.hairColor = this.face = -1;
+        this.sex = PawnCreateSex_T.Unselected;
+        this.hairStyle = this.hairColor = this.face = -1;
         this.syncIndices();
         this.setEnabled(3);
         this.pick("class");
     }
 
-    protected pickSex(sex: number) { // slot76 0x100ceff0
+    protected pickSex(sex: PawnCreateSex_T) { // slot76 0x100ceff0
         this.sex = sex;
         this.hairStyle = this.hairColor = this.face = 0;
-        this.hairStyleCtrl.setOptions(sex === 0 ? HAIR_STYLE_MALE : HAIR_STYLE_FEMALE);
+        this.hairStyleCtrl.setOptions(sex === PawnCreateSex_T.Male ? HAIR_STYLE_MALE : HAIR_STYLE_FEMALE);
         this.syncIndices();
         this.setEnabled(6);
         this.pick("sex");
     }
 
     public getSelection(step: PawnCreateStep_T): PawnCreateSelection_T {
-        return { race: this.race, isMystic: this.classType === 1, sex: this.sex, hairStyle: this.hairStyle, hairColor: this.hairColor, face: this.face, step };
+        return { race: this.race, isMystic: this.classType === PawnCreateClass_T.Mystic, sex: this.sex, hairStyle: this.hairStyle, hairColor: this.hairColor, face: this.face, step };
     }
 
     public reset() {
-        this.race = this.classType = this.sex = this.hairStyle = this.hairColor = this.face = -1;
+        this.race = -1;
+        this.classType = PawnCreateClass_T.Unselected;
+        this.sex = PawnCreateSex_T.Unselected;
+        this.hairStyle = this.hairColor = this.face = -1;
         this.nameEdit.setValue("");
         this.classCtrl.setOptions(CLASS_OPTIONS);
         this.hairStyleCtrl.setOptions(HAIR_STYLE_FEMALE);

@@ -1,7 +1,7 @@
 import NDomLayer, { NDOM_EDIT_TEXTURES, type NDomEdit_T } from "./ndom";
 import NCComboBox from "./nc-combo-box";
 import { FontType_T } from "./nwindow-canvas";
-import type { PartyMatchDetail_T } from "../network/game-packets";
+import { PartyLootType_T, type PartyMatchDetail_T } from "../network/game-packets";
 import { SKIN_SLOTS } from "./skin-textures";
 import SystemMessage_T from "./system-message";
 import SysString_T from "./sys-string";
@@ -11,7 +11,7 @@ const TEX_BACK = "L2UI_CH3.PartyMatchWnd.PartyMatch3_Back";
 const TEX_BUTTON = SKIN_SLOTS.button;
 const TEX_BUTTON_DOWN = SKIN_SLOTS.buttonDown;
 
-export type PartyRoomSettings_T = { roomId: number, maxMembers: number, minLevel: number, maxLevel: number, lootType: number, title: string };
+export type PartyRoomSettings_T = { roomId: number, maxMembers: number, minLevel: number, maxLevel: number, lootType: PartyLootType_T, title: string };
 
 export class NCPartyRoomMakingWnd {
     public static getTextures() { return [TEX_BACK, TEX_BUTTON, TEX_BUTTON_DOWN, ...NDOM_EDIT_TEXTURES, ...NCComboBox.getTextures()]; }
@@ -21,10 +21,10 @@ export class NCPartyRoomMakingWnd {
     public readonly maximum: NDomEdit_T;
     public readonly members: NCComboBox;
     public onSubmit: (settings: PartyRoomSettings_T) => void = null;
-    public getLootType: () => number = null;
+    public getLootType: () => PartyLootType_T = null;
     protected roomId = 0;
     protected maxMembers = 10;
-    protected lootType = 0;
+    protected lootType = PartyLootType_T.ITEM_LOOTER;
 
     public constructor(protected readonly layer: NDomLayer) {
         const manager = layer.getManager();
@@ -58,11 +58,11 @@ export class NCPartyRoomMakingWnd {
         if (!isVisible && this.element.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
     }
 
-    public showCreate(playerLevel: number, clientLootType: number) {
+    public showCreate(playerLevel: number, clientLootType: PartyLootType_T) {
         this.show({ roomId: 0, maxMembers: 10, minLevel: Math.max(1, playerLevel - 5), maxLevel: Math.min(78, playerLevel + 5), lootType: clientLootType, title: this.layer.getManager().getSystemMessage(SystemMessage_T.RecruitingPartyMembers) });
     }
 
-    public showEdit(detail: PartyMatchDetail_T, clientLootType: number) { this.show({ ...detail, lootType: clientLootType }); }
+    public showEdit(detail: PartyMatchDetail_T, clientLootType: PartyLootType_T) { this.show({ ...detail, lootType: clientLootType }); }
 
     protected show(settings: PartyRoomSettings_T) {
         this.roomId = settings.roomId;

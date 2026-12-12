@@ -1,11 +1,12 @@
+import { ItemConsumeType_T } from "../assets/decode-worker/decode-protocol";
 import NCStoreWnd from "./nc-store-wnd";
-import { WarehouseType_T, type GMViewWarehouseWithdrawList_T, type ShopItem_T } from "../network/game-packets";
+import { GMCommand_T, WarehouseType_T, type GMViewWarehouseWithdrawList_T, type ShopItem_T } from "../network/game-packets";
 import type { default as NDomLayer, NDomButton_T } from "./ndom";
 import SysString_T from "./sys-string";
 import NWindowStyle from "./nwindow-style";
 
 export class NCGMStoreWnd extends NCStoreWnd {
-    public onRequest: (targetName: string, kind: number) => void = null;
+    public onRequest: (targetName: string, kind: GMCommand_T) => void = null;
     public onQuantity: (side: number, item: ShopItem_T, maxCount: number) => void = null;
 
     public constructor(layer: NDomLayer) {
@@ -28,7 +29,7 @@ export class NCGMStoreWnd extends NCStoreWnd {
         this.onMove = (side, item) => {
             const consumeType = layer.getManager().strings.itemInfos[item.itemId].consumeType;
 
-            if (consumeType >= 1 && consumeType <= 3 && item.count > 1) {
+            if (consumeType >= ItemConsumeType_T.Charge && consumeType <= ItemConsumeType_T.Asset && item.count > 1) {
                 if (this.onQuantity) this.onQuantity(side, item, item.count);
             } else this.transfer(side, item, 1);
         };
@@ -38,7 +39,7 @@ export class NCGMStoreWnd extends NCStoreWnd {
     public toggle(targetName: string) {
         if (this.isVisible()) { this.setVisible(false); return; }
 
-        if (this.onRequest) this.onRequest(targetName, 6);
+        if (this.onRequest) this.onRequest(targetName, GMCommand_T.Warehouse);
         this.setVisible(true);
         this.layer.activate(this.element);
         this.element.focus();

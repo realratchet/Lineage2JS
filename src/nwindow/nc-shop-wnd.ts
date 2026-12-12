@@ -1,3 +1,5 @@
+import { ItemConsumeType_T } from "../assets/decode-worker/decode-protocol";
+import { ItemTooltipContext_T } from "./nc-inventory-wnd";
 import NCFrameCtrl from "./nc-frame-ctrl";
 import NDomLayer, { NDOM_SCROLL_TEXTURES, type NDomButton_T, type NDomScrollPane_T } from "./ndom";
 import { FontType_T } from "./nwindow-canvas";
@@ -26,7 +28,7 @@ export class NCShopWnd {
     public onFocusDialog: () => void = null;
     public onHide: () => void = null;
     public onClose: () => void = null;
-    public onTooltip: (item: ShopItem_T, button: HTMLElement, isDetailed: boolean, context: number) => void = null;
+    public onTooltip: (item: ShopItem_T, button: HTMLElement, isDetailed: boolean, context: ItemTooltipContext_T) => void = null;
     public onHideTooltip: () => void = null;
     protected readonly lists: NDomScrollPane_T[] = [];
     protected readonly selected: ShopItem_T[] = [null, null];
@@ -206,7 +208,7 @@ export class NCShopWnd {
         if (!source.includes(item) || count <= 0) return;
 
         const consumeType = this.layer.getManager().strings.itemInfos[item.itemId].consumeType;
-        const isStackable = consumeType >= 1 && consumeType <= 3;
+        const isStackable = consumeType >= ItemConsumeType_T.Charge && consumeType <= ItemConsumeType_T.Asset;
         count = this.getTransferCount(item, count);
         if (!isStackable) count = 1;
         if (!(side === 1 && !this.isSell && !this.isPreview && !this.isStore)) {
@@ -239,7 +241,7 @@ export class NCShopWnd {
         if (item && this.onMove) this.onMove(side, item, false, false);
     }
     protected getLabelIds() { return this.isPreview ? [SysString_T.TryOnList, SysString_T.SelectionList, SysString_T.Cost] : [this.isSell ? SysString_T.Inventory : SysString_T.ItemsOnSale, this.isSell ? SysString_T.ItemsOnSale : SysString_T.ItemsToBuy, this.isSell ? SysString_T.SellListPrice : SysString_T.BuyListPrice]; }
-    protected getTooltipContext(side: number): number { return this.isStore ? 0 : this.isSell ? 8 : side ? 4 : 7; }
+    protected getTooltipContext(side: number): ItemTooltipContext_T { return this.isStore ? ItemTooltipContext_T.None : this.isSell ? ItemTooltipContext_T.UnitPrice : side ? ItemTooltipContext_T.Price : ItemTooltipContext_T.HideEnchant | ItemTooltipContext_T.HideCount | ItemTooltipContext_T.Price; }
     protected getIcon(item: ShopItem_T) {
         const icon = this.layer.getManager().strings.itemIcons[item.itemId];
 

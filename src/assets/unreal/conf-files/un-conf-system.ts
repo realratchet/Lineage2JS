@@ -1,3 +1,4 @@
+import { PartyLootType_T } from "../../../network/game-packets";
 
 import BaseConfigFile from "./un-base-config";
 import type { WindowKeyBindings_T } from "../../../game/window-key-bindings";
@@ -29,7 +30,7 @@ export function getAmbientOcclusionMode(value: unknown): AmbientOcclusionMode_T 
     throw new Error(`Invalid game option 'ambientOcclusion'.`);
 }
 
-export type GameConfig_T = { renderActorLimitOpt: number; antiAliasing: number; postProcessType: number; textureDetail: number; useTrilinear: boolean; renderDeco: boolean; pawnShadow: boolean; sortTransparent: boolean; staticMeshLod: boolean; ambientOcclusion: AmbientOcclusionMode_T; lightShafts: boolean; skillEffectLighting: SkillEffectLighting_T; useColorCursor: boolean; autoTrackingPawn: boolean; arrowMode: boolean; showZoneTitle: boolean; systemMsgWnd: boolean; systemMsgWndDamage: boolean; systemMsgWndExpendableItem: boolean; transparencyMode: boolean; partyLooting: number; enterChatting: boolean; oldChatting: boolean; myName: boolean; npcName: boolean; groupName: boolean; pledgeMemberName: boolean; partyMemberName: boolean; otherPCName: boolean; };
+export type GameConfig_T = { renderActorLimitOpt: number; antiAliasing: number; postProcessType: number; textureDetail: number; useTrilinear: boolean; renderDeco: boolean; pawnShadow: boolean; sortTransparent: boolean; staticMeshLod: boolean; ambientOcclusion: AmbientOcclusionMode_T; lightShafts: boolean; skillEffectLighting: SkillEffectLighting_T; useColorCursor: boolean; autoTrackingPawn: boolean; arrowMode: boolean; showZoneTitle: boolean; systemMsgWnd: boolean; systemMsgWndDamage: boolean; systemMsgWndExpendableItem: boolean; transparencyMode: boolean; partyLooting: PartyLootType_T; enterChatting: boolean; oldChatting: boolean; myName: boolean; npcName: boolean; groupName: boolean; pledgeMemberName: boolean; partyMemberName: boolean; otherPCName: boolean; };
 export type ModifierKey_T = "ctrl" | "alt" | "shift";
 export type GameOptions_T = GameConfig_T & { invertMouseWheel: boolean; forceAttackKey: ModifierKey_T; fixedAttackKey: ModifierKey_T; corpseSelectKey: ModifierKey_T; windowKeyBindings: WindowKeyBindings_T; titleStatus: boolean; titleStatusCp: boolean; titleStatusHp: boolean; titleStatusMp: boolean; };
 export type BackgroundAudio_T = "all" | "combat" | "notices" | "none";
@@ -63,7 +64,7 @@ export class UConfigSystem extends BaseConfigFile {
     public alAudio: ALAudioConfig_T = { channels: 32, ambientVolume: 1, rollOff: 0.5 };
     public characterDisplay: CharacterDisplayConfig_T = { name: true, dist: 1000 };
 
-    public game: GameConfig_T = { renderActorLimitOpt: 6, antiAliasing: 0, postProcessType: 0, textureDetail: 0, useTrilinear: true, renderDeco: true, pawnShadow: true, sortTransparent: true, staticMeshLod: false, ambientOcclusion: "off", lightShafts: false, skillEffectLighting: "pawnOnly", useColorCursor: true, autoTrackingPawn: false, arrowMode: true, showZoneTitle: true, systemMsgWnd: true, systemMsgWndDamage: true, systemMsgWndExpendableItem: true, transparencyMode: true, partyLooting: 0, enterChatting: false, oldChatting: true, myName: true, npcName: true, groupName: true, pledgeMemberName: true, partyMemberName: true, otherPCName: true }; // Core.dll GL2SystemMsgWnd and GIsTransparencyMode initialise to 1 when Option.ini has no key.
+    public game: GameConfig_T = { renderActorLimitOpt: 6, antiAliasing: 0, postProcessType: 0, textureDetail: 0, useTrilinear: true, renderDeco: true, pawnShadow: true, sortTransparent: true, staticMeshLod: false, ambientOcclusion: "off", lightShafts: false, skillEffectLighting: "pawnOnly", useColorCursor: true, autoTrackingPawn: false, arrowMode: true, showZoneTitle: true, systemMsgWnd: true, systemMsgWndDamage: true, systemMsgWndExpendableItem: true, transparencyMode: true, partyLooting: PartyLootType_T.ITEM_LOOTER, enterChatting: false, oldChatting: true, myName: true, npcName: true, groupName: true, pledgeMemberName: true, partyMemberName: true, otherPCName: true }; // Core.dll GL2SystemMsgWnd and GIsTransparencyMode initialise to 1 when Option.ini has no key.
     public cameraViewHeightAdjust = 0;
     public useAutoTrackingPawn = false;
     public autoTrackingPawnSpeed = 0;

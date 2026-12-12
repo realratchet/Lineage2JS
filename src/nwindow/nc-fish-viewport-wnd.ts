@@ -3,6 +3,7 @@ import { DigitFont_T, FontType_T } from "./nwindow-canvas";
 import SystemMessage_T from "./system-message";
 import SysString_T from "./sys-string";
 import NWindowStyle from "./nwindow-style";
+import { FishingMode_T, FishingLureType_T, FishingAnimation_T } from "../network/game-packets";
 
 const effectFlashEnd = Math.fround(.04);
 const effectFadeStart = Math.fround(.05);
@@ -43,8 +44,8 @@ export class NCFishViewportWnd {
     protected redMessage = false;
     protected hintsEnabled = false;
     protected hintPhase = 0;
-    protected lureType = 0;
-    protected mode = 0;
+    protected lureType = FishingLureType_T.Beginner;
+    protected mode = FishingMode_T.Exhausted;
 
     public constructor(protected readonly layer: NDomLayer, protected readonly formatSystemMessage: MessageFormatter_T) {
         this.element = layer.createWindow(100, 100, 256, 276);
@@ -87,18 +88,21 @@ export class NCFishViewportWnd {
     public reset() {
         this.maxHp = this.hp = this.maxTime = this.time = 0;
         this.hasCombatUI = this.effectActive = this.redMessage = this.hintsEnabled = false;
-        this.effectAlpha = this.effectTime = this.endDelay = this.delta = this.messageFade = this.hintPhase = this.lureType = this.mode = 0;
+        this.effectAlpha = this.effectTime = this.endDelay = this.delta = this.messageFade = this.hintPhase = 0;
+        this.lureType = FishingLureType_T.Beginner;
+        this.mode = FishingMode_T.Exhausted;
         this.message = "";
         this.paint();
     }
 
     public start() { this.reset(); this.setVisible(true); }
 
-    public init(maxHp: number, time: number, lureType: number) {
+    public init(maxHp: number, time: number, lureType: FishingLureType_T) {
         this.maxHp = this.hp = maxHp;
         this.maxTime = this.time = time;
         this.lureType = lureType;
-        this.mode = this.hintPhase = this.delta = this.messageFade = 0;
+        this.mode = FishingMode_T.Exhausted;
+        this.hintPhase = this.delta = this.messageFade = 0;
         this.hasCombatUI = this.hintsEnabled = this.redMessage = false;
         this.message = "";
         this.paint();
@@ -113,26 +117,26 @@ export class NCFishViewportWnd {
 
     protected startEffect() { this.effectActive = true; this.effectAlpha = 255; this.effectTime = 0; }
 
-    public update(hp: number, time: number, goodUse: number | boolean, mode: number, animation: number, penalty: number) {
+    public update(hp: number, time: number, goodUse: boolean, mode: FishingMode_T, animation: FishingAnimation_T, penalty: number) {
         const delta = (hp - this.hp) | 0;
 
         if (mode !== this.mode) { this.mode = mode; this.hintPhase = 0; }
-        if (animation !== 4) { this.hp = hp; this.time = time; }
+        if (animation !== FishingAnimation_T.Caught) { this.hp = hp; this.time = time; }
         if (!this.hasCombatUI && ((this.maxTime - this.time) | 0) === 3) {
             this.hasCombatUI = true;
-            if (this.lureType === 0) this.hintsEnabled = true;
+            if (this.lureType === FishingLureType_T.Beginner) this.hintsEnabled = true;
         }
-        if (animation === 3) this.setMessage(SysString_T.FishTookBait, 0);
-        else if (animation === 4) { this.hintsEnabled = false; this.setMessage(SysString_T.FishingSuccessful, 0); }
+        if (animation === FishingAnimation_T.Bite) this.setMessage(SysString_T.FishTookBait, 0);
+        else if (animation === FishingAnimation_T.Caught) { this.hintsEnabled = false; this.setMessage(SysString_T.FishingSuccessful, 0); }
         if (this.hasCombatUI) {
             if (goodUse) this.startEffect();
-            if (animation === 1 || animation === 2) {
+            if (animation === FishingAnimation_T.Pumping || animation === FishingAnimation_T.Reeling) {
                 if (delta < 0) this.setMessage(
-                    penalty > 0 ? animation === 1 ? SystemMessage_T.PumpingMasteryPenalty : SystemMessage_T.ReelingMasteryPenalty : animation === 1 ? SysString_T.PumpingSuccessful : SysString_T.ReelingSuccessful,
+                    penalty > 0 ? animation === FishingAnimation_T.Pumping ? SystemMessage_T.PumpingMasteryPenalty : SystemMessage_T.ReelingMasteryPenalty : animation === FishingAnimation_T.Pumping ? SysString_T.PumpingSuccessful : SysString_T.ReelingSuccessful,
                     delta,
                     penalty
                 );
-                else this.setMessage(animation === 1 ? SysString_T.PumpingFailed : SysString_T.ReelingFailed, delta);
+                else this.setMessage(animation === FishingAnimation_T.Pumping ? SysString_T.PumpingFailed : SysString_T.ReelingFailed, delta);
             }
         }
         this.paint();
@@ -143,7 +147,7 @@ export class NCFishViewportWnd {
 
         this.endDelay = 2;
         if (this.hasCombatUI) this.startEffect();
-        this.update(0, 0, 0, 0, 4, 0);
+        this.update(0, 0, false, FishingMode_T.Exhausted, FishingAnimation_T.Caught, 0);
     }
 
     public tick(deltaSeconds: number) {
@@ -193,8 +197,8 @@ export class NCFishViewportWnd {
         }
         const phase = this.hintPhase;
         if (this.hintsEnabled && (phase >= 0 && phase < hintFirstEnd || phase >= hintSecondStart && phase < hintSecondEnd || phase >= hintLastStart)) {
-            this.paintTile(TEX_HINT[this.mode === 0 ? 0 : 1], 13, 33, 32, 32, 32, 32);
-            layer.wrappedText(hud, 53, 33, NWindowStyle.FISHING_STATUS_COLOR, layer.getManager().getSystemMessage(this.mode === 0 ? SystemMessage_T.FishExhausted : SystemMessage_T.FishResisting), 193);
+            this.paintTile(TEX_HINT[this.mode === FishingMode_T.Exhausted ? 0 : 1], 13, 33, 32, 32, 32, 32);
+            layer.wrappedText(hud, 53, 33, NWindowStyle.FISHING_STATUS_COLOR, layer.getManager().getSystemMessage(this.mode === FishingMode_T.Exhausted ? SystemMessage_T.FishExhausted : SystemMessage_T.FishResisting), 193);
         }
     }
 }

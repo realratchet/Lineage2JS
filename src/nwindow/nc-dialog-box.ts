@@ -1,3 +1,4 @@
+import { ItemConsumeType_T } from "../assets/decode-worker/decode-protocol";
 import NDomLayer, { NDomButton_T, NDomEdit_T, NDOM_EDIT_TEXTURES } from "./ndom";
 import { FontType_T } from "./nwindow-canvas";
 import { SKIN_SLOTS } from "./skin-textures";
@@ -185,14 +186,14 @@ export class NCDialogBox { // NCGaraDialogBox (vtable 0x101a11a0): OnCreate 0x10
         }
     }
 
-    public showQuantity(text: string, allCount: number, consumeType: number, onResult: (count: number, value?: string) => void, onError: (messageId: SystemMessage_T) => void, isOverride = false, messageId?: SystemMessage_T) {
+    public showQuantity(text: string, allCount: number, consumeType: ItemConsumeType_T, onResult: (count: number, value?: string) => void, onError: (messageId: SystemMessage_T) => void, isOverride = false, messageId?: SystemMessage_T) {
         this.show(text, DialogType_T.OK_CANCEL, (isOk, value) => {
             if (!isOk) return;
 
             const count = value ? Number(value) : 1;
 
-            if ((isOverride || consumeType === 3) && count > 2e9) { onError(SystemMessage_T.MaximumExceeded); return; }
-            if (!isOverride && consumeType === 2 && count > 1e6) { onError(SystemMessage_T.TransferQuantityExceeded); return; }
+            if ((isOverride || consumeType === ItemConsumeType_T.Asset) && count > 2e9) { onError(SystemMessage_T.MaximumExceeded); return; }
+            if (!isOverride && consumeType === ItemConsumeType_T.Stackable && count > 1e6) { onError(SystemMessage_T.TransferQuantityExceeded); return; }
 
             onResult(count, value);
         }, true, 0, messageId);

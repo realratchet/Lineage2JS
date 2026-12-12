@@ -62,7 +62,7 @@ export type NetObject_T = {
     maxMp: number;
     levelDifference: number;
     karma: number;
-    pvpFlag: number;
+    pvpFlag: GamePackets.PvpFlag_T;
     recommendations: number;
     nameColor: number;
     titleColor: number;
@@ -121,9 +121,9 @@ export class NetworkActors {
     protected readonly appearanceRequests = new WeakMap<BaseActor, number>();
     protected readonly disappearNpcActions = new Map<BaseActor, number>();
     protected readonly arrDetachedPawns: BaseActor[] = [];
-    public petStatusType = -1;
+    public petStatusType = GamePackets.PetStatusType_T.Unset;
     public deletedPetId = 0;
-    public petInfo: GamePackets.PetStatus_T = { objectId: -1, npcId: -GamePackets.NPC_ID_OFFSET, name: "", x: 0, y: 0, z: 0, statusType: 0, curFood: 0, maxFood: 0, curHp: 0, maxHp: 0, curMp: 0, maxMp: 0, field42: 0, level: 0, exp: 0, minExp: 0, nextExp: 0, weight: 0, maxWeight: 0, pAtk: 0, pDef: 0, mAtk: 0, mDef: 0, accuracy: 0, evasion: 0, critical: 0, speed: 0, attackSpeed: 0, castSpeed: 0, field60: 0, isMountable: false, soulshotsUsed: 0, spiritshotsUsed: 0 };
+    public petInfo: GamePackets.PetStatus_T = { objectId: -1, npcId: -GamePackets.NPC_ID_OFFSET, name: "", x: 0, y: 0, z: 0, statusType: GamePackets.PetStatusType_T.None, curFood: 0, maxFood: 0, curHp: 0, maxHp: 0, curMp: 0, maxMp: 0, field42: 0, level: 0, exp: 0, minExp: 0, nextExp: 0, weight: 0, maxWeight: 0, pAtk: 0, pDef: 0, mAtk: 0, mDef: 0, accuracy: 0, evasion: 0, critical: 0, speed: 0, attackSpeed: 0, castSpeed: 0, field60: 0, isMountable: false, soulshotsUsed: 0, spiritshotsUsed: 0 };
     public npcSpawnCount = 0;
     public readonly npcSpawnWaiters: (() => void)[] = [];
     public petRemainTime: PetRemainTime_T = null;
@@ -809,7 +809,7 @@ export class NetworkActors {
     public updateMountable() { this.network.ui.setMountable(this.network.movement.isMounted || this.petInfo.objectId >= 0 && this.petInfo.isMountable); }
 
     public onPetStatusShow(packet: PacketReader) {
-        const summonType = packet.d();
+        const summonType = packet.d() as GamePackets.PetStatusType_T;
 
         if (summonType < 0 || packet.getRemaining()) throw new Error("Invalid PetStatusShow payload.");
         this.petStatusType = summonType;
@@ -818,7 +818,7 @@ export class NetworkActors {
     }
 
     public onPetDelete(packet: PacketReader) { // Engine 0x103fefd0.
-        const statusType = packet.d(), objectId = packet.d();
+        const statusType = packet.d() as GamePackets.PetStatusType_T, objectId = packet.d();
 
         this.network.ui.hidePet();
         Object.assign(this.petInfo, { statusType, objectId: -1, x: 0, y: 0, z: 0 });
@@ -837,7 +837,7 @@ export class NetworkActors {
     }
 
     public onPetStatusUpdate(packet: PacketReader) {
-        const statusType = packet.d(), objectId = packet.d(), x = packet.d(), y = packet.d(), z = packet.d();
+        const statusType = packet.d() as GamePackets.PetStatusType_T, objectId = packet.d(), x = packet.d(), y = packet.d(), z = packet.d();
 
         packet.S();
 

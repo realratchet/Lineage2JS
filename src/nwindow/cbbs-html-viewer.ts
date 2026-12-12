@@ -11,13 +11,15 @@ function replaceBoardToken(html: string, index: number, value: string) {
     return position > 0 ? html.slice(0, position) + value + html.slice(position + token.length) : html;
 }
 
+enum BoardMode_T { Html = 0, MultipartHtml = 1, Thread = 2, Edit = 3 }
+
 export class CBBSHtmlViewer extends NCHtmlViewer { // CBBSHtmlViewer 0x10190ee0, vtable 0x101a8eb0.
     public boardPending = false;
     public onVariableError: (id: number) => void = null;
     public isInvalidVariableName: (value: string) => boolean = null;
     protected readonly arrBoardParts = Array(9).fill("") as string[];
     protected readonly arrBoardCounts = [0, 0, 0];
-    protected boardMode = 0;
+    protected boardMode = BoardMode_T.Html;
     protected boardTimerElapsed = 0;
 
     public tick(deltaSeconds: number) { // Console Tick 0x1007fa5c: strict greater-than, subtract one interval.
@@ -50,7 +52,7 @@ export class CBBSHtmlViewer extends NCHtmlViewer { // CBBSHtmlViewer 0x10190ee0,
         if (!html) return;
         if (html[0] === "<") {
             this.boardPending = false;
-            this.boardMode = 0;
+            this.boardMode = BoardMode_T.Html;
             await this.setHtml(html);
             return;
         }
@@ -69,7 +71,7 @@ export class CBBSHtmlViewer extends NCHtmlViewer { // CBBSHtmlViewer 0x10190ee0,
             this.arrBoardParts.fill("", 6);
             this.arrBoardCounts[2] = 0;
             this.boardPending = false;
-            this.boardMode = 1;
+            this.boardMode = BoardMode_T.MultipartHtml;
             await this.setHtml(content);
         }
         if (this.arrBoardCounts[0] === 4) {
@@ -83,7 +85,7 @@ export class CBBSHtmlViewer extends NCHtmlViewer { // CBBSHtmlViewer 0x10190ee0,
             this.arrBoardParts.fill("", 0, 4);
             this.arrBoardCounts[0] = 0;
             this.boardPending = false;
-            this.boardMode = 2;
+            this.boardMode = BoardMode_T.Thread;
             await this.setHtml(content);
         }
         if (this.arrBoardCounts[1] === 2) {
@@ -101,7 +103,7 @@ export class CBBSHtmlViewer extends NCHtmlViewer { // CBBSHtmlViewer 0x10190ee0,
             this.arrBoardParts.fill("", 4, 6);
             this.arrBoardCounts[1] = 0;
             this.boardPending = false;
-            this.boardMode = 3;
+            this.boardMode = BoardMode_T.Edit;
             const serial = this.loadSerial + 1;
 
             await this.setHtml(content);

@@ -1,7 +1,7 @@
 import NCFrameCtrl from "./nc-frame-ctrl";
 import NCListCtrl, { type ListRow_T } from "./nc-list-ctrl";
 import type { default as NDomLayer, NDomButton_T } from "./ndom";
-import type { SiegeInfo_T, SiegeClan_T } from "../network/game-packets";
+import { SiegeClanType_T, type SiegeInfo_T, type SiegeClan_T } from "../network/game-packets";
 import SystemMessage_T from "./system-message";
 import SysString_T from "./sys-string";
 import NWindowStyle from "./nwindow-style";
@@ -139,8 +139,8 @@ class NCSiegePartInfoWnd { // NCSiegePartInfoWnd: OnCreate 0x1010c610, paint 0x1
 
             if (this.isDefender) {
                 status = arrDefenderStatus[clan.type] ? manager.getSysString(arrDefenderStatus[clan.type]) : "";
-                if (clan.type === 1 || clan.type === 2) this.waitingCount++;
-                else if (clan.type === 3) this.approvedCount++;
+                if (clan.type === SiegeClanType_T.Owner || clan.type === SiegeClanType_T.Waiting) this.waitingCount++;
+                else if (clan.type === SiegeClanType_T.Approved) this.approvedCount++;
             }
 
             rows.push({ id: this.list.arrClans.length, cells: [clan.name, status] });
@@ -178,13 +178,13 @@ class NCSiegePartInfoWnd { // NCSiegePartInfoWnd: OnCreate 0x1010c610, paint 0x1
     protected approve() { // 0x1010ae00
         const clan = this.getSelectedClan();
 
-        if (clan && clan.type === 2 && this.onApprove) this.onApprove(clan);
+        if (clan && clan.type === SiegeClanType_T.Waiting && this.onApprove) this.onApprove(clan);
     }
 
     protected refuse() { // 0x1010af20
         const clan = this.getSelectedClan();
 
-        if (clan && (clan.type === 2 || clan.type === 3) && this.onRefuse) this.onRefuse(clan);
+        if (clan && (clan.type === SiegeClanType_T.Waiting || clan.type === SiegeClanType_T.Approved) && this.onRefuse) this.onRefuse(clan);
     }
 }
 

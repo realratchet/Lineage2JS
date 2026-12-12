@@ -1,3 +1,4 @@
+import { SystemMessageGroup_T } from "../assets/decode-worker/decode-protocol";
 import { Say2_T } from "../network/game-packets";
 import NCChatListBox from "./nc-chat-list-box";
 import type NDomLayer from "./ndom";
@@ -286,18 +287,18 @@ export class NCChatWnd { // NCChatWnd (vtable 0x101acbc8): NCConsole 0x10062948 
         this.addChat(routed === Say2_T.CRITICAL_ANNOUNCE ? text : `${sender}: ${text}`, color, routed);
     }
 
-    public addSystemMessage(text: string, color: number, group: number = 0) { this.addChat(text, color, Say2_T.GM, group); } // NWindow 0x10081af2 -> 0x1005c2b0 forwards record+0x10.
+    public addSystemMessage(text: string, color: number, group = SystemMessageGroup_T.Default) { this.addChat(text, color, Say2_T.GM, group); } // NWindow 0x10081af2 -> 0x1005c2b0 forwards record+0x10.
 
-    protected addChat(text: string, color: number, type: number, group: number = 0) { // AddChat 0x10052f40, case table 0x10053920 / 0x100538f4; 11..16 and > 18 are dropped.
+    protected addChat(text: string, color: number, type: number, group = SystemMessageGroup_T.Default) { // AddChat 0x10052f40, case table 0x10053920 / 0x100538f4; 11..16 and > 18 are dropped.
         switch (type) {
             case Say2_T.PETITION_PLAYER: case Say2_T.PETITION_GM: case Say2_T.ANNOUNCEMENT: case Say2_T.CRITICAL_ANNOUNCE:
                 for (const list of this.lists) list.addString(text, color);
                 break;
             case Say2_T.GM:
                 for (let i = 0; i < this.lists.length; i++)
-                    if (group === 2 || this.filters[i].system && (group !== 3 || this.filters[i].damage) && (group !== 7 || this.filters[i].useitems)) this.lists[i].addString(text, color);
+                    if (group === SystemMessageGroup_T.AlwaysVisible || this.filters[i].system && (group !== SystemMessageGroup_T.Damage || this.filters[i].damage) && (group !== SystemMessageGroup_T.ItemUse || this.filters[i].useitems)) this.lists[i].addString(text, color);
 
-                if (group !== 3 && group !== 7 || group === 3 && this.systemMsgWndDamage || group === 7 && this.systemMsgWndExpendableItem)
+                if (group !== SystemMessageGroup_T.Damage && group !== SystemMessageGroup_T.ItemUse || group === SystemMessageGroup_T.Damage && this.systemMsgWndDamage || group === SystemMessageGroup_T.ItemUse && this.systemMsgWndExpendableItem)
                     this.systemPane.addString(text, color);
                 break;
             case Say2_T.ALL: case Say2_T.SHOUT: case Say2_T.TELL: case Say2_T.PARTY: case Say2_T.CLAN: case Say2_T.TRADE: case Say2_T.ALLIANCE: case Say2_T.HERO_VOICE:

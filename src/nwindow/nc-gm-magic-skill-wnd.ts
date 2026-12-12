@@ -1,7 +1,7 @@
 import NCFrameCtrl from "./nc-frame-ctrl";
 import NCSkillWnd from "./nc-skill-wnd";
 import type NDomLayer from "./ndom";
-import type { GMViewSkillInfo_T } from "../network/game-packets";
+import { GMCommand_T, type GMViewSkillInfo_T } from "../network/game-packets";
 
 class NCGMSkillWnd extends NCSkillWnd {
     public onDragMove: (event: MouseEvent) => void = null;
@@ -89,7 +89,7 @@ export class NCGMMagicSkillWnd {
     public static getTextures() { return [...NCFrameCtrl.getTextures(), ...NCSkillWnd.getTextures()]; }
     public readonly element: HTMLDivElement;
     public readonly skillWnd: NCGMSkillWnd;
-    public onRequest: (targetName: string, kind: number) => void = null;
+    public onRequest: (targetName: string, kind: GMCommand_T) => void = null;
 
     public constructor(protected readonly layer: NDomLayer, parent: HTMLElement = layer.root) {
         this.element = layer.createWindow(0, 100, 256, 355, parent);
@@ -107,7 +107,7 @@ export class NCGMMagicSkillWnd {
     public toggle(targetName: string) {
         if (this.isVisible()) { this.setVisible(false); return; }
 
-        if (this.onRequest) this.onRequest(targetName, 3);
+        if (this.onRequest) this.onRequest(targetName, GMCommand_T.Skill);
         this.setVisible(true);
         this.layer.activate(this.element);
         this.element.focus();

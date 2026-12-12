@@ -1,8 +1,8 @@
 import getCrystalGradeSymbol from "./item-symbol";
 import NDomLayer, { NDOM_SCROLL_TEXTURES, type NDomButton_T, type NDomScrollPane_T } from "./ndom";
 import { DigitFont_T, FontType_T } from "./nwindow-canvas";
-import type { ItemInfo_T } from "../assets/decode-worker/decode-protocol";
-import { ItemType2_T, type HennaStatus_T } from "../network/game-packets";
+import { ItemConsumeType_T, ItemEtcType_T, ItemArmorType_T, CrystalGrade_T, type ItemInfo_T } from "../assets/decode-worker/decode-protocol";
+import { InventoryChange_T, ItemType2_T, type HennaStatus_T } from "../network/game-packets";
 import NCTooltip, { TEX_TOOLTIP_SLICES } from "./nc-tooltip";
 import { SKIN_SLOTS } from "./skin-textures";
 import SysString_T from "./sys-string";
@@ -58,6 +58,11 @@ const SLOT_ALLDRESS = 0x20000;
 export type InventoryEntry_T = { objectId: number, itemId: number, name: string, icon: string, count: number, enchant: number, itemClass: number, bodyPart: number, slot: number, isQuest: boolean, isMoney: boolean, info: ItemInfo_T, customType1?: number, customType2?: number, maxCount?: number };
 type ItemLine_T = { label: string, value: string, color?: number };
 type InventoryInput_T = { pressed: number, hovered: number, selected: number, isArmed: boolean, isDoubleClick: boolean, isReleaseBlocked: boolean };
+
+export enum ItemTooltipContext_T { None = 0, HideEnchant = 0x1, HideCount = 0x2, Price = 0x4, UnitPrice = 0x8, ManufacturingCost = 0x20, Materials = 0x40, PurchaseLimit = 0x800 }
+export enum ItemTooltipFlags_T { WeightOnly = 0x1, Details = 0x2 }
+
+enum PetNameStatus_T { Unnamed = 0, Named = 1 }
 
 enum ItemWeaponType_T { Sword = 1, Blunt = 2, Dagger = 3, Pole = 4, Fist = 5, Bow = 6, Etc = 7, Dual = 8 };
 
@@ -532,17 +537,17 @@ export class NCInventoryWnd { // NCConsole 0x10060bc2, NCInventoryWnd::OnCreate 
         }
     }
 
-    public updateOrder(change: number, objectId: number, isEquipped: boolean, isQuest: boolean) { // NWindow 0x10098f50 / 0x10098610.
+    public updateOrder(change: InventoryChange_T, objectId: number, isEquipped: boolean, isQuest: boolean) { // NWindow 0x10098f50 / 0x10098610.
         const tab = isQuest ? 1 : 0;
 
         this.arrBagOrder.forEach((order, index) => {
             const itemIndex = order.indexOf(objectId);
 
-            if (itemIndex >= 0 && (change === 3 || isEquipped || index !== tab)) order.splice(itemIndex, 1);
+            if (itemIndex >= 0 && (change === InventoryChange_T.REMOVE || isEquipped || index !== tab)) order.splice(itemIndex, 1);
         });
-        if (change === 3 || isEquipped || this.arrBagOrder[tab].includes(objectId)) return;
+        if (change === InventoryChange_T.REMOVE || isEquipped || this.arrBagOrder[tab].includes(objectId)) return;
 
-        if (change === 2 && tab === 0) this.arrBagOrder[tab].unshift(objectId);
+        if (change === InventoryChange_T.MODIFY && tab === 0) this.arrBagOrder[tab].unshift(objectId);
         else this.arrBagOrder[tab].push(objectId);
     }
 
@@ -572,7 +577,7 @@ export class NCInventoryWnd { // NCConsole 0x10060bc2, NCInventoryWnd::OnCreate 
         }
         const symbols = this.layer.getManager().strings.symbols;
 
-        const textures = [...new Set(items.flatMap(item => [item.icon, ...(item.slot >= 0 ? item.info.equipmentIcons : []), ...(item.info.crystalType > 0 ? [symbols[getCrystalGradeSymbol(item.info.crystalType)]] : [])]).filter(path => path && path.toLowerCase() !== "none"))];
+        const textures = [...new Set(items.flatMap(item => [item.icon, ...(item.slot >= 0 ? item.info.equipmentIcons : []), ...(item.info.crystalType > CrystalGrade_T.None ? [symbols[getCrystalGradeSymbol(item.info.crystalType)]] : [])]).filter(path => path && path.toLowerCase() !== "none"))];
 
         if (textures.some(path => !this.layer.hasTexture(path))) this.paintItems(true, !isFull);
         await this.layer.loadTextures(textures);
@@ -912,16 +917,16 @@ export class NCInventoryWnd { // NCConsole 0x10060bc2, NCInventoryWnd::OnCreate 
         this.select(this.getBag().content, 0);
     }
 
-    public getItemTitle(item: InventoryEntry_T, context = 0, isDetailed = false): [string, number][] { // 0x100301f0 / 0x1002f750 first line.
+    public getItemTitle(item: InventoryEntry_T, context = ItemTooltipContext_T.None, isDetailed = false): [string, number][] { // 0x100301f0 / 0x1002f750 first line.
         const runs: [string, number][] = [];
 
-        if ((isDetailed || !(context & 1)) && item.enchant > 0 && item.itemClass < 4) runs.push([`+${item.enchant} `, NWindowStyle.VALUE_COLOR]);
+        if ((isDetailed || !(context & ItemTooltipContext_T.HideEnchant)) && item.enchant > 0 && item.itemClass < ItemType2_T.TYPE2_MONEY) runs.push([`+${item.enchant} `, NWindowStyle.VALUE_COLOR]);
 
         runs.push([item.name, NWindowStyle.DEFAULT_COLOR]);
 
         if (item.info.addName) runs.push([` ${item.info.addName}`, NWindowStyle.ITEM_ADD_NAME_COLOR]);
-        if (item.info.crystalType > 0) runs.push([" ", NWindowStyle.DEFAULT_COLOR], [`\`${getCrystalGradeSymbol(item.info.crystalType)}`, 0]);
-        if (!(context & 2) && item.info.consumeType >= 1 && item.info.consumeType <= 3) runs.push([` (${item.count.toLocaleString("en-US")})`, NWindowStyle.DEFAULT_COLOR]); // 0x1002ea70
+        if (item.info.crystalType > CrystalGrade_T.None) runs.push([" ", NWindowStyle.DEFAULT_COLOR], [`\`${getCrystalGradeSymbol(item.info.crystalType)}`, 0]);
+        if (!(context & ItemTooltipContext_T.HideCount) && item.info.consumeType >= ItemConsumeType_T.Charge && item.info.consumeType <= ItemConsumeType_T.Asset) runs.push([` (${item.count.toLocaleString("en-US")})`, NWindowStyle.DEFAULT_COLOR]); // 0x1002ea70
 
         return runs;
     }
@@ -955,33 +960,33 @@ export class NCInventoryWnd { // NCConsole 0x10060bc2, NCInventoryWnd::OnCreate 
         }
     }
 
-    public getItemLines(item: InventoryEntry_T, context = 0, price = 0, isMultiSell = false, flags = 2): ItemLine_T[] { // 0x10030770 mode 2: 0x10030d1b..0x100317d7.
+    public getItemLines(item: InventoryEntry_T, context = ItemTooltipContext_T.None, price = 0, isMultiSell = false, flags = ItemTooltipFlags_T.Details): ItemLine_T[] { // 0x10030770 mode 2: 0x10030d1b..0x100317d7.
         const manager = this.layer.getManager(), info = item.info, lines: ItemLine_T[] = [];
         const line = (id: number, value: number | string) => lines.push({ label: manager.getSysString(id), value: String(value) });
         const defence = (base: number) => Math.trunc(arrDefenceBonus[info.crystalType] * getArmorEnchant(item.enchant) + base);
 
-        if (context & 0x40) {
+        if (context & ItemTooltipContext_T.Materials) {
             line(SysString_T.NumberOfNeededItems, item.maxCount);
             line(SysString_T.NumberOfKeptItems, item.count);
             return lines;
         }
 
-        if (context & 44) {
+        if (context & (ItemTooltipContext_T.Price | ItemTooltipContext_T.UnitPrice | ItemTooltipContext_T.ManufacturingCost)) {
             const value = price.toLocaleString("en-US"), digits = value.replace(/,/g, "").length;
             const text = `${value} ${manager.getSysString(SysString_T.AdenaUnit)}`;
             const color = digits < 5 ? NWindowStyle.DEFAULT_COLOR : [NWindowStyle.PRICE_PINK_COLOR, NWindowStyle.YELLOW_COLOR, NWindowStyle.GREEN_COLOR, NWindowStyle.CYAN_COLOR][(digits - 2) % 4];
 
-            if (context & 4) lines.push({ label: manager.getSysString(SysString_T.Price), value: text, color });
-            if (context & 8) lines.push({ label: manager.getSysString(SysString_T.Price), value: `${manager.getSysString(SysString_T.ForEach)} ${text}`, color });
-            if (context & 32) lines.push({ label: manager.getSysString(SysString_T.ManufacturingCost), value, color });
+            if (context & ItemTooltipContext_T.Price) lines.push({ label: manager.getSysString(SysString_T.Price), value: text, color });
+            if (context & ItemTooltipContext_T.UnitPrice) lines.push({ label: manager.getSysString(SysString_T.Price), value: `${manager.getSysString(SysString_T.ForEach)} ${text}`, color });
+            if (context & ItemTooltipContext_T.ManufacturingCost) lines.push({ label: manager.getSysString(SysString_T.ManufacturingCost), value, color });
         }
 
-        if (flags & 1) {
+        if (flags & ItemTooltipFlags_T.WeightOnly) {
             line(SysString_T.Weight, info.weight);
             return lines;
         }
 
-        if (context & 0x800 && info.consumeType >= 1 && info.consumeType <= 3 && item.maxCount > 0) line(SysString_T.QuantityPurchased, item.maxCount.toLocaleString("en-US"));
+        if (context & ItemTooltipContext_T.PurchaseLimit && info.consumeType >= ItemConsumeType_T.Charge && info.consumeType <= ItemConsumeType_T.Asset && item.maxCount > 0) line(SysString_T.QuantityPurchased, item.maxCount.toLocaleString("en-US"));
 
         switch (item.itemClass) {
             case ItemType2_T.TYPE2_WEAPON: {
@@ -1013,7 +1018,7 @@ export class NCInventoryWnd { // NCConsole 0x10060bc2, NCInventoryWnd::OnCreate 
                 } else {
                     lines.push({ label: null, value: this.getSlotName(item) });
 
-                    if (info.armorType === 3) line(SysString_T.MPIncrease, info.mpBonus); // 0x1007d730: armorgrp armor_type 3.
+                    if (info.armorType === ItemArmorType_T.Robe) line(SysString_T.MPIncrease, info.mpBonus); // 0x1007d730: armorgrp armor_type 3.
 
                     line(SysString_T.PhysicalDefense, defence(info.pDef));
                 }
@@ -1032,13 +1037,13 @@ export class NCInventoryWnd { // NCConsole 0x10060bc2, NCInventoryWnd::OnCreate 
                     break;
                 }
 
-                if (info.etcType === 7) { // 0x10031402..0x100314ab.
-                    const status = item.customType2 || 0;
+                if (info.etcType === ItemEtcType_T.PetCollar) { // 0x10031402..0x100314ab.
+                    const status = (item.customType2 || PetNameStatus_T.Unnamed) as PetNameStatus_T;
 
-                    line(SysString_T.PetName, status === 0 ? manager.getSysString(SysString_T.NoNameExists) : status === 1 ? manager.getSysString(SysString_T.NameExists) : "");
+                    line(SysString_T.PetName, status === PetNameStatus_T.Unnamed ? manager.getSysString(SysString_T.NoNameExists) : status === PetNameStatus_T.Named ? manager.getSysString(SysString_T.NameExists) : "");
                     line(SysString_T.Level, item.enchant);
-                } else if (info.etcType === 15) line(SysString_T.SevenSignsEventPeriod, item.enchant); // 0x100314ac..0x100314eb.
-                else if (info.etcType === 13) { // 0x100314ec..0x10031678.
+                } else if (info.etcType === ItemEtcType_T.TicketOfLord) line(SysString_T.SevenSignsEventPeriod, item.enchant); // 0x100314ac..0x100314eb.
+                else if (info.etcType === ItemEtcType_T.Lotto) { // 0x100314ec..0x10031678.
                     const numbers: number[] = [];
 
                     for (let i = 0; i < 16; i++) if (item.enchant & 1 << i) numbers.push(i + 1);
@@ -1046,7 +1051,7 @@ export class NCInventoryWnd { // NCConsole 0x10060bc2, NCInventoryWnd::OnCreate 
 
                     line(SysString_T.EventNumber, (item.customType1 || 0) & 0xffff);
                     line(SysString_T.SelectedNumber, numbers.join(","));
-                } else if (info.etcType === 14) { // 0x1003167d..0x10031794.
+                } else if (info.etcType === ItemEtcType_T.RaceTicket) { // 0x1003167d..0x10031794.
                     const selectors = (item.customType1 || 0) & 0xffff;
                     const first = selectors & 15, second = selectors >>> 4;
 
@@ -1075,10 +1080,10 @@ export class NCInventoryWnd { // NCConsole 0x10060bc2, NCInventoryWnd::OnCreate 
 
     public hideTooltip() { this.tooltip.hidden = true; }
 
-    public showTooltip(item: InventoryEntry_T, button: HTMLElement, isDetailed = this.selection.get(button.parentElement) === item.objectId, context = 0, price = 0, flags = 2) { // NCItemWnd 0x10020370: simple box 0x10032860, detailed box 0x10032560 once the item is selected.
+    public showTooltip(item: InventoryEntry_T, button: HTMLElement, isDetailed = this.selection.get(button.parentElement) === item.objectId, context = ItemTooltipContext_T.None, price = 0, flags = ItemTooltipFlags_T.Details) { // NCItemWnd 0x10020370: simple box 0x10032860, detailed box 0x10032560 once the item is selected.
         const layer = this.layer, lineHeight = layer.getManager().canvas.getLineHeight();
         const title = this.getItemTitle(item, context, isDetailed);
-        const titleWidth = this.measureRuns(isDetailed && context & 1 ? this.getItemTitle(item, context) : title);
+        const titleWidth = this.measureRuns(isDetailed && context & ItemTooltipContext_T.HideEnchant ? this.getItemTitle(item, context) : title);
         const lines = isDetailed ? this.getItemLines(item, context, price, false, flags) : [];
         const first = lines.length ? (lines[0].label ? `${lines[0].label} : ${lines[0].value}` : lines[0].value) : "";
         const baseWidth = isDetailed ? Math.max(144, titleWidth) : titleWidth;
