@@ -1,5 +1,6 @@
 import DecodeLibrary from "@l2js/engine/decode-library";
-import { getSharedScriptKey, type GameStrings_T, type MatineeScene_T, type UITexture_T, type PlayerSkillInfo_T, type WorkerToMainMessage_T, type PrecacheResult_T, type ClientConfig_T, type WorkerMemoryStats_T, type ConfirmSharedScriptMessage_T } from "@chronicle/assets/decode-worker/decode-protocol";
+import { DECODE_CACHE_VERSION } from "../decode-version";
+import { getSharedScriptKey, type GameStrings_T, type IntrinsicAlpha_T, type MatineeScene_T, type UITexture_T, type PlayerSkillInfo_T, type WorkerToMainMessage_T, type PrecacheResult_T, type ClientConfig_T, type WorkerMemoryStats_T, type ConfirmSharedScriptMessage_T } from "@chronicle/assets/decode-worker/decode-protocol";
 import type { LocalizationProperty_T, LoadSettings_T } from "@l2js/engine/contracts/config";
 import type { ICharacterArmorSelection, INpcDefinition, ICharacterGroup, ICharacterEquipment, INpcEquipment } from "@l2js/engine/contracts/pawn";
 import type DecodeEngine from "@chronicle/assets/decode-worker/decode-engine";
@@ -267,14 +268,14 @@ export class DecodeWorkerClient {
                 slot.readyReject = reject;
             }));
 
-            const worker = new Worker("decode-worker.bundle.js", { name: `sector-decode-${i}` });
+            const worker = new Worker(`decode-worker.bundle.js?v=${DECODE_CACHE_VERSION}`, { name: `sector-decode-${i}` });
 
             slot.worker = worker;
             worker.onmessage = (event: MessageEvent<WorkerToMainMessage_T>) => this.onMessage(i, event.data);
             worker.onerror = event => this.onWorkerDead(i, new Error(`decode worker crashed: ${event.message ?? "unknown error"}`));
             worker.onmessageerror = () => this.onWorkerDead(i, new Error("decode worker message failed to deserialize"));
 
-            worker.postMessage({ type: "init", assetFiles: getAssetFiles(), servedAssets: getServedAssets() });
+            worker.postMessage({ type: "init", decodeCacheVersion: DECODE_CACHE_VERSION, assetFiles: getAssetFiles(), servedAssets: getServedAssets() });
 
             this.slots.push(slot);
         }
@@ -718,6 +719,8 @@ export class DecodeWorkerClient {
         if (this.mainThreadEngine) {
             const library = await this.mainThreadEngine.decodeEffectTemplates(settings, classPaths, soundPaths, scriptClassPaths, requiredSounds, staticMeshPaths);
 
+            refreshSoundBlobUris(library);
+
             return Object.setPrototypeOf(library, DecodeLibrary.prototype) as DecodeLibrary;
         }
 
@@ -791,7 +794,7 @@ export class DecodeWorkerClient {
         return this.dispatch(workerIndex, { type: "listPlayerSkills", includeAssetVariants });
     }
 
-    public decodeUITextures(settings: LoadSettings_T, paths: string[], useIntrinsicAlpha = true): Promise<UITexture_T[]> {
+    public decodeUITextures(settings: LoadSettings_T, paths: string[], useIntrinsicAlpha: IntrinsicAlpha_T = true): Promise<UITexture_T[]> {
         if (this.mainThreadEngine) return this.mainThreadEngine.decodeUITextures(settings, paths, useIntrinsicAlpha);
 
         const workerIndex = this.pickWorker();
@@ -1078,6 +1081,10 @@ export class DecodeWorkerClient {
                 break;
             }
             case "ready": {
+                if (msg.decodeCacheVersion !== DECODE_CACHE_VERSION) {
+                    this.onWorkerDead(workerIndex, new Error(`Decode worker version ${msg.decodeCacheVersion} does not match ${DECODE_CACHE_VERSION}.`));
+                    break;
+                }
                 finishLoadingProfile(this.slots[workerIndex].loadingId);
                 this.slots[workerIndex].isReady = true;
                 this.slots[workerIndex].readyResolve();

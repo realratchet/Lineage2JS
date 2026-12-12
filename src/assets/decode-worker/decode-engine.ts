@@ -19,7 +19,8 @@ import * as DecodeCache from "./decode-cache";
 import { openAssetCatalog } from "./asset-catalog";
 import { serializeLibrary, serializeLibraryBlob, openLibraryFile, hydrateLibraryFile, getLibraryChunkBlob, type SeekableLibrary_T } from "./library-serializer";
 import { dumpObjectClass, dumpObjectScriptProperties } from "@l2js/engine/script-dump-loader";
-import { ItemConsumeType_T, ItemEtcType_T, ItemArmorType_T, CrystalGrade_T, getSharedScriptKey, type GameStrings_T, type SkillInfo_T, type ItemInfo_T, type MatineeScene_T, type MatineeAction_T, type UITexture_T, type PlayerSkillInfo_T, type PrecacheResult_T, type WorkerMemoryStats_T, type ClientConfig_T, type ConfirmSharedScriptMessage_T } from "@chronicle/assets/decode-worker/decode-protocol";
+import { ItemConsumeType_T, ItemEtcType_T, ItemArmorType_T, CrystalGrade_T, getSharedScriptKey } from "@chronicle/assets/decode-worker/decode-protocol";
+import type { GameStrings_T, IntrinsicAlpha_T, SkillInfo_T, ItemInfo_T, MatineeScene_T, MatineeAction_T, UITexture_T, PlayerSkillInfo_T, PrecacheResult_T, WorkerMemoryStats_T, ClientConfig_T, ConfirmSharedScriptMessage_T } from "./decode-protocol";
 import DecodeLibrary, { mergeLibraryScripts } from "@l2js/engine/decode-library";
 import DecodeLibraryBuilder from "@chronicle/assets/unreal/decode-library-builder";
 import getNpcBundleName, { isNpcMeshPackage } from "@chronicle/assets/decode-worker/npc-bundle";
@@ -436,9 +437,9 @@ function resolveCharacterPartPaths(row: Record<string, any>, headParts: Characte
     ];
 }
 
-function decodeTextureRGBA(info: ITextureDecodeInfo, useIntrinsicAlpha = true): { width: number, height: number, buffer: ArrayBuffer } {
+function decodeTextureRGBA(info: ITextureDecodeInfo, useIntrinsicAlpha: IntrinsicAlpha_T = true): { width: number, height: number, buffer: ArrayBuffer } {
     let width = info.width, height = info.height, buffer: ArrayBuffer;
-    let hasAlpha = info.isAlphaTexture || info.isMasked;
+    let hasAlpha = info.isAlphaTexture || info.isMasked || useIntrinsicAlpha === "always";
 
     if (info.textureType === "rgba") {
         const data = info as IDataTextureDecodeInfo;
@@ -459,11 +460,11 @@ function decodeTextureRGBA(info: ITextureDecodeInfo, useIntrinsicAlpha = true): 
             case DDSConstants.FOURCC_DXT1: buffer = dxt1ToRgba(width, height, input).buffer as ArrayBuffer; break;
             case DDSConstants.FOURCC_DXT3:
                 buffer = dxt3ToRgba(width, height, input).buffer as ArrayBuffer;
-                hasAlpha = hasAlpha || useIntrinsicAlpha;
+                hasAlpha = hasAlpha || !!useIntrinsicAlpha;
                 break;
             case DDSConstants.FOURCC_DXT5:
                 buffer = dxt5ToRgba(width, height, input).buffer as ArrayBuffer;
-                hasAlpha = hasAlpha || useIntrinsicAlpha;
+                hasAlpha = hasAlpha || !!useIntrinsicAlpha;
                 break;
             default: throw new Error(`UI texture '${info.name}' has unsupported FourCC 0x${(fourCC >>> 0).toString(16)}.`);
         }
@@ -2111,7 +2112,7 @@ export class DecodeEngine {
         return scenes;
     }
 
-    public async decodeUITextures(settings: LoadSettings_T, paths: string[], useIntrinsicAlpha = true): Promise<UITexture_T[]> {
+    public async decodeUITextures(settings: LoadSettings_T, paths: string[], useIntrinsicAlpha: IntrinsicAlpha_T = true): Promise<UITexture_T[]> {
         this.setLoadSettings(settings);
         const library = new DecodeLibrary();
         const builder = this.createDecodeBuilder(library, { ...settings, rgbaTextures: false } as LoadSettings_T);
@@ -2119,19 +2120,36 @@ export class DecodeEngine {
 
         library.loadMipmaps = false;
 
-        const packages = new Set(paths.map(request => request.replace(/^\?/, "").split(".")[0].toLowerCase()));
-
-        await Promise.all([...packages].map(name => this.usingDecodePackage(this.assetLoader.getPackage(name, "Texture"))));
-
-        for (const request of paths) { // NCButton's implicit '%s_over' is optional.
+        const packages = new Map<string, boolean>();
+        const requests = paths.filter(path => !path.startsWith("?") || /^[^.]+(\.[^.]+){1,2}$/.test(path.slice(1))).map(request => { // NCButton's implicit '%s_over' is optional. A page may name anything.
             const isOptional = request.startsWith("?");
             const path = isOptional ? request.slice(1) : request;
             const parts = path.split(".");
 
             if (parts.length < 2 || parts.length > 3) throw new Error(`UI texture path '${path}' is not Package[.Group].Name.`);
 
+            const name = parts[0].toLowerCase();
+            packages.set(name, !isOptional || packages.get(name) === true);
+
+            return { path, parts, name, isOptional };
+        });
+        const absentPackages = new Set<string>();
+
+        await Promise.all([...packages].map(async ([name, required]) => {
+            if (!required && !this.assetLoader.hasPackage(name, "Texture")) {
+                absentPackages.add(name);
+                return;
+            }
+
+            await this.usingDecodePackage(this.assetLoader.getPackage(name, "Texture"));
+        }));
+
+        for (const { path, parts, name, isOptional } of requests) {
+            if (absentPackages.has(name)) continue;
+
             const pkg = await this.usingDecodePackage(this.assetLoader.getPackage(parts[0], "Texture"));
-            const ref = pkg.findObjectRef("Texture", parts[parts.length - 1], parts.length === 3 ? parts[1] : "None");
+            const objectName = parts[parts.length - 1];
+            const ref = pkg.findObjectRef("Texture", objectName, parts.length === 3 ? parts[1] : "None") || pkg.findObjectRef("Texture", objectName); // ULinkerLoad::Create finds the name in any group
 
             if (ref === 0) {
                 if (isOptional) continue;

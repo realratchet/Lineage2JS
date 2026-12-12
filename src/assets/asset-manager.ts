@@ -19,7 +19,7 @@ import { WebGLCapabilities } from "three/src/renderers/webgl/WebGLCapabilities";
 import { createSectorStaticMeshDecodeJob, decodeAnimations, decodeObject3D, decodePackage, decodeSectorCoreSteps, decodeSpawnableStaticMesh, stepSectorStaticMeshDecodeJob } from "./decoders/object3d-decoder";
 import decodeEnv from "./decoders/env-decoder";
 import DecodeWorkerClient from "./decode-worker/decode-worker-client";
-import type { ClientConfig_T, GameStrings_T, MatineeScene_T, PlayerSkillInfo_T, UITexture_T } from "@chronicle/assets/decode-worker/decode-protocol";
+import type { ClientConfig_T, GameStrings_T, IntrinsicAlpha_T, MatineeScene_T, PlayerSkillInfo_T, UITexture_T } from "@chronicle/assets/decode-worker/decode-protocol";
 import { hasCachedLibrary } from "./decode-worker/decode-cache";
 import { refreshSoundBlobUris, revokeSoundUri } from "./sound-uris";
 import { AnimationClip, MathUtils, Matrix4, Vector3 } from "three";
@@ -1223,7 +1223,7 @@ export class AssetManager implements IEngineComponent<GameManager> {
 
         return this.gameStrings;
     }
-    public decodeUITextures(paths: string[], useIntrinsicAlpha = true): Promise<UITexture_T[]> { return this.decodeWorker.decodeUITextures(this.loadSettings, paths, useIntrinsicAlpha); }
+    public decodeUITextures(paths: string[], useIntrinsicAlpha: IntrinsicAlpha_T = true): Promise<UITexture_T[]> { return this.decodeWorker.decodeUITextures(this.loadSettings, paths, useIntrinsicAlpha); }
     public decodeMatineeScenes(levelName: string): Promise<MatineeScene_T[]> { return this.decodeWorker.decodeMatineeScenes(levelName); }
 
     protected getClassName(charIndex: number): string {

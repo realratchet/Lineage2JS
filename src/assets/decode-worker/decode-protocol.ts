@@ -20,7 +20,7 @@ export function getSharedScriptKey(group: keyof ConfirmSharedScriptMessage_T["ke
     return id;
 }
 
-export type InitMessage_T = { type: "init"; assetFiles: AssetFiles_T; servedAssets: ServedAssets_T; };
+export type InitMessage_T = { type: "init"; decodeCacheVersion: number; assetFiles: AssetFiles_T; servedAssets: ServedAssets_T; };
 
 export type DecodeMessage_T = {
     type: "decode";
@@ -112,7 +112,8 @@ export type ListNpcsMessage_T = { type: "listNpcs"; requestId: number; settings:
 export type ListPlayerSkillsMessage_T = { type: "listPlayerSkills"; requestId: number; includeAssetVariants?: boolean; };
 export type GameStringsMessage_T = { type: "gameStrings"; requestId: number; settings: LoadSettings_T; };
 export type MatineeScenesMessage_T = { type: "matineeScenes"; requestId: number; levelName: string; };
-export type DecodeUITexturesMessage_T = { type: "decodeUITextures"; requestId: number; settings: LoadSettings_T; paths: string[]; useIntrinsicAlpha?: boolean; };
+export type IntrinsicAlpha_T = boolean | "always"; // always: a projector reads the alpha of a texture without alpha flags
+export type DecodeUITexturesMessage_T = { type: "decodeUITextures"; requestId: number; settings: LoadSettings_T; paths: string[]; useIntrinsicAlpha?: IntrinsicAlpha_T; };
 export type PrecacheCharactersMessage_T = { type: "precacheCharacters"; requestId: number; settings: LoadSettings_T; charIndex: number; name: string; };
 export type CharactersPrecachedMessage_T = { type: "charactersPrecached"; requestId: number; };
 export type PrecacheNpcBundleMessage_T = { type: "precacheNpcBundle"; requestId: number; settings: LoadSettings_T; packageName: string; };
@@ -172,7 +173,7 @@ export type MainToWorkerMessage_T =
     | L2TextMessage_T
     | MemoryStatsMessage_T;
 
-export type ReadyMessage_T = { type: "ready"; }
+export type ReadyMessage_T = { type: "ready"; decodeCacheVersion: number; }
 export type InitErrorMessage_T = { type: "initError"; message: string; }
 export type DecodedMessage_T = { type: "decoded"; requestId: number; buffer?: ArrayBuffer; library?: import("@l2js/engine").DecodeLibrary; }
 export type SectorCacheMessage_T = { type: "sectorCache"; requestId: number; sectorName: string; fromCache: boolean; };

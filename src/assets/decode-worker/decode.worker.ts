@@ -1,4 +1,5 @@
 import DecodeEngine from "@chronicle/assets/decode-worker/decode-engine";
+import { DECODE_CACHE_VERSION } from "../decode-version";
 import type { MainToWorkerMessage_T, WorkerToMainMessage_T } from "./decode-protocol";
 import { selectAssetFiles, selectHttpAssets, setServedAssets } from "../asset-source";
 import { withAssetSources, releaseAssetSources } from "../unreal/asset-handle";
@@ -105,12 +106,13 @@ async function handleMessage(msg: MainToWorkerMessage_T) {
     switch (msg.type) {
         case "init": {
             try {
+                if (msg.decodeCacheVersion !== DECODE_CACHE_VERSION) throw new Error(`Decode worker version ${DECODE_CACHE_VERSION} does not match client ${msg.decodeCacheVersion}.`);
                 setServedAssets(msg.servedAssets);
                 if (msg.assetFiles) await selectAssetFiles(msg.assetFiles);
                 else await selectHttpAssets();
 
                 await engine.initialize();
-                post({ type: "ready" });
+                post({ type: "ready", decodeCacheVersion: DECODE_CACHE_VERSION });
             } catch (e) {
                 console.error("[decode-worker] initialization failed:", e);
                 post({ type: "initError", message: (e as Error)?.message ?? String(e) });
@@ -170,7 +172,7 @@ async function handleMessage(msg: MainToWorkerMessage_T) {
         }
         case "precachePackage": {
             try {
-                await engine.precachePackage(msg.path, msg.settings, false, msg.lockHeld);
+                await fillCache(() => engine.precachePackage(msg.path, msg.settings, false, msg.lockHeld));
                 post({ type: "packagePrecached", requestId: msg.requestId });
             } catch (error) {
                 post({ type: "decodeError", requestId: msg.requestId, message: (error as Error).message });
@@ -195,8 +197,10 @@ async function handleMessage(msg: MainToWorkerMessage_T) {
         }
         case "precacheCharacters": {
             try {
-                await engine.precacheCharacters(msg.settings, [{ index: msg.charIndex, name: msg.name }]);
-                await engine.flushStoredAssets();
+                await fillCache(async () => {
+                    await engine.precacheCharacters(msg.settings, [{ index: msg.charIndex, name: msg.name }]);
+                    await engine.flushStoredAssets();
+                });
                 post({ type: "charactersPrecached", requestId: msg.requestId });
             } catch (e) {
                 console.error("[decode-worker] failed to precache characters:", e);
@@ -206,8 +210,10 @@ async function handleMessage(msg: MainToWorkerMessage_T) {
         }
         case "precacheNpcBundle": {
             try {
-                await engine.precacheNpcBundle(msg.settings, msg.packageName);
-                await engine.flushStoredAssets();
+                await fillCache(async () => {
+                    await engine.precacheNpcBundle(msg.settings, msg.packageName);
+                    await engine.flushStoredAssets();
+                });
                 post({ type: "npcBundlePrecached", requestId: msg.requestId });
             } catch (e) {
                 console.error(`[decode-worker] failed to precache npc bundle '${msg.packageName}':`, e);
@@ -493,6 +499,8 @@ async function maintainPackages(): Promise<void> {
         await engine.flushStoredAssets();
         engine.releaseDecodePackages(0);
         await releaseAssetSources();
+    } catch (error) {
+        console.warn("[decode-worker] failed to clean up:", error);
     } finally {
         isProcessingMessages = false;
         void processMessages();
