@@ -1,6 +1,6 @@
 import NDomLayer from "./ndom";
 import NCFrameCtrl from "./nc-frame-ctrl";
-import NCHtmlViewer from "./nc-html-viewer";
+import NCHtmlViewer from "@chronicle/nwindow/nc-html-viewer";
 import SysString_T from "./sys-string";
 
 const WIDTH = 310;

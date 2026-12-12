@@ -1,11 +1,11 @@
 import type { default as NDomLayer, NDomButton_T } from "./ndom";
 import NCFrameCtrl from "./nc-frame-ctrl";
 import NCMinimizedWnd from "./nc-minimized-wnd";
-import NCSkillWnd from "./nc-skill-wnd";
-import NCActionWnd from "./nc-action-wnd";
-import NCQuestWnd from "./nc-quest-wnd";
-import NCClanWnd from "./nc-clan-wnd";
-import NCDetailStatusWnd from "./nc-detail-status-wnd";
+import NCSkillWnd from "@chronicle/nwindow/nc-skill-wnd";
+import NCActionWnd from "@chronicle/nwindow/nc-action-wnd";
+import NCQuestWnd from "@chronicle/nwindow/nc-quest-wnd";
+import NCClanWnd from "@chronicle/nwindow/clan-wnd";
+import NCDetailStatusWnd from "@chronicle/nwindow/nc-detail-status-wnd";
 import type NCCoolTimeIcon from "./nc-cool-time-icon";
 import type { default as Skin, DetailStatusWndView_T, SkillWndView_T, ActionWndView_T, QuestWndView_T, ClanWndView_T } from "./skin";
 import SysString_T from "./sys-string";

@@ -1,7 +1,7 @@
-import NCDetailStatusWnd from "./nc-detail-status-wnd";
+import NCDetailStatusWnd from "@chronicle/nwindow/nc-detail-status-wnd";
 import NCFrameCtrl from "./nc-frame-ctrl";
 import type NDomLayer from "./ndom";
-import { GMCommand_T, type UserInfo_T, type GMViewCharacterInfo_T } from "../network/game-packets";
+import { GMCommand_T, type UserInfo_T, type GMViewCharacterInfo_T } from "@chronicle/network/game-packets";
 import SysString_T from "./sys-string";
 import NWindowStyle from "./nwindow-style";
 

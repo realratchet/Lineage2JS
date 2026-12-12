@@ -1,5 +1,5 @@
 import { Object3D, Vector3 } from "three";
-import BaseActor from "../base-actor";
+import BaseActor from "@chronicle/base-actor";
 import { EActorViewType_T } from "@l2js/engine/contracts/actor";
 import { PawnMeshType_T } from "@l2js/engine/contracts/pawn";
 import type PawnRenderableComponent from "../rendering/components/pawn-renderable-component";

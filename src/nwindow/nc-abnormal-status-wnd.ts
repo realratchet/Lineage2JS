@@ -1,5 +1,5 @@
 import NCFrameCtrl from "./nc-frame-ctrl";
-import NCTooltip from "./nc-tooltip";
+import NCTooltip from "@chronicle/nwindow/nc-tooltip";
 import { DigitFont_T } from "./nwindow-canvas";
 import type NDomLayer from "./ndom";
 import type { AbnormalStatus_T } from "../network/game-packets";

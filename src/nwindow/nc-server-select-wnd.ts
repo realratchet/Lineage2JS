@@ -1,5 +1,5 @@
 import NDomLayer from "./ndom";
-import NCHtmlViewer from "./nc-html-viewer";
+import NCHtmlViewer from "@chronicle/nwindow/nc-html-viewer";
 import { FontType_T } from "./nwindow-canvas";
 import { SKIN_SLOTS } from "./skin-textures";
 import SysString_T from "./sys-string";

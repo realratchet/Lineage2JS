@@ -1,7 +1,7 @@
-import NCShopWnd from "./nc-shop-wnd";
+import NCShopWnd from "@chronicle/nwindow/nc-shop-wnd";
 import type NDomLayer from "./ndom";
-import { FontType_T } from "./nwindow-canvas";
-import { WarehouseType_T, type ShopItem_T, type WarehouseList_T } from "../network/game-packets";
+import { FontType_T } from "@chronicle/nwindow/nwindow-canvas";
+import { WarehouseType_T, type ShopItem_T, type WarehouseList_T } from "@chronicle/network/game-packets";
 import type { StoreWndView_T, GMStoreWndView_T } from "./skin";
 import SysString_T from "./sys-string";
 import NWindowStyle from "./nwindow-style";

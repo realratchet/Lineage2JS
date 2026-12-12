@@ -3,7 +3,7 @@ import { DigitFont_T, FontType_T } from "./nwindow-canvas";
 import SystemMessage_T from "./system-message";
 import SysString_T from "./sys-string";
 import NWindowStyle from "./nwindow-style";
-import { FishingMode_T, FishingLureType_T, FishingAnimation_T } from "../network/game-packets";
+import { FishingMode_T, FishingLureType_T, FishingAnimation_T } from "@chronicle/network/game-packets";
 
 const effectFlashEnd = Math.fround(.04);
 const effectFadeStart = Math.fround(.05);

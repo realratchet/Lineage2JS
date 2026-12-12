@@ -1,8 +1,8 @@
 import NCFrameCtrl from "./nc-frame-ctrl";
 import NDomLayer, { NDOM_SCROLL_TEXTURES, type NDomScrollPane_T } from "./ndom";
-import { FontType_T } from "./nwindow-canvas";
-import type { TradeItem_T } from "../network/game-packets";
-import { SKIN_SLOTS } from "./skin-textures";
+import { FontType_T } from "@chronicle/nwindow/nwindow-canvas";
+import type { TradeItem_T } from "@chronicle/network/game-packets";
+import { SKIN_SLOTS } from "@chronicle/nwindow/skin-textures";
 import SysString_T from "./sys-string";
 import NWindowStyle from "./nwindow-style";
 

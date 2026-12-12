@@ -11,7 +11,7 @@ import type { PawnAttackSelection_T } from "../objects/components/pawn-attack-co
 import type GameManager from "./game-manager";
 import { type ICharacterArmorOptions, type ICharacterArmorSelection, WeaponType } from "@l2js/engine/contracts/pawn";
 import type NDomLayer from "../nwindow/ndom";
-import { AMBIENT_OCCLUSION_OPTIONS, SHADER_OPTIONS, getAmbientOcclusionMode } from "@l2js/engine/contracts/config";
+import { AMBIENT_OCCLUSION_OPTIONS, SHADER_OPTIONS, getAmbientOcclusionMode } from "@chronicle/assets/unreal/contracts/config";
 
 type DebugTab = "controls" | "environment" | "bsp" | "statistics" | "inspect" | VisualizerMode.Fogs | VisualizerMode.Audio | VisualizerMode.Emitters;
 type GraphSeries_T = { label: string, color: string, values: number[] };

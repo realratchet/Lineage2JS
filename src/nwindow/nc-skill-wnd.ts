@@ -1,4 +1,4 @@
-import NCTooltip from "./nc-tooltip";
+import NCTooltip from "@chronicle/nwindow/nc-tooltip";
 import { type default as NDomLayer, NDOM_SCROLL_TEXTURES, type NDomButton_T, type NDomScrollPane_T } from "./ndom";
 import type { SkillEntry_T } from "../network/game-packets";
 import type NCCoolTimeIcon from "./nc-cool-time-icon";

@@ -1,5 +1,5 @@
 import { Vector2, type DepthTexture, type PerspectiveCamera, type Vector3, type WebGLRenderer } from "three";
-import Radar from "../radar";
+import Radar from "@chronicle/rendering/radar";
 import OverHeadAlarm from "../over-head-alarm";
 import WideScreenBars from "../wide-screen-bars";
 

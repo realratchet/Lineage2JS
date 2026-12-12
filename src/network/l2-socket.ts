@@ -1,4 +1,4 @@
-import { GameSocket } from "./game-socket";
+import { GameSocket } from "@chronicle/network/game-socket";
 
 type PacketHandler_T = (body: Uint8Array) => void;
 type CloseHandler_T = (code: number, reason: string, event: CloseEvent) => void;

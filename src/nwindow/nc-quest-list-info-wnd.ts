@@ -1,8 +1,8 @@
 import NCFrameCtrl from "./nc-frame-ctrl";
 import NCListCtrl, { type ListRow_T } from "./nc-list-ctrl";
-import { createQuestHelp } from "./nc-quest-wnd";
+import { createQuestHelp } from "@chronicle/nwindow/nc-quest-wnd";
 import type NDomLayer from "./ndom";
-import type { QuestInfo_T } from "../assets/decode-worker/decode-protocol";
+import type { QuestInfo_T } from "@chronicle/assets/decode-worker/decode-protocol";
 import SysString_T from "./sys-string";
 import NWindowStyle from "./nwindow-style";
 

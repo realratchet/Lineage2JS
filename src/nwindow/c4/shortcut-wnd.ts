@@ -1,10 +1,10 @@
-import { SHORTCUT_SLOTS_PER_PAGE, SHORTCUT_PAGE_COUNT } from "../network/game-packets";
-import NCFrameCtrl from "./nc-frame-ctrl";
-import NCTooltip, { type TooltipInfo_T } from "./nc-tooltip";
-import type NCCoolTimeIcon from "./nc-cool-time-icon";
-import type NDomLayer from "./ndom";
-import type { NDomButton_T } from "./ndom";
-import NWindowStyle from "./nwindow-style";
+import { SHORTCUT_SLOTS_PER_PAGE, SHORTCUT_PAGE_COUNT } from "@chronicle/network/game-packets";
+import NCFrameCtrl from "../nc-frame-ctrl";
+import NCTooltip, { type TooltipInfo_T } from "@chronicle/nwindow/nc-tooltip";
+import type NCCoolTimeIcon from "../nc-cool-time-icon";
+import type NDomLayer from "../ndom";
+import type { NDomButton_T } from "../ndom";
+import NWindowStyle from "../nwindow-style";
 
 const TEXT_COLOR = NWindowStyle.DEFAULT_COLOR;
 const TEX_BACK = "L2UI_CH3.ShortcutWnd.shortcut_back";

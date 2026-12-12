@@ -1,8 +1,8 @@
 import NCFrameCtrl from "./nc-frame-ctrl";
-import NCComboBox from "./nc-combo-box";
+import NCComboBox from "@chronicle/nwindow/nc-combo-box";
 import NCListCtrl, { type ListRow_T } from "./nc-list-ctrl";
 import type { default as NDomLayer, NDomButton_T } from "./ndom";
-import { SiegeClanType_T, type SiegeInfo_T, type SiegeClan_T } from "../network/game-packets";
+import { SiegeClanType_T, type SiegeInfo_T, type SiegeClan_T } from "@chronicle/network/game-packets";
 import SystemMessage_T from "./system-message";
 import SysString_T from "./sys-string";
 import NWindowStyle from "./nwindow-style";

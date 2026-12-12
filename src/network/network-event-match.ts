@@ -1,9 +1,9 @@
 import { BufferGeometry, Group, Line, LineBasicMaterial, Points, PointsMaterial, Vector3 } from "three";
 import type NetworkManager from "./network-manager";
 import type PacketReader from "./packet-reader";
-import { GameServerExPacket_T, EventMatchMessage_T, type AbnormalStatus_T } from "./game-packets";
+import { GameServerExPacket_T, EventMatchMessage_T, type AbnormalStatus_T } from "@chronicle/network/game-packets";
 import FireCrackerAction from "../assets/unreal/skills/firecracker-action";
-import SkillEffectHost from "../objects/components/skill-effect-host";
+import SkillEffectHost from "@chronicle/objects/components/skill-effect-host";
 import type { NpcSkillAttack_T } from "@l2js/engine/contracts/pawn";
 import type { SkillActor_T } from "../assets/unreal/skills/skill-effect-host";
 import type CollidingMesh from "../objects/colliding-mesh";

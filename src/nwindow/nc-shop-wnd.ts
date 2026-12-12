@@ -1,10 +1,10 @@
-import { ItemConsumeType_T } from "../assets/decode-worker/decode-protocol";
-import { ItemTooltipContext_T } from "./nc-inventory-wnd";
+import { ItemConsumeType_T } from "@chronicle/assets/decode-worker/decode-protocol";
+import { ItemTooltipContext_T } from "@chronicle/nwindow/nc-inventory-wnd";
 import NCFrameCtrl from "./nc-frame-ctrl";
 import NDomLayer, { NDOM_SCROLL_TEXTURES, type NDomButton_T, type NDomScrollPane_T } from "./ndom";
-import { FontType_T } from "./nwindow-canvas";
-import type { ShopItem_T } from "../network/game-packets";
-import { SKIN_SLOTS } from "./skin-textures";
+import { FontType_T } from "@chronicle/nwindow/nwindow-canvas";
+import type { ShopItem_T } from "@chronicle/network/game-packets";
+import { SKIN_SLOTS } from "@chronicle/nwindow/skin-textures";
 import SysString_T from "./sys-string";
 import NCItemSearch from "./nc-item-search";
 import NWindowStyle from "./nwindow-style";

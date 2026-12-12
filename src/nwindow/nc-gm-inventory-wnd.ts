@@ -1,7 +1,7 @@
-import NCInventoryWnd, { type InventoryEntry_T } from "./nc-inventory-wnd";
+import NCInventoryWnd, { type InventoryEntry_T } from "@chronicle/nwindow/nc-inventory-wnd";
 import NCFrameCtrl from "./nc-frame-ctrl";
 import type NDomLayer from "./ndom";
-import { GMCommand_T, type GMViewItemList_T } from "../network/game-packets";
+import { GMCommand_T, type GMViewItemList_T } from "@chronicle/network/game-packets";
 import NWindowStyle from "./nwindow-style";
 
 export class NCGMInventoryWnd extends NCInventoryWnd {

@@ -1,6 +1,6 @@
 import NCFrameCtrl from "./nc-frame-ctrl";
 import NCListCtrl, { type ListRow_T } from "./nc-list-ctrl";
-import NCComboBox from "./nc-combo-box";
+import NCComboBox from "@chronicle/nwindow/nc-combo-box";
 import { NDOM_EDIT_TEXTURES, type default as NDomLayer, type NDomEdit_T } from "./ndom";
 import { createTextButton, getManorName, getRewardTooltip } from "./nc-manor-info-wnd";
 import type { ManorProcureCropDetail_T, ManorSellCropList_T, ProcureCropRequest_T } from "../network/game-packets";

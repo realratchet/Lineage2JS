@@ -2,7 +2,7 @@ import NCListCtrl from "./nc-list-ctrl";
 import NDomLayer, { NDOM_EDIT_TEXTURES, NDOM_SCROLL_TEXTURES, type NDomButton_T, type NDomEdit_T, type NDomScrollPane_T } from "./ndom";
 import type { TooltipInfo_T } from "./nc-tooltip";
 import { FontType_T } from "./nwindow-canvas";
-import { Say2_T, type CommandChannelInfo_T } from "../network/game-packets";
+import { Say2_T, type CommandChannelInfo_T } from "@chronicle/network/game-packets";
 import { SKIN_SLOTS } from "./skin-textures";
 import SystemMessage_T from "./system-message";
 import SysString_T from "./sys-string";

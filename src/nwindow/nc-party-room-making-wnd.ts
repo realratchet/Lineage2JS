@@ -1,7 +1,7 @@
 import NDomLayer, { NDOM_EDIT_TEXTURES, type NDomEdit_T } from "./ndom";
-import NCComboBox from "./nc-combo-box";
+import NCComboBox from "@chronicle/nwindow/nc-combo-box";
 import { FontType_T } from "./nwindow-canvas";
-import { PartyLootType_T, type PartyMatchDetail_T } from "../network/game-packets";
+import { PartyLootType_T, type PartyMatchDetail_T } from "@chronicle/network/game-packets";
 import { SKIN_SLOTS } from "./skin-textures";
 import SystemMessage_T from "./system-message";
 import SysString_T from "./sys-string";

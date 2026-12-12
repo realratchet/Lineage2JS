@@ -1,9 +1,9 @@
 import UConfigIni from "./un-conf-ini";
 import { consumeNextValue, skipToNextToken } from "./conf-parser";
-import { PartyLootType_T, type ClippingRangeConfig_T, type DisplayConfig_T, type GameConfig_T, type AudioVolumeConfig_T, type ALAudioConfig_T, type CharacterDisplayConfig_T, type UserConfig_T } from "../contracts/config";
+import { PartyLootType_T, type ClippingRangeConfig_T, type DisplayConfig_T, type GameConfig_T, type AudioVolumeConfig_T, type ALAudioConfig_T, type CharacterDisplayConfig_T, type UserConfig_T } from "@chronicle/assets/unreal/contracts/config";
 
-export { SHADER_OPTIONS, AMBIENT_OCCLUSION_OPTIONS, getAmbientOcclusionMode } from "../contracts/config";
-export type { ClippingRangeConfig_T, DisplayConfig_T, SkillEffectLighting_T, AmbientOcclusionMode_T, GameConfig_T, BackgroundAudio_T, AudioVolumeConfig_T, AudioConfig_T, ALAudioConfig_T, CharacterDisplayConfig_T, UserConfig_T } from "../contracts/config";
+export { SHADER_OPTIONS, AMBIENT_OCCLUSION_OPTIONS, getAmbientOcclusionMode } from "@chronicle/assets/unreal/contracts/config";
+export type { ClippingRangeConfig_T, DisplayConfig_T, SkillEffectLighting_T, AmbientOcclusionMode_T, GameConfig_T, BackgroundAudio_T, AudioVolumeConfig_T, AudioConfig_T, ALAudioConfig_T, CharacterDisplayConfig_T, UserConfig_T } from "@chronicle/assets/unreal/contracts/config";
 
 export class UConfigSystem extends UConfigIni {
     public clippingRange: ClippingRangeConfig_T = {

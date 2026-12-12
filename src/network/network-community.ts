@@ -2,11 +2,11 @@ import { SystemMessageGroup_T } from "../assets/decode-worker/decode-protocol";
 import type NetworkManager from "./network-manager";
 import BaseActor from "../base-actor";
 import { PLEDGE_CREST_MAX_BYTES, PLEDGE_LARGE_CREST_MAX_BYTES, ALLY_CREST_MAX_BYTES } from "./crest-encoder";
-import * as GamePackets from "./game-packets";
-import PacketReader from "./packet-reader";
-import Radar, { type RadarState_T } from "../rendering/radar";
+import * as GamePackets from "@chronicle/network/game-packets";
+import PacketReader from "@chronicle/network/packet-reader";
+import Radar, { type RadarState_T } from "@chronicle/rendering/radar";
 import type { NetObject_T } from "./network-actors";
-import { CommandType_T } from "./command-parser";
+import { CommandType_T } from "@chronicle/network/command-parser";
 import SystemMessage_T from "../nwindow/system-message";
 
 type PledgeInfo_T = { name: string, allyName: string, crestId: number, allyId: number, allyCrestId: number, unknown: number, crest: HTMLCanvasElement, allyCrest: HTMLCanvasElement };

@@ -4,9 +4,9 @@ import type { DecodeLibraryBuilder } from "./decode-library-builder";
 import type { Vector3Arr } from "./library-types";
 import type { SkillVisualDefinition_T } from "./skills/skill-visual-definition";
 import type { UClass } from "@l2js/core";
-import type { PawnMeshType_T } from "./contracts/pawn";
+import type { PawnMeshType_T } from "@chronicle/assets/unreal/contracts/pawn";
 
-export { PawnMeshType_T, WeaponType, RideType_T, NActionList_T } from "./contracts/pawn";
+export { PawnMeshType_T, WeaponType, RideType_T, NActionList_T } from "@chronicle/assets/unreal/contracts/pawn";
 
 export type INpcDefinition = {
     movementAnimationRate: number;

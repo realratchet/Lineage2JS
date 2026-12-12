@@ -2,13 +2,13 @@ import { Matrix4, Quaternion, Vector3 } from "three";
 import { ObjectComponent } from "../../game/components";
 import Rotator, { getPawnRotation } from "../../utils/rotator";
 import ViewportWindowController, { ECALCSTEP_T } from "../../rendering/viewport-window-controller";
-import FishingFloat from "../fishing-float";
+import FishingFloat from "@chronicle/objects/fishing-float";
 import { EPawnSubMeshStyle_T, type PawnEquipmentComponent } from "./pawn-equipment-component";
 import type BaseActor from "../../base-actor";
 import type RenderManager from "../../rendering/render-manager";
 import type PhysicsManager from "../../physics/physics-manager";
 import type { DecodeLibrary } from "@l2js/engine";
-import { FishingMode_T, FishingAnimation_T } from "../../network/game-packets";
+import { FishingMode_T, FishingAnimation_T } from "@chronicle/network/game-packets";
 
 export enum FishingType_T {
     FST_NONE,

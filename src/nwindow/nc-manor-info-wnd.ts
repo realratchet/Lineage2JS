@@ -1,6 +1,6 @@
 import NCFrameCtrl from "./nc-frame-ctrl";
 import NCListCtrl, { type ListColumn_T, type ListRow_T } from "./nc-list-ctrl";
-import NCComboBox from "./nc-combo-box";
+import NCComboBox from "@chronicle/nwindow/nc-combo-box";
 import type { default as NDomLayer, NDomButton_T } from "./ndom";
 import type { ManorCropInfo_T, ManorDefaultInfo_T, ManorEntry_T, ManorRewards_T, ManorSeedInfo_T } from "../network/game-packets";
 import SystemMessage_T from "./system-message";

@@ -1,9 +1,9 @@
 import NCFrameCtrl from "./nc-frame-ctrl";
 import NDomLayer, { NDOM_SCROLL_TEXTURES, NDomScrollPane_T } from "./ndom";
-import EXPERIENCE_TABLE from "../game/experience";
-import { FontType_T } from "./nwindow-canvas";
-import { AquireSkillMode_T, type EnchantSkill_T, type EnchantSkillInfo_T, type AquireSkillEntry_T, type AquireSkillInfo_T } from "../network/game-packets";
-import { SKIN_SLOTS } from "./skin-textures";
+import EXPERIENCE_TABLE from "@chronicle/game/experience";
+import { FontType_T } from "@chronicle/nwindow/nwindow-canvas";
+import { AquireSkillMode_T, type EnchantSkill_T, type EnchantSkillInfo_T, type AquireSkillEntry_T, type AquireSkillInfo_T } from "@chronicle/network/game-packets";
+import { SKIN_SLOTS } from "@chronicle/nwindow/skin-textures";
 import SysString_T from "./sys-string";
 import NWindowStyle from "./nwindow-style";
 

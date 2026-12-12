@@ -1,6 +1,6 @@
-import { ItemConsumeType_T } from "../assets/decode-worker/decode-protocol";
-import NCStoreWnd from "./nc-store-wnd";
-import { GMCommand_T, WarehouseType_T, type GMViewWarehouseWithdrawList_T, type ShopItem_T } from "../network/game-packets";
+import { ItemConsumeType_T } from "@chronicle/assets/decode-worker/decode-protocol";
+import NCStoreWnd from "@chronicle/nwindow/nc-store-wnd";
+import { GMCommand_T, WarehouseType_T, type GMViewWarehouseWithdrawList_T, type ShopItem_T } from "@chronicle/network/game-packets";
 import type { default as NDomLayer, NDomButton_T } from "./ndom";
 import SysString_T from "./sys-string";
 import NWindowStyle from "./nwindow-style";

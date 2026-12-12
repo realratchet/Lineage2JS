@@ -1,9 +1,9 @@
-import { PartyLootType_T } from "../network/game-packets";
+import { PartyLootType_T } from "@chronicle/network/game-packets";
 import { type default as NDomLayer, NDOM_SCROLL_TEXTURES, type NDomButton_T, type NDomCheckBox_T, type NDomScrollPane_T } from "./ndom";
 import NCFrameCtrl from "./nc-frame-ctrl";
-import NCComboBox from "./nc-combo-box";
+import NCComboBox from "@chronicle/nwindow/nc-combo-box";
 import { FontType_T } from "./nwindow-canvas";
-import { AMBIENT_OCCLUSION_OPTIONS, type AudioConfig_T, type AudioVolumeConfig_T, type BackgroundAudio_T, type GameConfig_T, type SkillEffectLighting_T } from "@l2js/engine/contracts/config";
+import { AMBIENT_OCCLUSION_OPTIONS, type AudioConfig_T, type AudioVolumeConfig_T, type BackgroundAudio_T, type GameConfig_T, type SkillEffectLighting_T } from "@chronicle/assets/unreal/contracts/config";
 import type { GameOptions_T, ModifierKey_T } from "../game/game-options";
 import { SKIN_SLOTS } from "./skin-textures";
 import { GAMMA_STEPS } from "../rendering/display-gamma";

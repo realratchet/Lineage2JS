@@ -1,7 +1,7 @@
 import NCFrameCtrl from "./nc-frame-ctrl";
 import type NDomLayer from "./ndom";
 import type { NDomEdit_T } from "./ndom";
-import { SKIN_SLOTS } from "./skin-textures";
+import { SKIN_SLOTS } from "@chronicle/nwindow/skin-textures";
 import SysString_T from "./sys-string";
 
 const TEX_BACK = "l2ui_ch3.calculate.calculate2_back";

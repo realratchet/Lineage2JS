@@ -1,7 +1,7 @@
 import NCFrameCtrl from "./nc-frame-ctrl";
 import NDomLayer, { NDOM_SCROLL_TEXTURES, type NDomButton_T, type NDomScrollPane_T } from "./ndom";
 import { FontType_T } from "./nwindow-canvas";
-import { SSQPeriod_T, SSQPage_T, type SSQStatus_T, type SSQRecord_T, type SSQFestival_T, type SSQSealStatus_T, type SSQSealPrediction_T } from "../network/game-packets";
+import { SSQPeriod_T, SSQPage_T, type SSQStatus_T, type SSQRecord_T, type SSQFestival_T, type SSQSealStatus_T, type SSQSealPrediction_T } from "@chronicle/network/game-packets";
 import { SKIN_SLOTS } from "./skin-textures";
 import SystemMessage_T from "./system-message";
 import SysString_T from "./sys-string";

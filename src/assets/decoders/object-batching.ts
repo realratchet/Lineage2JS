@@ -1,7 +1,7 @@
 import StaticMeshLod from "../../objects/static-mesh-lod";
 import { createStaticMeshTextureBatchJob } from "./static-mesh-texture-batching";
 import { BufferGeometry, BufferAttribute, DataArrayTexture, DynamicDrawUsage, Mesh, Matrix4, Group, Object3D, Material, MeshBasicMaterial, NormalBlending, Quaternion, Vector3 } from "three";
-import { canonicalizeStaticMeshMaterials, decodeStaticMeshMaterial } from "./material-decoder";
+import { canonicalizeStaticMeshMaterials, decodeStaticMeshMaterial } from "@chronicle/assets/decoders/material-decoder";
 import SortedIndexBuffer from "../../rendering/sorted-index-buffer";
 import Terrain from "../../objects/terrain";
 import type MeshTerrainMaterial from "../../materials/mesh-terrain-material/mesh-terrain-material";

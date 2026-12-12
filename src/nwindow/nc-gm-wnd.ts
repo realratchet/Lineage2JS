@@ -1,4 +1,4 @@
-import { GMCommand_T } from "../network/game-packets";
+import { GMCommand_T } from "@chronicle/network/game-packets";
 import NCFrameCtrl from "./nc-frame-ctrl";
 import type { default as NDomLayer, NDomButton_T, NDomEdit_T } from "./ndom";
 import SystemMessage_T from "./system-message";

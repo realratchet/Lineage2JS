@@ -1,4 +1,4 @@
-import { Say2_T } from "../network/game-packets";
+import { Say2_T } from "@chronicle/network/game-packets";
 import NCFrameCtrl from "./nc-frame-ctrl";
 import NDomLayer, { NDOM_EDIT_TEXTURES, NDOM_SCROLL_TEXTURES, type NDomButton_T, type NDomEdit_T, type NDomScrollPane_T } from "./ndom";
 import { FontType_T } from "./nwindow-canvas";

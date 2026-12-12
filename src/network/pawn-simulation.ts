@@ -1,5 +1,5 @@
 import { Vector3 } from "three";
-import { Paperdoll_T, type CharInfo_T } from "./game-packets";
+import { Paperdoll_T, type CharInfo_T } from "@chronicle/network/game-packets";
 import type { NetObject_T } from "./network-actors";
 import type NetworkManager from "./network-manager";
 

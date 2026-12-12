@@ -1,7 +1,7 @@
-import PacketReader from "./packet-reader";
-import { PartyLootType_T } from "@l2js/engine/contracts/config";
+import PacketReader from "@chronicle/network/packet-reader";
+import { PartyLootType_T } from "@chronicle/assets/unreal/contracts/config";
 
-export { PartyLootType_T } from "@l2js/engine/contracts/config";
+export { PartyLootType_T } from "@chronicle/assets/unreal/contracts/config";
 
 export const PROTOCOL_REVISION = 660;
 export const NPC_ID_OFFSET = 1000000;

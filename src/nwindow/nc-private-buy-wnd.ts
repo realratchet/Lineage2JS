@@ -1,6 +1,6 @@
-import { ItemConsumeType_T } from "../assets/decode-worker/decode-protocol";
-import { ItemTooltipContext_T } from "./nc-inventory-wnd";
-import NCPrivateShopWnd from "./nc-private-shop-wnd";
+import { ItemConsumeType_T } from "@chronicle/assets/decode-worker/decode-protocol";
+import { ItemTooltipContext_T } from "@chronicle/nwindow/nc-inventory-wnd";
+import NCPrivateShopWnd from "@chronicle/nwindow/nc-private-shop-wnd";
 import type { ShopItem_T, PrivateStoreBuyList_T, PrivateStoreManageBuy_T, PrivateStoreBuyItem_T } from "../network/game-packets";
 import SysString_T from "./sys-string";
 

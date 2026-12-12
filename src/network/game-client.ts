@@ -1,13 +1,13 @@
 import L2Socket from "./l2-socket";
-import { EWebSocketCloseCode_T, GameSocket, GameSocketCloseEvent } from "./game-socket";
-import PacketReader from "./packet-reader";
+import { EWebSocketCloseCode_T, GameSocket, GameSocketCloseEvent } from "@chronicle/network/game-socket";
+import PacketReader from "@chronicle/network/packet-reader";
 import PacketWriter from "./packet-writer";
-import GameCrypt from "./l2-crypt";
-import L2ReplayFile, { type ReplayCameraInstruction_T, type ReplayPacket_T } from "./l2-replay-file";
-import L2ReplayRecorder, { isReplayPacket } from "./l2-replay-recorder";
-import * as GamePackets from "./game-packets";
+import GameCrypt from "@chronicle/network/l2-crypt";
+import L2ReplayFile, { type ReplayCameraInstruction_T, type ReplayPacket_T } from "@chronicle/network/l2-replay-file";
+import L2ReplayRecorder, { isReplayPacket } from "@chronicle/network/l2-replay-recorder";
+import * as GamePackets from "@chronicle/network/game-packets";
 import type { SessionKey_T } from "./login-client";
-import { CommandType_T, ActionType_T } from "./command-parser";
+import { CommandType_T, ActionType_T } from "@chronicle/network/command-parser";
 import SystemMessage_T from "../nwindow/system-message";
 import { EInputKey_T, EInputAction_T } from "@l2js/engine/contracts/input";
 

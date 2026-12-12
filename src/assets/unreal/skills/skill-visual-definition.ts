@@ -1,4 +1,4 @@
-import getNativeEffect, { type NativeSkillEffect_T } from "./native-effects";
+import getNativeEffect, { type NativeSkillEffect_T } from "@chronicle/assets/unreal/skills/native-effects";
 import { call, if_, while_, return_, compile } from "./skill-program";
 import type { NativeEffectBinding_T } from "./native-effect-bindings";
 import type { NpcSkillAttack_T, NpcSkillEffectAction_T, NpcSkillEffectPhase_T } from "../un-pawn";

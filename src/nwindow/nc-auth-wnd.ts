@@ -1,6 +1,6 @@
 import NDomLayer, { NDOM_EDIT_TEXTURES, NDomButton_T, NDomEdit_T } from "./ndom";
 import { FontType_T } from "./nwindow-canvas";
-import { SKIN_SLOTS } from "./skin-textures";
+import { SKIN_SLOTS } from "@chronicle/nwindow/skin-textures";
 import SystemMessage_T from "./system-message";
 import SysString_T from "./sys-string";
 import NWindowStyle from "./nwindow-style";

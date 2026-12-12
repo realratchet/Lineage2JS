@@ -2,7 +2,7 @@ import { Mesh, Vector3 } from "three";
 import { RigidBodyDesc } from "@dimforge/rapier3d";
 import CollidingMesh from "./colliding-mesh";
 import LitActorMesh from "./lit-actor";
-import TransformComponent from "./components/transform-component";
+import TransformComponent from "@chronicle/objects/components/transform-component";
 import decodeObject3D from "../assets/decoders/object3d-decoder";
 import { getRotatorQuaternionElements, sinRotator } from "@l2js/engine/utils/rotator";
 import type RenderManager from "../rendering/render-manager";

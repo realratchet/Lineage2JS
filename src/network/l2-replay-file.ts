@@ -1,4 +1,4 @@
-import PacketReader from "./packet-reader";
+import PacketReader from "@chronicle/network/packet-reader";
 import PacketWriter from "./packet-writer";
 
 const SIGNATURE = "LineageII Replay File ";

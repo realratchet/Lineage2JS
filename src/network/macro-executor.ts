@@ -1,5 +1,5 @@
-import * as GamePackets from "./game-packets";
-import getCommandTokens, { CommandType_T, getSkillCommandId } from "./command-parser";
+import * as GamePackets from "@chronicle/network/game-packets";
+import getCommandTokens, { CommandType_T, getSkillCommandId } from "@chronicle/network/command-parser";
 import type NetworkManager from "./network-manager";
 import type { NetObject_T } from "./network-actors";
 import SystemMessage_T from "../nwindow/system-message";

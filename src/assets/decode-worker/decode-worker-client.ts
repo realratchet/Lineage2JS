@@ -1,13 +1,13 @@
 import DecodeLibrary from "@l2js/engine/decode-library";
-import { getSharedScriptKey, type GameStrings_T, type MatineeScene_T, type UITexture_T, type PlayerSkillInfo_T, type WorkerToMainMessage_T, type PrecacheResult_T, type ClientConfig_T, type WorkerMemoryStats_T, type ConfirmSharedScriptMessage_T } from "./decode-protocol";
+import { getSharedScriptKey, type GameStrings_T, type MatineeScene_T, type UITexture_T, type PlayerSkillInfo_T, type WorkerToMainMessage_T, type PrecacheResult_T, type ClientConfig_T, type WorkerMemoryStats_T, type ConfirmSharedScriptMessage_T } from "@chronicle/assets/decode-worker/decode-protocol";
 import type { LocalizationProperty_T, LoadSettings_T } from "@l2js/engine/contracts/config";
 import type { ICharacterArmorSelection, INpcDefinition, ICharacterGroup, ICharacterEquipment, INpcEquipment } from "@l2js/engine/contracts/pawn";
-import type DecodeEngine from "./decode-engine";
+import type DecodeEngine from "@chronicle/assets/decode-worker/decode-engine";
 import { deserializeLibraryAsync } from "./library-serializer";
 import { hasCachedLibrary } from "./decode-cache";
 import { isCacheEnabled } from "./cache-storage";
 import { refreshSoundBlobUris } from "../sound-uris";
-import getNpcBundleName from "./npc-bundle";
+import getNpcBundleName from "@chronicle/assets/decode-worker/npc-bundle";
 import requestWebLock from "../web-lock";
 import { getAssetSourceId, getAssetFiles, getServedAssets } from "../asset-source";
 import { beginLoadingProfile, assignLoadingProfile, updateLoadingProfile, finishLoadingProfile, printLoadingProfile } from "../../loading-profile";
@@ -297,7 +297,7 @@ export class DecodeWorkerClient {
     }
 
     protected async initMainThread(): Promise<void> {
-        const { DecodeEngine } = await import(/* webpackChunkName: "modules/decode-engine" */ "./decode-engine");
+        const { DecodeEngine } = await import(/* webpackChunkName: "modules/decode-engine" */ "@chronicle/assets/decode-worker/decode-engine");
 
         this.mainThreadEngine = new DecodeEngine();
         await this.mainThreadEngine.initialize();

@@ -1,6 +1,6 @@
-import { ItemConsumeType_T } from "../assets/decode-worker/decode-protocol";
-import { ItemTooltipContext_T } from "./nc-inventory-wnd";
-import NCShopWnd from "./nc-shop-wnd";
+import { ItemConsumeType_T } from "@chronicle/assets/decode-worker/decode-protocol";
+import { ItemTooltipContext_T } from "@chronicle/nwindow/nc-inventory-wnd";
+import NCShopWnd from "@chronicle/nwindow/nc-shop-wnd";
 import type { default as NDomLayer, NDomButton_T, NDomCheckBox_T } from "./ndom";
 import type { ShopItem_T, PrivateStoreSellList_T, PrivateStoreSellItem_T, PrivateStoreManageSell_T } from "../network/game-packets";
 import SysString_T from "./sys-string";

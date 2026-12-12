@@ -1,9 +1,9 @@
 import getCrystalGradeSymbol from "./item-symbol";
 import NCFrameCtrl from "./nc-frame-ctrl";
 import NDomLayer, { NDOM_EDIT_TEXTURES, NDOM_SCROLL_TEXTURES, type NDomEdit_T, type NDomScrollPane_T } from "./ndom";
-import { ItemTooltipContext_T, type InventoryEntry_T } from "./nc-inventory-wnd";
-import { FontType_T } from "./nwindow-canvas";
-import { MultiSellMode_T, ItemType2_T, type MultiSellList_T, type MultiSellEntry_T, type MultiSellProduct_T, type MultiSellIngredient_T } from "../network/game-packets";
+import { ItemTooltipContext_T, type InventoryEntry_T } from "@chronicle/nwindow/nc-inventory-wnd";
+import { FontType_T } from "@chronicle/nwindow/nwindow-canvas";
+import { MultiSellMode_T, ItemType2_T, type MultiSellList_T, type MultiSellEntry_T, type MultiSellProduct_T, type MultiSellIngredient_T } from "@chronicle/network/game-packets";
 import type { InventoryWndView_T } from "./skin";
 import SysString_T from "./sys-string";
 import NWindowStyle from "./nwindow-style";

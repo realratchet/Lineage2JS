@@ -1,7 +1,7 @@
 import NCFrameCtrl from "./nc-frame-ctrl";
 import NCListCtrl from "./nc-list-ctrl";
 import NCMinimizedWnd from "./nc-minimized-wnd";
-import NCComboBox from "./nc-combo-box";
+import NCComboBox from "@chronicle/nwindow/nc-combo-box";
 import NDomLayer, { type NDomButton_T } from "./ndom";
 import type { PartyMatchList_T } from "../network/game-packets";
 import { SKIN_SLOTS } from "./skin-textures";

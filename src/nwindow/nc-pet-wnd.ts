@@ -1,12 +1,12 @@
 import getCrystalGradeSymbol from "./item-symbol";
 import NDomLayer, { NDOM_SCROLL_TEXTURES, NDomButton_T, NDomScrollPane_T } from "./ndom";
 import NCFrameCtrl from "./nc-frame-ctrl";
-import NCTooltip from "./nc-tooltip";
-import { FontType_T } from "./nwindow-canvas";
-import { InventoryEntry_T } from "./nc-inventory-wnd";
-import { ActionCategory_T, type GameStrings_T } from "../assets/decode-worker/decode-protocol";
-import { PetStatusType_T, type PetStatus_T } from "../network/game-packets";
-import { SKIN_SLOTS } from "./skin-textures";
+import NCTooltip from "@chronicle/nwindow/nc-tooltip";
+import { FontType_T } from "@chronicle/nwindow/nwindow-canvas";
+import { InventoryEntry_T } from "@chronicle/nwindow/nc-inventory-wnd";
+import { ActionCategory_T, type GameStrings_T } from "@chronicle/assets/decode-worker/decode-protocol";
+import { PetStatusType_T, type PetStatus_T } from "@chronicle/network/game-packets";
+import { SKIN_SLOTS } from "@chronicle/nwindow/skin-textures";
 import type { InventoryWndView_T } from "./skin";
 import SysString_T from "./sys-string";
 import NWindowStyle from "./nwindow-style";

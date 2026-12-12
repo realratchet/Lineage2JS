@@ -7,8 +7,9 @@ const TerserPlugin = require("terser-webpack-plugin");
 const { initChunkerMiddleware } = require("./chunker-middleware");
 const { walkSync, readServedAssetRules, findServedAssets } = require("./served-assets");
 const { ASSET_EXTENSIONS } = require("@l2js/core/src/supported-extensions");
-const dirAssets = path.resolve(__dirname, "../assets-c4") + path.sep;
-const assetListPath = path.resolve(__dirname, "../asset-list.json");
+const { clientVersion, ChronicleResolverPlugin, ChronicleImportCheckPlugin } = require("./chronicles");
+const dirAssets = path.resolve(__dirname, `../assets-${clientVersion}`) + path.sep;
+const assetListPath = path.resolve(__dirname, clientVersion === "c4" ? "../asset-list.json" : `../build/asset-list-${clientVersion}.json`);
 const prebuiltClasses = process.env.PREBUILT_CLASSES !== "0" && (process.env.PREBUILT_CLASSES === "1" || process.env.CLASS_CABINET_SOURCE || fs.existsSync(dirAssets)) ? require("./prebuild-classes") : null;
 // const { SourceMapDevToolPlugin } = require("webpack");
 
@@ -28,6 +29,7 @@ function createModuleConfig({ name, resolve, entry: _entry, library, isWorker })
             ]);
 
         const plugins = [new webpack.DefinePlugin({
+            CLIENT_VERSION: JSON.stringify(clientVersion),
             BITMAP_NAMEPLATES: JSON.stringify(process.env.BITMAP_NAMEPLATES !== "0"),
             ENABLE_CLOAKS: JSON.stringify(process.env.ENABLE_CLOAKS === "1"),
             DEFAULT_LOGIN_SERVER: JSON.stringify(defaultLoginServer || ""),
@@ -36,7 +38,8 @@ function createModuleConfig({ name, resolve, entry: _entry, library, isWorker })
             LOGIN_EXIT_URL: JSON.stringify(loginExitUrl),
             CLIENT_DOWNLOAD_URL: JSON.stringify(clientDownloadUrl)
         })];
-        const servedAssets = { files: Object.create(null), version: "" };
+        plugins.push(new ChronicleImportCheckPlugin());
+        const servedAssets = { files: Object.create(null), version: "", clientVersion };
         if (prebuiltClasses) plugins.push(new prebuiltClasses.PrebuiltClassesPlugin());
         const dirThreeWasm = path.resolve(__dirname, "../node_modules/three-wasm/src");
 
@@ -100,6 +103,7 @@ function createModuleConfig({ name, resolve, entry: _entry, library, isWorker })
                 fileList.supported[relPath.toLowerCase()] = relPath;
             }
 
+            fs.mkdirSync(path.dirname(assetListPath), { recursive: true });
             fs.writeFileSync(assetListPath, JSON.stringify(fileList, undefined, 4));
         }
 
@@ -210,6 +214,7 @@ function createModuleConfig({ name, resolve, entry: _entry, library, isWorker })
                             ["@babel/plugin-transform-typescript", { allowDeclareFields: true }],
                             "@babel/transform-runtime",
                             // "@babel/plugin-transform-explicit-resource-management",
+                            ["@babel/plugin-proposal-decorators", { version: "legacy" }],
                             ["@babel/plugin-proposal-class-properties", { "loose": true }],
                             ["@babel/plugin-proposal-private-methods", { "loose": true }],
                             ["@babel/plugin-proposal-private-property-in-object", { "loose": true }]
@@ -290,6 +295,7 @@ const resolve = {
         "path": require.resolve("path-browserify")
     },
     extensions: [".tsx", ".ts", ".js"],
+    plugins: [new ChronicleResolverPlugin()],
     alias: {
         "@generated/classes": prebuiltClasses ? prebuiltClasses.output : path.resolve(__dirname, "prebuilt-classes-empty.js"),
         "@l2js/engine$": path.resolve(__dirname, "../src/assets/unreal/contracts/index.ts"),

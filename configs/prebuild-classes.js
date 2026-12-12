@@ -6,8 +6,10 @@ const webpack = require("webpack");
 const { execFileSync } = require("child_process");
 const { isPackageFile } = require("@l2js/core/src/supported-extensions");
 
+const { clientVersion, ChronicleResolverPlugin } = require("./chronicles");
 const root = path.resolve(__dirname, "..");
-const output = path.join(root, "build/prebuilt-classes.js");
+const dirAssets = path.join(root, `assets-${clientVersion}`);
+const output = path.join(root, clientVersion === "c4" ? "build/prebuilt-classes.js" : `build/prebuilt-classes-${clientVersion}.js`);
 let pending;
 let dependencies = [];
 
@@ -16,13 +18,12 @@ function walk(dir) {
 }
 
 async function generate() {
-    const dirAssets = path.join(root, "assets-c4");
     const files = Object.fromEntries((fs.existsSync(dirAssets) ? walk(dirAssets) : []).filter(isPackageFile).map(file => [path.relative(dirAssets, file), file]));
     const cabinet = process.env.CLASS_CABINET_SOURCE ? path.resolve(process.env.CLASS_CABINET_SOURCE) : null;
     if (!Object.keys(files).length && !cabinet) throw new Error(`No assets available for class generation.`);
     const cabinetFiles = cabinet ? fs.readdirSync(cabinet).filter(file => /^data\d+\.(cab|hdr)$/i.test(file)).sort().map(file => path.join(cabinet, file)) : [];
     const core = fs.realpathSync(path.join(root, "node_modules/@l2js/core"));
-    const sources = [...walk(path.join(root, "src/assets/unreal")), ...walk(path.join(core, "src")), ...walk(path.join(__dirname, "templates")), ...["install-shield-cabinet.ts", "cabinet-file-reader.ts", "cabinet-inflate.ts"].map(file => path.join(root, "src/assets", file)), __filename, path.join(__dirname, "generate-classes.js")];
+    const sources = [...walk(path.join(root, "src/assets/unreal")), ...walk(path.join(core, "src")), ...walk(path.join(__dirname, "templates")), ...["install-shield-cabinet.ts", "cabinet-file-reader.ts", "cabinet-inflate.ts"].map(file => path.join(root, "src/assets", file)), __filename, path.join(__dirname, "generate-classes.js"), path.join(__dirname, "chronicles.js"), path.join(root, "src/game-version.ts"), path.join(root, "src/chronicle-range.ts")];
     dependencies = [...Object.values(files).filter(file => /\.u$/i.test(file)), ...cabinetFiles, ...sources, require.resolve("zlib-streams/zip-module.wasm")];
     const hash = crypto.createHash("sha256");
     hash.update(JSON.stringify({ files, cabinet }));
@@ -46,8 +47,9 @@ async function generate() {
             entry: path.join(__dirname, "generate-classes.js"),
             output: { path: dir, filename: "scanner.cjs" },
             optimization: { minimize: false },
-            resolve: { extensions: [".ts", ".js"], alias: { "@l2js/core": path.join(core, "src"), "@l2js/engine": path.join(root, "src/assets/unreal"), "@generated/classes": path.join(__dirname, "prebuilt-classes-empty.js") } },
-            module: { rules: [{ test: /zlib-streams[\\/]dist[\\/]zip-module\.wasm$/, type: "asset/inline" }, { test: /\.ts$/, use: { loader: require.resolve("babel-loader"), options: { babelrc: false, configFile: false, presets: [[require.resolve("@babel/preset-typescript"), { allowDeclareFields: true }]] } } }] },
+            resolve: { extensions: [".ts", ".js"], plugins: [new ChronicleResolverPlugin()], alias: { "@l2js/core": path.join(core, "src"), "@l2js/engine": path.join(root, "src/assets/unreal"), "@generated/classes": path.join(__dirname, "prebuilt-classes-empty.js") } },
+            module: { rules: [{ test: /zlib-streams[\\/]dist[\\/]zip-module\.wasm$/, type: "asset/inline" }, { test: /\.ts$/, use: { loader: require.resolve("babel-loader"), options: { babelrc: false, configFile: false, presets: [[require.resolve("@babel/preset-typescript"), { allowDeclareFields: true }]], plugins: [[require.resolve("@babel/plugin-proposal-decorators"), { version: "legacy" }]] } } }] },
+            plugins: [new webpack.DefinePlugin({ CLIENT_VERSION: JSON.stringify(clientVersion) })],
             externals: { "gmp-wasm": "commonjs " + require.resolve("gmp-wasm") }
         });
         try {
@@ -76,7 +78,7 @@ class PrebuiltClassesPlugin {
         }
         compiler.hooks.afterCompile.tap("prebuilt-classes", compilation => {
             for (const file of dependencies) compilation.fileDependencies.add(file);
-            if (fs.existsSync(path.join(root, "assets-c4/system"))) compilation.contextDependencies.add(path.join(root, "assets-c4/system"));
+            if (fs.existsSync(path.join(dirAssets, "system"))) compilation.contextDependencies.add(path.join(dirAssets, "system"));
             if (process.env.CLASS_CABINET_SOURCE) compilation.contextDependencies.add(path.resolve(process.env.CLASS_CABINET_SOURCE));
             console.log(`[prebuilt-classes] ${stats.classes} classes/structs, ${stats.variants} variants prebuilt, ${stats.skipped} skipped because constructor lookup is unavailable (${stats.cached ? "cached" : "generated"}).`);
         });

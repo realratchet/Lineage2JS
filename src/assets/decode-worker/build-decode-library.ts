@@ -1,7 +1,7 @@
 import type PackageCache from "./package-cache";
 import type { APackage } from "@l2js/core";
 import DecodeLibrary from "@l2js/engine/decode-library";
-import DecodeLibraryBuilder from "../unreal/decode-library-builder";
+import DecodeLibraryBuilder from "@chronicle/assets/unreal/decode-library-builder";
 import type { LoadSettings_T } from "@l2js/engine/contracts/config";
 import type { ULevel } from "@l2js/engine/un-level";
 

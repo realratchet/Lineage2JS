@@ -3,7 +3,7 @@ import NCListCtrl from "./nc-list-ctrl";
 import NCMinimizedWnd from "./nc-minimized-wnd";
 import NDomLayer, { NDOM_EDIT_TEXTURES, NDOM_SCROLL_TEXTURES, type NDomButton_T, type NDomEdit_T, type NDomScrollPane_T } from "./ndom";
 import { FontType_T } from "./nwindow-canvas";
-import { PartyRoomRole_T, type PartyLootType_T, type PartyMatchDetail_T, type PartyRoomMember_T } from "../network/game-packets";
+import { PartyRoomRole_T, type PartyLootType_T, type PartyMatchDetail_T, type PartyRoomMember_T } from "@chronicle/network/game-packets";
 import { SKIN_SLOTS } from "./skin-textures";
 import SysString_T from "./sys-string";
 import NWindowStyle from "./nwindow-style";

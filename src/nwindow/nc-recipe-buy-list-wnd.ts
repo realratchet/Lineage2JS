@@ -1,10 +1,10 @@
 import NCFrameCtrl from "./nc-frame-ctrl";
-import { getRecipeMpWidth } from "./nc-recipe-manufacture-wnd";
+import { getRecipeMpWidth } from "@chronicle/nwindow/nc-recipe-manufacture-wnd";
 import NDomLayer, { NDOM_SCROLL_TEXTURES } from "./ndom";
-import { FontType_T } from "./nwindow-canvas";
-import type { RecipeInfo_T } from "../assets/decode-worker/decode-protocol";
-import type { RecipeShopSellList_T, RecipeShopItem_T } from "../network/game-packets";
-import { SKIN_SLOTS } from "./skin-textures";
+import { FontType_T } from "@chronicle/nwindow/nwindow-canvas";
+import type { RecipeInfo_T } from "@chronicle/assets/decode-worker/decode-protocol";
+import type { RecipeShopSellList_T, RecipeShopItem_T } from "@chronicle/network/game-packets";
+import { SKIN_SLOTS } from "@chronicle/nwindow/skin-textures";
 import SysString_T from "./sys-string";
 import NWindowStyle from "./nwindow-style";
 

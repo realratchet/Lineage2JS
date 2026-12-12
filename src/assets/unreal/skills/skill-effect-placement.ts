@@ -3,7 +3,7 @@ import { applyQuaternionElements, multiplyElements, removeEulerY } from "../util
 import * as vector from "../utils/vector";
 import { EPhysics_T } from "../contracts/actor";
 import type { NpcSkillAttack_T, NpcSkillEffectAction_T } from "../contracts/pawn";
-import type { NativeSkillEffect_T } from "./native-effects";
+import type { NativeSkillEffect_T } from "@chronicle/assets/unreal/skills/native-effects";
 import type { SkillActor_T, SkillCoords_T, SkillEffectHost_T } from "./skill-effect-host";
 import type { QuaternionArr, Vector3Arr } from "../library-types";
 

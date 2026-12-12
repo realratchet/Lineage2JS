@@ -1,12 +1,12 @@
 import { DECODE_CACHE_VERSION } from "../assets/decode-version";
-import AudioManager from "../audio/audio-manager";
+import AudioManager from "@chronicle/audio/audio-manager";
 import GameManager from "../game/game-manager";
-import PhysicsManager from "../physics/physics-manager";
-import SkillViewerAssetManager from "./skill-viewer-asset-manager";
-import SkillViewerRenderManager from "./skill-viewer-render-manager";
+import PhysicsManager from "@chronicle/physics/physics-manager";
+import SkillViewerAssetManager from "@chronicle/skill-viewer/skill-viewer-asset-manager";
+import SkillViewerRenderManager from "@chronicle/skill-viewer/skill-viewer-render-manager";
 import SkillViewerFloor from "./skill-viewer-floor";
-import SkillViewerStage from "./skill-viewer-npc";
-import PlayerSkillViewerStage from "./skill-viewer-player";
+import SkillViewerStage from "@chronicle/skill-viewer/skill-viewer-npc";
+import PlayerSkillViewerStage from "@chronicle/skill-viewer/skill-viewer-player";
 import SkillViewerUI from "./skill-viewer-ui";
 import { ZUpOrbitControls } from "../rendering/camera/controllers/zup-orbit-controls";
 import type { AssetList_T } from "../assets/asset-manager";

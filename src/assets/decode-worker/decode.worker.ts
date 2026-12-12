@@ -1,6 +1,6 @@
-import DecodeEngine from "./decode-engine";
+import DecodeEngine from "@chronicle/assets/decode-worker/decode-engine";
 import type { MainToWorkerMessage_T, WorkerToMainMessage_T } from "./decode-protocol";
-import { selectAssetFiles, setServedAssets } from "../asset-source";
+import { selectAssetFiles, selectHttpAssets, setServedAssets } from "../asset-source";
 import { withAssetSources, releaseAssetSources } from "../unreal/asset-handle";
 import { setLoadingStepHandler, type LoadingPackage_T, type LoadingStep_T } from "../../loading-profile";
 import { serializeLibraryBlob } from "./library-serializer";
@@ -81,6 +81,7 @@ async function handleMessage(msg: MainToWorkerMessage_T) {
             try {
                 setServedAssets(msg.servedAssets);
                 if (msg.assetFiles) await selectAssetFiles(msg.assetFiles);
+                else await selectHttpAssets();
 
                 await engine.initialize();
                 post({ type: "ready" });

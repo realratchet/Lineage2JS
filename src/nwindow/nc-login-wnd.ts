@@ -1,6 +1,6 @@
 import NDomLayer from "./ndom";
-import NCAuthWnd from "./nc-auth-wnd";
-import NCLoginFunctionWnd from "./nc-login-function-wnd";
+import NCAuthWnd from "@chronicle/nwindow/nc-auth-wnd";
+import NCLoginFunctionWnd from "@chronicle/nwindow/nc-login-function-wnd";
 
 const TEX_LOGO = "L2Font-e.start_logo-e"; // localization.ini [English] English_LogoTexture / English_MiniLogoTexture (read at 0x1009f7e0).
 const TEX_MINI_LOGO = "L2Font-e.mini_logo-e";

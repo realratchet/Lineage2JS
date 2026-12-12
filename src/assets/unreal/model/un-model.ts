@@ -1,7 +1,7 @@
 import UPrimitive from "../un-primitive";
 import FVert from "./un-vert";
 import FBSPNode, { BspNodeFlags_T, type BSPBrushPolygonDecodeInfo_T, type IBSPNodeCollisionInfo_T, type IBSPNodeDecodeInfo_T, type IBSPNodeSurfaceDecodeInfo_T } from "../bsp/un-bsp-node";
-import FBSPSurf from "../bsp/un-bsp-surf";
+import FBSPSurf from "@chronicle/assets/unreal/bsp/un-bsp-surf";
 import { PolyFlags_T, type UPolys } from "../un-polys";
 import { BufferValue, type APackage, type Constructable_T, type UExport, FArray, FObjectArray, FPrimitiveArray } from "@l2js/core";
 import FZoneProperties, { type IBSPZoneDecodeInfo_T } from "../un-zone-properties";

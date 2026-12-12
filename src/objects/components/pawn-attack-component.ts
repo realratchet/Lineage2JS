@@ -3,11 +3,11 @@ import { COMPONENT_EVENT_NOT_HANDLED, ComponentEventResult_T, ObjectComponent, t
 import SoundComponent, { ANIMATION_NOTIFY_EVENT } from "../../audio/components/sound-component";
 import Rotator, { getPawnRotation } from "../../utils/rotator";
 import type ActorMeshComponent from "../../rendering/components/actor-mesh-component";
-import SkillVisualEffect, { type SkillCast_T } from "@l2js/engine/skills/skill-visual-effect";
-import { getSkillHitTimeOffset, getSkillPreviewListTarget } from "@l2js/engine/skills/skill-visual-definition";
-import SkillEffectHost from "./skill-effect-host";
-import NProjectileComponent, { type ProjectileActor_T } from "../../physics/components/projectile-component";
-import getSkillAnimation from "../../skills/skill-animation";
+import SkillVisualEffect, { type SkillCast_T } from "@chronicle/assets/unreal/skills/skill-visual-effect";
+import { getSkillHitTimeOffset, getSkillPreviewListTarget } from "@chronicle/assets/unreal/skills/skill-visual-definition";
+import SkillEffectHost from "@chronicle/objects/components/skill-effect-host";
+import NProjectileComponent, { type ProjectileActor_T } from "@chronicle/physics/components/projectile-component";
+import getSkillAnimation from "@chronicle/skills/skill-animation";
 import type BaseActor from "../../base-actor";
 import type MovableObject from "../movable-object";
 import type RenderManager from "../../rendering/render-manager";

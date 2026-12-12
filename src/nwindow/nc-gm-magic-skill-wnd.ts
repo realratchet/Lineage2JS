@@ -1,7 +1,7 @@
 import NCFrameCtrl from "./nc-frame-ctrl";
-import NCSkillWnd from "./nc-skill-wnd";
+import NCSkillWnd from "@chronicle/nwindow/nc-skill-wnd";
 import type NDomLayer from "./ndom";
-import { GMCommand_T, type GMViewSkillInfo_T } from "../network/game-packets";
+import { GMCommand_T, type GMViewSkillInfo_T } from "@chronicle/network/game-packets";
 
 class NCGMSkillWnd extends NCSkillWnd {
     public onDragMove: (event: MouseEvent) => void = null;

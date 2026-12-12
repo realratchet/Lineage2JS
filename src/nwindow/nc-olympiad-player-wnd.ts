@@ -1,7 +1,7 @@
 import NCFrameCtrl from "./nc-frame-ctrl";
 import type NDomLayer from "./ndom";
 import type { NDomButton_T } from "./ndom";
-import { OlympiadSide_T, type OlympiadUserInfo_T } from "../network/game-packets";
+import { OlympiadSide_T, type OlympiadUserInfo_T } from "@chronicle/network/game-packets";
 import NWindowStyle from "./nwindow-style";
 
 const TEX_BACK = "L2UI_CH3.SmallWnd.SmallWindow_Back";

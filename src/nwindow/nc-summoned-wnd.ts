@@ -1,9 +1,9 @@
 import NDomLayer, { NDomButton_T } from "./ndom";
 import NCFrameCtrl from "./nc-frame-ctrl";
-import NCTooltip from "./nc-tooltip";
+import NCTooltip from "@chronicle/nwindow/nc-tooltip";
 import { FontType_T } from "./nwindow-canvas";
-import { ActionCategory_T, type GameStrings_T } from "../assets/decode-worker/decode-protocol";
-import { PetStatusType_T, type PetStatus_T } from "../network/game-packets";
+import { ActionCategory_T, type GameStrings_T } from "@chronicle/assets/decode-worker/decode-protocol";
+import { PetStatusType_T, type PetStatus_T } from "@chronicle/network/game-packets";
 import type { InventoryWndView_T } from "./skin";
 import SysString_T from "./sys-string";
 import NWindowStyle from "./nwindow-style";

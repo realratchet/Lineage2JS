@@ -1,5 +1,5 @@
-import VERTEX_SHADER from "./shader/shader-mesh-static.vs";
-import FRAGMENT_SHADER from "./shader/shader-mesh-static.fs";
+import VERTEX_SHADER from "@chronicle/materials/mesh-static-material/shader/shader-mesh-static.vs";
+import FRAGMENT_SHADER from "@chronicle/materials/mesh-static-material/shader/shader-mesh-static.fs";
 import HIGHLIGHT_SHADER from "./shader/highlight.fs";
 import { appendGlobalUniforms, getLocalUniforms } from "../global-uniforms";
 import { MAX_TRANSFORM_STAGES, padTransformStages } from "./transform-stage";

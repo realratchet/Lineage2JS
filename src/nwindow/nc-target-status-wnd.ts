@@ -1,5 +1,5 @@
-import NCTooltip from "./nc-tooltip";
-import NCStatusWnd from "./nc-status-wnd";
+import NCTooltip from "@chronicle/nwindow/nc-tooltip";
+import NCStatusWnd from "@chronicle/nwindow/nc-status-wnd";
 import type NDomLayer from "./ndom";
 import type { NDomButton_T } from "./ndom";
 import NWindowStyle from "./nwindow-style";

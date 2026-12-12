@@ -1,6 +1,6 @@
 import { BufferAttribute, BufferGeometry, Matrix4, Mesh, Quaternion, StreamDrawUsage, Vector3 } from "three";
 import ParticleMaterial, { AnimatedParticleMaterial, type ParticleMaterialInitSettings_T } from "../../materials/particle-material/particle-material";
-import BaseEmitter, { EParticleFlags_T } from "./base-emitter";
+import BaseEmitter, { EParticleFlags_T } from "@chronicle/objects/emitters/base-emitter";
 import { getPawnRotation } from "../../utils/rotator";
 import type { EmitterConfig_T } from "@l2js/engine/contracts/emitter";
 import type BaseActor from "../../base-actor";

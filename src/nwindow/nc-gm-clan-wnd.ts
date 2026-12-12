@@ -1,8 +1,8 @@
-import NCClanWnd from "./nc-clan-wnd";
+import NCClanWnd from "./c4/clan-wnd";
 import NCFrameCtrl from "./nc-frame-ctrl";
 import type NDomLayer from "./ndom";
-import { GMCommand_T, type ClanInfo_T, type ClanMember_T, type GMViewPledgeInfo_T, type UserInfo_T } from "../network/game-packets";
-import type { GameStrings_T } from "../assets/decode-worker/decode-protocol";
+import { GMCommand_T, type ClanInfo_T, type ClanMember_T, type GMViewPledgeInfo_T, type UserInfo_T } from "@chronicle/network/game-packets";
+import type { GameStrings_T } from "@chronicle/assets/decode-worker/decode-protocol";
 import SysString_T from "./sys-string";
 import NWindowStyle from "./nwindow-style";
 

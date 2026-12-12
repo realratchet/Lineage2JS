@@ -9,7 +9,7 @@ import type NameplateDepth from "../nameplate-depth";
 import type SkyRenderer from "../sky-renderer";
 import AmbientOcclusion from "../postprocessing/ambient-occlusion";
 import LightShafts from "../postprocessing/light-shafts";
-import UGlowPass from "../postprocessing/uglow-pass";
+import UGlowPass from "@chronicle/rendering/postprocessing/uglow-pass";
 
 type WorldRenderItem_T = RenderItem | AmbientOcclusion["item"] | LightShafts["item"];
 

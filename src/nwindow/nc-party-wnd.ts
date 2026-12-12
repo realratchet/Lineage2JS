@@ -1,4 +1,4 @@
-import NCStatusWnd from "./nc-status-wnd";
+import NCStatusWnd from "@chronicle/nwindow/nc-status-wnd";
 import type NDomLayer from "./ndom";
 import type { NDomButton_T } from "./ndom";
 import type { TooltipInfo_T } from "./nc-tooltip";

@@ -1,4 +1,4 @@
-import NCDialogBox, { DialogType_T } from "./nc-dialog-box";
+import NCDialogBox, { DialogType_T } from "@chronicle/nwindow/nc-dialog-box";
 import type NDomLayer from "./ndom";
 import SysString_T from "./sys-string";
 

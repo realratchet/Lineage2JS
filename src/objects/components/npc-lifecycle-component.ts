@@ -4,7 +4,7 @@ import { NPC_ENTER_EVENT } from "../../audio/components/sound-component";
 import { EPhysics_T } from "@l2js/engine/contracts/actor";
 import { PMoveType_T, type INpcEnterEvent } from "@l2js/engine/contracts/pawn";
 import { getProperty, setProperty, type ScriptHost_T, type ScriptValue_T } from "../../ue-script/vm";
-import { MountType_T } from "../../network/game-packets";
+import { MountType_T } from "@chronicle/network/game-packets";
 import type AnimationComponent from "./animation-component";
 import type PawnMovementComponent from "../../physics/components/pawn-movement-component";
 import type { ScriptComponent } from "../../game/script-component";

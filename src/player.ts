@@ -1,8 +1,8 @@
 import { Object3D, Vector3 } from "three";
-import BaseActor from "./base-actor";
+import BaseActor from "@chronicle/base-actor";
 import WaterEffectsComponent from "./physics/components/water-effects-component";
 import type RenderManager from "./rendering/render-manager";
-import LandmarkComponent from "./rendering/components/landmark-component";
+import LandmarkComponent from "@chronicle/rendering/components/landmark-component";
 
 export class Player extends BaseActor {
     public readonly isPlayer = true;

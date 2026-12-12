@@ -8,7 +8,7 @@ import { capturePackageResolver, packageIdentity, validatePackageResolver, canRe
 import { queueConvertedAssetRelease } from "../unreal/asset-handle";
 import { convertDDSTextureInfo } from "@l2js/engine/dds/dxt-decode";
 import { startLoadingStep } from "../../loading-profile";
-import DecodeLibraryBuilder from "@l2js/engine/decode-library-builder";
+import DecodeLibraryBuilder from "@chronicle/assets/unreal/decode-library-builder";
 import { hydrateLibraryFile, hydrateLibraryFileSync, type SeekableLibrary_T, type LibraryChunkRef_T } from "./library-serializer";
 import { loadCachedPackage, getCachedPackageFile, storeCachedPackage, isCacheEnabled } from "./cache-storage";
 

@@ -25,7 +25,7 @@ import type { default as UnScriptVM, ScriptHost_T, ScriptValue_T } from "../ue-s
 import type RenderManager from "../rendering/render-manager";
 import type TransformComponent from "../objects/components/transform-component";
 import Rotator from "../utils/rotator";
-import BaseEmitter from "../objects/emitters/base-emitter";
+import BaseEmitter from "@chronicle/objects/emitters/base-emitter";
 import type { Vector3Arr } from "@l2js/engine";
 
 const NEGATIVE_HALF_PI = -Math.PI / 2;

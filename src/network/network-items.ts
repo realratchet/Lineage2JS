@@ -1,11 +1,12 @@
 import { ItemConsumeType_T, ItemEtcType_T, ItemWeaponType_T, CrystalGrade_T } from "../assets/decode-worker/decode-protocol";
-import { TradePane_T } from "../nwindow/nc-trade-wnd";
+import { TradePane_T } from "@chronicle/nwindow/nc-trade-wnd";
 import type NetworkManager from "./network-manager";
-import { CHARACTER_FULL_ARMOR_SLOT, CHARACTER_ALLDRESS_SLOT } from "@l2js/engine/contracts/pawn";
-import * as GamePackets from "./game-packets";
-import PacketReader from "./packet-reader";
+import { CHARACTER_FULL_ARMOR_SLOT, CHARACTER_ALLDRESS_SLOT } from "@chronicle/assets/unreal/contracts/pawn";
+import * as GamePackets from "@chronicle/network/game-packets";
+import PacketReader from "@chronicle/network/packet-reader";
 import SystemMessage_T from "../nwindow/system-message";
 import NWindowStyle from "../nwindow/nwindow-style";
+import { minChronicle } from "../chronicle-range";
 
 export type EquippedItem_T = { id: number, objectId: number, count: number, grade: string, etcType: string, weaponType: string };
 
@@ -752,6 +753,7 @@ export class NetworkItems {
         this.network.ui.setRecipeLimits(values[5], values[6]);
     }
 
+    @minChronicle("C4")
     public toggleAutoSoulShot(page: number, slot: number) {
         const shortcut = this.shortcuts.get(page * GamePackets.SHORTCUT_SLOTS_PER_PAGE + slot);
 
@@ -783,6 +785,7 @@ export class NetworkItems {
         this.requestShortCutReg(GamePackets.ShortCutType_T.TYPE_SKILL, page * GamePackets.SHORTCUT_SLOTS_PER_PAGE + slot, id);
     }
 
+    @minChronicle("C4")
     public registerRecipeShortCut(id: number, page: number, slot: number) {
         if (!this.network.actors.inWorld) return;
         if (!GamePackets.isValidShortCut(page, slot)) throw new Error(`Invalid shortcut ${page}:${slot}.`);
@@ -1179,6 +1182,7 @@ export class NetworkItems {
 
     public enchantSkill(id: number, level: number) { if (this.network.actors.inWorld) this.network.session.game.requestExEnchantSkill(id, level); }
 
+    @minChronicle("C4")
     public requestManorList() { if (this.network.actors.inWorld) this.network.session.game.requestManorList(); }
 
     public procureCrops(items: GamePackets.ProcureCropRequest_T[]) { if (this.network.actors.inWorld) this.network.session.game.requestProcureCropList(items); }

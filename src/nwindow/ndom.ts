@@ -1,7 +1,7 @@
-import NCTooltip, { type TooltipSource_T } from "./nc-tooltip";
+import NCTooltip, { type TooltipSource_T } from "@chronicle/nwindow/nc-tooltip";
 import { DIGIT_CELLS, DIGIT_FONTS, DigitFont_T, FontType_T } from "./nwindow-canvas";
 import type NWindowManager from "./nwindow-manager";
-import { SKIN_SLOTS } from "./skin-textures";
+import { SKIN_SLOTS } from "@chronicle/nwindow/skin-textures";
 import { supportsBitmap } from "../browser";
 import NWindowStyle from "./nwindow-style";
 

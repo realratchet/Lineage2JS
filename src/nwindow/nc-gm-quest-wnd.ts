@@ -1,7 +1,7 @@
-import NCQuestWnd from "./nc-quest-wnd";
+import NCQuestWnd from "@chronicle/nwindow/nc-quest-wnd";
 import NCFrameCtrl from "./nc-frame-ctrl";
 import type NDomLayer from "./ndom";
-import { GMCommand_T, ItemType2_T, type InventoryItem_T, type GMViewQuestList_T } from "../network/game-packets";
+import { GMCommand_T, ItemType2_T, type InventoryItem_T, type GMViewQuestList_T } from "@chronicle/network/game-packets";
 
 class NCGMQuestPage extends NCQuestWnd {
     public constructor(layer: NDomLayer, parent: HTMLElement) {

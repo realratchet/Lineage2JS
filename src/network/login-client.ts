@@ -1,8 +1,8 @@
 import L2Socket from "./l2-socket";
-import { GameSocket } from "./game-socket";
-import PacketReader from "./packet-reader";
+import { GameSocket } from "@chronicle/network/game-socket";
+import PacketReader from "@chronicle/network/packet-reader";
 import PacketWriter from "./packet-writer";
-import { L2Blowfish, LOGIN_STATIC_KEY, LOGIN_RSA_BLOCK_SIZE, buildLoginCredentials, encryptRSANoPadding, openLoginPacket, sealLoginPacket, unscrambleModulus } from "./l2-crypt";
+import { L2Blowfish, LOGIN_STATIC_KEY, LOGIN_RSA_BLOCK_SIZE, buildLoginCredentials, encryptRSANoPadding, openLoginPacket, sealLoginPacket, unscrambleModulus } from "@chronicle/network/l2-crypt";
 import SystemMessage_T from "../nwindow/system-message";
 
 const LOGIN_PROTOCOL_REVISION = 0xc621;

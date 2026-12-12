@@ -1,7 +1,7 @@
 import NCFrameCtrl from "./nc-frame-ctrl";
 import NDomLayer, { NDOM_SCROLL_TEXTURES, type NDomScrollPane_T } from "./ndom";
-import { FontType_T } from "./nwindow-canvas";
-import type { RecipeInfo_T } from "../assets/decode-worker/decode-protocol";
+import { FontType_T } from "@chronicle/nwindow/nwindow-canvas";
+import type { RecipeInfo_T } from "@chronicle/assets/decode-worker/decode-protocol";
 import type { RecipeBook_T } from "../network/game-packets";
 import SysString_T from "./sys-string";
 import NWindowStyle from "./nwindow-style";

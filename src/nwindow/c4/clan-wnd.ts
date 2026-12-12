@@ -1,9 +1,9 @@
-import type { default as NDomLayer, NDomButton_T, NDomScrollPane_T } from "./ndom";
-import NCListCtrl, { getClassIcon, paintListColumn, paintListSelection, createClassTooltip } from "./nc-list-ctrl";
-import { ClanRelation_T, type ClanInfo_T, type ClanMember_T, type UserInfo_T } from "../network/game-packets";
-import type { GameStrings_T } from "../assets/decode-worker/decode-protocol";
-import SysString_T from "./sys-string";
-import NWindowStyle from "./nwindow-style";
+import type { default as NDomLayer, NDomButton_T, NDomScrollPane_T } from "../ndom";
+import NCListCtrl, { getClassIcon, paintListColumn, paintListSelection, createClassTooltip } from "../nc-list-ctrl";
+import { ClanRelation_T, type ClanInfo_T, type ClanMember_T, type UserInfo_T } from "@chronicle/network/game-packets";
+import type { GameStrings_T } from "../../assets/decode-worker/decode-protocol";
+import SysString_T from "../sys-string";
+import NWindowStyle from "../nwindow-style";
 
 const TEX_PATH = "L2UI_CH3.BloodHoodWnd.";
 const arrActions = ["invite", "title", "deleteTitle", "dismiss", "privileges", "authorize", "declareWar", "endWar", "leave", "setCrest", "deleteCrest", "penalty", "setInsignia", "deleteInsignia", "community"];

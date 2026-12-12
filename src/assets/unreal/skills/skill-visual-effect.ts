@@ -1,10 +1,10 @@
 import FireCrackerAction from "./firecracker-action";
-import SkillEffectPlacement from "./skill-effect-placement";
+import SkillEffectPlacement from "@chronicle/assets/unreal/skills/skill-effect-placement";
 import { subElements } from "../utils/vector";
 import { EPhysics_T } from "../contracts/actor";
-import { getNativeEffectBinding } from "./native-effect-bindings";
+import { getNativeEffectBinding } from "@chronicle/assets/unreal/skills/native-effect-bindings";
 import type { SkillActor_T, SkillEffectHost_T, SkillScriptHost_T } from "./skill-effect-host";
-import type { NativeSkillEffect_T } from "./native-effects";
+import type { NativeSkillEffect_T } from "@chronicle/assets/unreal/skills/native-effects";
 import type { NpcSkillAttack_T, NpcSkillEffectAction_T, NpcSkillEffectPhase_T, NpcSkillSound_T } from "../contracts/pawn";
 import type { Vector3Arr, QuaternionArr } from "../library-types";
 

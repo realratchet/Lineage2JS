@@ -1,5 +1,5 @@
 import type NDomLayer from "./ndom";
-import type { ZoneName_T } from "../assets/decode-worker/decode-protocol";
+import type { ZoneName_T } from "@chronicle/assets/decode-worker/decode-protocol";
 import NWindowStyle from "./nwindow-style";
 
 const TEX_DECO = "L2UI_ch3.PlayerStatusWnd.fontdeco";

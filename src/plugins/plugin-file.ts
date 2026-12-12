@@ -1,5 +1,6 @@
 import { SKIN_SLOTS, type SkinDefinition_T } from "../nwindow/skin-textures";
 import { probePlugin } from "./plugin-worker";
+import gameVersion, { parseGameVersion } from "../game-version";
 declare const require: { context(path: string, recursive: boolean, match: RegExp): { keys(): string[], (key: string): { default: string } } };
 
 export type ScriptPlugin_T = { id: string, name: string, version: 1, kind: "script", source: string, shortcut?: number, actionShortcut?: number[], skills?: number[], items?: number[], events?: string[], systemMessages?: number[], stopOn?: string[], presentation?: true, defaultEnabled?: boolean };
@@ -59,11 +60,12 @@ export function parsePlugin(data: any): InstalledPlugin_T["plugin"] {
     throw new Error("Expected a script or skin plugin.");
 }
 
-export async function importPlugin(text: string) {
+export async function importPlugin(text: string, builtIn = false) {
     if (text.trimStart().startsWith("{")) return parsePlugin(JSON.parse(text));
 
     const manifest = await probePlugin(text);
 
+    if (builtIn && manifest.minimumChronicle && gameVersion < parseGameVersion(manifest.minimumChronicle)) return null;
     return parsePlugin({ kind: "script", ...manifest, source: text });
 }
 
@@ -71,11 +73,11 @@ export const builtInPlugins: InstalledPlugin_T["plugin"][] = [];
 
 export async function loadBuiltInPlugins(reportError: (text: string) => void) {
     const sources = require.context("!!raw-loader!.", false, /\.l2plugin\.js$/);
-    const results = await Promise.allSettled(sources.keys().map(key => importPlugin(sources(key).default)));
+    const results = await Promise.allSettled(sources.keys().map(key => importPlugin(sources(key).default, true)));
 
     for (const result of results) {
-        if (result.status === "fulfilled") builtInPlugins.push(result.value);
-        else reportError(result.reason instanceof Error ? result.reason.message : String(result.reason));
+        if (result.status === "rejected") reportError(result.reason instanceof Error ? result.reason.message : String(result.reason));
+        else if (result.value) builtInPlugins.push(result.value);
     }
 }
 

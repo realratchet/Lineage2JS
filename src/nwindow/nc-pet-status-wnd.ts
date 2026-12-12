@@ -1,7 +1,7 @@
-import NCStatusWnd from "./nc-status-wnd";
+import NCStatusWnd from "@chronicle/nwindow/nc-status-wnd";
 import type NDomLayer from "./ndom";
 import type { NDomButton_T } from "./ndom";
-import { PetStatusType_T, type PetStatus_T, type AbnormalStatus_T } from "../network/game-packets";
+import { PetStatusType_T, type PetStatus_T, type AbnormalStatus_T } from "@chronicle/network/game-packets";
 import SysString_T from "./sys-string";
 import NWindowStyle from "./nwindow-style";
 

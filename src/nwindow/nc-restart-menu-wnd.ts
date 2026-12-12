@@ -1,7 +1,7 @@
 import type NDomLayer from "./ndom";
 import type { NDomButton_T } from "./ndom";
 import { SKIN_SLOTS } from "./skin-textures";
-import { RestartPointType_T } from "../network/game-packets";
+import { RestartPointType_T } from "@chronicle/network/game-packets";
 import SysString_T from "./sys-string";
 
 const TEX_BACK = "L2UI_CH3.SystemMenuWnd.system2_back";

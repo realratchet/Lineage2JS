@@ -1,7 +1,7 @@
 import type NDomLayer from "./ndom";
 import NCFrameCtrl from "./nc-frame-ctrl";
-import NCComboBox from "./nc-combo-box";
-import { FontType_T } from "./nwindow-canvas";
+import NCComboBox from "@chronicle/nwindow/nc-combo-box";
+import { FontType_T } from "@chronicle/nwindow/nwindow-canvas";
 import type { PackageTarget_T } from "../network/game-packets";
 import SystemMessage_T from "./system-message";
 import SysString_T from "./sys-string";

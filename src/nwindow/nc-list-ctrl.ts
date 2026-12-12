@@ -1,7 +1,7 @@
 import { type default as NDomLayer, NDOM_SCROLL_TEXTURES, type NDomScrollPane_T } from "./ndom";
-import type { GameStrings_T } from "../assets/decode-worker/decode-protocol";
+import type { GameStrings_T } from "@chronicle/assets/decode-worker/decode-protocol";
 import { SKIN_SLOTS } from "./skin-textures";
-import NCTooltip, { TEX_TOOLTIP_SLICES, type TooltipInfo_T } from "./nc-tooltip";
+import NCTooltip, { TEX_TOOLTIP_SLICES, type TooltipInfo_T } from "@chronicle/nwindow/nc-tooltip";
 import SysString_T, { CLASS_NAME_OFFSET } from "./sys-string";
 import NWindowStyle from "./nwindow-style";
 

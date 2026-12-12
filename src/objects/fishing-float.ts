@@ -1,11 +1,11 @@
-import { FishingAnimation_T } from "../network/game-packets";
+import { FishingAnimation_T } from "@chronicle/network/game-packets";
 import { AnimationAction, Sphere, Vector3 } from "three";
 import { GameObject } from "../game/components";
 import { ScriptComponent } from "../game/script-component";
 import { findScriptPropertyKey, getScriptPropertyName } from "../ue-script/script-properties";
 import ActorMeshComponent from "../rendering/components/actor-mesh-component";
 import ActorOwnershipComponent from "./components/actor-ownership-component";
-import AnimationComponent from "./components/animation-component";
+import AnimationComponent from "@chronicle/objects/components/animation-component";
 import Rotator from "../utils/rotator";
 import { TagState_T, EPhysics_T } from "@l2js/engine/contracts/actor";
 import type { DecodeLibrary } from "@l2js/engine";

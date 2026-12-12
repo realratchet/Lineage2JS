@@ -4,7 +4,7 @@ import type BaseActor from "../../base-actor";
 import type Player from "../../player";
 import { EDrawType_T } from "@l2js/engine/contracts/actor";
 import type { ScriptComponent } from "../../game/script-component";
-import type MeshStaticMaterial from "../../materials/mesh-static-material/mesh-static-material";
+import type MeshStaticMaterial from "@chronicle/materials/mesh-static-material/mesh-static-material";
 import boneAtlas from "../../objects/bone-atlas";
 import type AnimationComponent from "../../objects/components/animation-component";
 import type NpcLifecycleComponent from "../../objects/components/npc-lifecycle-component";

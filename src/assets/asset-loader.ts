@@ -328,7 +328,7 @@ export class AssetLoader extends AAssetLoader<APackage, UCorePackage, UEnginePac
     protected pkgRefCounts = new Map<string, number>();
 
     static async Instantiate(assetList: AssetListInfo_T) {
-        const Library = await import(/* webpackChunkName: "modules/unreal" */ "@l2js/engine/un-package");
+        const Library = await import(/* webpackChunkName: "modules/unreal" */ "@chronicle/assets/unreal/un-package");
 
         return new AssetLoader().init(assetList, Library);
     }

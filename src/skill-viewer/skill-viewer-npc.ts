@@ -1,5 +1,5 @@
 import { Vector3 } from "three";
-import BaseActor from "../base-actor";
+import BaseActor from "@chronicle/base-actor";
 import type RenderManager from "../rendering/render-manager";
 import type SkillViewerAssetManager from "./skill-viewer-asset-manager";
 import type { INpcDefinition } from "@l2js/engine/contracts/pawn";

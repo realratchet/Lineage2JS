@@ -2,10 +2,10 @@ import type { APackage } from "@l2js/core";
 import { EAttachMethod_T, type USkillVisualEffect, type FSkillActionInfo, type USkillActionLocateEffect } from "../un-skill-visual-effect";
 import DecodeLibrary from "../decode-library";
 import type { NpcSkillAttack_T, NpcSkillAttachOn_T, NpcSkillEffectAction_T, NpcSkillEffectPhase_T } from "../un-pawn";
-import getNativeEffect from "./native-effects";
-import { shiningArrow } from "./native/s-u003";
-import { getNativeEffectBinding, type NativeEffectBinding_T } from "./native-effect-bindings";
-import createSkillVisualDefinition from "./skill-visual-definition";
+import getNativeEffect from "@chronicle/assets/unreal/skills/native-effects";
+import { shiningArrow } from "@chronicle/assets/unreal/skills/native/s-u003";
+import { getNativeEffectBinding, type NativeEffectBinding_T } from "@chronicle/assets/unreal/skills/native-effect-bindings";
+import createSkillVisualDefinition from "@chronicle/assets/unreal/skills/skill-visual-definition";
 import UConfigLocalization from "../conf-files/un-conf-localization";
 
 const fishingVelocityScale = Math.fround(1 / 3);

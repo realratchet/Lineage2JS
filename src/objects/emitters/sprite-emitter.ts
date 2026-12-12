@@ -2,7 +2,7 @@ import ParticleMaterial, { AnimatedParticleMaterial, type ParticleMaterialInitSe
 import InstancedParticleMaterial from "../../materials/particle-material/instanced-particle-material";
 import { Mesh, PlaneGeometry, Vector3, Matrix4, type BufferGeometry, type WebGLRenderer, type Scene, type Camera } from "three";
 import { setParticleRefraction } from "../../rendering/particle-refraction";
-import BaseEmitter from "./base-emitter";
+import BaseEmitter from "@chronicle/objects/emitters/base-emitter";
 import InstancedSpriteMesh from "./instanced-sprite-mesh";
 import type { SpriteDirections_T, EmitterConfig_T } from "@l2js/engine/contracts/emitter";
 

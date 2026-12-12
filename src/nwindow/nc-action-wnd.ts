@@ -1,9 +1,9 @@
-import NCTooltip from "./nc-tooltip";
+import NCTooltip from "@chronicle/nwindow/nc-tooltip";
 import type NDomLayer from "./ndom";
 import { FontType_T } from "./nwindow-canvas";
-import { ActionCategory_T, type GameStrings_T } from "../assets/decode-worker/decode-protocol";
+import { ActionCategory_T, type GameStrings_T } from "@chronicle/assets/decode-worker/decode-protocol";
 import SysString_T from "./sys-string";
-import { ActionType_T } from "../network/command-parser";
+import { ActionType_T } from "@chronicle/network/command-parser";
 import NWindowStyle from "./nwindow-style";
 
 const TEX_BACK = "L2UI_CH3.ActionWnd.Action_Back";

@@ -3,7 +3,7 @@ import { FullScreenQuad } from "three/examples/jsm/postprocessing/Pass";
 import type BaseActor from "../base-actor";
 import type BaseEmitter from "../objects/emitters/base-emitter";
 import { isInShadowRange } from "../objects/shadow-projector";
-import NPawnLightComponent from "./components/pawn-light-component";
+import NPawnLightComponent from "@chronicle/rendering/components/pawn-light-component";
 import GLOBAL_UNIFORMS, { NUM_SKILL_LIGHTS } from "../materials/global-uniforms";
 import type { SkillEffectLighting_T } from "@l2js/engine/contracts/config";
 import VERTEX_SHADER from "./shader/skill-light-probe.vs";

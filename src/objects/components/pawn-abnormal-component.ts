@@ -1,4 +1,4 @@
-import { AbnormalEffect_T } from "../../network/game-packets";
+import { AbnormalEffect_T } from "@chronicle/network/game-packets";
 import type { DecodeLibrary, Vector3Arr } from "@l2js/engine";
 import type { Material, Mesh } from "three";
 import { COMPONENT_EVENT_NOT_HANDLED, ComponentEventResult_T, GameObject, ObjectComponent } from "../../game/components";

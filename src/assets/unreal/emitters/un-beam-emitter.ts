@@ -1,4 +1,4 @@
-import UParticleEmitter from "./un-particle-emitter";
+import UParticleEmitter from "@chronicle/assets/unreal/emitters/un-particle-emitter";
 import type { FRange, FRangeVector } from "../un-range";
 import type { DecodeLibraryBuilder } from "../decode-library-builder";
 

@@ -1,9 +1,9 @@
 import getCrystalGradeSymbol from "./item-symbol";
 import NDomLayer, { NDOM_SCROLL_TEXTURES, type NDomButton_T, type NDomScrollPane_T } from "./ndom";
-import { DigitFont_T, FontType_T } from "./nwindow-canvas";
-import { ItemConsumeType_T, ItemEtcType_T, ItemWeaponType_T, ItemArmorType_T, CrystalGrade_T, type ItemInfo_T } from "../assets/decode-worker/decode-protocol";
-import { InventoryChange_T, ItemType2_T, type HennaStatus_T } from "../network/game-packets";
-import NCTooltip, { TEX_TOOLTIP_SLICES } from "./nc-tooltip";
+import { DigitFont_T, FontType_T } from "@chronicle/nwindow/nwindow-canvas";
+import { ItemConsumeType_T, ItemEtcType_T, ItemWeaponType_T, ItemArmorType_T, CrystalGrade_T, type ItemInfo_T } from "@chronicle/assets/decode-worker/decode-protocol";
+import { InventoryChange_T, ItemType2_T, type HennaStatus_T } from "@chronicle/network/game-packets";
+import NCTooltip, { TEX_TOOLTIP_SLICES } from "@chronicle/nwindow/nc-tooltip";
 import { SKIN_SLOTS } from "./skin-textures";
 import SysString_T from "./sys-string";
 import NCItemSearch from "./nc-item-search";

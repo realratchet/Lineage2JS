@@ -1,6 +1,6 @@
 import type NWindowCanvas from "./nwindow-canvas";
 import type NDomLayer from "./ndom";
-import type { GameStrings_T } from "../assets/decode-worker/decode-protocol";
+import type { GameStrings_T } from "@chronicle/assets/decode-worker/decode-protocol";
 import { SKIN_SLOTS } from "./skin-textures";
 import SysString_T from "./sys-string";
 import NWindowStyle from "./nwindow-style";

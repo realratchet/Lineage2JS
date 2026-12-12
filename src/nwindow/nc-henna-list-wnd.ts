@@ -1,6 +1,6 @@
 import NCFrameCtrl from "./nc-frame-ctrl";
 import NDomLayer, { NDOM_SCROLL_TEXTURES } from "./ndom";
-import { FontType_T } from "./nwindow-canvas";
+import { FontType_T } from "@chronicle/nwindow/nwindow-canvas";
 import type { HennaEquipEntry_T, HennaEquipList_T } from "../network/game-packets";
 import SysString_T from "./sys-string";
 import NWindowStyle from "./nwindow-style";

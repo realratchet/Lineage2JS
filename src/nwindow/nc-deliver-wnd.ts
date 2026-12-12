@@ -1,4 +1,4 @@
-import NCShopWnd from "./nc-shop-wnd";
+import NCShopWnd from "@chronicle/nwindow/nc-shop-wnd";
 import type NDomLayer from "./ndom";
 import type { PackageSendableList_T } from "../network/game-packets";
 import SysString_T from "./sys-string";

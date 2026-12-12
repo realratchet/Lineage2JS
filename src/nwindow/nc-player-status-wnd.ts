@@ -1,5 +1,5 @@
-import { PLAYER_EXPERIENCE_TABLE as EXPERIENCE_TABLE } from "../game/experience";
-import NCStatusWnd from "./nc-status-wnd";
+import { PLAYER_EXPERIENCE_TABLE as EXPERIENCE_TABLE } from "@chronicle/game/experience";
+import NCStatusWnd from "@chronicle/nwindow/nc-status-wnd";
 import type NDomLayer from "./ndom";
 import NWindowStyle from "./nwindow-style";
 

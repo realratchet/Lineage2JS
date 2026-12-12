@@ -1,7 +1,7 @@
 import "../../style/nwindow.scss";
-import NWindowCanvas from "./nwindow-canvas";
+import NWindowCanvas from "@chronicle/nwindow/nwindow-canvas";
 import type AssetManager from "../assets/asset-manager";
-import type { GameStrings_T } from "../assets/decode-worker/decode-protocol";
+import type { GameStrings_T } from "@chronicle/assets/decode-worker/decode-protocol";
 import fetchAsset from "../assets/asset-source";
 import type SkinTextures from "./skin-textures";
 import SysString_T, { CLASS_NAME_OFFSET } from "./sys-string";

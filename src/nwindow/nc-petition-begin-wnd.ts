@@ -1,8 +1,8 @@
-import type { GameStrings_T } from "../assets/decode-worker/decode-protocol";
+import type { GameStrings_T } from "@chronicle/assets/decode-worker/decode-protocol";
 import CHtmlMultiEdit from "./c-html-multi-edit";
 import NCFrameCtrl from "./nc-frame-ctrl";
-import NCHtmlViewer from "./nc-html-viewer";
-import NCComboBox from "./nc-combo-box";
+import NCHtmlViewer from "@chronicle/nwindow/nc-html-viewer";
+import NCComboBox from "@chronicle/nwindow/nc-combo-box";
 import type NDomLayer from "./ndom";
 import { FontType_T } from "./nwindow-canvas";
 import { SKIN_SLOTS } from "./skin-textures";

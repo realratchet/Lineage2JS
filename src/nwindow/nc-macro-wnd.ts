@@ -1,9 +1,9 @@
-import getCommandTokens, { CommandType_T, getSkillCommandId } from "../network/command-parser";
+import getCommandTokens, { CommandType_T, getSkillCommandId } from "@chronicle/network/command-parser";
 import NDomLayer, { NDOM_EDIT_TEXTURES, NDOM_SCROLL_TEXTURES, type NDomEdit_T, type NDomScrollPane_T } from "./ndom";
 import NCFrameCtrl from "./nc-frame-ctrl";
 import NCMinimizedWnd from "./nc-minimized-wnd";
 import { FontType_T } from "./nwindow-canvas";
-import { MAX_MACRO_COMMANDS, SHORTCUT_SLOTS_PER_PAGE, isValidShortCut, MacroCommandType_T, ShortCutType_T, type Macro_T, type MacroCommand_T, type ShortCut_T } from "../network/game-packets";
+import { MAX_MACRO_COMMANDS, SHORTCUT_SLOTS_PER_PAGE, isValidShortCut, MacroCommandType_T, ShortCutType_T, type Macro_T, type MacroCommand_T, type ShortCut_T } from "@chronicle/network/game-packets";
 import { SKIN_SLOTS } from "./skin-textures";
 import SystemMessage_T from "./system-message";
 import SysString_T from "./sys-string";

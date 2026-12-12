@@ -1,9 +1,9 @@
 import { SystemMessageGroup_T } from "../assets/decode-worker/decode-protocol";
-import { Say2_T } from "../network/game-packets";
-import NCChatListBox from "./nc-chat-list-box";
+import { Say2_T } from "@chronicle/network/game-packets";
+import NCChatListBox from "@chronicle/nwindow/nc-chat-list-box";
 import type NDomLayer from "./ndom";
 import type { NDomButton_T, NDomEdit_T } from "./ndom";
-import { DEFAULT_CHAT_FILTERS, type ChatFilter_T } from "./nc-chat-filter-wnd";
+import { DEFAULT_CHAT_FILTERS, type ChatFilter_T } from "@chronicle/nwindow/nc-chat-filter-wnd";
 import SysString_T from "./sys-string";
 import SystemMessage_T from "./system-message";
 import NWindowStyle from "./nwindow-style";

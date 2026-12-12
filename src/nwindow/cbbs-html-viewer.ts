@@ -1,4 +1,4 @@
-import NCHtmlViewer from "./nc-html-viewer";
+import NCHtmlViewer from "@chronicle/nwindow/nc-html-viewer";
 import SystemMessage_T from "./system-message";
 
 const boardTimerPeriod = 10000 * Math.fround(0.001);

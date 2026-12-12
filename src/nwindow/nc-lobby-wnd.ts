@@ -1,5 +1,5 @@
-import EXPERIENCE_TABLE from "../game/experience";
-import NCComboBox from "./nc-combo-box";
+import EXPERIENCE_TABLE from "@chronicle/game/experience";
+import NCComboBox from "@chronicle/nwindow/nc-combo-box";
 import { DigitFont_T, FontType_T } from "./nwindow-canvas";
 import type { NDomLayer, NDomButton_T } from "./ndom";
 import { SKIN_SLOTS } from "./skin-textures";
