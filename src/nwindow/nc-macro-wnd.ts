@@ -112,20 +112,10 @@ export class NCMacroWnd {
         layer.button(this.editor, 171, 372, 76, 23, TEX_BUTTON, TEX_BUTTON_DOWN, null, manager.getSysString(SysString_T.Cancel), () => this.setEditorVisible(false)).setAttribute("aria-label", manager.getSysString(SysString_T.Cancel));
         layer.text(this.info, manager.getSysString(SysString_T.Description), NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 9, 30);
         this.description = document.createElement("textarea");
+        this.description.className = "ndom-input";
         this.description.maxLength = 32;
         this.description.spellcheck = false;
         this.description.setAttribute("aria-label", manager.getSysString(SysString_T.Description));
-        this.description.style.cssText = `position:absolute;box-sizing:border-box;resize:none;background:${NWindowStyle.cssColor(NWindowStyle.TRANSPARENT_COLOR)};color:${NWindowStyle.cssColor(NWindowStyle.TRANSPARENT_COLOR)};caret-color:var(--nwindow-default-color);border:0;outline:none;font:${manager.canvas.getFont().css};font-kerning:none;line-height:${manager.canvas.getLineHeight()}px;padding:2px;`;
-        const descriptionText = layer.createWindow(9, 48, 238, 77, this.info);
-
-        descriptionText.style.overflow = "hidden";
-        descriptionText.style.pointerEvents = "none";
-        const drawDescription = () => {
-            descriptionText.replaceChildren();
-            layer.wrappedText(descriptionText, 2, 2, NWindowStyle.DEFAULT_COLOR, this.description.value, 234);
-        };
-        this.description.addEventListener("input", drawDescription);
-        this.description.addEventListener("change", drawDescription);
         layer.place(this.description, 9, 48, 238, 77);
         this.info.appendChild(this.description);
         layer.button(this.info, 51, 132, 76, 23, TEX_BUTTON, TEX_BUTTON_DOWN, null, manager.getSysString(SysString_T.OK), () => { this.descriptionText = this.description.value; this.setInfoVisible(false); }).setAttribute("aria-label", manager.getSysString(SysString_T.OK));
@@ -215,7 +205,6 @@ export class NCMacroWnd {
         if (!visible) return;
 
         this.description.value = this.descriptionText;
-        this.description.dispatchEvent(new Event("input"));
     }
 
     protected showDescription() {

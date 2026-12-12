@@ -3,6 +3,7 @@ import { EProjectorBlending_T } from "../assets/unreal/un-projector";
 import type { BatchElement_T } from "../assets/unreal/static-mesh-batch";
 import { appendGlobalUniforms } from "../materials/global-uniforms";
 import type MeshStaticMaterial from "../materials/mesh-static-material/mesh-static-material";
+import type MeshTerrainMaterial from "../materials/mesh-terrain-material/mesh-terrain-material";
 import type CollidingMesh from "../objects/colliding-mesh";
 import type Projector from "../objects/projector";
 import type ShadowProjector from "../objects/shadow-projector";
@@ -25,6 +26,7 @@ varying vec4 vProjection;
     varying vec2 vRangeOffset;
     varying float vFacing;
 #else
+    invariant gl_Position;
     varying vec3 vFacing;
     varying vec3 vDiffuse;
     varying float vRangeAlpha;
@@ -136,7 +138,8 @@ export class ProjectorRenderer {
             const after = mesh.onAfterRender;
             mesh.onAfterRender = (renderer, scene, camera, geometry, source, group) => {
                 after.call(mesh, renderer, scene, camera, geometry, source, group);
-                if (scene === world && (source as any).isTerrainMaterial && source.colorWrite && sector.hasFinishedLoading)
+                const terrain = source as MeshTerrainMaterial;
+                if (scene === world && terrain.isTerrainMaterial && terrain.isLastPass && source.colorWrite && sector.hasFinishedLoading)
                     this.drawTerrain(renderer, scene, camera, mesh, sector, group as unknown as GeometryGroup_T);
             };
             receivers.terrain.push(mesh);
@@ -257,10 +260,6 @@ export class ProjectorRenderer {
 
     protected drawTerrain(renderer: WebGLRenderer, scene: Scene, camera: Camera, mesh: Mesh, sector: SectorObject, group: GeometryGroup_T): void {
         const geometry = mesh.geometry;
-        if (group) {
-            const next = geometry.groups[geometry.groups.indexOf(group) + 1];
-            if (next && next.start === group.start && next.count === group.count) return;
-        }
         if (!geometry.boundingBox) geometry.computeBoundingBox();
         tmpBounds.copy(group ? this.shadows.getReceiverBounds(geometry, group) : geometry.boundingBox).applyMatrix4(mesh.matrixWorld);
         const start = group ? group.start : 0, end = group ? start + group.count : geometry.index.count;

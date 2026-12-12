@@ -22,12 +22,10 @@ export class MeshTerrainMaterial extends ShaderMaterial {
         const layers = info.layers.map((layer, index) => ({ layer, index })).filter(({ layer }) => layer.map && layer.alphaMap);
         const perPass = Math.floor((maxTextureUnits - SAMPLERS_RESERVED) / SAMPLERS_PER_LAYER);
 
-        if (layers.length <= perPass) return new MeshTerrainMaterial(info, layers.map(({ index }) => index), false);
-
-        const base = new MeshTerrainMaterial(info, layers.slice(0, perPass).map(({ index }) => index), false);
+        const base = new MeshTerrainMaterial(info, layers.slice(0, perPass).map(({ index }) => index), false, layers.length <= perPass);
 
         for (let start = perPass; start < layers.length; start += perPass)
-            base.passes.push(new MeshTerrainMaterial(info, layers.slice(start, start + perPass).map(({ index }) => index), true));
+            base.passes.push(new MeshTerrainMaterial(info, layers.slice(start, start + perPass).map(({ index }) => index), true, start + perPass >= layers.length));
 
         return base;
     }
@@ -41,7 +39,7 @@ export class MeshTerrainMaterial extends ShaderMaterial {
     }
 
     // @ts-ignore
-    protected constructor(info: MeshTerrainMaterialParameters, layerIndices: number[], isOverlay: boolean) {
+    protected constructor(info: MeshTerrainMaterialParameters, layerIndices: number[], isOverlay: boolean, public readonly isLastPass: boolean) {
         const defines: Record<string, any> = {
             USE_FOG: "",
             USE_UV_TEXTURE: "",

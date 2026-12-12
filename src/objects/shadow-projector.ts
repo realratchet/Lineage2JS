@@ -8,6 +8,7 @@ import type PawnRenderableComponent from "../rendering/components/pawn-renderabl
 import type PawnMesh from "./pawn-mesh";
 import type LocalSpaceSkeleton from "./local-space-skeleton";
 import type MeshStaticMaterial from "../materials/mesh-static-material/mesh-static-material";
+import type MeshTerrainMaterial from "../materials/mesh-terrain-material/mesh-terrain-material";
 import type { BatchRenderGroup_T } from "./lit-actor";
 
 const near = 10;
@@ -121,7 +122,8 @@ export class ShadowProjector {
     }
 
     protected isReceiverMaterial(source: ShaderMaterial): boolean {
-        return source.isShaderMaterial && source.colorWrite && ((source as any).isStaticMeshMaterial || (source as any).isTerrainMaterial) &&
+        const terrain = source as MeshTerrainMaterial;
+        return source.isShaderMaterial && source.colorWrite && ((source as any).isStaticMeshMaterial || terrain.isTerrainMaterial && terrain.isLastPass) &&
             !("USE_ACTOR_LIGHTS" in source.defines) && !("NO_SHADOW_RECEIVE" in source.defines);
     }
 
@@ -303,11 +305,6 @@ export class ShadowProjector {
 
     protected drawReceiver(renderer: THREE.WebGLRenderer, scene: Scene, camera: Camera, mesh: Mesh, source: ShaderMaterial, group: THREE.BufferGeometry["groups"][number]): void {
         if (this.renderingShadow || !GLOBAL_UNIFORMS.shadowActive.value || !this.isReceiverMaterial(source)) return;
-        const terrain = (source as any).isTerrainMaterial;
-        if (terrain && group) {
-            const next = mesh.geometry.groups[mesh.geometry.groups.indexOf(group) + 1];
-            if (next && next.start === group.start && next.count === group.count) return;
-        }
         const bounds = this.getReceiverWorldBounds(mesh, source, group);
         let material: ShaderMaterial = null;
         let drawInstances = false, count = 0, projectorCount = 0;

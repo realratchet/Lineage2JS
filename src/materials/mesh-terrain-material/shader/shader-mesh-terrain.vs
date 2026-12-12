@@ -1,3 +1,5 @@
+invariant gl_Position;
+
 #if defined(USE_WORLD_SKILL_LIGHTS) && !defined(USE_PROJECTOR_RECEIVER)
 #define USE_SKILL_LIGHTS
 #endif

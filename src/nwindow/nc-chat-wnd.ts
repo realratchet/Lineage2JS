@@ -4,6 +4,7 @@ import type NDomLayer from "./ndom";
 import type { NDomButton_T, NDomEdit_T } from "./ndom";
 import { DEFAULT_CHAT_FILTERS, type ChatFilter_T } from "./nc-chat-filter-wnd";
 import SysString_T from "./sys-string";
+import SystemMessage_T from "./system-message";
 import NWindowStyle from "./nwindow-style";
 
 const TEX_BACK1 = "L2UI_CH3.ChatWnd.Chatting_Back1";
@@ -25,6 +26,7 @@ const DEFAULT_COLOR = NWindowStyle.DEFAULT_COLOR;
 const LABEL_COLOR = NWindowStyle.LABEL_COLOR;
 const WIDTH = 348;
 const WINDOW_NAME = "ChatWnd";
+const MAX_CHAT_LENGTH = 99; // Lisvus Say2.runImpl rejects text.length() >= 100.
 
 const TABS: [number, number, string][] = [[SysString_T.AllChat, Say2_T.ALL, ""], [SysString_T.TradeChat, Say2_T.TRADE, "+"], [SysString_T.PartyChat, Say2_T.PARTY, "#"], [SysString_T.ClanChat, Say2_T.CLAN, "@"], [SysString_T.AllianceChat, Say2_T.ALLIANCE, "$"]]; // 0x1005b245..0x1005b2f1 tab sysstring labels; send type per tab from jump table 0x1005a338.
 
@@ -35,6 +37,8 @@ const CHAT_COLORS: { [type: number]: [number, number] } = { [Say2_T.SHOUT]: [NWi
 const CHAT_PREFIXES = new Map<string, number>([["~", Say2_T.ALL], ["～", Say2_T.ALL], ["!", Say2_T.SHOUT], ["！", Say2_T.SHOUT], ["\"", Say2_T.TELL], ["”", Say2_T.TELL], ["#", Say2_T.PARTY], ["＃", Say2_T.PARTY], ["@", Say2_T.CLAN], ["＠", Say2_T.CLAN], ["&", Say2_T.PETITION_PLAYER], ["＆", Say2_T.PETITION_PLAYER], ["*", Say2_T.PETITION_GM], ["＊", Say2_T.PETITION_GM], ["+", Say2_T.TRADE], ["＋", Say2_T.TRADE], ["$", Say2_T.ALLIANCE], ["＄", Say2_T.ALLIANCE], ["%", Say2_T.HERO_VOICE], ["％", Say2_T.HERO_VOICE]]); // Prefix table 0x1023dbb8 (ASCII, fullwidth per type).
 
 function foldName(name: string) { return name.replace(/[A-Z]/g, value => value.toLowerCase()); } // NWindow 0x10171e76: C-locale comparison folds ASCII only.
+
+function isCommand(line: string) { return line.startsWith("/") || line.startsWith("／"); }
 
 export class NCChatWnd { // NCChatWnd (vtable 0x101acbc8): NCConsole 0x10062948 SetWindow(0, H - 187, 348, 187), bottom anchored.
     public static getTextures(): string[] { return [TEX_BACK1, TEX_BACK2, TEX_BACK3, TEX_BACK4, TEX_SIZECONTROL, TEX_IME_EN, TEX_TAB1, TEX_TAB2, TEX_OPTION1, TEX_OPTION2, `?${TEX_OPTION1}_over`, TEX_MSN1, TEX_MSN2, `?${TEX_MSN1}_over`, ...NCChatListBox.getTextures()]; }
@@ -119,6 +123,7 @@ export class NCChatWnd { // NCChatWnd (vtable 0x101acbc8): NCConsole 0x10062948 
         this.messengerButton.setEnabled(false);
         this.messengerButton.setAttribute("aria-disabled", "true");
         this.editBox = layer.edit(this.element, 39, 0, 303, 16);
+        this.bindChatLength();
         this.editBox.input.addEventListener("keydown", event => {
             if (event.isComposing) return;
 
@@ -146,6 +151,57 @@ export class NCChatWnd { // NCChatWnd (vtable 0x101acbc8): NCConsole 0x10062948 
         });
         this.element.appendChild(this.filterWindow);
         this.layout();
+    }
+
+    protected bindChatLength() {
+        const input = this.editBox.input;
+        let value = input.value, start = 0, end = 0, direction = input.selectionDirection;
+
+        const saveEdit = () => {
+            value = input.value;
+            start = input.selectionStart;
+            end = input.selectionEnd;
+            direction = input.selectionDirection;
+        };
+        const checkEdit = (isPasted = false) => {
+            if (this.isChatTooLong(input.value)) {
+                this.editBox.setValue(value);
+                input.setSelectionRange(start, end, direction);
+                if (isPasted) this.showChatLengthLimit();
+            } else saveEdit();
+        };
+
+        input.addEventListener("beforeinput", event => {
+            if (event.isComposing) return;
+
+            saveEdit();
+            if (!event.cancelable || event.inputType !== "insertText" && event.inputType !== "insertFromPaste") return;
+
+            const text = event.data ?? event.dataTransfer?.getData("text/plain");
+
+            if (!text || !this.isChatTooLong(value.slice(0, start) + text.replace(/[\r\n]/g, "") + value.slice(end))) return;
+
+            event.preventDefault();
+            if (event.inputType === "insertFromPaste") this.showChatLengthLimit();
+        });
+        input.addEventListener("compositionstart", saveEdit);
+        input.addEventListener("compositionend", () => checkEdit());
+        input.addEventListener("input", event => {
+            const input = event as InputEvent;
+
+            if (!input.isComposing) checkEdit(input.inputType === "insertFromPaste" || input.inputType === "insertFromDrop");
+        }, true);
+    }
+
+    protected isChatTooLong(line: string) {
+        return !isCommand(line) && (this.parseChat(line)?.text.length ?? line.length) > MAX_CHAT_LENGTH;
+    }
+
+    protected showChatLengthLimit() {
+        const manager = this.layer.getManager(), id = SystemMessage_T.TextLimit80Characters;
+
+        this.addSystemMessage(`Chat messages can be up to ${MAX_CHAT_LENGTH} characters.`, manager.strings.systemMessageColors[id] ?? NWindowStyle.VALUE_COLOR, SystemMessageGroup_T.AlwaysVisible);
+        manager.playSystemMessageSound(id);
     }
 
     protected createResizeFrame() { // NCResizeFrame 0xf007 (0x1005aab6): drag feeds OnResizeWnd; dragging up grows the window.
@@ -263,8 +319,9 @@ export class NCChatWnd { // NCChatWnd (vtable 0x101acbc8): NCConsole 0x10062948 
 
         if (this.oldChatting) {
             const text = this.editBox.getValue();
+            const line = TABS[index][2] + (["+", "＋", "#", "＃", "@", "＠", "$", "＄"].includes(text.charAt(0)) ? text.slice(1) : text);
 
-            this.editBox.setValue(TABS[index][2] + (["+", "＋", "#", "＃", "@", "＠", "$", "＄"].includes(text.charAt(0)) ? text.slice(1) : text));
+            if (!this.isChatTooLong(line)) this.editBox.setValue(line);
         }
 
         for (let i = 0; i < this.lists.length; i++)
@@ -272,6 +329,8 @@ export class NCChatWnd { // NCChatWnd (vtable 0x101acbc8): NCConsole 0x10062948 
     }
 
     protected submit(line: string, isShift: boolean = false) { // Enter handler 0x10059a3a..0x10059f66; U+FF02 is a tell prefix (0x10059aff) outside the strip list.
+        if (!this.trySendText(line, isShift)) return;
+
         if (line.trim()) {
             this.arrSentMessages.push(line);
             if (this.arrSentMessages.length > 10) this.arrSentMessages.shift();
@@ -281,7 +340,6 @@ export class NCChatWnd { // NCChatWnd (vtable 0x101acbc8): NCConsole 0x10062948 
         this.isReplyMode = false;
         this.editBox.setValue("");
 
-        this.sendText(line, isShift);
         if (line && this.oldChatting) this.editBox.setValue(TABS[this.selected][2]);
     }
 
@@ -293,7 +351,7 @@ export class NCChatWnd { // NCChatWnd (vtable 0x101acbc8): NCConsole 0x10062948 
 
             return true;
         }
-        if (line.startsWith("/") || line.startsWith("／")) {
+        if (isCommand(line)) {
             if (this.onCommand) this.onCommand(line, isShift);
             return true;
         }
@@ -302,35 +360,40 @@ export class NCChatWnd { // NCChatWnd (vtable 0x101acbc8): NCConsole 0x10062948 
     }
 
     public sendText(line: string, isShift: boolean = false) {
-        if (this.dispatchCommand(line, isShift)) return;
+        this.trySendText(line, isShift);
+    }
+
+    protected trySendText(line: string, isShift: boolean) {
+        if (this.dispatchCommand(line, isShift)) return true;
         if (this.onExpandText) line = this.onExpandText(line);
 
+        const message = this.parseChat(line);
+
+        if (!message || !message.text) return true;
+        if (message.text.length > MAX_CHAT_LENGTH) {
+            this.showChatLengthLimit();
+            return false;
+        }
+
+        if (!this.onSend) return true;
+        if (message.target) this.rememberTell(message.target);
+        this.onSend(message.text, message.type, message.target);
+        return true;
+    }
+
+    protected parseChat(line: string) {
         const first = line.charAt(0);
         const hasPrefix = CHAT_PREFIXES.has(first) && (!this.oldChatting || first !== "~" && first !== "～");
         const type = first === "＂" ? Say2_T.TELL : hasPrefix ? CHAT_PREFIXES.get(first) : this.oldChatting ? Say2_T.ALL : TABS[this.selected][1];
 
-        if (type === Say2_T.TELL) return this.sendTell(line);
+        if (type !== Say2_T.TELL) return { text: hasPrefix ? line.slice(1) : line, type, target: "" };
 
-        const text = hasPrefix ? line.slice(1) : line;
-
-        if (text) this.sendMessage(text, type, "");
-    }
-
-    protected sendTell(line: string) { // 0x10059bff..0x10059da2: target runs to ' ' or U+3000; no target sends the whole line untargeted.
         const rest = line.slice(1);
-        let length = 0;
+        const length = rest.search(/[ 　]/); // 0x10059bff..0x10059da2.
 
-        while (length < rest.length && rest[length] !== " " && rest[length] !== "　") length++;
-
-        if (!this.onSend) return;
-
-        if (length === 0) return this.sendMessage(line, Say2_T.TELL, "");
-        if (rest.length <= length + 1) return;
-
-        const target = rest.slice(0, length);
-
-        this.rememberTell(target);
-        this.sendMessage(rest.slice(length + 1), Say2_T.TELL, target);
+        if (!rest || length === 0) return { text: line, type, target: "" };
+        if (length < 0) return null;
+        return { text: rest.slice(length + 1), type, target: rest.slice(0, length) };
     }
 
     protected rememberTell(name: string) { // NCChatWnd 0x10056cd0.
@@ -386,10 +449,6 @@ export class NCChatWnd { // NCChatWnd (vtable 0x101acbc8): NCConsole 0x10062948 
         this.arrSentMessages.length = 0;
         this.sentMessageIndex = 0;
         this.draftMessage = "";
-    }
-
-    protected sendMessage(text: string, type: number, target: string) {
-        if (this.onSend) this.onSend(text, type, target);
     }
 
     public onResizeWnd(delta: number, save = true) { // OnResizeWnd 0x10054d50: 15 px steps, 187 <= H <= 502, grows upward; the delta resets either way.

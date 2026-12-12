@@ -157,32 +157,47 @@ html.nwindow-default-cursor, html.nwindow-default-cursor * { cursor: var(--nwind
 
 .ndom-input {
     position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
+    box-sizing: border-box;
     margin: 0;
-    padding: 0 2px;
     border: 0;
     outline: none;
     background: transparent;
-    color: transparent;
-    caret-color: transparent;
-    font: 11px L2Tahoma, Tahoma, sans-serif;
+    color: var(--nwindow-default-color);
+    font: 11px/13px L2Tahoma, Tahoma, sans-serif;
     font-kerning: none;
+    --nwindow-native-cursor: text;
+    cursor: text;
 
-    &::selection { background: transparent; color: transparent; }
-    &:autofill { opacity: 0; } // The edit overlay paints the visible field.
+    @media (forced-colors: none) {
+        &::selection { background-color: rgba(255, 255, 255, 0.502); color: #202020; }
+    }
 }
 
-.ndom-edit-overlay {
-    position: absolute;
-    left: 0;
-    top: 0;
-    overflow: hidden;
-    pointer-events: none;
-    image-rendering: auto;
+input.ndom-input {
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    padding: 1px 2px 0;
 
-    > div:not(.ndom-text) > b { position: absolute; background: rgba(255, 255, 255, 0.502); }
+    @media (forced-colors: none) {
+        &:autofill {
+            background-clip: text;
+            -webkit-text-fill-color: var(--nwindow-default-color);
+            caret-color: var(--nwindow-default-color);
+
+            &::selection { -webkit-text-fill-color: #202020; }
+        }
+    }
+}
+
+textarea.ndom-input {
+    padding: 2px;
+    resize: none;
+
+    &.ndom-multi-edit {
+        overscroll-behavior: contain;
+        scrollbar-width: none;
+    }
 }
 
 @keyframes l2-task-notification {

@@ -5,7 +5,6 @@ import { SKIN_SLOTS } from "./skin-textures";
 import { supportsBitmap } from "../browser";
 import NWindowStyle from "./nwindow-style";
 
-const CARET_BLINK = 500;
 const TEXT_COLOR = NWindowStyle.DEFAULT_COLOR;
 const LABEL_ENABLED = NWindowStyle.LABEL_COLOR;
 const LABEL_DISABLED = NWindowStyle.DISABLED_LABEL_COLOR;
@@ -39,7 +38,7 @@ function encodeBitmap(canvas: HTMLCanvasElement): Blob { // 32bpp BITMAPV4 with 
     return new Blob([header.buffer, pixels], { type: "image/bmp" });
 }
 
-function selectionHtml(x: number, width: number) { return `<b style="left:${x}px;top:2px;width:${width}px;height:12px"></b>`; } // NWindow.WhiteTexture at alpha 0x80.
+function getEditCaret(input: HTMLInputElement) { return (input.selectionDirection === "backward" ? input.selectionEnd : input.selectionStart) || 0; }
 
 function glyphHtml(x: number, y: number, w: number, h: number, u: number, v: number) { return `<i style="left:${x}px;top:${y}px;width:${w}px;height:${h}px;background-position:${-u}px ${-v}px"></i>`; }
 
@@ -102,7 +101,9 @@ export class NDomLayer {
         for (const type of ["mousedown", "mouseup", "click", "dblclick", "wheel", "keydown", "keyup", "beforeinput", "contextmenu"])
             this.root.addEventListener(type, event => { if (event.target !== this.root) event.stopPropagation(); });
 
-        this.root.addEventListener("contextmenu", event => event.preventDefault());
+        this.root.addEventListener("contextmenu", event => {
+            if (!(event.target instanceof Element && event.target.matches(".ndom-input"))) event.preventDefault();
+        });
 
         this.root.addEventListener("mousedown", event => {
             let wnd = event.target instanceof Element && this.root.contains(event.target) ? event.target : null;
@@ -250,7 +251,7 @@ export class NDomLayer {
     }
 
     protected updateInputAdmission() {
-        for (const input of this.root.querySelectorAll<HTMLInputElement>("input.ndom-input"))
+        for (const input of this.root.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(".ndom-input"))
             input.readOnly = !this.isInputAdmitted(input);
     }
 
@@ -844,7 +845,7 @@ export class NDomLayer {
         return element;
     }
 
-    public edit(parent: HTMLElement, x: number, y: number, w: number, h: number, isPassword: boolean = false, maxLength: number = 0, isNumeric: boolean = false): NDomEdit_T { // NCEditBox paint 0x1000ef50: inputbox1/2/3 three-slice (source 8x17), text at (2,2), '*' for passwords, '|' caret.
+    public edit(parent: HTMLElement, x: number, y: number, w: number, h: number, isPassword: boolean = false, maxLength: number = 0, isNumeric: boolean = false): NDomEdit_T { // NCEditBox paint 0x1000ef50: inputbox1/2/3 three-slice (source 8x17).
         const element = document.createElement("div") as NDomEdit_T;
         const background = document.createElement("canvas");
 
@@ -854,26 +855,12 @@ export class NDomLayer {
         this.place(background, 0, 0, w, h);
         element.appendChild(background);
         const input = document.createElement("input");
-        const overlay = document.createElement("div");
-        const text = document.createElement("canvas");
-
-        text.className = "ndom-absolute";
-        this.place(text, 0, 0, w, h);
-        overlay.appendChild(text);
-        const caret = this.text(overlay, "|", TEXT_COLOR, FontType_T.SMALL, 0, 2);
-        const selection = document.createElement("div");
         const nwindow = this.manager.canvas;
-        let timer: number = null;
-        let selectOnClick = true;
-        let isCaretVisible = true;
         let isNumericInputEnabled = true;
         let widthLimit = 0;
-        let drawnValue = "";
-
-        function getCaret() { return (input.selectionDirection === "backward" ? input.selectionEnd : input.selectionStart) || 0; }
 
         function formatNumber() {
-            const caret = getCaret();
+            const caret = getEditCaret(input);
             const oldCommas = input.value.slice(0, caret).split(",").length - 1;
             const value = input.value.replace(/,/g, "").replace(/\B(?=(\d{3})+(?!\d))/g, ",");
             const newCaret = caret + value.slice(0, caret).split(",").length - 1 - oldCommas;
@@ -881,78 +868,6 @@ export class NDomLayer {
             input.value = value;
             input.setSelectionRange(newCaret, newCaret);
         }
-
-        function getClickPosition(mouseX: number) {
-            const shown = isPassword ? "*".repeat(input.value.length) : input.value;
-            let start = 0;
-
-            while (start < shown.length && nwindow.measureText(shown.slice(start)) > w - 6) start++;
-
-            let caret = getCaret();
-            const x = nwindow.measureText(shown.slice(start, caret));
-            const distance = Math.abs(mouseX - x);
-            let moved = 0;
-
-            if (mouseX < x) {
-                while (caret > 0 && moved < distance) moved += nwindow.measureText(shown[--caret]);
-            } else {
-                while (caret < input.value.length && moved < distance) moved += nwindow.measureText(shown[caret++]);
-            }
-
-            return caret;
-        }
-
-        const draw = () => {
-            const shown = isPassword ? "*".repeat(input.value.length) : input.value;
-            let start = 0;
-
-            while (start < shown.length && nwindow.measureText(shown.slice(start)) > w - 6) start++;
-
-            const visible = shown.slice(start), isFocused = document.activeElement === input;
-
-            const scale = nwindow.scale, width = Math.ceil(w * scale), height = Math.ceil(h * scale);
-
-            if (text.width !== width) text.width = width;
-            if (text.height !== height) text.height = height;
-            text.style.width = `${width / scale}px`;
-            text.style.height = `${height / scale}px`;
-            const bounds = element.getBoundingClientRect(), ratio = window.devicePixelRatio || 1;
-
-            text.style.left = `${(Math.round(bounds.left * ratio) / ratio - bounds.left) / nwindow.cssScale}px`;
-            text.style.top = `${(Math.round(bounds.top * ratio) / ratio - bounds.top) / nwindow.cssScale}px`;
-            const context = text.getContext("2d", { willReadFrequently: true });
-
-            context.setTransform(scale, 0, 0, scale, 0, 0);
-            context.clearRect(0, 0, w, h);
-            nwindow.renderText(context, 2, 2, TEXT_COLOR, visible);
-            caret.hidden = !isFocused || !isCaretVisible;
-
-            this.place(caret, 2 + nwindow.measureText(visible.slice(0, Math.max(0, getCaret() - start))) - (isPassword ? 0 : 1), 2);
-
-            const selectionStart = input.selectionStart || 0, selectionEnd = input.selectionEnd || 0;
-            let html = "";
-
-            if (isFocused && selectionEnd > selectionStart) {
-                const anchor = getCaret();
-                let x = nwindow.measureText(shown.slice(start, anchor));
-
-                if (anchor === selectionEnd) {
-                    const width = nwindow.measureText(shown.slice(selectionStart, selectionEnd));
-
-                    html = selectionHtml(2 + x - width, width);
-                } else {
-                    for (let i = Math.max(start, selectionStart); i < selectionEnd; i++) {
-                        const width = nwindow.measureText(shown[i]);
-
-                        html += selectionHtml(1 + x, width);
-                        x += width;
-                    }
-                }
-            }
-
-            selection.innerHTML = html;
-            drawnValue = input.value;
-        };
 
         element.className = "ndom-edit";
         this.place(element, x, y, w, h);
@@ -970,7 +885,7 @@ export class NDomLayer {
 
         if (isNumeric) {
             function deleteNumber(isBackward: boolean) { // NCEditBox::OnKeyDown 0x1000fec0: Delete routes through Right/Backspace; Backspace skips a preceding comma.
-                let caret = getCaret();
+                let caret = getEditCaret(input);
 
                 if (!isBackward) {
                     if (caret === input.value.length) return;
@@ -984,12 +899,12 @@ export class NDomLayer {
                 isNumericInputEnabled = true;
                 if (input.value.length > 1) formatNumber();
 
-                if (!isBackward && input.value[getCaret()] === ",")
-                    input.setSelectionRange(getCaret() + 1, getCaret() + 1);
+                if (!isBackward && input.value[getEditCaret(input)] === ",")
+                    input.setSelectionRange(getEditCaret(input) + 1, getEditCaret(input) + 1);
             }
 
             function deleteSelection() {
-                const count = input.selectionEnd - input.selectionStart, caret = getCaret();
+                const count = input.selectionEnd - input.selectionStart, caret = getEditCaret(input);
                 const isBackward = caret === input.selectionEnd;
 
                 input.setSelectionRange(caret, caret);
@@ -1005,7 +920,6 @@ export class NDomLayer {
                 event.preventDefault();
                 if (!deleteSelection() && !(event.key === "Delete" && event.shiftKey))
                     deleteNumber(event.key === "Backspace");
-                draw();
             });
             input.addEventListener("beforeinput", event => {
                 if (!event.data) return;
@@ -1020,13 +934,11 @@ export class NDomLayer {
                         if (!isNumericInputEnabled) continue;
 
                         deleteSelection();
-                        const caret = getCaret();
+                        const caret = getEditCaret(input);
 
                         input.setRangeText(char, caret, caret, "end");
                         formatNumber();
                     }
-
-                    draw();
                     return;
                 }
 
@@ -1043,40 +955,7 @@ export class NDomLayer {
             input.addEventListener("input", formatNumber);
         }
 
-        overlay.className = "ndom-edit-overlay";
-        overlay.style.width = `${w}px`;
-        overlay.style.height = `${h}px`;
-        overlay.append(selection);
-        element.append(input, overlay);
-
-        for (const type of ["input", "change", "keyup", "click", "select"]) input.addEventListener(type, draw);
-
-        input.addEventListener("mousedown", event => {
-            if (input.disabled || event.button !== 0) return;
-
-            event.preventDefault();
-            input.focus();
-
-            const isFirstClick = selectOnClick;
-
-            if (isFirstClick) input.setSelectionRange(0, getCaret(), "backward");
-            else {
-                const caret = getClickPosition(this.toUI(event.clientX - element.getBoundingClientRect().left));
-
-                input.setSelectionRange(caret, caret);
-            }
-
-            draw();
-            this.beginDrag(moveEvent => {
-                if (isFirstClick || document.activeElement !== input) return;
-
-                const anchor = getCaret();
-                const caret = getClickPosition(this.toUI(moveEvent.clientX - element.getBoundingClientRect().left));
-
-                input.setSelectionRange(Math.min(anchor, caret), Math.max(anchor, caret), caret < anchor ? "backward" : "forward");
-                draw();
-            }, () => { if (document.activeElement === input) selectOnClick = false; });
-        });
+        element.appendChild(input);
 
         const updateTiles = () => { // Retail draws the unfocused box with the _disable slices.
             const isFocused = !input.disabled && document.activeElement === input;
@@ -1089,13 +968,8 @@ export class NDomLayer {
             });
         };
 
-        input.addEventListener("focus", () => { input.setSelectionRange(input.value.length, input.value.length); updateTiles(); draw(); });
-        input.addEventListener("blur", () => {
-            input.setSelectionRange(input.value.length, input.value.length);
-            selectOnClick = true;
-            updateTiles();
-            draw();
-        });
+        input.addEventListener("focus", updateTiles);
+        input.addEventListener("blur", updateTiles);
 
         element.input = input;
         element.setWidthLimit = width => {
@@ -1107,16 +981,15 @@ export class NDomLayer {
         element.setValue = value => {
             input.value = value;
             if (isNumeric) {
-            isNumericInputEnabled = true;
-            input.setSelectionRange(value.length, value.length);
-            formatNumber();
-        }
-            draw();
+                isNumericInputEnabled = true;
+                input.setSelectionRange(value.length, value.length);
+                formatNumber();
+            }
         };
         element.appendValue = value => {
             if (isNumeric && !isNumericInputEnabled) return;
 
-            const start = input.selectionStart, end = input.selectionEnd, caret = getCaret();
+            const start = input.selectionStart, end = input.selectionEnd, caret = getEditCaret(input);
 
             input.setRangeText(value, caret, caret, "end");
             if (isNumeric) formatNumber();
@@ -1124,7 +997,6 @@ export class NDomLayer {
 
             if (caret === end) input.setSelectionRange(Math.max(0, anchor - (end - start)), anchor, "backward");
             else input.setSelectionRange(anchor, anchor + end - start);
-            draw();
         };
         element.focus = () => input.focus();
         element.setEnabled = isEnabled => {
@@ -1134,18 +1006,7 @@ export class NDomLayer {
 
         parent.appendChild(element);
         input.readOnly = !this.isInputAdmitted(input);
-        this.root.addEventListener("resize", draw);
-        timer = window.setInterval(() => {
-            if (!element.isConnected) { window.clearInterval(timer); this.root.removeEventListener("resize", draw); return; }
-
-            if (input.value !== drawnValue) draw();
-
-            isCaretVisible = !isCaretVisible;
-
-            if (document.activeElement === input) caret.hidden = !isCaretVisible;
-        }, CARET_BLINK);
         updateTiles();
-        draw();
 
         return element;
     }
