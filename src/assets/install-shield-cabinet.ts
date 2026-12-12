@@ -4,6 +4,7 @@ import CabinetFileReader, { storeCabinetIndex } from "./cabinet-file-reader";
 // layout from unshield (libunshield), InstallShield 6+ cabinets
 const COMMON_HEADER_SIZE = 20;
 const FILE_DESCRIPTOR_SIZE = 0x57;
+const FILE_GROUP_BUCKETS = 71;
 
 const FILE_SPLIT = 1;
 const FILE_OBFUSCATED = 2;
@@ -35,11 +36,38 @@ type VolumeHeader_T = {
 const decoderLatin1 = new TextDecoder("latin1");
 
 function readString(bytes: Uint8Array, offset: number) {
-    let end = offset;
-
-    while (bytes[end] !== 0) end++;
+    const end = bytes.indexOf(0, offset);
+    if (end < 0) throw new Error(`Invalid InstallShield string at ${offset}.`);
 
     return decoderLatin1.decode(bytes.subarray(offset, end));
+}
+
+function readFileGroupPaths(bytes: Uint8Array, view: DataView, descriptor: number, fileCount: number) {
+    const paths = new Array<string>(fileCount).fill("");
+    const visited = new Set<number>();
+
+    for (let i = 0; i < FILE_GROUP_BUCKETS; i++) {
+        let link = view.getUint32(descriptor + 0x3e + i * 4, true);
+
+        while (link) {
+            if (visited.has(link)) throw new Error(`Cyclic InstallShield file group at ${link}.`);
+            visited.add(link);
+
+            const group = descriptor + view.getUint32(descriptor + link + 4, true);
+            const target = readString(bytes, descriptor + view.getUint32(group + 0x3a, true));
+
+            if (target.startsWith("<TARGETDIR>\\")) {
+                const first = view.getUint32(group + 0x16, true), last = view.getUint32(group + 0x1a, true);
+
+                if (first > last || last >= fileCount) throw new Error(`Invalid InstallShield file group '${target}' (${first}..${last}).`);
+                paths.fill(target.slice("<TARGETDIR>\\".length) + "\\", first, last + 1);
+            }
+
+            link = view.getUint32(descriptor + link + 8, true);
+        }
+    }
+
+    return paths;
 }
 
 function readUint64(view: DataView, offset: number) {
@@ -112,6 +140,9 @@ export class InstallShieldCabinet {
         const directoryCount = view.getUint32(cabDescriptor + 0x1c, true);
         const fileCount = view.getUint32(cabDescriptor + 0x28, true);
         const fileTableOffset2 = view.getUint32(cabDescriptor + 0x2c, true);
+        if (fileTable + fileTableOffset2 + fileCount * FILE_DESCRIPTOR_SIZE > bytes.length) throw new Error(`Incomplete InstallShield file table.`);
+
+        const groupPaths = readFileGroupPaths(bytes, view, cabDescriptor, fileCount);
         const directories = new Array<string>(directoryCount);
 
         for (let i = 0; i < directoryCount; i++)
@@ -128,7 +159,7 @@ export class InstallShieldCabinet {
 
             this.files.push({
                 index: (d - fileTable - fileTableOffset2) / FILE_DESCRIPTOR_SIZE,
-                path: (directory ? `${directory}\\${name}` : name).replace(/\\/g, "/"),
+                path: (groupPaths[i] + (directory ? `${directory}\\${name}` : name)).replace(/\\/g, "/"),
                 flags,
                 expandedSize: readUint64(view, d + 0x02),
                 compressedSize: readUint64(view, d + 0x0a),
