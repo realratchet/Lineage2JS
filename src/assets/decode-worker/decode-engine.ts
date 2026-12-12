@@ -11,10 +11,12 @@ import * as SchemasC4 from "@chronicle/assets/unreal/datafile/schema/schema-type
 import { buildStaticMeshBatchData } from "../decoders/batch-data";
 import { convertDDSMaterialsToRGBA, dxt1ToRgba, dxt3ToRgba, dxt5ToRgba } from "@l2js/engine/dds/dxt-decode";
 import PackageCache from "./package-cache";
+import { isStorageError, isStorageFull } from "../storage-error";
 import { startLoadingStep } from "../../loading-profile";
 import buildDecodeLibrary from "./build-decode-library";
 import prepareLibraryForTransfer, { collectTransferables } from "./collect-transferables";
 import * as DecodeCache from "./decode-cache";
+import { openAssetCatalog } from "./asset-catalog";
 import { serializeLibrary, serializeLibraryBlob, openLibraryFile, hydrateLibraryFile, getLibraryChunkBlob, type SeekableLibrary_T } from "./library-serializer";
 import { dumpObjectClass, dumpObjectScriptProperties } from "@l2js/engine/script-dump-loader";
 import { ItemConsumeType_T, ItemEtcType_T, ItemArmorType_T, CrystalGrade_T, getSharedScriptKey, type GameStrings_T, type SkillInfo_T, type ItemInfo_T, type MatineeScene_T, type MatineeAction_T, type UITexture_T, type PlayerSkillInfo_T, type PrecacheResult_T, type WorkerMemoryStats_T, type ClientConfig_T, type ConfirmSharedScriptMessage_T } from "@chronicle/assets/decode-worker/decode-protocol";
@@ -72,7 +74,7 @@ type NpcBundleEntry_T = { meshIndex: number, materials: string, scriptClassId: s
 type NpcBundleManifest_T = { actors: Record<number, NpcBundleEntry_T> };
 type CachedBundle_T = { library: DecodeLibrary, seekable?: SeekableLibrary_T };
 type SkillTables_T = { skills: Record<string, any>[], names: Record<string, any>[], sounds: Record<string, any>[], animations: Record<string, any>[], animationNames: Map<number, string>, skillRows: Map<string, Record<string, any>[]>, nameRows: Map<string, Record<string, any>>, soundRows: Map<string, Record<string, any>> };
-type StoredAssets_T = { entries: Record<string, any>, seekable: SeekableLibrary_T | null, settings: LoadSettings_T, dirty: boolean };
+type StoredAssets_T = { entries: Record<string, any>, seekable: SeekableLibrary_T | null, settings: LoadSettings_T, dirty: boolean, replace: Set<string> };
 
 const dynamicHairTypes = new Set([2, 5, 6, 7, 9]);
 const SCRIPT_KEYS = ["scriptClasses", "scriptFunctions", "scriptStates", "scriptObjects"] as const;
@@ -134,8 +136,6 @@ function findMissingCharacterPart(bundle: DecodeLibrary, meshPaths: string[], te
 
     return null;
 }
-
-function isUnreadableFile(error: unknown): boolean { return error instanceof DOMException && error.name === "NotReadableError"; }
 
 function copyCharacterMaterial(target: DecodeLibrary, source: DecodeLibrary, root: string) {
     const seenMaterials = new Set<string>();
@@ -518,6 +518,7 @@ export class DecodeEngine {
     protected cacheSkillTables: Promise<SkillTables_T> = null;
     protected readonly cacheStoredAssets = new Map<string, StoredAssets_T>();
     protected cacheSoundPaths = new Map<string, SoundPath_T>();
+    protected readonly cacheSkillSounds = new Map<string, DecodeLibrary>();
     protected cacheCharacterBundles = new Map<number, CachedBundle_T>();
     protected cacheCharacterPawnEffects = new Map<string, Promise<DecodeLibrary>>();
     protected cacheCharacterHairPieces = new Map<number, CharacterHairPieces_T>();
@@ -707,7 +708,7 @@ export class DecodeEngine {
         return result;
     }
 
-    public async decodeSectorTransfer(sectorName: string, settings: LoadSettings_T, onCache?: (fromCache: boolean) => void): Promise<{ library: DecodeLibrary, buffers: ArrayBuffer[] }> {
+    public async decodeSectorTransfer(sectorName: string, settings: LoadSettings_T, onCache?: (fromCache: boolean) => void): Promise<{ library: DecodeLibrary, buffers: ArrayBuffer[], forgetSent: () => void }> {
         this.setLoadSettings(settings);
         await this.sweepCache(settings);
         const cached = !(settings as any).isSkyLevel ? await DecodeCache.openCachedLibrary(sectorName, settings, (value, name, uuid) => this.prepareCachedPackageAsset(value, name, uuid)) : null;
@@ -736,7 +737,7 @@ export class DecodeEngine {
         }
 
         for (const [sent, id] of fresh) sent.add(id);
-        return { library: transfer, buffers: Array.from(buffers).filter(buffer => !retained.has(buffer)) };
+        return { library: transfer, buffers: Array.from(buffers).filter(buffer => !retained.has(buffer)), forgetSent: () => { for (const [sent, id] of fresh) sent.delete(id); } };
     }
 
     protected prepareCachedPackageAsset(value: any, name: string, uuid: string): any {
@@ -784,6 +785,7 @@ export class DecodeEngine {
 
         if (await DecodeCache.hasCachedLibrary(sectorName, settings))
             return { cached: true, bytes: 0 };
+        if (isStorageFull()) return { cached: false, bytes: 0 };
 
         try {
             const pkg = await this.usingDecodePackage(this.assetLoader.getPackage(sectorName, "Level"));
@@ -974,6 +976,13 @@ export class DecodeEngine {
         } finally {
             finish();
         }
+    }
+
+    public forgetCachedFiles(): void {
+        this.cacheNpcBundles.clear();
+        this.cacheCharacterBundles.clear();
+        this.cachePawnCombatEffects.clear();
+        this.releaseDecodePackages(0);
     }
 
     public releaseDecodePackages(idleMs: number): void {
@@ -1922,6 +1931,9 @@ export class DecodeEngine {
         for (const key of keys) this.sentSoundIds.delete(key);
         for (const [key, cached] of this.cacheSoundPaths)
             if (forgotten.has(cached.sound.assetName.toLowerCase())) this.cacheSoundPaths.delete(key);
+        for (const [key, library] of this.cacheSkillSounds)
+            for (const sound of library.soundBlobCache.values())
+                if (forgotten.has(sound.assetName.toLowerCase())) this.cacheSkillSounds.delete(key);
     }
 
     public forgetSharedTextures(keys: readonly string[]): void {
@@ -2550,6 +2562,21 @@ export class DecodeEngine {
         return attack;
     }
 
+    protected async pullSkillSound(library: DecodeLibrary, settings: LoadSettings_T, path: string): Promise<void> {
+        const key = path.toLowerCase();
+        const source = this.cacheSkillSounds.get(key) || await this.getStoredAssets("skill_visuals", `sound:${key}`, settings, async () => { // the class voices repeat in most skills
+            const source = new DecodeLibrary();
+            const name = await this.pullSoundPath(this.createDecodeBuilder(source, settings), path, false);
+
+            if (name) source.sounds[path] = name;
+
+            return source;
+        });
+
+        this.cacheSkillSounds.set(key, source);
+        copyLibraryAssets(library, source);
+    }
+
     public async decodeSkill(settings: LoadSettings_T, id: number, level: number, record: NpcSkillAttack_T = null): Promise<DecodeLibrary> {
         this.setLoadSettings(settings);
         const attack = record || this.getSkillRecord(await this.decodeSkillTables(), id, level);
@@ -2631,36 +2658,28 @@ export class DecodeEngine {
     protected async getStoredAssets(name: string, key: string, settings: LoadSettings_T, decode: () => Promise<DecodeLibrary>, select: (library: DecodeLibrary) => DecodeLibrary = null): Promise<DecodeLibrary> {
         let bundle = this.cacheStoredAssets.get(name);
 
-        if (!bundle || !bundle.entries[key]) {
-            const seekable = await DecodeCache.openCachedLibrary(name, settings);
-
-            if (!bundle) {
-                bundle = { entries: seekable ? seekable.library.entries : {}, seekable, settings, dirty: false };
-                this.cacheStoredAssets.set(name, bundle);
-            } else if (seekable) {
-                for (const [id, value] of Object.entries(bundle.entries))
-                    if (!value.isLibraryChunk && !(id in seekable.library.entries)) seekable.library.entries[id] = value;
-
-                bundle.entries = seekable.library.entries;
-                bundle.seekable = seekable;
-            }
-        }
-
-        if (!bundle.entries[key]) {
-            const library = Object.assign({}, await decode());
-
-            bundle.entries[key] = library;
-            bundle.dirty = true;
-            return select ? select(library) : library;
+        if (!bundle) {
+            bundle = { entries: {}, seekable: null, settings, dirty: false, replace: new Set() };
+            this.cacheStoredAssets.set(name, bundle);
         }
 
         let library = bundle.entries[key];
 
-        if (library.isLibraryChunk) {
-            const entry = bundle.seekable.entries[library.index];
+        if (!library) {
+            const stored = await DecodeCache.readCachedLibrary(name, settings, async file => {
+                const catalog = bundle.seekable = await openAssetCatalog(file, bundle.seekable);
+                const ref = catalog?.library.entries[key];
+                if (!ref) return null;
 
-            return DecodeCache.readCachedLibrary(name, settings, async file => {
-                const cached = await openLibraryFile(file.slice(entry.offset, entry.offset + entry.length));
+                const entry = catalog.entries[ref.index];
+                let cached: SeekableLibrary_T;
+                try {
+                    cached = await openLibraryFile(file.slice(entry.offset, entry.offset + entry.length));
+                } catch (error) {
+                    console.warn(`[decode-cache] failed to read '${key}' from '${name}', re-decoding:`, error);
+                    bundle.replace.add(key);
+                    return null;
+                }
 
                 if (select) cached.library = select(cached.library);
 
@@ -2672,6 +2691,12 @@ export class DecodeEngine {
 
                 return hydrateLibraryAssets(cached);
             });
+
+            if (stored) return stored;
+
+            library = Object.assign({}, await decode());
+            bundle.entries[key] = library;
+            bundle.dirty = true;
         }
 
         if (select) library = select(library);
@@ -2681,20 +2706,21 @@ export class DecodeEngine {
 
     public async flushStoredAssets(): Promise<void> {
         for (const [name, bundle] of this.cacheStoredAssets) {
-            if (!bundle.dirty) continue;
+            if (!bundle.dirty || isStorageFull()) continue;
 
-            const entries: StoredAssets_T["entries"] = {};
+            const entries: Record<string, Blob> = {};
 
             for (const [key, library] of Object.entries(bundle.entries))
-                entries[key] = library.isLibraryChunk ? library : serializeLibraryBlob(library);
+                entries[key] = serializeLibraryBlob(library);
 
-            await DecodeCache.storeCachedLibraryDurable(name, bundle.settings, { entries }, bundle.seekable);
+            await DecodeCache.storeCachedLibraryDurable(name, bundle.settings, { entries, replace: bundle.replace });
 
             const seekable = await DecodeCache.openCachedLibrary(name, bundle.settings);
 
-            if (seekable) {
-                bundle.entries = seekable.library.entries;
+            if (seekable && Object.keys(entries).every(key => key in seekable.library.entries)) {
+                bundle.entries = {};
                 bundle.seekable = seekable;
+                bundle.replace.clear();
             }
             bundle.dirty = false;
         }
@@ -2789,7 +2815,7 @@ export class DecodeEngine {
             try {
                 return await this.readCharacterBundle(cached, cacheName, settings, charIndex, row, meshPaths, texturePaths, armor, equipment, hairVariant, includeAnimations, includeSoundsAndEffects);
             } catch (error) {
-                if (!cached.seekable || !isUnreadableFile(error)) throw error;
+                if (!cached.seekable || !isStorageError(error)) throw error;
                 if (this.cacheCharacterBundles.get(charIndex) === cached) this.cacheCharacterBundles.delete(charIndex);
                 if (attempt) throw error;
             }
@@ -3277,6 +3303,7 @@ export class DecodeEngine {
         for (const group of groups || await this.decodeCharGroups(settings)) {
             const name = characterBundleCacheName(group.index, group.name);
 
+            if (isStorageFull()) return;
             if (!this.cacheCharacterBundles.has(group.index) && !await DecodeCache.hasCachedLibrary(name, settings))
                 await DecodeCache.storeCachedLibraryDurable(name, settings, await this.buildCharacterBundle(settings, group.index));
 
@@ -3446,7 +3473,7 @@ export class DecodeEngine {
                         if (bundle.seekable) {
                             try { await hydrateLibraryAssets(bundle.seekable, assets); }
                             catch (error) {
-                                if (!isUnreadableFile(error)) throw error;
+                                if (!isStorageError(error)) throw error;
                                 if (this.cacheCharacterBundles.get(charIndex) === bundle) this.cacheCharacterBundles.delete(charIndex);
                                 assets = new DecodeLibrary();
                             }

@@ -3,7 +3,9 @@ import type { MainToWorkerMessage_T, WorkerToMainMessage_T } from "./decode-prot
 import { selectAssetFiles, selectHttpAssets, setServedAssets } from "../asset-source";
 import { withAssetSources, releaseAssetSources } from "../unreal/asset-handle";
 import { setLoadingStepHandler, type LoadingPackage_T, type LoadingStep_T } from "../../loading-profile";
-import { serializeLibraryBlob } from "./library-serializer";
+import { serializeLibraryBuffer } from "./library-serializer";
+import { isStorageError } from "../storage-error";
+import type { LoadSettings_T } from "@l2js/engine/contracts/config";
 
 const ctx = self as any;
 
@@ -75,6 +77,30 @@ async function handleProfiledMessage(message: MainToWorkerMessage_T): Promise<vo
     }
 }
 
+async function decodeWithCache<T>(settings: LoadSettings_T, decode: (settings: LoadSettings_T) => Promise<T>): Promise<T> {
+    try {
+        return await decode(settings);
+    } catch (error) {
+        if (!isStorageError(error)) throw error;
+
+        console.warn("[decode-worker] a cached file is gone, decoding from the source:", error);
+        engine.forgetCachedFiles();
+        return decode({ ...settings, cache: false });
+    }
+}
+
+async function fillCache<T>(fill: () => Promise<T>, skipped: T = null): Promise<T> {
+    try {
+        return await fill();
+    } catch (error) {
+        if (!isStorageError(error)) throw error;
+
+        console.warn("[decode-worker] a cached file is gone, nothing is cached ahead:", error);
+        engine.forgetCachedFiles();
+        return skipped;
+    }
+}
+
 async function handleMessage(msg: MainToWorkerMessage_T) {
     switch (msg.type) {
         case "init": {
@@ -93,11 +119,18 @@ async function handleMessage(msg: MainToWorkerMessage_T) {
         }
         case "decode": {
             try {
-                const { library } = await engine.decodeSectorTransfer(msg.sectorName, msg.settings, fromCache => post({ type: "sectorCache", requestId: msg.requestId, sectorName: msg.sectorName, fromCache }));
+                const buffer = await decodeWithCache(msg.settings, async settings => {
+                    const { library, forgetSent } = await engine.decodeSectorTransfer(msg.sectorName, settings, fromCache => post({ type: "sectorCache", requestId: msg.requestId, sectorName: msg.sectorName, fromCache }));
+
+                    try {
+                        return await serializeLibraryBuffer(library); // Blob.arrayBuffer() sometimes fails on large sectors
+                    } catch (error) {
+                        forgetSent();
+                        throw error;
+                    }
+                });
 
                 if (msg.flushAssets) await engine.flushStoredAssets();
-
-                const buffer = await serializeLibraryBlob(library).arrayBuffer();
                 post({ type: "decoded", requestId: msg.requestId, buffer }, [buffer]);
             } catch (e) {
                 console.error(`[decode-worker] failed to decode sector '${msg.sectorName}':`, e);
@@ -107,7 +140,7 @@ async function handleMessage(msg: MainToWorkerMessage_T) {
         }
         case "precache": {
             try {
-                post({ type: "precached", requestId: msg.requestId, result: await engine.precacheSector(msg.sectorName, msg.settings) });
+                post({ type: "precached", requestId: msg.requestId, result: await fillCache(() => engine.precacheSector(msg.sectorName, msg.settings), { cached: false, bytes: 0 }) });
             } catch (e) {
                 console.error(`[decode-worker] failed to precache sector '${msg.sectorName}':`, e);
                 post({ type: "decodeError", requestId: msg.requestId, message: (e as Error)?.message ?? String(e), stack: (e as Error)?.stack });
@@ -119,7 +152,7 @@ async function handleMessage(msg: MainToWorkerMessage_T) {
                 post({
                     type: "sectorPackagesListed",
                     requestId: msg.requestId,
-                    packages: await engine.getSectorPackages(msg.sectorName, msg.settings, packages => ctx.postMessage({ type: "sectorPackagesReady", ready: { requestId: msg.requestId, packages } }))
+                    packages: await decodeWithCache(msg.settings, settings => engine.getSectorPackages(msg.sectorName, settings, packages => ctx.postMessage({ type: "sectorPackagesReady", ready: { requestId: msg.requestId, packages } })))
                 });
             } catch (error) {
                 post({ type: "decodeError", requestId: msg.requestId, message: (error as Error).message });
@@ -128,7 +161,7 @@ async function handleMessage(msg: MainToWorkerMessage_T) {
         }
         case "packageDependencies": {
             try {
-                const packages = await engine.getPackageDependencies(msg.path, msg.settings, packages => ctx.postMessage({ type: "sectorPackagesReady", ready: { requestId: msg.requestId, packages } }), msg.names);
+                const packages = await decodeWithCache(msg.settings, settings => engine.getPackageDependencies(msg.path, settings, packages => ctx.postMessage({ type: "sectorPackagesReady", ready: { requestId: msg.requestId, packages } }), msg.names));
                 post({ type: "sectorPackagesListed", requestId: msg.requestId, packages });
             } catch (error) {
                 post({ type: "decodeError", requestId: msg.requestId, message: (error as Error).message });
@@ -150,7 +183,7 @@ async function handleMessage(msg: MainToWorkerMessage_T) {
         }
         case "decodeEnv": {
             try {
-                const info = await engine.decodeEnvConfig(msg.settings);
+                const info = await decodeWithCache(msg.settings, settings => engine.decodeEnvConfig(settings));
                 const transfer = engine.collectTransferables(info);
 
                 post({ type: "envDecoded", requestId: msg.requestId, info }, transfer);
@@ -184,7 +217,7 @@ async function handleMessage(msg: MainToWorkerMessage_T) {
         }
         case "charGroups": {
             try {
-                post({ type: "charGroupsDecoded", requestId: msg.requestId, groups: await engine.decodeCharGroups(msg.settings, msg.names) });
+                post({ type: "charGroupsDecoded", requestId: msg.requestId, groups: await decodeWithCache(msg.settings, settings => engine.decodeCharGroups(settings, msg.names)) });
             } catch (e) {
                 console.error("[decode-worker] failed to decode character groups:", e);
                 post({ type: "decodeError", requestId: msg.requestId, message: (e as Error)?.message ?? String(e), stack: (e as Error)?.stack });
@@ -193,7 +226,7 @@ async function handleMessage(msg: MainToWorkerMessage_T) {
         }
         case "decodeCharacter": {
             try {
-                const buffer = await engine.decodeCharacterBinary(msg.settings, msg.charIndex, msg.faceVariant, msg.hairVariant, msg.hairColour, msg.armor, msg.includeAnimations, msg.equipment, msg.includeSoundsAndEffects);
+                const buffer = await decodeWithCache(msg.settings, settings => engine.decodeCharacterBinary(settings, msg.charIndex, msg.faceVariant, msg.hairVariant, msg.hairColour, msg.armor, msg.includeAnimations, msg.equipment, msg.includeSoundsAndEffects));
 
                 post({ type: "decoded", requestId: msg.requestId, buffer }, [buffer]);
             } catch (e) {
@@ -204,7 +237,7 @@ async function handleMessage(msg: MainToWorkerMessage_T) {
         }
         case "decodeCharacterSoundsAndEffects": {
             try {
-                const buffer = await engine.decodeCharacterSoundsAndEffectsBinary(msg.settings, msg.charIndex, msg.armor, msg.equipment);
+                const buffer = await decodeWithCache(msg.settings, settings => engine.decodeCharacterSoundsAndEffectsBinary(settings, msg.charIndex, msg.armor, msg.equipment));
                 post({ type: "decoded", requestId: msg.requestId, buffer }, [buffer]);
             } catch (e) {
                 post({ type: "decodeError", requestId: msg.requestId, message: (e as Error).message, stack: (e as Error).stack });
@@ -213,7 +246,7 @@ async function handleMessage(msg: MainToWorkerMessage_T) {
         }
         case "decodeCharacterEquipment": {
             try {
-                const buffer = await engine.decodeCharacterEquipmentBinary(msg.settings, msg.charIndex, msg.hairVariant, msg.equipment);
+                const buffer = await decodeWithCache(msg.settings, settings => engine.decodeCharacterEquipmentBinary(settings, msg.charIndex, msg.hairVariant, msg.equipment));
 
                 post({ type: "decoded", requestId: msg.requestId, buffer }, [buffer]);
             } catch (e) {
@@ -283,7 +316,7 @@ async function handleMessage(msg: MainToWorkerMessage_T) {
         }
         case "decodeSkeletalMesh": {
             try {
-                const library = await engine.decodeSkeletalMeshTransfer(msg.settings, msg.packageName, msg.meshName, msg.scriptClassPath, msg.texturePaths, msg.npcId, msg.includeAnimations, msg.equipment);
+                const library = await decodeWithCache(msg.settings, settings => engine.decodeSkeletalMeshTransfer(settings, msg.packageName, msg.meshName, msg.scriptClassPath, msg.texturePaths, msg.npcId, msg.includeAnimations, msg.equipment));
 
                 post({ type: "decoded", requestId: msg.requestId, library });
             } catch (e) {
@@ -294,7 +327,7 @@ async function handleMessage(msg: MainToWorkerMessage_T) {
         }
         case "decodeVehicle": {
             try {
-                const buffer = await engine.decodeVehicleBinary(msg.settings);
+                const buffer = await decodeWithCache(msg.settings, settings => engine.decodeVehicleBinary(settings));
 
                 post({ type: "decoded", requestId: msg.requestId, buffer }, [buffer]);
             } catch (e) {
@@ -305,7 +338,7 @@ async function handleMessage(msg: MainToWorkerMessage_T) {
         }
         case "decodeEffectTemplates": {
             try {
-                const buffer = await engine.decodeEffectTemplatesBinary(msg.settings, msg.classPaths, msg.soundPaths, msg.scriptClassPaths, msg.requiredSounds, msg.staticMeshPaths);
+                const buffer = await decodeWithCache(msg.settings, settings => engine.decodeEffectTemplatesBinary(settings, msg.classPaths, msg.soundPaths, msg.scriptClassPaths, msg.requiredSounds, msg.staticMeshPaths));
 
                 post({ type: "decoded", requestId: msg.requestId, buffer }, [buffer]);
             } catch (e) {
@@ -316,7 +349,7 @@ async function handleMessage(msg: MainToWorkerMessage_T) {
         }
         case "decodeItem": {
             try {
-                const buffer = await engine.decodeItemBinary(msg.settings, msg.id);
+                const buffer = await decodeWithCache(msg.settings, settings => engine.decodeItemBinary(settings, msg.id));
 
                 post({ type: "decoded", requestId: msg.requestId, buffer }, [buffer]);
             } catch (e) {
@@ -327,7 +360,7 @@ async function handleMessage(msg: MainToWorkerMessage_T) {
         }
         case "decodeSkill": {
             try {
-                const library = await engine.decodeSkillTransfer(msg.settings, msg.id, msg.level, msg.urgent, msg.record);
+                const library = await decodeWithCache(msg.settings, settings => engine.decodeSkillTransfer(settings, msg.id, msg.level, msg.urgent, msg.record));
 
                 post({ type: "decoded", requestId: msg.requestId, library });
             } catch (e) {

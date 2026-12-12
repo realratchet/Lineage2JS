@@ -1,8 +1,9 @@
-import { serializeLibraryBlob, openLibraryFile, type LibraryBytes_T } from "./library-serializer";
+import { serializeLibraryBlob, serializeLibraryParts, openLibraryFile, type LibraryBytes_T } from "./library-serializer";
 import type { LoadSettings_T } from "@l2js/engine/contracts/config";
 import { getAssetSourceId } from "../asset-source";
 import { DECODE_CACHE_VERSION } from "../decode-version";
 import requestWebLock from "../web-lock";
+import { isStorageError, isStorageFull, reportStorageError } from "../storage-error";
 import { startLoadingStep } from "../../loading-profile";
 import { isFirefox } from "../../browser";
 
@@ -54,8 +55,8 @@ async function checkCacheVersion(dir: FileSystemDirectoryHandle): Promise<void> 
             await writer.close();
         });
     } catch (error) {
-        cacheReady = null;
-        throw error;
+        if (!isStorageError(error)) cacheReady = null;
+        reportStorageError("[decode-cache] failed to update the cache version", error);
     }
 }
 
@@ -133,16 +134,23 @@ async function readCachedPackage(path: string, settings: LoadSettings_T, read: (
         const handle = await dir.getFileHandle(packageFileName(path));
         return await requestWebLock(`package:${path}:${hashPackageSettings(settings)}`, async () => {
             const file = await handle.getFile();
-            return file.size ? read(file) : null;
+            if (!file.size) return null;
+            try {
+                return await read(file);
+            } catch (error) {
+                console.warn(`[decode-cache] failed to read cached package '${path}', re-decoding:`, error);
+                return null;
+            }
         }, { mode: "shared" });
     } catch (error) {
         if (error instanceof DOMException && error.name === "NotFoundError") return null;
-        throw error;
+        reportStorageError(`[decode-cache] failed to open cached package '${path}'`, error);
+        return null;
     }
 }
 
 export async function storeCachedPackage(path: string, settings: LoadSettings_T, data: any): Promise<void> {
-    if (!isCacheEnabled(settings) || settings._packageCache === false) return;
+    if (!isCacheEnabled(settings) || settings._packageCache === false || isStorageFull()) return;
     const finish = startLoadingStep("cache", path);
     try {
         const sourcePixels = [];
@@ -159,7 +167,7 @@ export async function storeCachedPackage(path: string, settings: LoadSettings_T,
             entries[key] = { ...entry, result: { ...entry.result, source: { ...source, data: null, paletteRed: null, pixelIndex } } };
         }
         const stored = { ...data, entries, sourcePixels };
-        const bytes = serializeLibraryBlob(stored);
+        const bytes = isFirefox ? serializeLibraryParts(stored) : serializeLibraryBlob(stored);
         await requestWebLock(`package:${path}:${hashPackageSettings(settings)}`, async () => {
             const dir = await getPackageCacheDir(settings, true, path);
             const name = packageFileName(path);
@@ -173,6 +181,8 @@ export async function storeCachedPackage(path: string, settings: LoadSettings_T,
                 throw error;
             }
         });
+    } catch (error) {
+        reportStorageError(`[decode-cache] failed to store package '${path}'`, error);
     } finally {
         finish();
     }
