@@ -67,6 +67,16 @@ body {
                 background-size: 200% 100%;
                 animation: loading-progress 1.5s linear infinite;
             }
+
+            @supports selector(::-moz-progress-bar) { // Firefox cannot animate the bar's pseudo-element
+                &:indeterminate {
+                    background: linear-gradient(90deg, var(--nwindow-cp-track) 25%, var(--nwindow-cp-color) 50%, var(--nwindow-cp-track) 75%);
+                    background-size: 200% 100%;
+                    animation: loading-progress 1.5s linear infinite;
+                }
+
+                &:indeterminate::-moz-progress-bar { background: none; }
+            }
         }
 
         p {
