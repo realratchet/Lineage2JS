@@ -132,6 +132,7 @@ export class AudioManager implements IEngineComponent<GameManager> {
     protected cacheMusicBuffer: MusicBuffer_T = null;
     protected nextMusicTrackTime?: number;
     protected nextMusicPlayId?: number;
+    protected interruptedZoneMusic: { index: number | undefined, isLooped: boolean } = null;
     protected fadeEndTime?: number;
     protected lastTime = 0;
     protected prevTime = 0;
@@ -465,7 +466,7 @@ export class AudioManager implements IEngineComponent<GameManager> {
         }
     }
 
-    public async playMusic(index: number | string, isLooped: boolean = false, isForced: boolean = false, currentTime?: number) {
+    public async playMusic(index: number | string, isLooped: boolean = false, isForced: boolean = false, currentTime?: number, delay: number = 0) {
         if (this.getMusicVolume() === 0) return;
 
         const time = currentTime ?? this.lastTime;
@@ -493,6 +494,7 @@ export class AudioManager implements IEngineComponent<GameManager> {
         }
 
         const playId = ++this.currentPlayId;
+        this.interruptedZoneMusic = null;
         // console.log(`[Music] playMusic index=${index} forced=${isForced} playId=${playId}`);
 
         await this.ensureUnlocked();
@@ -506,9 +508,9 @@ export class AudioManager implements IEngineComponent<GameManager> {
         this.playingIndex = index;
         this.currentIsLooped = isLooped;
 
-        if (wasPlaying && isForced) {
+        if (delay > 0 || wasPlaying && isForced) {
             // console.log(`[Music] Fading out old track, scheduling ${index} in 500ms...`);
-            this.nextMusicTrackTime = time + 500;
+            this.nextMusicTrackTime = time + Math.max(wasPlaying ? 500 : 0, delay * 1000);
             this.nextMusicPlayId = playId;
             this.preloadNext(index);
             return;
@@ -521,11 +523,25 @@ export class AudioManager implements IEngineComponent<GameManager> {
         if (this.currentPlayId === playId && this.currentIndex === index && typeof index === "number") this.preloadNext(index);
     }
 
+    public isServerMusicPlaying(): boolean { return !!this.interruptedZoneMusic; }
+
+    public async playServerMusic(path: string, delay: number) { // ALineagePlayerController::Tick C4 0x10597d6b: no zone music until the requested track ends
+        if (this.getMusicVolume() === 0) return;
+
+        const zone = this.interruptedZoneMusic ?? { index: typeof this.currentIndex === "number" ? this.currentIndex : undefined, isLooped: this.currentIsLooped };
+        const pending = this.playMusic(path, false, true, undefined, delay);
+
+        this.interruptedZoneMusic = zone;
+        await pending;
+        if (this.interruptedZoneMusic === zone && this.playingIndex === path && !this.currentSource && this.nextMusicTrackTime === undefined) void this.handleTrackEnd(this.lastTime);
+    }
+
     public async stopMusic(incrementPlayId = true, currentTime?: number) {
         if (incrementPlayId) {
             this.currentPlayId++;
         }
         this.cacheMusicBuffer = null;
+        this.interruptedZoneMusic = null;
         await this.stopMusicInternal(currentTime ?? this.lastTime);
     }
 
@@ -566,9 +582,23 @@ export class AudioManager implements IEngineComponent<GameManager> {
         }
     }
 
+    public endTrack() { // UAudioSubsystem::StopAllMusic, then the controller's Tick starts the next track.
+        const { currentIndex, playingIndex, currentIsLooped, interruptedZoneMusic } = this;
+
+        void this.stopMusic();
+        if (currentIndex === undefined) return;
+        this.interruptedZoneMusic = interruptedZoneMusic;
+
+        this.currentIndex = currentIndex;
+        this.playingIndex = playingIndex;
+        this.currentIsLooped = currentIsLooped;
+        void this.handleTrackEnd(this.lastTime);
+    }
+
     public cancelMusic() {
         this.disposePreparedMusic();
         this.cacheMusicBuffer = null;
+        this.interruptedZoneMusic = null;
         this.currentPlayId++;
         this.currentIndex = undefined;
         this.playingIndex = undefined;
@@ -628,7 +658,14 @@ export class AudioManager implements IEngineComponent<GameManager> {
         this.currentSource = undefined;
         this.currentGain = undefined;
 
-        if (typeof this.currentIndex === "string" && !this.currentIsLooped) this.currentIndex = undefined; // ALineagePlayerController::Tick 0x867ed2 clears the server music request.
+        if (typeof this.currentIndex === "string" && !this.currentIsLooped) { // ALineagePlayerController::Tick 0x867ed2 clears the server music request.
+            const zone = this.interruptedZoneMusic;
+
+            this.interruptedZoneMusic = null;
+            this.currentIndex = this.playingIndex = zone?.index;
+            this.currentIsLooped = !!zone?.isLooped;
+            this.cacheMusicBuffer = null;
+        }
 
         if (this.currentIndex === undefined) {
             this.cacheMusicBuffer = null;

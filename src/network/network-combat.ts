@@ -27,6 +27,7 @@ const FISHING_REFUSALS = new Set([SystemMessage_T.FishingPoleNotEquipped, System
 
 const tmpEarthquakePosition = new Vector3();
 const tmpSpoilLightPosition = new Vector3();
+const tmpSoundPosition = new Vector3();
 
 const tmpEarthquakeRotationAmplitude = new Vector3(0, 0.1, 0);
 const tmpEarthquakeRotationVelocity = new Vector3(0, 100, 0);
@@ -652,21 +653,25 @@ export class NetworkCombat {
 
         packet.skip(20); // OnPlaySound 0x751275..0x7512ac ignores the five positional fields.
 
+        const delay = packet.getRemaining() >= 4 ? Math.trunc(packet.d() / 1000) : 0; // OnPlaySound C4 0x10481240 passes whole seconds to the player controller.
+
         const audio = this.network.getParent().getComponent("audio");
 
         if (type === GamePackets.PlaySoundType_T.SOUND) {
-            const position = this.network.getParent().getComponent("render").player.position.clone();
-            const uri = await this.network.getParent().getComponent("asset").loadSound(name);
+            const player = this.network.getParent().getComponent("render").player;
+            const uri = await this.network.getParent().getComponent("asset").loadSound(name, false);
 
-            await audio.playOneShotSound(uri, position, 1, 1, 80, 8000, true, undefined, FERRY_SOUNDS.has(name.toLowerCase())); // Core.dll GAudioDefaultRadius 0x101cdf84 = 80.
+            if (uri === null) return; // 0x10481240 returns when the sound does not load
+
+            await audio.playOneShotSound(uri, player.getWorldPosition(tmpSoundPosition).setZ(tmpSoundPosition.z + player.getCollisionHeight()), 1, 1, 80, 8000, true, undefined, FERRY_SOUNDS.has(name.toLowerCase()), player, name); // OnPlaySound C4 0x10481240 uses the pawn as the sound's actor, Core.dll GAudioDefaultRadius 0x101cdf84 = 80.
             return;
         }
 
         if (!/^[\w -]+$/.test(name)) throw new Error(`Invalid audio stream name '${name}'.`);
 
         switch (type) {
-            case GamePackets.PlaySoundType_T.MUSIC: await audio.playMusic(`assets/music/${name.toLowerCase()}.ogg`, false, true); break;
-            case GamePackets.PlaySoundType_T.VOICE: await audio.playVoice(`assets/voice/${name.toLowerCase()}-e.ogg`); break;
+            case GamePackets.PlaySoundType_T.MUSIC: await audio.playServerMusic(`assets/music/${name.toLowerCase()}.ogg`, delay); break;
+            case GamePackets.PlaySoundType_T.VOICE: await audio.playVoice(`assets/voice/${name.toLowerCase()}-e.ogg`, delay); break;
             default: throw new Error(`Unknown sound type '${type}'.`);
         }
     }

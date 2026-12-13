@@ -301,6 +301,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
 
     protected activeMusicId: number = -1;
     protected isZoneMusicEnabled = true;
+    protected isVehicleMusicEnabled = false;
     protected readonly lastListenerPos = new Vector3(Infinity, Infinity, Infinity);
     protected readonly lastListenerQuat = new Quaternion(0, 0, 0, 0);
 
@@ -819,6 +820,25 @@ export class RenderManager implements IEngineComponent<GameManager> {
 
     public getActiveMusicId(): number { return this.activeMusicId; }
 
+    protected updateZoneMusic(currentTime: number, _deltaTime: number): void {
+        const musicPosition = this.getInputManager().isFollowingPlayer() ? this.player.position : this.camera.position;
+        const musicSector = this.getSector(musicPosition);
+        const musicInfo = this.isVehicleMusicEnabled ? { musicId: 0, isLooped: true, isForced: true } : musicSector ? musicSector.getMusicIdAt(musicPosition) : { musicId: -1, isLooped: false, isForced: false };
+        const musicId = musicInfo.musicId ?? -1;
+
+        if (this.isZoneMusicEnabled && musicId !== this.activeMusicId && !this.audioManager.isServerMusicPlaying()) {
+            this.activeMusicId = musicId;
+
+            if (musicId >= 0) {
+                // console.log(`[Music] Playing track ${musicId} (forced: ${musicInfo.isForced})`);
+                this.audioManager.playMusic(musicId, musicInfo.isLooped, musicInfo.isForced, currentTime);
+            } else {
+                // console.log(`[Music] Letting current track finish (left music volume)`);
+                this.audioManager.letTrackFinish();
+            }
+        }
+    }
+
     public cancelMusic(): void {
         this.activeMusicId = null;
         this.audioManager.cancelMusic();
@@ -830,6 +850,8 @@ export class RenderManager implements IEngineComponent<GameManager> {
         this.isZoneMusicEnabled = isEnabled;
         if (!isEnabled) this.cancelMusic();
     }
+
+    public setVehicleMusicEnabled(isEnabled: boolean): void { this.isVehicleMusicEnabled = isEnabled; }
 
     public getSectorBounds(): readonly Box3[] { return this.sectorBounds; }
 
@@ -2081,22 +2103,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
         this.updateObjects(currentTime, deltaTime);
 
         const activeSector = this.getSector(this.camera.position);
-        const musicPosition = this.getInputManager().isFollowingPlayer() ? this.player.position : this.camera.position;
-        const musicSector = this.getSector(musicPosition);
-        const musicInfo = musicSector ? musicSector.getMusicIdAt(musicPosition) : { musicId: -1, isLooped: false, isForced: false };
-        const musicId = musicInfo.musicId ?? -1;
-
-        if (this.isZoneMusicEnabled && musicId !== this.activeMusicId) {
-            this.activeMusicId = musicId;
-
-            if (musicId >= 0) {
-                // console.log(`[Music] Playing track ${musicId} (forced: ${musicInfo.isForced})`);
-                this.audioManager.playMusic(musicId, musicInfo.isLooped, musicInfo.isForced, currentTime);
-            } else {
-                // console.log(`[Music] Letting current track finish (left music volume)`);
-                this.audioManager.letTrackFinish();
-            }
-        }
+        this.updateZoneMusic(currentTime, deltaTime);
 
         {
             const camPos = this.camera.position;

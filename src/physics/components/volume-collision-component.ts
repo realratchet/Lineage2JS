@@ -6,7 +6,7 @@ import type MusicVolume from "../../objects/music-volume";
 import type { ActorCollisionProfile_T, CollisionPrimitive_T } from "../../objects/objects";
 import type CollisionWorld from "../collision-world";
 import type CollisionOctree from "../collision-octree";
-import { Box3 } from "three";
+import { Box3, type Vector3 } from "three";
 
 const tmpBounds = new Box3();
 
@@ -28,6 +28,7 @@ export class VolumeCollisionComponent extends ObjectComponent<PhysicsVolume | Mu
     }
 
     public onDetach(): void { this.removeCollision(); }
+    public pointCheck(location: Vector3): string[] { return this.tree.pointCheck(location); }
     public getCollisionProfile(): ActorCollisionProfile_T {
         const actor = this.getParent();
 
