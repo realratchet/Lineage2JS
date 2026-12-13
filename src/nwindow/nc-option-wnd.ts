@@ -72,7 +72,7 @@ export class NCOptionWnd {
     protected readonly ambientOcclusion: NCComboBox;
     protected readonly lightShafts: NDomCheckBox_T;
     protected readonly sortTransparent: NDomCheckBox_T;
-    protected readonly pawnShadow: NDomCheckBox_T;
+    protected readonly shadowDistance: NCComboBox;
     protected readonly renderDeco: NDomCheckBox_T;
     protected readonly useTrilinear: NDomCheckBox_T;
     protected uiScales = UI_SCALES;
@@ -198,7 +198,21 @@ export class NCOptionWnd {
             this.shader.setSelected(Math.max(0, Math.min(shaderItems.length - 1, this.shader.getSelected() + (event.key === "ArrowDown" ? 1 : -1))));
             this.shader.setOpen(false);
         });
-        this.pawnShadow = layer.checkbox(this.video, 25, 270, 109, 17, manager.getSysString(SysString_T.Shadows));
+        const shadowDistanceText = layer.text(this.video, "Shadow distance", NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 25, 307);
+
+        const shadowDistanceModes = ["Off", "Standard", "Extended"];
+        this.shadowDistance = new NCComboBox(layer, this.video, 107, 304, 125, 17);
+        this.shadowDistance.setItems(shadowDistanceModes);
+        this.shadowDistance.element.tabIndex = 0;
+        this.shadowDistance.element.setAttribute("role", "combobox");
+        this.shadowDistance.element.setAttribute("aria-label", "Shadow distance");
+        this.shadowDistance.element.addEventListener("keydown", event => {
+            if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+
+            event.preventDefault();
+            this.shadowDistance.setSelected(Math.max(0, Math.min(shadowDistanceModes.length - 1, this.shadowDistance.getSelected() + (event.key === "ArrowDown" ? 1 : -1))));
+            this.shadowDistance.setOpen(false);
+        });
         this.renderDeco = layer.checkbox(this.video, 135, 270, 109, 17, manager.getSysString(SysString_T.GroundDetail));
         this.useTrilinear = layer.checkbox(this.video, 135, 287, 100, 17, manager.getSysString(SysString_T.TextureFilter));
         this.sortTransparent = layer.checkbox(this.video, 25, 287, 109, 17, "Sort transparent");
@@ -232,7 +246,7 @@ export class NCOptionWnd {
             this.skillEffectLighting.setSelected(Math.max(0, Math.min(this.skillEffectLightingModes.length - 1, this.skillEffectLighting.getSelected() + (event.key === "ArrowDown" ? 1 : -1))));
             this.skillEffectLighting.setOpen(false);
         });
-        [this.pawnShadow, this.renderDeco, this.useTrilinear, this.sortTransparent, this.staticMeshLod, this.lightShafts].forEach(checkbox => {
+        [this.renderDeco, this.useTrilinear, this.sortTransparent, this.staticMeshLod, this.lightShafts].forEach(checkbox => {
             checkbox.tabIndex = 0;
             checkbox.addEventListener("keydown", event => {
                 if (event.repeat || event.key !== " " && event.key !== "Enter") return;
@@ -404,7 +418,7 @@ export class NCOptionWnd {
         layoutSections(this.video, [
             [[gammaText, this.gamma.element], [textureText, this.textureDetail.element]],
             [[terrainText, this.terrainRange.element], [rangeText, this.pawnRange.element], [limitText, this.pawnLimit.element]],
-            [[antiAliasingText, this.antiAliasing.element], [shaderText, this.shader.element], [skillEffectLightingText, this.skillEffectLighting.element], [ambientOcclusionText, this.ambientOcclusion.element], [this.pawnShadow, this.renderDeco], [this.sortTransparent, this.useTrilinear], [this.staticMeshLod, this.lightShafts]],
+            [[antiAliasingText, this.antiAliasing.element], [shaderText, this.shader.element], [skillEffectLightingText, this.skillEffectLighting.element], [ambientOcclusionText, this.ambientOcclusion.element], [shadowDistanceText, this.shadowDistance.element], [this.renderDeco], [this.sortTransparent, this.useTrilinear], [this.staticMeshLod, this.lightShafts]],
             [[scaleText, this.uiScale.element]]
         ]);
         layoutSections(this.audio, [audioRows]);
@@ -511,6 +525,7 @@ export class NCOptionWnd {
         this.textureDetail.setOpen(false);
         this.antiAliasing.setOpen(false);
         this.skillEffectLighting.setOpen(false);
+        this.shadowDistance.setOpen(false);
         this.partyLooting.setOpen(false);
         this.forceAttackKey.setOpen(false);
         this.fixedAttackKey.setOpen(false);
@@ -537,7 +552,7 @@ export class NCOptionWnd {
             const options = this.getOptions();
 
             this.shader.setSelected(options.postProcessType);
-            this.pawnShadow.setChecked(options.pawnShadow);
+            this.shadowDistance.setSelected(!options.pawnShadow ? 0 : options.extendedShadows ? 2 : 1);
             this.staticMeshLod.setChecked(options.staticMeshLod);
             this.ambientOcclusion.setSelected(AMBIENT_OCCLUSION_MODES.indexOf(options.ambientOcclusion));
             this.lightShafts.setChecked(options.lightShafts);
@@ -798,7 +813,7 @@ export class NCOptionWnd {
             this.partyLooting.setSelected(this.lootType);
         }
         this.onApplyAudio({ ...Object.fromEntries(this.audioKeys.map((key, index) => [key, this.audioGains[this.audioCombos[index].getSelected()]])), backgroundAudio: this.backgroundAudioModes[this.backgroundAudio.getSelected()] } as AudioConfig_T);
-        this.onApply({ renderActorLimitOpt: 6 - this.pawnLimit.getSelected(), antiAliasing: this.antiAliasingLevels[this.antiAliasing.getSelected()], postProcessType: this.shader.getSelected(), textureDetail: this.textureDetail.getSelected(), useTrilinear: this.useTrilinear.getChecked(), renderDeco: this.renderDeco.getChecked(), pawnShadow: this.pawnShadow.getChecked(), sortTransparent: this.sortTransparent.getChecked(), staticMeshLod: this.staticMeshLod.getChecked(), ambientOcclusion: AMBIENT_OCCLUSION_MODES[this.ambientOcclusion.getSelected()], lightShafts: this.lightShafts.getChecked(), skillEffectLighting: this.skillEffectLightingModes[this.skillEffectLighting.getSelected()], ...Object.fromEntries(this.nameKeys.map((key, index) => [key, this.nameChecks[index].getChecked()])), autoTrackingPawn: this.autoTrackingPawn.getChecked(), useColorCursor: this.useColorCursor.getChecked(), arrowMode: this.arrowMode.getChecked(), showZoneTitle: this.showZoneTitle.getChecked(), enterChatting: this.enterChatting.getChecked(), oldChatting: this.oldChatting.getChecked(), transparencyMode: this.transparencyMode.getChecked(), systemMsgWnd: this.systemMsgWnd.getChecked(), systemMsgWndDamage: this.systemMsgWndDamage.getChecked(), systemMsgWndExpendableItem: this.systemMsgWndExpendableItem.getChecked(), partyLooting: this.lootType, invertMouseWheel: this.invertMouseWheel.getChecked(), forceAttackKey: this.modifierKeys[this.forceAttackKey.getSelected()], fixedAttackKey: this.modifierKeys[this.fixedAttackKey.getSelected()], corpseSelectKey: this.modifierKeys[this.corpseSelectKey.getSelected()], windowKeyBindings: { ...this.windowKeyBindings }, titleStatus: this.titleStatus.getChecked(), titleStatusCp: this.titleStatusCp.getChecked(), titleStatusHp: this.titleStatusHp.getChecked(), titleStatusMp: this.titleStatusMp.getChecked() } as GameOptions_T);
+        this.onApply({ renderActorLimitOpt: 6 - this.pawnLimit.getSelected(), antiAliasing: this.antiAliasingLevels[this.antiAliasing.getSelected()], postProcessType: this.shader.getSelected(), textureDetail: this.textureDetail.getSelected(), useTrilinear: this.useTrilinear.getChecked(), renderDeco: this.renderDeco.getChecked(), pawnShadow: this.shadowDistance.getSelected() > 0, extendedShadows: this.shadowDistance.getSelected() === 2, sortTransparent: this.sortTransparent.getChecked(), staticMeshLod: this.staticMeshLod.getChecked(), ambientOcclusion: AMBIENT_OCCLUSION_MODES[this.ambientOcclusion.getSelected()], lightShafts: this.lightShafts.getChecked(), skillEffectLighting: this.skillEffectLightingModes[this.skillEffectLighting.getSelected()], ...Object.fromEntries(this.nameKeys.map((key, index) => [key, this.nameChecks[index].getChecked()])), autoTrackingPawn: this.autoTrackingPawn.getChecked(), useColorCursor: this.useColorCursor.getChecked(), arrowMode: this.arrowMode.getChecked(), showZoneTitle: this.showZoneTitle.getChecked(), enterChatting: this.enterChatting.getChecked(), oldChatting: this.oldChatting.getChecked(), transparencyMode: this.transparencyMode.getChecked(), systemMsgWnd: this.systemMsgWnd.getChecked(), systemMsgWndDamage: this.systemMsgWndDamage.getChecked(), systemMsgWndExpendableItem: this.systemMsgWndExpendableItem.getChecked(), partyLooting: this.lootType, invertMouseWheel: this.invertMouseWheel.getChecked(), forceAttackKey: this.modifierKeys[this.forceAttackKey.getSelected()], fixedAttackKey: this.modifierKeys[this.fixedAttackKey.getSelected()], corpseSelectKey: this.modifierKeys[this.corpseSelectKey.getSelected()], windowKeyBindings: { ...this.windowKeyBindings }, titleStatus: this.titleStatus.getChecked(), titleStatusCp: this.titleStatusCp.getChecked(), titleStatusHp: this.titleStatusHp.getChecked(), titleStatusMp: this.titleStatusMp.getChecked() } as GameOptions_T);
     }
 }
 

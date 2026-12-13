@@ -208,6 +208,7 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
         else throw new Error(`'${context.scriptClassId}' has no physics mode.`);
     }
 
+    public getFloorNormal() { return this.floor; }
     public getCollisionRadius() { return this.collisionRadius; }
     public getCollisionHeight() { return this.collisionHeight; }
     public getDesiredRotationYaw(): number { return this.desiredRotationYaw; }

@@ -146,7 +146,7 @@ export class ShadowProjector {
         return programs;
     }
 
-    public update(_renderer: THREE.WebGLRenderer, focus: Object3D, casters: Iterable<Object3D>, lightDirection: Vector3, largeCasters?: ReadonlySet<Object3D>): void {
+    public update(_renderer: THREE.WebGLRenderer, focus: Object3D, casters: Iterable<Object3D>, lightDirection: Vector3, largeCasters?: ReadonlySet<Object3D>, target?: Object3D, extended = false): void {
         this.frame++;
         focus.getWorldPosition(tmpFocusPos);
         this.lastFocusPosition.copy(tmpFocusPos);
@@ -158,8 +158,7 @@ export class ShadowProjector {
             if (!object.visible && object !== focus && !largeShadow) continue;
             const actor = object as BaseActor;
             if (actor.getUnrealScriptProperty("bHidden") || actor.getUnrealScriptProperty("bHideShadow")) continue;
-            object.getWorldPosition(tmpCasterPos);
-            if (!largeShadow && !isInShadowRange(tmpCasterPos, tmpFocusPos)) continue;
+            if (!extended && object !== target && !largeShadow && !isInShadowRange(object.getWorldPosition(tmpCasterPos), tmpFocusPos)) continue;
 
             const animation = actor.getComponent<AnimationComponent>("animation");
             if (!animation.getMeshes().length) continue;
@@ -569,9 +568,9 @@ function getSilhouetteMaterial(source: Material, opaque: Material): Material {
     return (source as MeshStaticMaterial).isStaticMeshMaterial ? (source as MeshStaticMaterial).getShadowMaterial() || opaque : opaque;
 }
 
-export function isInShadowRange(position: Vector3, focus: Vector3): boolean {
+export function isInShadowRange(position: Vector3, focus: Vector3, scale = 1): boolean {
     const dx = position.x - focus.x, dy = position.y - focus.y, dz = position.z - focus.z;
-    return dz > -SHADOW_BAND_Z && dz < SHADOW_BAND_Z && Math.hypot(dx, dy) <= SHADOW_RANGE;
+    return Math.abs(dz) < SHADOW_BAND_Z * scale && Math.hypot(dx, dy) <= SHADOW_RANGE * scale;
 }
 
 export default ShadowProjector;

@@ -40,6 +40,7 @@ import ColliderOverlay from "./collider-overlay";
 import type PhysicsManager from "../physics/physics-manager";
 import LitSkinnedMesh from "../objects/lit-skinned-mesh";
 import SkeletalAnimationMixer from "../objects/skeletal-animation-mixer";
+import { isInShadowRange } from "../objects/shadow-projector";
 import type GroundPickup from "../objects/ground-pickup";
 import ProjectorComponent from "./components/projector-component";
 import PawnCrowdComponent from "./components/pawn-crowd-component";
@@ -664,6 +665,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
 
     protected installWorldRenderListSort(): void {
         const worldList = this.renderer.renderLists.get(this.scene, 0), sortWorldList = worldList.sort;
+        (worldList as any).projectSkinnedMesh = (mesh: PawnMesh, camera: Camera) => mesh.isPawnMesh && !this.scene.overrideMaterial && this.crowd.projectMesh(mesh, camera);
         worldList.sort = (opaque, transparent) => {
             (sortWorldList as (a: typeof opaque, b: typeof transparent) => void)(opaque, transparent);
             // Engine 0x1065238d draws opaque actors before the translucent world list.
@@ -1365,8 +1367,11 @@ export class RenderManager implements IEngineComponent<GameManager> {
                 for (const pawn of sector.pawns.children)
                     if (pawn.visible) this.updateActorLighting(pawn, sunAmbient, viewTarget);
 
-        if (updateShadow)
-            this.projectors.updatePawnShadow(this.renderer, this.camera, this.player, this.pawnRenderables, this.environment.getTimeOfDay(), this.manGame.getComponent("network").isInWorld());
+        if (updateShadow) {
+            const network = this.manGame.getComponent("network"), inWorld = network.isInWorld();
+            const target = inWorld ? network.actors.objects.get(network.getTargetId())?.actor : null;
+            this.projectors.updatePawnShadow(this.renderer, this.camera, this.player, this.pawnRenderables, this.environment.getTimeOfDay(), inWorld, target);
+        }
 
         for (const component of this.pawnRenderables)
             if (component.getParent().visible) this.updateActorLighting(component.getParent(), sunAmbient, viewTarget);
@@ -1385,7 +1390,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
         }
     }
 
-    public setPawnShadow(enabled: boolean) { this.projectors.setPawnShadow(enabled); }
+    public setPawnShadow(enabled: boolean, extended = false) { this.projectors.setPawnShadow(enabled, extended); }
 
     public setPawnRelightDistance(distance: number) {
         if (!Number.isFinite(distance) || distance < 0) throw new Error(`Invalid pawn relight distance '${distance}'.`);
@@ -1842,9 +1847,9 @@ export class RenderManager implements IEngineComponent<GameManager> {
     }
 
     public onBeforeEngineTick(currentTime: number, deltaTime: number): void {
-        const tickTime = performance.now();
+        const tickTime = performance.now(), inWorld = this.manGame.getComponent("network").isInWorld();
         this.updateLevelTime(deltaTime);
-        this.projectors.updateFrameRate(tickTime, this.manGame.getComponent("network").isInWorld());
+        this.projectors.updateFrameRate(tickTime, inWorld);
         for (const [visual, { effects }] of this.retainedSkillVisuals) {
             visual.update(currentTime);
             if (visual.hasActiveEffects() || effects.some(effect => effect.parent && (effect as Object3D & IObject).findComponent("nProjectile"))) continue;
@@ -1881,8 +1886,14 @@ export class RenderManager implements IEngineComponent<GameManager> {
             this.runDeferredMixerOperations();
         }
 
-        for (const simulation of this.hairSimulations)
-            if (simulation.getParent().isInteractive() && !simulation.getParent().isInStasis(currentTime)) simulation.update(deltaTime / 1000);
+        const player = this.player, limited = this.projectors.isPawnShadowLimited();
+        if (inWorld && !limited && this.hairSimulations.size) player.getWorldPosition(tmpPawnViewOrigin);
+        for (const simulation of this.hairSimulations) {
+            const pawn = simulation.getParent();
+            if (!pawn.isInteractive() || pawn.isInStasis(currentTime)) continue;
+            if (inWorld && pawn !== player && (limited || !isInShadowRange(pawn.getWorldPosition(tmpPawnWorldPos), tmpPawnViewOrigin, this.projectors.extendedShadows ? 4 : 1))) simulation.reset();
+            else simulation.update(deltaTime / 1000);
+        }
 
         const timeScale = this.environment.getTimeScale();
 

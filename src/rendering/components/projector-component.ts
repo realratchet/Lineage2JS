@@ -3,37 +3,46 @@ import type { RenderItem } from "three/src/renderers/webgl/WebGLRenderLists.js";
 import type BaseActor from "../../base-actor";
 import type { GameGUI_T } from "../../nwindow/nconsole-wnd";
 import type DynamicLight from "../../objects/dynamic-light";
+import BlobShadows from "../../objects/blob-shadows";
 import ShadowProjector, { isInShadowRange, SHADOW_RANGE } from "../../objects/shadow-projector";
 import type { SectorObject } from "../../objects/zone-object";
 import MeshBounds from "../mesh-bounds";
 import ProjectorRenderer from "../projector-renderer";
 import type PawnRenderableComponent from "./pawn-renderable-component";
 
+const tmpPawnPosition = new Vector3();
 const tmpFocusPosition = new Vector3();
 const tmpShadowDirection = new Vector3(0, 0, -1);
 const arrShadowCasters: Object3D[] = [];
 
 export class ProjectorComponent {
+    protected readonly blobs = new BlobShadows();
     protected readonly shadowProjector = new ShadowProjector();
     protected readonly projectorRenderer = new ProjectorRenderer(this.shadowProjector);
     public readonly meshBounds = new MeshBounds(this.shadowProjector);
     public keepMinFrameRate = false; // GL2KeepMinFrameRate.
     public readonly largeShadowCasters = new Set<BaseActor>();
     protected pawnShadow = true;
+    public extendedShadows = false;
     protected pawnShadowLimited = false;
     protected pawnShadowFrameTime = 1000 / 60;
     protected pawnShadowLowFrameRateTime = 0;
     protected pawnShadowRecoveryTime = 0;
     protected pawnShadowLastTickTime = 0;
 
-    public constructor(protected readonly scene: Scene, protected readonly getSector: (position: Vector3) => SectorObject, protected readonly getGui: () => GameGUI_T) {}
+    public constructor(protected readonly scene: Scene, protected readonly getSector: (position: Vector3) => SectorObject, protected readonly getGui: () => GameGUI_T) {
+        scene.add(this.blobs);
+    }
 
-    public setPawnShadow(enabled: boolean): void { this.pawnShadow = enabled; }
+    public setPawnShadow(enabled: boolean, extended = false): void {
+        this.pawnShadow = enabled;
+        this.extendedShadows = extended;
+    }
 
     public isPawnShadowLimited(): boolean { return this.pawnShadowLimited; }
 
     public isLargeShadowCaster(radius: number, position: Vector3, playerPosition: Vector3): boolean {
-        return this.pawnShadow && radius > SHADOW_RANGE && isInShadowRange(position, playerPosition);
+        return this.pawnShadow && radius > SHADOW_RANGE && isInShadowRange(position, playerPosition, this.extendedShadows ? 4 : 1);
     }
 
     public updateFrameRate(tickTime: number, inWorld: boolean): void {
@@ -64,7 +73,7 @@ export class ProjectorComponent {
     }
 
     // AShadowProjector::UpdateLightInfo 0x9363d0: daylight sun or straight down, never actor lights.
-    public updatePawnShadow(renderer: WebGLRenderer, camera: Camera, player: BaseActor, pawnRenderables: Iterable<PawnRenderableComponent>, timeOfDay: number, inWorld: boolean): void {
+    public updatePawnShadow(renderer: WebGLRenderer, camera: Camera, player: BaseActor, pawnRenderables: Iterable<PawnRenderableComponent>, timeOfDay: number, inWorld: boolean, target: BaseActor): void {
         const focus = inWorld || player.visible ? player : camera; // AShadowProjector::execCheckVisible 0x93dd0f..0x93dd31: the controller's Pawn, else the controller
 
         focus.getWorldPosition(tmpFocusPosition);
@@ -90,15 +99,23 @@ export class ProjectorComponent {
         arrShadowCasters.length = 0;
         if (this.pawnShadow) arrShadowCasters.push(player);
 
-        if (this.pawnShadow && !this.pawnShadowLimited) {
+        this.blobs.geometry.instanceCount = 0;
+        const extended = inWorld && this.extendedShadows;
+        if (this.pawnShadow && (!this.pawnShadowLimited || extended)) {
             const gui = this.getGui();
             for (const component of pawnRenderables) {
                 const pawn = component.getParent();
-                if (pawn !== player && (gui.getScreen() !== "world" || this.largeShadowCasters.has(pawn) || gui.hasNameplate(pawn))) arrShadowCasters.push(pawn);
+                if (pawn === player) continue;
+
+                if (!this.pawnShadowLimited && (pawn === target || gui.hasNameplate(pawn) || !extended && (gui.getScreen() !== "world" || this.largeShadowCasters.has(pawn))))
+                    arrShadowCasters.push(pawn);
+                else if (extended && pawn.visible)
+                    this.blobs.addPawn(component, pawn.getWorldPosition(tmpPawnPosition));
             }
         }
 
-        this.shadowProjector.update(renderer, focus, arrShadowCasters, tmpShadowDirection, this.largeShadowCasters);
+        this.shadowProjector.update(renderer, focus, arrShadowCasters, tmpShadowDirection, this.largeShadowCasters, target, extended);
+        this.blobs.finish();
     }
 
     public attachSector(sector: SectorObject): void {
@@ -126,6 +143,7 @@ export class ProjectorComponent {
 
     public dispose(): void {
         this.projectorRenderer.dispose();
+        this.blobs.dispose();
         this.shadowProjector.dispose();
         this.largeShadowCasters.clear();
         arrShadowCasters.length = 0;

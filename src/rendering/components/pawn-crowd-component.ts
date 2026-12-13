@@ -59,6 +59,16 @@ export class PawnCrowdComponent {
 
     public endRenderFrame(frame: number): void { LocalSpaceSkeleton.renderFrame = frame; }
 
+    public projectMesh(mesh: PawnMesh, camera: THREE.Camera): boolean {
+        const material = mesh.material as Material;
+        if (!this.pawnCrowd.isEnabled || !mesh.crowdEntry || !material.visible || material.transparent) return false;
+
+        if (!mesh.skeleton.hasCurrentPose()) mesh.skeleton.update();
+        mesh.updateBatch(camera);
+        mesh.actorRenderable.markRendered();
+        return this.pawnCrowd.accept(mesh, false);
+    }
+
     public prepareDraw(scene: Object3D, object: Object3D, material: Material, group: THREE.GeometryGroup): boolean {
         if ((object as PawnMesh).isPawnMesh) {
             if (scene === this.scene && this.pawnCrowd.accept(object as PawnMesh, material.transparent)) return false;
