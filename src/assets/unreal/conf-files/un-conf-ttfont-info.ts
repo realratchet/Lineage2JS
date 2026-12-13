@@ -17,9 +17,9 @@ export class UConfigTTFontInfo extends UConfigLocalization {
             const italic = this.getProperties("Italic").find(property => property.name.toLowerCase() === key);
             const file = this.getProperties("FontFile").find(property => property.name.toLowerCase() === key);
 
-            if (!usage || !name || !weight || !size || !italic) continue;
+            if (!usage || !name || !weight || !size) continue;
 
-            const font = { name: name.value, file: file ? file.value : "", weight: Number(weight.value), size: Number(size.value), italic: italic.value.toLowerCase() === "true" };
+            const font = { name: name.value, file: file ? file.value : "", weight: Number(weight.value), size: Number(size.value), italic: !!italic && italic.value.toLowerCase() === "true" };
 
             if (!font.name || !Number.isInteger(font.weight) || font.weight < 0 || font.weight > 1000 || !Number.isInteger(font.size) || font.size <= 0)
                 throw new Error(`Invalid TrueFont configuration '${usage.value}'.`);

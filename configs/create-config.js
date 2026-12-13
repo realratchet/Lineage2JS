@@ -30,6 +30,7 @@ function createModuleConfig({ name, resolve, entry: _entry, library, isWorker })
 
         const plugins = [new webpack.DefinePlugin({
             CLIENT_VERSION: JSON.stringify(clientVersion),
+            SHARED_FONTS: JSON.stringify(fs.readdirSync(path.resolve(__dirname, "../html/fonts")).filter(file => /\.ttf$/i.test(file))),
             BITMAP_NAMEPLATES: JSON.stringify(process.env.BITMAP_NAMEPLATES !== "0"),
             ENABLE_CLOAKS: JSON.stringify(process.env.ENABLE_CLOAKS === "1"),
             DEFAULT_LOGIN_SERVER: JSON.stringify(defaultLoginServer || ""),

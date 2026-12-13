@@ -281,7 +281,7 @@ async function handleMessage(msg: MainToWorkerMessage_T) {
         }
         case "decodeUITextures": {
             try {
-                const textures = await engine.decodeUITextures(msg.settings, msg.paths, msg.useIntrinsicAlpha);
+                const textures = await decodeWithCache(msg.settings, settings => engine.decodeUITextures(settings, msg.paths, msg.useIntrinsicAlpha));
 
                 post({ type: "uiTexturesDecoded", requestId: msg.requestId, textures }, textures.flatMap(texture => texture.frames));
             } catch (e) {
@@ -427,7 +427,7 @@ const arrMessages: MainToWorkerMessage_T[] = [];
 let isProcessingMessages = false;
 
 function isUrgentMessage(message: MainToWorkerMessage_T): boolean {
-    return message.type === "decodeCharacterEquipment" || message.type === "decodeCharacter" || message.type === "decodeSkill" && message.urgent;
+    return message.type === "decodeUITextures" || message.type === "decodeCharacterEquipment" || message.type === "decodeCharacter" || message.type === "decodeSkill" && message.urgent;
 }
 
 function queueMessage(message: MainToWorkerMessage_T): void {
