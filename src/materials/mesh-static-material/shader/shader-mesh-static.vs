@@ -93,6 +93,33 @@ varying vec3 vSkillLightNormal;
     attribute vec4 sway;
 #endif
 
+#if defined(USE_SWAY) && defined(USE_TERRAIN_DECORATION_FADE) && defined(USE_INSTANCING)
+    #define USE_TERRAIN_SWAY
+
+    mat4 swayDecoration(mat4 placement) {
+        if (sway.y <= 0.0 || sway.z == 0.0) return placement;
+
+        vec2 root = placement[3].xy / 128.0;
+        float a = fract(sin(dot(root, vec2(12.9898, 78.233))) * 43758.5453);
+        float b = fract(cos(dot(root, vec2(5.3983, 42.442))) * 24634.6345);
+        float phase = globalTimeSeconds * 1.8 * mix(0.7, 1.3, b) + (root.x + root.y) * 0.06 + b * PI2;
+        float wave = sin(phase) + 0.35 * sin(phase * 1.73 + a * PI2);
+        float tilt = radians(6.0 * mix(0.65, 1.35, a)) * wave / 1.35;
+
+        float yaw = a * PI2 * 0.15;
+        float x = -sin(yaw), y = cos(yaw);
+        float s = sin(tilt), c = cos(tilt), t = 1.0 - c;
+        mat3 wind = mat3(
+            c + x*x*t, x*y*t, -y*s,
+            x*y*t, c + y*y*t, x*s,
+            y*s, -x*s, c
+        );
+        mat4 result = mat4(wind * mat3(placement));
+        result[3] = placement[3];
+        return result;
+    }
+#endif
+
 #if defined(USE_UV) && (defined(USE_MAP_DIFFUSE) || defined(USE_MAP_OPACITY) || defined(USE_MAP_SPECULAR) || defined(USE_MAP_SPECULAR_MASK) || defined(USE_MAP_DETAIL))
     #if defined(USE_MAP_DIFFUSE_TRANSFORM) || defined(USE_MAP_OPACITY_TRANSFORM) || defined(USE_MAP_SPECULAR_TRANSFORM) || defined(USE_MAP_SPECULAR_MASK_TRANSFORM) || defined(USE_MAP_DETAIL_TRANSFORM)
 
@@ -118,7 +145,7 @@ varying vec3 vSkillLightNormal;
 
     #ifdef USE_MAP_DIFFUSE_TRANSFORM
         varying vec2 vUvTransformedDiffuse;
-        
+
         struct TransformDiffuseData {
             mat3 matrix;
             #if USE_MAP_DIFFUSE_TRANSFORM == PAN
@@ -170,7 +197,7 @@ varying vec3 vSkillLightNormal;
 
     #ifdef USE_MAP_OPACITY_TRANSFORM
         varying vec2 vUvTransformedOpacity;
-        
+
         struct TransformOpacityData {
             mat3 matrix;
             #if USE_MAP_OPACITY_TRANSFORM == PAN
@@ -232,7 +259,7 @@ varying vec3 vSkillLightNormal;
                 int fadeType;
             };
         #endif
-        
+
         struct TransformSpecularData {
             mat3 matrix;
             #if USE_MAP_SPECULAR_TRANSFORM == PAN
@@ -288,7 +315,7 @@ varying vec3 vSkillLightNormal;
 
     #ifdef USE_MAP_SPECULAR_MASK_TRANSFORM
         varying vec2 vUvTransformedSpecularMask;
-        
+
         struct TransformSpecularMaskData {
             mat3 matrix;
             #if USE_MAP_SPECULAR_MASK_TRANSFORM == PAN
@@ -485,7 +512,7 @@ vec2 rotateUV(vec2 uv, vec3 rotation, vec3 oscillationRate, vec3 oscillationAmpl
     } else { // Fixed
         angle = rotationAngle;
     }
-    
+
     vec2 center = vec2(offsetU, offsetV) / size;
     float s = sin(angle);
     float c = cos(angle);
@@ -547,6 +574,10 @@ float oscillateAxis(float val, float rate, float phase, float amplitude, float o
 #endif
 
 void main() {
+    #ifdef USE_TERRAIN_SWAY
+        mat4 swayingInstance = swayDecoration(instanceMatrix);
+        #define instanceMatrix swayingInstance
+    #endif
     #ifdef USE_VERTEX_ALPHA_MASK
         vVertexAlpha = vertexAlpha;
     #endif
@@ -575,7 +606,7 @@ void main() {
     #ifdef USE_INSTANCED_ATTRIBUTES
         vColorInstance = colorInstance;
     #endif
-    
+
     #ifdef USE_LIT_ATTRIBUTES
         vec3 hardwareSunLight = vec3(0.0);
 
@@ -934,7 +965,7 @@ void main() {
     #ifdef USE_STATIC_MESH_LOD
         transformed = applyStaticMeshLod(transformed);
     #endif
-    #ifdef USE_SWAY
+    #if defined(USE_SWAY) && !defined(USE_TERRAIN_SWAY)
         float swayPivotZ = sway.x;
         float swayPeriod = sway.y;
         float swayMaxAngle = sway.z;
@@ -1101,7 +1132,7 @@ void main() {
     //     // vViewPosition = -mvPosition.xyz;
 
     //     getDirectionalAmbientLightInfo( directionalAmbient, geometry, directLight );
-        
+
     //     vec3 lightDir = -normalize(mat3(viewMatrix) * directLight.direction);
 
     //     dotNL = dot( geometry.normal, lightDir );

@@ -1,5 +1,5 @@
 import Terrain from "./terrain";
-import { Box3, BufferGeometry, Camera, DynamicDrawUsage, InstancedBufferAttribute, InstancedBufferGeometry, InstancedMesh, Material, Scene, ShaderMaterial, StaticDrawUsage, Vector3, WebGLRenderer } from "three";
+import { Box3, BufferGeometry, Camera, DynamicDrawUsage, InstancedBufferAttribute, InstancedBufferGeometry, InstancedMesh, Material, Scene, ShaderMaterial, Sphere, StaticDrawUsage, Vector3, WebGLRenderer } from "three";
 import type { ITerrainDecorationDecodeInfo } from "@l2js/engine/contracts/terrain";
 import { ESortOrder_T } from "../assets/unreal/un-deco-layer";
 
@@ -96,6 +96,11 @@ export class TerrainDecoration extends InstancedMesh {
         }
 
         this.bounds.expandByScalar(boundsPadding);
+
+        if (geometry.hasAttribute("sway")) {
+            this.boundingBox = this.bounds.clone();
+            this.boundingSphere = this.bounds.getBoundingSphere(new Sphere());
+        }
 
         if (this.drawOrder !== ESortOrder_T.SORT_NoSort) {
             this.instanceOrder = new Uint32Array(instanceCount);
