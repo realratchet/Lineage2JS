@@ -206,10 +206,23 @@ export class PawnRenderableComponent extends ObjectComponent<BaseActor> {
         return type !== EActorViewType_T.EAVT_OutSight;
     }
 
+    public getViewAlpha() { return this.texModifierAlpha < 0 ? 1 : this.texModifierAlpha; }
+
     public getSourceMaterial(mesh: Mesh): Material | Material[] {
         const entry = this.fadeMeshes.get(mesh);
 
         return entry && entry.material === mesh.material ? entry.source : mesh.material;
+    }
+
+    public markRendered(): void {
+        // FDynamicActor::Render 0x8eef4e sets Pawn.bRendered before mesh submission.
+        this.isRendered = true;
+        const time = Math.fround(GLOBAL_UNIFORMS.globalTimeSeconds.value);
+
+        if (this.lastRenderTime !== time) {
+            this.getParent().setUnrealScriptProperty("LastRenderTime", time);
+            this.lastRenderTime = time;
+        }
     }
 
     public isOpaque(): boolean {
@@ -353,7 +366,6 @@ export class PawnRenderableComponent extends ObjectComponent<BaseActor> {
                 mat.needsUpdate = true;
             }
 
-            // FDynamicActor::Render 0x8eef4e sets Pawn.bRendered before mesh submission.
             mesh.onBeforeRender = (_renderer, scene, _camera, _geometry, material) => {
                 if ((mesh as PawnMesh).isPawnMesh) (mesh as PawnMesh).updateBatch(_camera);
                 const uniforms = (material as any).uniforms;
@@ -371,15 +383,7 @@ export class PawnRenderableComponent extends ObjectComponent<BaseActor> {
                     (material as any).uniformsNeedUpdate = true;
                 }
 
-                if (scene === this.renderManager.scene) {
-                    this.isRendered = true;
-                    const time = Math.fround(GLOBAL_UNIFORMS.globalTimeSeconds.value);
-
-                    if (this.lastRenderTime !== time) {
-                        this.getParent().setUnrealScriptProperty("LastRenderTime", time);
-                        this.lastRenderTime = time;
-                    }
-                }
+                if (scene === this.renderManager.scene) this.markRendered();
             };
             mesh.onAfterRender = (_renderer, _scene, _camera, _geometry, material) => {
                 const uniforms = (material as any).uniforms;

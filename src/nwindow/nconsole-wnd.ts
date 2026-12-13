@@ -302,7 +302,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         const render = this.manGame.getComponent("render");
 
         this.manNetwork = network;
-        this.options = { ...asset.userConfig, game: { ...asset.userConfig.game, invertMouseWheel: false, forceAttackKey: "ctrl", fixedAttackKey: "shift", corpseSelectKey: "shift", windowKeyBindings: getDefaultWindowKeyBindings(), titleStatus: true, titleStatusCp: false, titleStatusHp: true, titleStatusMp: true }, audio: { ...asset.userConfig.audio, backgroundAudio: "notices" }, display: { ...asset.userConfig.display } };
+        this.options = { ...asset.userConfig, game: { ...asset.userConfig.game, extendedShadows: false, invertMouseWheel: false, forceAttackKey: "ctrl", fixedAttackKey: "shift", corpseSelectKey: "shift", windowKeyBindings: getDefaultWindowKeyBindings(), titleStatus: true, titleStatusCp: false, titleStatusHp: true, titleStatusMp: true }, audio: { ...asset.userConfig.audio, backgroundAudio: "notices" }, display: { ...asset.userConfig.display } };
         this.manRender = render;
         this.nwindow = new NWindowManager(asset, this.skin.textures);
         this.layer = new NDomLayer(this.nwindow);
@@ -2753,6 +2753,10 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         const options = game === null ? {} : JSON.parse(game);
 
         delete options.screenshotQuality;
+        if (typeof options.shadowRangeScale === "number") {
+            options.extendedShadows = options.shadowRangeScale > 1;
+            delete options.shadowRangeScale;
+        }
         if (typeof options.skillEffectLighting === "boolean") options.skillEffectLighting = options.skillEffectLighting ? "all" : "none";
         this.applyGameOptions(options);
         this.applyAudioOptions(audio === null ? {} : JSON.parse(audio));
@@ -2790,6 +2794,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
                 case "useTrilinear":
                 case "renderDeco":
                 case "pawnShadow":
+                case "extendedShadows":
                 case "staticMeshLod":
                 case "lightShafts":
                 case "sortTransparent":
@@ -2849,7 +2854,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
 
         const asset = this.manNetwork.getParent().getComponent("asset");
 
-        this.options.game = { ...asset.userConfig.game, staticMeshLod: asset.userConfig.game.staticMeshLod ?? false, skillEffectLighting: "pawnOnly", invertMouseWheel: false, forceAttackKey: "ctrl", fixedAttackKey: options.forceAttackKey === "shift" ? "ctrl" : "shift", corpseSelectKey: "shift", titleStatus: true, titleStatusCp: false, titleStatusHp: true, titleStatusMp: true, ...options, windowKeyBindings: options.windowKeyBindings === undefined ? getDefaultWindowKeyBindings() : validateWindowKeyBindings(options.windowKeyBindings) };
+        this.options.game = { ...asset.userConfig.game, staticMeshLod: asset.userConfig.game.staticMeshLod ?? false, skillEffectLighting: "pawnOnly", extendedShadows: false, invertMouseWheel: false, forceAttackKey: "ctrl", fixedAttackKey: options.forceAttackKey === "shift" ? "ctrl" : "shift", corpseSelectKey: "shift", titleStatus: true, titleStatusCp: false, titleStatusHp: true, titleStatusMp: true, ...options, windowKeyBindings: options.windowKeyBindings === undefined ? getDefaultWindowKeyBindings() : validateWindowKeyBindings(options.windowKeyBindings) };
         this.nwindow.setWindowKeyBindings(this.options.game.windowKeyBindings);
 
         for (const wnd of [this.inventoryWnd, this.menuWnd, this.mainWnd, this.systemMenuWnd]) {
@@ -2860,7 +2865,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
 
         this.manGame.getComponent("input").setInvertMouseWheel(this.options.game.invertMouseWheel);
         this.manRender.setPawnLimit(PAWN_LIMITS[this.options.game.renderActorLimitOpt - 1]);
-        this.manRender.setPawnShadow(this.options.game.pawnShadow);
+        this.manRender.setPawnShadow(this.options.game.pawnShadow, this.options.game.extendedShadows);
         this.manRender.setStaticMeshLod(this.options.game.staticMeshLod);
         this.manRender.setAmbientOcclusion(this.options.game.ambientOcclusion);
         this.manRender.setLightShafts(this.options.game.lightShafts);

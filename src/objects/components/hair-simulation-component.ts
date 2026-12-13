@@ -23,7 +23,6 @@ export class HairSimulationComponent extends ObjectComponent<BaseActor> {
 
     public onAttach(): void {
         this.movementComponent = this.getComponent<PawnMovementComponent>("pawnMovement");
-        this.renderManager.registerHairSimulation(this);
     }
 
     public onDetach(): void {
@@ -39,7 +38,7 @@ export class HairSimulationComponent extends ObjectComponent<BaseActor> {
         }
 
         if (type === PAWN_TELEPORTED_EVENT) {
-            for (const simulation of this.simulations) simulation.reset();
+            this.reset();
             return;
         }
 
@@ -48,6 +47,10 @@ export class HairSimulationComponent extends ObjectComponent<BaseActor> {
 
     public restorePose(): void {
         for (const simulation of this.simulations) simulation.restorePose();
+    }
+
+    public reset(): void {
+        for (const simulation of this.simulations) simulation.reset();
     }
 
     public update(deltaTime: number): void {
@@ -98,6 +101,9 @@ export class HairSimulationComponent extends ObjectComponent<BaseActor> {
             simulation.initialize(parts);
             this.simulations.push(simulation);
         }
+
+        if (this.simulations.length) this.renderManager.registerHairSimulation(this);
+        else this.renderManager.unregisterHairSimulation(this);
     }
 }
 
