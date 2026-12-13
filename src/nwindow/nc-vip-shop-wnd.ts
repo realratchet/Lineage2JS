@@ -1,9 +1,9 @@
 import getCrystalGradeSymbol from "./item-symbol";
 import NCFrameCtrl from "./nc-frame-ctrl";
 import NDomLayer, { NDOM_EDIT_TEXTURES, NDOM_SCROLL_TEXTURES, type NDomEdit_T, type NDomScrollPane_T } from "./ndom";
-import type { InventoryEntry_T } from "./nc-inventory-wnd";
+import { ItemTooltipContext_T, type InventoryEntry_T } from "./nc-inventory-wnd";
 import { FontType_T } from "./nwindow-canvas";
-import { ItemType2_T, type MultiSellList_T, type MultiSellEntry_T, type MultiSellProduct_T, type MultiSellIngredient_T } from "../network/game-packets";
+import { MultiSellMode_T, ItemType2_T, type MultiSellList_T, type MultiSellEntry_T, type MultiSellProduct_T, type MultiSellIngredient_T } from "../network/game-packets";
 import type { InventoryWndView_T } from "./skin";
 import SysString_T from "./sys-string";
 import NWindowStyle from "./nwindow-style";
@@ -84,9 +84,9 @@ export class NCVIPShopWnd {
             const entry = this.entries[this.selectedIndex];
 
             if (!entry) return;
-            if (entry.mode === 0 || entry.mode === 1) {
+            if (entry.mode === MultiSellMode_T.Single || entry.mode === MultiSellMode_T.Multiple) {
                 this.quantity.setValue("1");
-                this.quantity.setEnabled(entry.mode === 1);
+                this.quantity.setEnabled(entry.mode === MultiSellMode_T.Multiple);
             }
             this.paintDetails(entry);
             const button = this.catalog.content.children[this.selectedIndex] as HTMLElement;
@@ -250,7 +250,7 @@ export class NCVIPShopWnd {
     }
     protected paintItemInfo(item: InventoryEntry_T) {
         const canvas = this.layer.getManager().canvas, height = canvas.getLineHeight(), parent = this.products.content;
-        const lines = this.inventory.getItemLines(item, 0, 0, true);
+        const lines = this.inventory.getItemLines(item, ItemTooltipContext_T.None, 0, true);
         let x = 46, y = 4 + height + 8;
 
         this.paintIcon(parent, item, 9, 3);

@@ -1,6 +1,6 @@
 import type { default as NDomLayer, NDomButton_T, NDomScrollPane_T } from "./ndom";
 import NCListCtrl, { getClassIcon, paintListColumn, paintListSelection, createClassTooltip } from "./nc-list-ctrl";
-import type { ClanInfo_T, ClanMember_T, UserInfo_T } from "../network/game-packets";
+import { ClanRelation_T, type ClanInfo_T, type ClanMember_T, type UserInfo_T } from "../network/game-packets";
 import type { GameStrings_T } from "../assets/decode-worker/decode-protocol";
 import SysString_T from "./sys-string";
 import NWindowStyle from "./nwindow-style";
@@ -303,7 +303,7 @@ export class NCClanWnd {
     protected updateEnabled() {
         if (!this.status) return;
 
-        const user = this.status, leader = !!(user.clanRelation & 0x40);
+        const user = this.status, leader = !!(user.clanRelation & ClanRelation_T.PledgeMaster);
 
         if (leader) this.enabled = arrActions.map(action => action !== "leave");
         else {

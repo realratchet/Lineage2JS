@@ -1,11 +1,11 @@
 import NCInventoryWnd, { type InventoryEntry_T } from "./nc-inventory-wnd";
 import NCFrameCtrl from "./nc-frame-ctrl";
 import type NDomLayer from "./ndom";
-import type { GMViewItemList_T } from "../network/game-packets";
+import { GMCommand_T, type GMViewItemList_T } from "../network/game-packets";
 import NWindowStyle from "./nwindow-style";
 
 export class NCGMInventoryWnd extends NCInventoryWnd {
-    public onRequest: (targetName: string, kind: number) => void = null;
+    public onRequest: (targetName: string, kind: GMCommand_T) => void = null;
 
     public constructor(layer: NDomLayer) {
         super(layer);
@@ -40,7 +40,7 @@ export class NCGMInventoryWnd extends NCInventoryWnd {
     public toggle(targetName: string) {
         if (this.isVisible()) { this.setVisible(false); return; }
 
-        if (this.onRequest) this.onRequest(targetName, 5);
+        if (this.onRequest) this.onRequest(targetName, GMCommand_T.Inventory);
         this.setVisible(true);
         this.layer.activate(this.element);
         this.element.focus();

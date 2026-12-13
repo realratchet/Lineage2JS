@@ -153,6 +153,7 @@ export class NetworkMovement {
         const object = this.network.actors.objects.get(packet.d());
 
         if (!object) return;
+        if (object.kind === "user") this.network.plugins.publishEvent("playerMove");
 
         const destination = setVector(new Vector3(), this.readLocation(packet));
         object.pendingFly = null;
@@ -195,6 +196,7 @@ export class NetworkMovement {
         const target = this.network.actors.objects.get(targetId);
 
         if (!object) return;
+        if (object.kind === "user") this.network.plugins.publishEvent("playerMove");
 
         setVector(object.position, position);
         object.moveTime = this.network.getParent().getCurrentTime();
@@ -290,6 +292,7 @@ export class NetworkMovement {
         const object = this.network.actors.objects.get(packet.d());
 
         if (!object) return;
+        if (object.kind === "user") this.network.plugins.publishEvent("playerTeleported", undefined, false);
 
         setVector(object.position, this.readLocation(packet));
         const fast = packet.d() !== 0;

@@ -1,3 +1,5 @@
+import { ItemConsumeType_T } from "../assets/decode-worker/decode-protocol";
+import { ItemTooltipContext_T } from "./nc-inventory-wnd";
 import NCShopWnd from "./nc-shop-wnd";
 import type { default as NDomLayer, NDomButton_T, NDomCheckBox_T } from "./ndom";
 import type { ShopItem_T, PrivateStoreSellList_T, PrivateStoreSellItem_T, PrivateStoreManageSell_T } from "../network/game-packets";
@@ -98,7 +100,7 @@ export class NCPrivateShopWnd extends NCShopWnd {
                 return;
             }
             const consumeType = this.layer.getManager().strings.itemInfos[item.itemId].consumeType;
-            const existing = side === 0 && consumeType >= 1 && consumeType <= 3 ? this.items[1].find(entry => entry.itemId === item.itemId) : null;
+            const existing = side === 0 && consumeType >= ItemConsumeType_T.Charge && consumeType <= ItemConsumeType_T.Asset ? this.items[1].find(entry => entry.itemId === item.itemId) : null;
 
             if (existing) existing.price = item.price;
             super.transfer(side, item, count);
@@ -132,7 +134,7 @@ export class NCPrivateShopWnd extends NCShopWnd {
     }
     protected getTransferCount(item: ShopItem_T, count: number) { return this.isOwn ? count : super.getTransferCount(item, count); }
     protected getLabelIds() { return this.isOwn ? [SysString_T.Inventory, SysString_T.ItemsOnSale, SysString_T.SellListPrice] : [SysString_T.ItemsOnSale, SysString_T.ItemsToBuy, SysString_T.BuyListPrice]; }
-    protected getTooltipContext(side: number): number { return this.isOwn ? side ? 4 : 0 : this.isPackage || side === 0 ? 4 : 0; }
+    protected getTooltipContext(side: number): ItemTooltipContext_T { return this.isOwn ? side ? ItemTooltipContext_T.Price : ItemTooltipContext_T.None : this.isPackage || side === 0 ? ItemTooltipContext_T.Price : ItemTooltipContext_T.None; }
     protected drawTotal() {
         super.drawTotal();
         if (!this.counter) return;

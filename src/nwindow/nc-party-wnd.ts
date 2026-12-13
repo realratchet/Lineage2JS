@@ -2,7 +2,7 @@ import NCStatusWnd from "./nc-status-wnd";
 import type NDomLayer from "./ndom";
 import type { NDomButton_T } from "./ndom";
 import type { TooltipInfo_T } from "./nc-tooltip";
-import type { PartyMember_T, AbnormalStatus_T } from "../network/game-packets";
+import { PartyLootType_T, type PartyMember_T, type AbnormalStatus_T } from "../network/game-packets";
 import SysString_T from "./sys-string";
 import NWindowStyle from "./nwindow-style";
 
@@ -41,7 +41,7 @@ class NCPartyStatusWnd { // NCPartyStatusWnd: OnCreate 0x10114d80, paint 0x10115
     protected readonly effects: HTMLDivElement;
     public member: PartyMember_T = null;
     public leaderId = 0;
-    public lootType = 0;
+    public lootType = PartyLootType_T.ITEM_LOOTER;
     public arrEffects: AbnormalStatus_T[] = [];
     protected width = 160;
 
@@ -78,7 +78,7 @@ class NCPartyStatusWnd { // NCPartyStatusWnd: OnCreate 0x10114d80, paint 0x10115
 
     public isEmpty() { return !this.member || !this.member.name; }
 
-    public setMember(member: PartyMember_T, leaderId: number, lootType: number) {
+    public setMember(member: PartyMember_T, leaderId: number, lootType: PartyLootType_T) {
         this.member = member;
         this.leaderId = leaderId;
         this.lootType = lootType;
@@ -183,7 +183,7 @@ export class NCPartyWnd extends NCStatusWnd { // NCPartyWnd: NCConsole 0x10060fd
 
     public getCount() { return this.arrMembers.filter(member => !member.isEmpty()).length; }
 
-    public addMember(member: PartyMember_T, leaderId: number, lootType: number) { // 0x10115630
+    public addMember(member: PartyMember_T, leaderId: number, lootType: PartyLootType_T) { // 0x10115630
         const slot = this.arrMembers.find(entry => !entry.isEmpty() && entry.member.objectId === member.objectId) || this.arrMembers.find(entry => entry.isEmpty());
 
         this.setVisible(true);

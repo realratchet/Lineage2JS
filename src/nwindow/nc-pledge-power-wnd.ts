@@ -12,6 +12,8 @@ const arrChecks = ["L2UI.Control.CheckBox", "L2UI.ActionWnd.CheckBox_checked", "
 const arrControls = [[SysString_T.ClanRelatedPrivileges, 21, 87, 200, -1], [SysString_T.JoinAClan, 32, 107, 100, 0], [SysString_T.ClanWar, 142, 107, 200, 10], [SysString_T.GiveATitle, 32, 126, 200, 1], [SysString_T.ViewWarehouseContents, 32, 145, 200, 2], [SysString_T.ClanCrestManagement, 32, 164, 200, 3], [SysString_T.ClanHallRelatedPrivileges, 21, 191, 200, -1], [SysString_T.EntrancePrivileges, 32, 210, 200, 4], [SysString_T.OtherRights, 32, 229, 200, 5], [SysString_T.DismissPrivilege, 32, 248, 200, 6], [SysString_T.CastleRights, 21, 275, 200, -1], [SysString_T.OpeningADoor, 32, 294, 200, 7], [SysString_T.OtherRights, 32, 313, 200, 8], [SysString_T.DismissPrivilege, 32, 332, 200, 9]];
 const arrGroups = [[0, 1, 2, 3, 4, 5], [6, 7, 8, 9], [10, 11, 12, 13]];
 
+export enum PledgePowerMode_T { None = 0, ReadOnly = 1, Edit = 2 }
+
 export class NCPledgePowerWnd {
     public static getTextures(): string[] { return [TEX_BACK, TEX_BUTTON, TEX_BUTTON_DOWN, ...arrChecks, ...NCFrameCtrl.getTextures()]; }
     public readonly element: HTMLDivElement;
@@ -23,7 +25,7 @@ export class NCPledgePowerWnd {
     protected readonly checked = arrControls.map(() => false);
     protected readonly power = new Uint8Array(32);
     protected objectId = 0;
-    protected mode = 0;
+    protected mode = PledgePowerMode_T.None;
 
     public constructor(protected readonly layer: NDomLayer) {
         const manager = layer.getManager();
@@ -45,7 +47,7 @@ export class NCPledgePowerWnd {
             this.faces.push(layer.tile(control, 0, 0, 12, 12, 0, 0, 12, 12, arrChecks[0]));
             this.labels.push(layer.text(control, manager.getSysString(label), NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 16, 0));
             control.addEventListener("mousedown", event => {
-                if (event.button !== 0 || event.detail === 2 || this.mode === 1) return;
+                if (event.button !== 0 || event.detail === 2 || this.mode === PledgePowerMode_T.ReadOnly) return;
 
                 event.preventDefault();
                 this.checked[index] = !this.checked[index];
@@ -57,7 +59,7 @@ export class NCPledgePowerWnd {
             });
         });
         layer.button(this.element, 51, 372, 76, 23, TEX_BUTTON, TEX_BUTTON_DOWN, null, manager.getSysString(SysString_T.OK), () => {
-            if (this.objectId > 0 && this.mode === 2) {
+            if (this.objectId > 0 && this.mode === PledgePowerMode_T.Edit) {
                 const power = new Uint8Array(32);
 
                 arrControls.forEach((control, index) => {
@@ -79,7 +81,7 @@ export class NCPledgePowerWnd {
         this.element.hidden = !visible;
         if (!visible) {
             this.objectId = 0;
-            this.mode = 0;
+            this.mode = PledgePowerMode_T.None;
             this.power.fill(0);
             this.checked.fill(false);
             this.name.replaceChildren();
@@ -87,7 +89,7 @@ export class NCPledgePowerWnd {
         this.paintChecks();
     }
 
-    public showFor(objectId: number, mode: number, memberName: string) {
+    public showFor(objectId: number, mode: PledgePowerMode_T, memberName: string) {
         this.setVisible(false);
         this.objectId = objectId | 0;
         this.mode = mode;
@@ -115,7 +117,7 @@ export class NCPledgePowerWnd {
     }
 
     protected paintChecks() {
-        const readonly = this.mode === 1;
+        const readonly = this.mode === PledgePowerMode_T.ReadOnly;
 
         this.controls.forEach((control, index) => {
             this.layer.setTile(this.faces[index], 12, 12, 0, 0, 12, 12, arrChecks[(readonly ? 2 : 0) + (this.checked[index] ? 1 : 0)]);

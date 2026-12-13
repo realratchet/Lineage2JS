@@ -1,3 +1,5 @@
+import { ItemConsumeType_T } from "../assets/decode-worker/decode-protocol";
+import { ItemTooltipContext_T } from "./nc-inventory-wnd";
 import NCShopWnd from "./nc-shop-wnd";
 import type NDomLayer from "./ndom";
 import type { ManorItem_T, ShopItem_T } from "../network/game-packets";
@@ -20,7 +22,7 @@ export class NCManorShopWnd extends NCShopWnd {
         this.element.setAttribute("aria-label", title);
         this.onMove = (side, item, isPointer, isDrag) => {
             const consumeType = layer.getManager().strings.itemInfos[item.itemId].consumeType;
-            const isStackable = consumeType >= 1 && consumeType <= 3;
+            const isStackable = consumeType >= ItemConsumeType_T.Charge && consumeType <= ItemConsumeType_T.Asset;
             const needsQuantity = isStackable && (item.count > 1 || !this.isSell && (side === 0 || isPointer && !isDrag));
 
             if (needsQuantity) {
@@ -49,7 +51,7 @@ export class NCManorShopWnd extends NCShopWnd {
         this.element.focus();
         await painting;
     }
-    protected getTooltipContext(side: number) { return this.isSell ? 8 : side ? 4 : 5; }
+    protected getTooltipContext(side: number) { return this.isSell ? ItemTooltipContext_T.UnitPrice : side ? ItemTooltipContext_T.Price : ItemTooltipContext_T.HideEnchant | ItemTooltipContext_T.Price; }
 }
 
 export default NCManorShopWnd;

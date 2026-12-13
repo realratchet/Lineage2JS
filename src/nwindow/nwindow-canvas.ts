@@ -56,6 +56,7 @@ export class NWindowCanvas { // Mirrors the two NWindow paint primitives: 0x1001
     public width = 0;
     public height = 0;
     public isAnimating = false;
+    public onSkinImageError: (text: string) => void = null;
 
     public constructor(asset: AssetManager, skin: SkinTextures) {
         this.asset = asset;
@@ -110,11 +111,7 @@ export class NWindowCanvas { // Mirrors the two NWindow paint primitives: 0x1001
         const keysBySource = new Map<string, string[]>();
         const images: [string, string][] = [];
 
-        for (const path of missing) {
-            const key = this.getTextureKey(path, useIntrinsicAlpha), source = this.skin.resolve(path.replace(/^\?/, "").toLowerCase());
-
-            if (isSkinImageUrl(source)) { images.push([key, source]); continue; }
-
+        function addTexture(path: string, key: string, source: string) {
             const name = source.split(".")[0].toLowerCase();
 
             if (!keysBySource.has(source.toLowerCase())) keysBySource.set(source.toLowerCase(), []);
@@ -125,20 +122,39 @@ export class NWindowCanvas { // Mirrors the two NWindow paint primitives: 0x1001
         }
 
         try {
+            for (const path of missing) {
+                const texture = path.replace(/^\?/, "").toLowerCase(), source = this.skin.resolve(texture);
+                const key = this.getTextureKey(path, useIntrinsicAlpha);
+
+                if (isSkinImageUrl(source)) images.push([path, source]);
+                else addTexture(path, key, source);
+            }
+
+            if (images.length) await Promise.all(images.map(async ([path, source]) => {
+                const key = this.getTextureKey(path, useIntrinsicAlpha);
+
+                try {
+                    const response = await fetchAsset(source);
+
+                    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+
+                    this.textures.set(key, { frames: [await createImageBitmap(await response.blob())], frameTime: 0 });
+                } catch (error) {
+                    if (!this.onSkinImageError) throw error;
+
+                    const detail = error instanceof Error ? error.message : String(error);
+
+                    this.onSkinImageError(`Skin image for '${path.replace(/^\?/, "")}' failed to load (${detail}). Using the original texture.`);
+                    addTexture(path, key, path.replace(/^\?/, ""));
+                }
+            }));
+
             const decoded = (await Promise.all([...byPackage.values()].map(group => this.asset.decodeUITextures(group, useIntrinsicAlpha)))).flat();
 
             for (const texture of decoded) {
                 const image = { frames: await Promise.all(texture.frames.map(frame => createImageBitmap(new ImageData(new Uint8ClampedArray(frame), texture.width, texture.height)))), frameTime: texture.frameTime };
 
                 for (const key of keysBySource.get(texture.path.toLowerCase())) this.textures.set(key, image);
-            }
-
-            for (const [key, source] of images) {
-                const response = await fetchAsset(source);
-
-                if (!response.ok) throw new Error(`Skin image '${source}' for '${key}' failed to load.`);
-
-                this.textures.set(key, { frames: [await createImageBitmap(await response.blob())], frameTime: 0 });
             }
 
             for (const path of missing) {

@@ -3,6 +3,11 @@ declare module "*.wasm" {
     export default value;
 }
 
+declare module "!!raw-loader!*" {
+    const value: string;
+    export default value;
+}
+
 declare module "@generated/classes" {
     export default function getPrebuiltClass(struct: any, pkg: any): any;
 }

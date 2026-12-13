@@ -2,8 +2,8 @@ import NDomLayer, { NDomButton_T } from "./ndom";
 import NCFrameCtrl from "./nc-frame-ctrl";
 import NCTooltip from "./nc-tooltip";
 import { FontType_T } from "./nwindow-canvas";
-import type { GameStrings_T } from "../assets/decode-worker/decode-protocol";
-import type { PetStatus_T } from "../network/game-packets";
+import { ActionCategory_T, type GameStrings_T } from "../assets/decode-worker/decode-protocol";
+import { PetStatusType_T, type PetStatus_T } from "../network/game-packets";
 import type { InventoryWndView_T } from "./skin";
 import SysString_T from "./sys-string";
 import NWindowStyle from "./nwindow-style";
@@ -220,7 +220,7 @@ export class NCSummonedWnd {
 
     public async setActions(strings: GameStrings_T) {
         this.actionsReady = false;
-        await this.layer.loadTextures([...new Set(Object.values(strings.actions).filter(action => action.category === 5).map(action => action.icon))]);
+        await this.layer.loadTextures([...new Set(Object.values(strings.actions).filter(action => action.category === ActionCategory_T.Summon).map(action => action.icon))]);
         this.actionsReady = true;
         if (this.isVisible()) this.paintActions();
     }
@@ -234,13 +234,13 @@ export class NCSummonedWnd {
         this.clearAction();
         this.actionGrid.replaceChildren();
         this.panes[1].querySelectorAll(".ndom-tooltip").forEach(tooltip => tooltip.remove());
-        if (!this.actionsReady || !this.info || this.info.objectId === -1 || this.info.statusType !== 1) return;
+        if (!this.actionsReady || !this.info || this.info.objectId === -1 || this.info.statusType !== PetStatusType_T.Summon) return;
 
         let index = 0;
         const strings = this.layer.getManager().strings;
 
         for (const [id, action] of Object.entries(strings.actions)) {
-            if (action.category !== 5 || action.allowedNpcIds[0] !== -2 && !action.allowedNpcIds.includes(this.info.npcId)) continue;
+            if (action.category !== ActionCategory_T.Summon || action.allowedNpcIds[0] !== -2 && !action.allowedNpcIds.includes(this.info.npcId)) continue;
 
             const button = document.createElement("button");
 

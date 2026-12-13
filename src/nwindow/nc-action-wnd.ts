@@ -1,7 +1,7 @@
 import NCTooltip from "./nc-tooltip";
 import type NDomLayer from "./ndom";
 import { FontType_T } from "./nwindow-canvas";
-import type { GameStrings_T } from "../assets/decode-worker/decode-protocol";
+import { ActionCategory_T, type GameStrings_T } from "../assets/decode-worker/decode-protocol";
 import SysString_T from "./sys-string";
 import { ActionType_T } from "../network/command-parser";
 import NWindowStyle from "./nwindow-style";
@@ -67,7 +67,7 @@ export class NCActionWnd { // C4 NWindow RVA 0x506a0 (groups), 0x4d2a0 (labels).
         this.element.querySelectorAll(".ndom-tooltip").forEach(element => element.remove());
         this.lists.forEach(list => list.replaceChildren());
 
-        this.lists.forEach((list, category) => actions.filter(([, action]) => action.category === category + 1).forEach(([id, action], index) => {
+        this.lists.forEach((list, category) => actions.filter(([, action]) => action.category === category + ActionCategory_T.Basic).forEach(([id, action], index) => {
             const layer = this.layer, button = document.createElement("button");
 
             button.type = "button";

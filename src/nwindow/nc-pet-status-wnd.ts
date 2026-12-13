@@ -1,7 +1,7 @@
 import NCStatusWnd from "./nc-status-wnd";
 import type NDomLayer from "./ndom";
 import type { NDomButton_T } from "./ndom";
-import type { PetStatus_T, AbnormalStatus_T } from "../network/game-packets";
+import { PetStatusType_T, type PetStatus_T, type AbnormalStatus_T } from "../network/game-packets";
 import SysString_T from "./sys-string";
 import NWindowStyle from "./nwindow-style";
 
@@ -26,8 +26,8 @@ export class NCPetStatusWnd extends NCStatusWnd {
     protected isGaugePaused = true;
     protected isGaugeInitialized = false;
 
-    public constructor(layer: NDomLayer, protected readonly statusType: number = 2) {
-        super(layer, statusType === 1 ? "SummonedStatusWnd" : "PetStatusWnd", 0, 76, HEIGHT);
+    public constructor(layer: NDomLayer, protected readonly statusType = PetStatusType_T.Pet) {
+        super(layer, statusType === PetStatusType_T.Summon ? "SummonedStatusWnd" : "PetStatusWnd", 0, 76, HEIGHT);
 
         this.arrBarBacks = arrBars.map(texture => layer.tile(this.element, 16, 0, 0, 5, 0, 0, 8, 6, `${texture}_BACK`));
         this.arrBarFills = arrBars.map(texture => layer.tile(this.element, 16, 0, 0, 5, 0, 0, 8, 6, texture));
@@ -102,7 +102,7 @@ export class NCPetStatusWnd extends NCStatusWnd {
     }
 
     public tick(deltaTime: number) {
-        if (this.isGaugePaused || !this.isVisible() || !this.info || this.statusType !== 1) return;
+        if (this.isGaugePaused || !this.isVisible() || !this.info || this.statusType !== PetStatusType_T.Summon) return;
 
         this.gaugeElapsed = (this.gaugeElapsed + Math.trunc(Math.fround(deltaTime / 1000) * 1000)) >>> 0;
         if (this.gaugeElapsed >= this.gaugeMaximum) {
@@ -116,7 +116,7 @@ export class NCPetStatusWnd extends NCStatusWnd {
     protected updateGauge() {
         const barWidth = this.width - 22;
 
-        if (!this.info || this.statusType !== 1) return;
+        if (!this.info || this.statusType !== PetStatusType_T.Summon) return;
         if (!this.gaugeMaximum) throw new Error(`Invalid summon gauge maximum ${this.gaugeMaximum}.`);
 
         const fill = (barWidth - Math.trunc((Math.imul(this.gaugeElapsed, barWidth) >>> 0) / this.gaugeMaximum)) | 0;
@@ -133,7 +133,7 @@ export class NCPetStatusWnd extends NCStatusWnd {
         this.effects.replaceChildren();
 
         for (let i = 0; i < 3; i++) {
-            const isShown = !!info && i < (this.statusType === 1 ? 2 : 3);
+            const isShown = !!info && i < (this.statusType === PetStatusType_T.Summon ? 2 : 3);
 
             this.arrBarBacks[i].hidden = this.arrBarFills[i].hidden = !isShown;
             if (!isShown) continue;
@@ -147,7 +147,7 @@ export class NCPetStatusWnd extends NCStatusWnd {
             const fill = Math.trunc(Math.imul(current, barWidth) / maximum), y = 19 + i * 7;
 
             layer.placeTile(this.arrBarBacks[i], 16, y, barWidth, 5, 0, 0, 8, 6, `${arrBars[i]}_BACK`);
-            layer.placeTile(this.arrBarFills[i], 16, y, fill, this.statusType === 1 ? 5 : 6, 0, 0, 8, 6, arrBars[i]);
+            layer.placeTile(this.arrBarFills[i], 16, y, fill, this.statusType === PetStatusType_T.Summon ? 5 : 6, 0, 0, 8, 6, arrBars[i]);
         }
 
         this.updateGauge();

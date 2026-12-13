@@ -768,6 +768,7 @@ export class InputManager implements IEngineComponent<GameManager> {
             return;
         }
 
+        if (pressed) this.manGame.getComponent("network").plugins.publishEvent("playerMove");
         this.resetKeyboardMoving(direction, pressed, !pressed && amount < 0.5);
         if (pressed) properties.set("bKeyboardMovingPermanently", false);
     }
@@ -783,6 +784,8 @@ export class InputManager implements IEngineComponent<GameManager> {
         if (!pawn || wait === PStopType_T.STP_SIT || wait === PStopType_T.STP_FAKE_DEAD || wait === PStopType_T.STP_CHAIR_SIT) return;
 
         const moving = !properties.get("bKeyboardMovingPermanently");
+
+        if (moving) this.manGame.getComponent("network").plugins.publishEvent("playerMove");
 
         properties.set("bKeyboardMovingPermanently", moving);
         if (moving) properties.set("KeyboardMovingDir", (pawn.getUnrealScriptProperty("Rotation") as Vector3Arr)[1]);

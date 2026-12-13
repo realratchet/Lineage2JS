@@ -1,6 +1,6 @@
 import NCFrameCtrl from "./nc-frame-ctrl";
 import type NDomLayer from "./ndom";
-import type { OlympiadUserInfo_T } from "../network/game-packets";
+import { OlympiadSide_T, type OlympiadUserInfo_T } from "../network/game-packets";
 import NWindowStyle from "./nwindow-style";
 
 const TEX_BACK = "L2UI_CH3.SmallWnd.SmallWindow_Back";
@@ -18,7 +18,7 @@ export class NCOlympiadTargetWnd {
     protected readonly hpBar: HTMLDivElement;
     protected readonly name: HTMLDivElement;
     protected info: OlympiadUserInfo_T = null;
-    protected side = 0;
+    protected side = OlympiadSide_T.None;
 
     public constructor(protected readonly layer: NDomLayer) {
         this.element = layer.createWindow(0, 0, 172, 46);
@@ -41,11 +41,11 @@ export class NCOlympiadTargetWnd {
     public isVisible() { return !this.element.hidden; }
     public setVisible(isVisible: boolean) { this.element.hidden = !isVisible; }
     public placeOnScreen(width: number, height: number) { this.layer.place(this.element, Math.trunc(width * 0.5 - 86), Math.trunc(height * 0.5 - 23)); }
-    public initialize(side: number) { this.side = side; }
+    public initialize(side: OlympiadSide_T) { this.side = side; }
     public getSide() { return this.side; }
     public getInfo() { return this.info; }
     public setInfo(info: OlympiadUserInfo_T) { this.info = info; this.update(); }
-    public reset() { this.info = null; this.side = 0; this.update(); }
+    public reset() { this.info = null; this.side = OlympiadSide_T.None; this.update(); }
 
     protected update() {
         const info = this.info;

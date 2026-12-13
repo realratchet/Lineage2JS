@@ -3,7 +3,7 @@ import NCListCtrl from "./nc-list-ctrl";
 import NCMinimizedWnd from "./nc-minimized-wnd";
 import NDomLayer, { NDOM_EDIT_TEXTURES, NDOM_SCROLL_TEXTURES, type NDomButton_T, type NDomEdit_T, type NDomScrollPane_T } from "./ndom";
 import { FontType_T } from "./nwindow-canvas";
-import type { PartyMatchDetail_T, PartyRoomMember_T } from "../network/game-packets";
+import { PartyRoomRole_T, type PartyLootType_T, type PartyMatchDetail_T, type PartyRoomMember_T } from "../network/game-packets";
 import { SKIN_SLOTS } from "./skin-textures";
 import SysString_T from "./sys-string";
 import NWindowStyle from "./nwindow-style";
@@ -20,14 +20,14 @@ export class NCPartyRoomWnd {
     public readonly minimized: NCMinimizedWnd;
     public onSettings: (detail: PartyMatchDetail_T) => void = null;
     public onKick: (objectId: number) => void = null;
-    public onInvite: (name: string, lootType: number) => void = null;
-    public onTerminate: (mode: number) => void = null;
+    public onInvite: (name: string, lootType: PartyLootType_T) => void = null;
+    public onTerminate: (mode: PartyRoomRole_T) => void = null;
     public onChat: (text: string) => void = null;
     protected readonly header: HTMLDivElement;
     protected readonly chat: NDomScrollPane_T;
     protected readonly ownerButtons: NDomButton_T[] = [];
     protected detail: PartyMatchDetail_T = null;
-    protected mode = 0;
+    protected mode = PartyRoomRole_T.Candidate;
 
     public constructor(protected readonly layer: NDomLayer) {
         const manager = layer.getManager();
@@ -89,11 +89,11 @@ export class NCPartyRoomWnd {
         this.setVisible(true);
         this.layer.activate(this.element);
     }
-    public setMode(mode: number) {
+    public setMode(mode: PartyRoomRole_T) {
         this.mode = mode;
-        this.ownerButtons.forEach(button => button.setEnabled(mode === 1));
+        this.ownerButtons.forEach(button => button.setEnabled(mode === PartyRoomRole_T.Owner));
     }
-    public setMembers(mode: number, members: PartyRoomMember_T[], isReset = true) {
+    public setMembers(mode: PartyRoomRole_T, members: PartyRoomMember_T[], isReset = true) {
         const manager = this.layer.getManager();
 
         this.setMode(mode);
@@ -126,7 +126,7 @@ export class NCPartyRoomWnd {
         this.minimized.setActivity();
     }
     public terminate() { // CPartyRoomWnd 0x100b1b40..0x100b1c00.
-        if (this.mode !== 0 && this.mode !== 1 && this.mode !== 2) return;
+        if (this.mode !== PartyRoomRole_T.Candidate && this.mode !== PartyRoomRole_T.Owner && this.mode !== PartyRoomRole_T.PartyMember) return;
 
         if (this.onTerminate) this.onTerminate(this.mode);
     }

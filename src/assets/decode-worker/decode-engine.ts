@@ -17,7 +17,7 @@ import prepareLibraryForTransfer, { collectTransferables } from "./collect-trans
 import * as DecodeCache from "./decode-cache";
 import { serializeLibrary, serializeLibraryBlob, openLibraryFile, hydrateLibraryFile, getLibraryChunkBlob, type SeekableLibrary_T } from "./library-serializer";
 import { dumpObjectClass, dumpObjectScriptProperties } from "@l2js/engine/script-dump-loader";
-import { getSharedScriptKey, type GameStrings_T, type SkillInfo_T, type ItemInfo_T, type MatineeScene_T, type MatineeAction_T, type UITexture_T, type PlayerSkillInfo_T, type PrecacheResult_T, type WorkerMemoryStats_T, type ClientConfig_T, type ConfirmSharedScriptMessage_T } from "./decode-protocol";
+import { ItemConsumeType_T, ItemEtcType_T, ItemArmorType_T, CrystalGrade_T, getSharedScriptKey, type GameStrings_T, type SkillInfo_T, type ItemInfo_T, type MatineeScene_T, type MatineeAction_T, type UITexture_T, type PlayerSkillInfo_T, type PrecacheResult_T, type WorkerMemoryStats_T, type ClientConfig_T, type ConfirmSharedScriptMessage_T } from "./decode-protocol";
 import DecodeLibrary, { mergeLibraryScripts } from "@l2js/engine/decode-library";
 import DecodeLibraryBuilder from "@l2js/engine/decode-library-builder";
 import getNpcBundleName, { isNpcMeshPackage } from "./npc-bundle";
@@ -2202,9 +2202,9 @@ export class DecodeEngine {
             meshTextures: [],
             equipmentIcons: [],
             weight: 0,
-            crystalType: 0,
-            consumeType: 0,
-            etcType: -1,
+            crystalType: CrystalGrade_T.None,
+            consumeType: ItemConsumeType_T.Normal,
+            etcType: ItemEtcType_T.NotEtc,
             weaponType: 0,
             pAtk: 0,
             mAtk: 0,
@@ -2215,7 +2215,7 @@ export class DecodeEngine {
             shieldPDef: 0,
             shieldRate: 0,
             avoidModify: 0,
-            armorType: 0,
+            armorType: ItemArmorType_T.None,
             bodyPart: 0,
             pDef: 0,
             mDef: 0,
@@ -2262,9 +2262,9 @@ export class DecodeEngine {
             crystalType: row.grade,
             consumeType: row.stackable,
             etcType: row.family,
-            canShowEnchant: row.family !== 7 && row.family !== 13 && row.family !== 14,
-            isRecipe: row.family === 5,
-            isArrowOrLure: row.family === 2 || row.family === 16
+            canShowEnchant: row.family !== ItemEtcType_T.PetCollar && row.family !== ItemEtcType_T.Lotto && row.family !== ItemEtcType_T.RaceTicket,
+            isRecipe: row.family === ItemEtcType_T.Recipe,
+            isArrowOrLure: row.family === ItemEtcType_T.Arrow || row.family === ItemEtcType_T.Lure
         });
 
         const skillNames: Record<number, string> = {};

@@ -1,9 +1,13 @@
+import { ItemConsumeType_T, ItemEtcType_T, ItemWeaponType_T, CrystalGrade_T } from "../assets/decode-worker/decode-protocol";
+import { TradePane_T } from "../nwindow/nc-trade-wnd";
 import type NetworkManager from "./network-manager";
 import { CHARACTER_FULL_ARMOR_SLOT, CHARACTER_ALLDRESS_SLOT } from "@l2js/engine/datafile/schema/armorgrp.schema";
 import * as GamePackets from "./game-packets";
 import PacketReader from "./packet-reader";
 import SystemMessage_T from "../nwindow/system-message";
 import NWindowStyle from "../nwindow/nwindow-style";
+
+export type EquippedItem_T = { id: number, objectId: number, count: number, grade: string, etcType: string, weaponType: string };
 
 export class NetworkItems {
     public readonly shortcuts = new Map<number, GamePackets.ShortCut_T>();
@@ -90,7 +94,7 @@ export class NetworkItems {
 
     public onInventoryUpdate(packet: PacketReader) {
         for (let i = 0, count = packet.h(); i < count; i++) {
-            const change = packet.h();
+            const change = packet.h() as GamePackets.InventoryChange_T;
             const item = GamePackets.readInventoryItem(packet);
 
             this.network.ui.updateInventoryOrder(change, item);
@@ -185,16 +189,16 @@ export class NetworkItems {
         return items;
     }
 
-    protected addTradeItems(target: GamePackets.TradeItem_T[], items: GamePackets.TradeItem_T[], mode: number) {
+    protected addTradeItems(target: GamePackets.TradeItem_T[], items: GamePackets.TradeItem_T[], mode: TradePane_T) {
         const infos = this.network.ui.getStrings().itemInfos;
 
         for (const item of items) {
             if (target.length >= 160) continue;
 
             const previous = target.find(entry => entry.objectId === item.objectId);
-            const consumeType = previous ? infos[previous.itemId].consumeType : 0;
+            const consumeType = previous ? infos[previous.itemId].consumeType : ItemConsumeType_T.Normal;
 
-            if (previous && consumeType >= 1 && consumeType <= 3) previous.count += item.count;
+            if (previous && consumeType >= ItemConsumeType_T.Charge && consumeType <= ItemConsumeType_T.Asset) previous.count += item.count;
             else target.push(item);
             this.network.ui.recalculateTradeRows(mode, target.length);
         }
@@ -217,8 +221,8 @@ export class NetworkItems {
         this.network.ui.startTrade(own ? own.name : null, other ? other.name : null);
 
         if (!own || !other) this.network.session.game.tradeDone(false);
-        this.addTradeItems(this.tradeAvailableItems, items, 0);
-        this.network.ui.setTradeItems(0, this.tradeAvailableItems, null);
+        this.addTradeItems(this.tradeAvailableItems, items, TradePane_T.Available);
+        this.network.ui.setTradeItems(TradePane_T.Available, this.tradeAvailableItems, null);
     }
 
     public onTradeOwnAdd(packet: PacketReader) {
@@ -226,8 +230,8 @@ export class NetworkItems {
 
         if (packet.getRemaining()) throw new Error("Invalid TradeOwnAdd trailing data.");
 
-        this.addTradeItems(this.tradeOwnItems, items, 1);
-        this.network.ui.setTradeItems(1, this.tradeOwnItems, null);
+        this.addTradeItems(this.tradeOwnItems, items, TradePane_T.OwnOffer);
+        this.network.ui.setTradeItems(TradePane_T.OwnOffer, this.tradeOwnItems, null);
     }
 
     public onTradeOtherAdd(packet: PacketReader) {
@@ -235,8 +239,8 @@ export class NetworkItems {
 
         if (packet.getRemaining()) throw new Error("Invalid TradeOtherAdd trailing data.");
 
-        this.addTradeItems(this.tradeOtherItems, items, 2);
-        this.network.ui.setTradeItems(2, this.tradeOtherItems, null);
+        this.addTradeItems(this.tradeOtherItems, items, TradePane_T.OtherOffer);
+        this.network.ui.setTradeItems(TradePane_T.OtherOffer, this.tradeOtherItems, null);
     }
 
     public onTradeUpdate(packet: PacketReader) {
@@ -258,7 +262,7 @@ export class NetworkItems {
             else this.tradeAvailableItems.splice(index, 1);
         }
 
-        this.network.ui.setTradeItems(0, this.tradeAvailableItems, null);
+        this.network.ui.setTradeItems(TradePane_T.Available, this.tradeAvailableItems, null);
     }
 
     public onSendTradeRequest(packet: PacketReader) {
@@ -407,6 +411,7 @@ export class NetworkItems {
 
     protected updateInventory(showWindow: boolean = false, isFull: boolean = false) {
         this.network.ui.setInventory([...this.inventory.values()], showWindow, isFull);
+        this.network.plugins.onInventory();
 
         for (const shortcut of this.shortcuts.values())
             if (shortcut.type === GamePackets.ShortCutType_T.TYPE_ITEM) this.setShortCut(shortcut);
@@ -443,21 +448,21 @@ export class NetworkItems {
     }
 
     public onAquireSkillList(packet: PacketReader) {
-        const fishing = packet.d(), count = packet.d();
+        const fishing = packet.d() as GamePackets.AquireSkillMode_T, count = packet.d();
 
-        if (fishing !== 0 && fishing !== 1 || count < 0 || count > Math.trunc(packet.getRemaining() / 20)) throw new Error(`Invalid AquireSkillList payload (count ${count}).`);
+        if (fishing !== GamePackets.AquireSkillMode_T.Class && fishing !== GamePackets.AquireSkillMode_T.Fishing || count < 0 || count > Math.trunc(packet.getRemaining() / 20)) throw new Error(`Invalid AquireSkillList payload (count ${count}).`);
 
         const skills: GamePackets.AquireSkillEntry_T[] = [];
         for (let i = 0; i < count; i++) skills.push({ id: packet.d(), nextLevel: packet.d(), maxLevel: packet.d(), spCost: packet.d(), requirements: packet.d() });
         if (packet.getRemaining()) throw new Error("Invalid AquireSkillList trailing data.");
 
-        this.aquireSkillFishing = fishing !== 0;
+        this.aquireSkillFishing = fishing !== GamePackets.AquireSkillMode_T.Class;
         this.aquireSkills = skills;
         this.network.ui.showAquireSkillList(skills, fishing);
     }
 
     public onAquireSkillInfo(packet: PacketReader) {
-        const id = packet.d(), level = packet.d(), spCost = packet.d(), mode = packet.d(), count = packet.d();
+        const id = packet.d(), level = packet.d(), spCost = packet.d(), mode = packet.d() as GamePackets.AquireSkillMode_T, count = packet.d();
 
         if (count < 0 || count > Math.trunc(packet.getRemaining() / 16)) throw new Error(`Invalid AquireSkillInfo payload (count ${count}).`);
 
@@ -620,8 +625,21 @@ export class NetworkItems {
             const id = packet.d();
 
             packet.d();
-            this.network.ui.setSkillCoolTime(id, packet.d(), packet.d());
+            const duration = packet.d(), remaining = packet.d();
+
+            this.network.ui.setSkillCoolTime(id, duration, remaining);
+            this.network.plugins.onSkillReuse(id, remaining * 1000);
         }
+    }
+
+    public getEquippedItem(slot: GamePackets.Paperdoll_T): EquippedItem_T {
+        const objectId = this.network.actors.userInfo?.paperdollObjects[slot];
+        const item = this.inventory.get(objectId);
+
+        if (!item || !item.isEquipped) return null;
+
+        const info = this.network.ui.getStrings().itemInfos[item.itemId];
+        return { id: item.itemId, objectId, count: item.count, grade: CrystalGrade_T[info?.crystalType], etcType: ItemEtcType_T[info?.etcType], weaponType: ItemWeaponType_T[info?.weaponType] };
     }
 
     public requestSkillList() { if (this.network.actors.inWorld) this.network.session.game.requestSkillList(); }
@@ -661,7 +679,7 @@ export class NetworkItems {
 
         const changes: { change: number, item: GamePackets.InventoryItem_T }[] = [];
         for (let i = 0; i < count; i++) {
-            const change = packet.h();
+            const change = packet.h() as GamePackets.InventoryChange_T;
             if (change < GamePackets.InventoryChange_T.ADD || change > GamePackets.InventoryChange_T.REMOVE) throw new Error(`Unknown pet inventory change '${change}'.`);
             changes.push({ change, item: this.readPetInventoryItem(packet, change === GamePackets.InventoryChange_T.REMOVE) });
         }
@@ -694,7 +712,7 @@ export class NetworkItems {
 
         if (shortcut.type === GamePackets.ShortCutType_T.TYPE_ITEM && shortcut.characterType === 2 && !item) return;
         this.shortcuts.set(shortcut.slot, shortcut);
-        this.network.ui.setShortCut(shortcut, item, !!item && this.autoSoulShots.has(item.itemId), this.macros.get(shortcut.id));
+        this.network.ui.setShortCut(shortcut, item, !!item && (this.autoSoulShots.has(item.itemId) || shortcut.characterType !== 2 && this.network.plugins.isItemToggled(item.itemId)), this.macros.get(shortcut.id));
     }
 
     public onShortCutDelete(packet: PacketReader) { // Engine 0x10403f30 reads one "d"; NWindow 0x10108500 only clears the slot.
@@ -854,7 +872,10 @@ export class NetworkItems {
         if (!shortcut) return;
 
         switch (shortcut.type) {
-            case GamePackets.ShortCutType_T.TYPE_SKILL: this.network.session.game.requestMagicSkillUse(shortcut.id, ctrl, shift); break;
+            case GamePackets.ShortCutType_T.TYPE_SKILL:
+                if (shortcut.characterType === 2) this.network.session.game.requestMagicSkillUse(shortcut.id, ctrl, shift);
+                else this.network.combat.requestManualSkill(shortcut.id, ctrl, shift);
+                break;
             case GamePackets.ShortCutType_T.TYPE_ACTION: this.network.useAction(shortcut.id, ctrl, shift); break;
             case GamePackets.ShortCutType_T.TYPE_ITEM:
                 if (shortcut.characterType === 2) this.usePetItem(shortcut.id);
@@ -1111,10 +1132,11 @@ export class NetworkItems {
         const source = this.shortcuts.get(index);
         const item = source.type === GamePackets.ShortCutType_T.TYPE_ITEM ? this.getShortCutItem(source) : null;
 
-        if (item && this.autoSoulShots.has(item.itemId)) {
+        if (item && (this.autoSoulShots.has(item.itemId) || this.network.plugins.isItemToggled(item.itemId))) {
             const isKept = [...this.shortcuts.values()].some(shortcut => shortcut.slot !== index && shortcut.type === GamePackets.ShortCutType_T.TYPE_ITEM && this.getShortCutItem(shortcut)?.itemId === item.itemId);
 
-            if (!isKept) this.network.session.game.requestAutoSoulShot(item.itemId, false);
+            if (!isKept && this.autoSoulShots.has(item.itemId)) this.network.session.game.requestAutoSoulShot(item.itemId, false);
+            if (!isKept && this.network.plugins.isItemToggled(item.itemId)) this.network.plugins.toggleItem(item.itemId);
         }
 
         this.network.session.game.requestShortCutDel(index);

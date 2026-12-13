@@ -1,3 +1,4 @@
+import { FishingAnimation_T } from "../network/game-packets";
 import { AnimationAction, Sphere, Vector3 } from "three";
 import { GameObject } from "../game/components";
 import { ScriptComponent } from "../game/script-component";
@@ -45,7 +46,7 @@ export class FishingFloat extends GameObject {
     protected readonly oldEffectLocation = new Vector3();
     protected readonly worldSphere = new Sphere();
     protected readonly traceWater: WaterTrace_T;
-    protected effectType = 0;
+    protected effectType = FishingAnimation_T.None;
     protected effectElapsed = 0;
     protected waterEffectTimer = 0;
 
@@ -119,7 +120,7 @@ export class FishingFloat extends GameObject {
         this.gut = gut;
     }
 
-    public setEffectType(type: number): void {
+    public setEffectType(type: FishingAnimation_T): void {
         this.effectType = type;
         this.effectElapsed = 0;
     }
@@ -138,12 +139,12 @@ export class FishingFloat extends GameObject {
             this.effectElapsed = Math.fround(this.effectElapsed + dt);
             const elapsed = this.effectElapsed;
 
-            if (this.effectType === 0) {
+            if (this.effectType === FishingAnimation_T.None) {
                 const distance = this.originalLocation.z - this.position.z;
                 this.position.z = Math.fround(this.position.z + Math.sign(distance) * Math.min(Math.abs(distance), Math.fround(20 * elapsed)));
-            } else if (this.effectType === 1 || this.effectType === 2) {
-                if (elapsed <= 0.5) this.position.z = Math.fround(this.originalLocation.z + (this.effectType === 1 ? -(40 * elapsed - 160 * elapsed * elapsed) : 20 * elapsed - 80 * elapsed * elapsed));
-                else this.effectElapsed = this.effectType = 0;
+            } else if (this.effectType === FishingAnimation_T.Pumping || this.effectType === FishingAnimation_T.Reeling) {
+                if (elapsed <= 0.5) this.position.z = Math.fround(this.originalLocation.z + (this.effectType === FishingAnimation_T.Pumping ? -(40 * elapsed - 160 * elapsed * elapsed) : 20 * elapsed - 80 * elapsed * elapsed));
+                else { this.effectElapsed = 0; this.effectType = FishingAnimation_T.None; }
             }
         }
 

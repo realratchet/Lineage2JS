@@ -1,7 +1,7 @@
 import NCQuestWnd from "./nc-quest-wnd";
 import NCFrameCtrl from "./nc-frame-ctrl";
 import type NDomLayer from "./ndom";
-import { ItemType2_T, type InventoryItem_T, type GMViewQuestList_T } from "../network/game-packets";
+import { GMCommand_T, ItemType2_T, type InventoryItem_T, type GMViewQuestList_T } from "../network/game-packets";
 
 class NCGMQuestPage extends NCQuestWnd {
     public constructor(layer: NDomLayer, parent: HTMLElement) {
@@ -25,7 +25,7 @@ export class NCGMQuestWnd {
     public static getTextures() { return [...NCFrameCtrl.getTextures(), ...NCQuestWnd.getTextures()]; }
     public readonly element: HTMLDivElement;
     public readonly questWnd: NCGMQuestPage;
-    public onRequest: (targetName: string, kind: number) => void = null;
+    public onRequest: (targetName: string, kind: GMCommand_T) => void = null;
     public onShowQuestList: () => void = null;
 
     public constructor(protected readonly layer: NDomLayer, parent: HTMLElement = layer.root) {
@@ -47,7 +47,7 @@ export class NCGMQuestWnd {
     public toggle(targetName: string) {
         if (this.isVisible()) { this.setVisible(false); return; }
 
-        if (this.onRequest) this.onRequest(targetName, 4);
+        if (this.onRequest) this.onRequest(targetName, GMCommand_T.Quest);
         this.setVisible(true);
         this.layer.activate(this.element);
         this.element.focus();

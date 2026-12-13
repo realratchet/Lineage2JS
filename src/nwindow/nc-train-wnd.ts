@@ -2,7 +2,7 @@ import NCFrameCtrl from "./nc-frame-ctrl";
 import NDomLayer, { NDOM_SCROLL_TEXTURES, NDomScrollPane_T } from "./ndom";
 import EXPERIENCE_TABLE from "../game/experience";
 import { FontType_T } from "./nwindow-canvas";
-import type { EnchantSkill_T, EnchantSkillInfo_T, AquireSkillEntry_T, AquireSkillInfo_T } from "../network/game-packets";
+import { AquireSkillMode_T, type EnchantSkill_T, type EnchantSkillInfo_T, type AquireSkillEntry_T, type AquireSkillInfo_T } from "../network/game-packets";
 import { SKIN_SLOTS } from "./skin-textures";
 import SysString_T from "./sys-string";
 import NWindowStyle from "./nwindow-style";
@@ -28,8 +28,8 @@ export class NCTrainWnd {
     public readonly infoView: HTMLDivElement;
     public onInfo: (id: number, level: number) => void = null;
     public onEnchant: (id: number, level: number) => void = null;
-    public onAquireInfo: (id: number, level: number, mode: number) => void = null;
-    public onAquire: (id: number, level: number, mode: number) => void = null;
+    public onAquireInfo: (id: number, level: number, mode: AquireSkillMode_T) => void = null;
+    public onAquire: (id: number, level: number, mode: AquireSkillMode_T) => void = null;
     protected readonly infoBack: HTMLDivElement;
     protected readonly learningHeading: HTMLDivElement;
     protected readonly details: HTMLDivElement;
@@ -44,7 +44,7 @@ export class NCTrainWnd {
     protected generation = 0;
     protected isEnchantList = true;
     protected isEnchantInfo = true;
-    protected aquireMode = 0;
+    protected aquireMode = AquireSkillMode_T.Class;
 
     public constructor(protected readonly layer: NDomLayer, parent?: HTMLElement) {
         const manager = layer.getManager();
@@ -130,7 +130,7 @@ export class NCTrainWnd {
         this.isEnchantList = true;
         await this.showRows(rows);
     }
-    public async showAquireList(rows: AquireSkillEntry_T[], mode = 0) {
+    public async showAquireList(rows: AquireSkillEntry_T[], mode = AquireSkillMode_T.Class) {
         this.isEnchantList = false;
         this.aquireMode = mode;
         await this.showRows(rows);
