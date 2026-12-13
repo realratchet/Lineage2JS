@@ -33,9 +33,8 @@ export async function retainAssetSource(path: string): Promise<void> {
 
 export async function isAssetSourceRetained(path: string): Promise<boolean> {
     if (retainedAssets.has(path)) return true;
-    const database = await getCacheDatabase();
+    const transaction = await openCacheTransaction();
     return new Promise((resolve, reject) => {
-        const transaction = database.transaction("files");
         const request = transaction.objectStore("files").get(`native:asset-cache/${getRawAssetSourceId()}/${path.toLowerCase()}`);
         transaction.oncomplete = () => resolve(request.result !== undefined);
         transaction.onabort = () => reject(transaction.error);
@@ -79,31 +78,53 @@ async function releaseConvertedFiles(): Promise<void> {
     }
 }
 
-async function getCacheDatabase(): Promise<IDBDatabase> {
-    if (!cacheDatabase) cacheDatabase = new Promise((resolve, reject) => {
-        const request = indexedDB.open("asset-cache-access", 1);
+function getCacheDatabase(): Promise<IDBDatabase> {
+    if (cacheDatabase) return cacheDatabase;
 
+    const request = indexedDB.open("asset-cache-access", 1);
+    const opening = new Promise<IDBDatabase>((resolve, reject) => {
         request.onupgradeneeded = () => request.result.createObjectStore("files");
-        request.onerror = () => reject(request.error);
+        request.onerror = () => {
+            invalidate();
+            reject(request.error);
+        };
         request.onsuccess = () => {
             const database = request.result;
 
+            database.onclose = invalidate;
             database.onversionchange = () => {
                 database.close();
-                cacheDatabase = null;
+                invalidate();
             };
             resolve(database);
         };
     });
 
-    return cacheDatabase;
+    function invalidate() {
+        if (cacheDatabase === opening) cacheDatabase = null;
+    }
+
+    return cacheDatabase = opening;
+}
+
+async function openCacheTransaction(mode: IDBTransactionMode = "readonly"): Promise<IDBTransaction> {
+    const opening = getCacheDatabase();
+    const database = await opening;
+
+    try {
+        return database.transaction("files", mode);
+    } catch (error) {
+        if (!(error instanceof DOMException) || error.name !== "InvalidStateError") throw error;
+
+        if (cacheDatabase === opening) cacheDatabase = null;
+        return (await getCacheDatabase()).transaction("files", mode);
+    }
 }
 
 async function touchCachedFile(path: string, touched: number = Date.now()): Promise<void> {
-    const database = await getCacheDatabase();
+    const transaction = await openCacheTransaction("readwrite");
 
     await new Promise<void>((resolve, reject) => {
-        const transaction = database.transaction("files", "readwrite");
         const store = transaction.objectStore("files");
 
         if (touched === null) store.delete(path);
@@ -114,10 +135,10 @@ async function touchCachedFile(path: string, touched: number = Date.now()): Prom
 }
 
 async function getCacheAccess(): Promise<Map<string, number>> {
-    const database = await getCacheDatabase();
+    const transaction = await openCacheTransaction();
 
     return new Promise((resolve, reject) => {
-        const transaction = database.transaction("files"), store = transaction.objectStore("files");
+        const store = transaction.objectStore("files");
         const keys = store.getAllKeys(), values = store.getAll();
 
         transaction.oncomplete = () => resolve(new Map(keys.result.map((key, index) => [key as string, values.result[index]])));

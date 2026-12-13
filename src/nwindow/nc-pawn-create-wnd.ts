@@ -326,6 +326,8 @@ export class NCPawnCreateWnd { // NCPawnCreateWnd OnCreate 0x100cfbd0: character
     }
 
     protected create() { // slot78 0x100ce4e0
+        if (this.setup.race < 0 || this.setup.classType < 0 || this.setup.sex < 0) return;
+
         if (this.onCreate) this.onCreate(this.setup.nameEdit.getValue(), this.setup.getSelection(this.step));
     }
 
