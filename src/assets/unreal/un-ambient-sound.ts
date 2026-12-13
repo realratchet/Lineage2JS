@@ -44,45 +44,44 @@ export abstract class UAmbientSoundObject extends UAActor {
     }
 
     public getDecodeInfo(builder: DecodeLibraryBuilder) {
-        if (!this.sound) return null;
+        if (this.sound) console.assert(isFinite(this.soundType));
 
-        const snd = this.sound;
-        if (!snd) return null;
-
-        console.assert(isFinite(this.radius));
-        console.assert(isFinite(this.volume));
-        console.assert(isFinite(this.pitch));
-        console.assert(isFinite(this.soundType));
-        console.assert(isFinite(this.randomAmbient));
-
-        const soundKey = snd.name;
-
-        if (!builder.pullSound(snd)) return null;
-
-        const position = this.location.getElements();
-        const refDistance = this.radius;
-        const maxDistance = this.radius * 50; // Core.dll GAudioMaxRadiusMultiplier 0x101cdf80 = 50.
-        const volume = this.volume / 255;
-        const pitch = this.pitch / 64;
-        const randomChance = this.randomAmbient;
-
-        const decodeInfo: IAmbientSoundObjectDecodeInfo = {
-            uuid: this.uuid,
-            name: this.objectName,
-            type: "AmbientSoundObject",
-            position,
-            refDistance,
-            maxDistance,
-            volume,
-            pitch,
-            soundName: soundKey,
-            looping: randomChance <= 0 || randomChance >= 100,
-            soundType: AS_TYPE_NAMES[(this.soundType?.valueOf() as ASType1_T) ?? ASType1_T.AST1_Always],
-            randomChance,
-        };
-
-        return decodeInfo;
+        return decodeAmbientSound(this, builder, this.sound, this.radius, this.volume, this.pitch, this.soundType, this.randomAmbient);
     }
+}
+
+export abstract class UKeypointAmbientSound extends UAActor {
+    public getDecodeInfo(builder: DecodeLibraryBuilder) {
+        const properties = this.propertyDict;
+
+        return decodeAmbientSound(this, builder, properties.get("AmbientSound"), properties.get("SoundRadius"), properties.get("SoundVolume"), properties.get("SoundPitch"), properties.get("AmbientSoundType"), properties.get("AmbientRandom") ?? 0);
+    }
+}
+
+function decodeAmbientSound(actor: UAActor, builder: DecodeLibraryBuilder, sound: USound, radius: number, volume: number, pitch: number, soundType: ASType1_T, randomChance: number): IAmbientSoundObjectDecodeInfo {
+    if (!sound) return null;
+
+    console.assert(isFinite(radius));
+    console.assert(isFinite(volume));
+    console.assert(isFinite(pitch));
+    console.assert(isFinite(randomChance));
+
+    if (!builder.pullSound(sound)) return null;
+
+    return {
+        uuid: actor.uuid,
+        name: actor.objectName,
+        type: "AmbientSoundObject",
+        position: actor.location.getElements(),
+        refDistance: radius,
+        maxDistance: radius * 50, // Core.dll GAudioMaxRadiusMultiplier 0x101cdf80 = 50.
+        volume: volume / 255,
+        pitch: pitch / 64,
+        soundName: sound.name,
+        looping: randomChance <= 0 || randomChance >= 100,
+        soundType: AS_TYPE_NAMES[(soundType?.valueOf() as ASType1_T) ?? ASType1_T.AST1_Always],
+        randomChance
+    };
 }
 
 export enum ASType1_T {

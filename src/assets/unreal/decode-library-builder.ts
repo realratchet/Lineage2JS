@@ -36,7 +36,7 @@ import type UProjector from "./un-projector";
 import type UAntiPortalActor from "./un-anti-portal-actor";
 import type { UMusicVolume } from "./un-music-volume";
 import type { UBlockingVolume } from "./un-blocking-volume";
-import type { UAmbientSoundObject } from "./un-ambient-sound";
+import type { UKeypointAmbientSound, UAmbientSoundObject } from "./un-ambient-sound";
 import type { Vector3Arr } from "./library-types";
 
 export type LoadSettings_T = {
@@ -681,10 +681,11 @@ export class DecodeLibraryBuilder {
                     this.library.musicVolumes.push(musicInfo);
                     break;
                 }
+                case "AmbientSound":
                 case "AmbientSoundObject": {
                     if (this.settings.loadAudio === false) break;
 
-                    const ambientSound = actor.loadSelf() as UAmbientSoundObject;
+                    const ambientSound = actor.loadSelf() as UAmbientSoundObject | UKeypointAmbientSound;
                     const soundInfo = ambientSound.getDecodeInfo(this);
 
                     if (soundInfo) this.library.ambientSounds.push(soundInfo);

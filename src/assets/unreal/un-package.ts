@@ -80,7 +80,7 @@ import UStaticMesh from "./static-mesh/un-static-mesh";
 import ULevelSummary from "./un-level-summary";
 import USound from "./un-sound";
 import UFont from "./un-font";
-import UAmbientSoundObject from "./un-ambient-sound";
+import UAmbientSoundObject, { UKeypointAmbientSound } from "./un-ambient-sound";
 import UMover from "@chronicle/assets/unreal/un-mover";
 import * as NEnv from "./un-l2env";
 import * as PEmitter from "@chronicle/assets/unreal/emitters/un-particle-emitter"
@@ -101,6 +101,7 @@ export type NativeClientTypes_T =
     | NativeTypes_T
     | "Controller"
     | "PlayerController"
+    | "Keypoint"
     | "NavigationPoint"
     | "PathNode"
     | "Volume"
@@ -489,7 +490,8 @@ export class UNativePackage extends ANativePackage {
         let Constructor: any;
 
         switch (constructorName) {
-            case "Actor": Constructor = UAActor; break;
+            case "Actor":
+            case "Keypoint": Constructor = UAActor; break;
             case "Info": Constructor = AInfo; break;
             case "Primitive": Constructor = UPrimitive; break;
             case "Mesh": Constructor = UMesh; break;
@@ -602,6 +604,7 @@ export class UNativePackage extends ANativePackage {
 
             case "MusicVolume": Constructor = UMusicVolume; break;
             case "AmbientSoundObject": Constructor = UAmbientSoundObject; break;
+            case "AmbientSound": Constructor = UKeypointAmbientSound; break;
             case "Sound": Constructor = USound; break;
 
             case "Mover": Constructor = UMover; break;
@@ -612,8 +615,7 @@ export class UNativePackage extends ANativePackage {
 
             // Classes we don't care about atm are marked as UObject for general puprose constructor
             case "MatObject":
-            case "MatSubAction":
-            case "AmbientSound": Constructor = UObject; break;
+            case "MatSubAction": Constructor = UObject; break;
 
             case "SceneManager": Constructor = USceneManager; break;
             case "MatAction":

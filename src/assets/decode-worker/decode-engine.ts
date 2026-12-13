@@ -1614,6 +1614,17 @@ export class DecodeEngine {
         (bundle.library as any).npcBundle.actors[npcId] = { ...entry, meshIndex };
     }
 
+    protected async getDefaultMaterial(): Promise<UMaterial> {
+        const [, cls] = await this.fetchScriptClass("Engine.Material");
+
+        (cls as any).loadDefaults();
+        const material = (cls as any).propertyDict.get("DefaultMaterial") as UMaterial;
+
+        if (!material) throw new Error(`Engine.Material has no DefaultMaterial.`);
+
+        return material;
+    }
+
     protected async decodeNpc(settings: LoadSettings_T, npcId: number, includeAnimations: boolean, equipment: INpcEquipment | null): Promise<DecodeLibrary> {
         const library = await this.getStoredAssets(
             "npc_runtime",
@@ -2004,7 +2015,8 @@ export class DecodeEngine {
 
             const [packageName, objectName] = splitObjectPath(path);
             const pkg = await this.usingDecodePackage(this.assetLoader.getPackage(packageName, "StaticMesh"));
-            const entry = pkg.exports.find(entry => objectName.includes(".") ? pkg.getObjectPath(entry).toLowerCase() === path.toLowerCase() : entry.objectName.toLowerCase() === objectName.toLowerCase());
+            const entry = pkg.exports.find(entry => pkg.getPackageName(entry.idClass)?.toLowerCase() === "staticmesh"
+                && (objectName.includes(".") ? pkg.getObjectPath(entry).toLowerCase() === path.toLowerCase() : entry.objectName.toLowerCase() === objectName.toLowerCase()));
 
             if (!entry) throw new Error(`Vehicle mesh '${path}' does not exist.`);
 
