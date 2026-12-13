@@ -26,7 +26,7 @@ import { listReplayFiles, readReplayFile, saveReplayFile, deleteReplayFile } fro
 import L2ReplayFile from "../network/l2-replay-file";
 import { TEX_START_BACK, type LobbyPawnLabel_T } from "./nc-lobby-wnd";
 import type { PawnCreateSelection_T } from "./nc-pawn-create-wnd";
-import { ItemTooltipContext_T, ItemTooltipFlags_T, type InventoryEntry_T } from "./nc-inventory-wnd";
+import { InventoryEquipmentSlot_T, ItemTooltipContext_T, ItemTooltipFlags_T, type InventoryEntry_T } from "./nc-inventory-wnd";
 import type { GMClanInfo_T } from "./nc-gm-detail-status-wnd";
 import { convertDDSTextureInfo } from "../assets/unreal/dds/dxt-decode";
 import type { MenuButton_T } from "./nc-menu-wnd";
@@ -60,7 +60,13 @@ const arrBalloonTextures = ["L2UI_ch3.ChatBack.balloon1_1", "L2UI_ch3.ChatBack.b
 const storeMatchColors: Record<number, [number, number]> = { [GamePackets.PrivateStoreType_T.STORE_PRIVATE_SELL]: [NWindowStyle.GREEN_COLOR, NWindowStyle.STORE_SELL_MATCH_COLOR], [GamePackets.PrivateStoreType_T.STORE_PRIVATE_BUY]: [NWindowStyle.CYAN_COLOR, NWindowStyle.STORE_BUY_MATCH_COLOR], [GamePackets.PrivateStoreType_T.STORE_PRIVATE_MANUFACTURE]: [NWindowStyle.YELLOW_COLOR, NWindowStyle.STORE_MANUFACTURE_MATCH_COLOR], [GamePackets.PrivateStoreType_T.STORE_PRIVATE_PACKAGE_SELL]: [NWindowStyle.STORE_PACKAGE_SELL_COLOR, NWindowStyle.STORE_PACKAGE_SELL_MATCH_COLOR] };
 const arrChatStoreTypes = [GamePackets.PrivateStoreType_T.STORE_PRIVATE_NONE, GamePackets.PrivateStoreType_T.STORE_PRIVATE_SELL_MANAGE, GamePackets.PrivateStoreType_T.STORE_PRIVATE_BUY_MANAGE, GamePackets.PrivateStoreType_T.STORE_PRIVATE_MANUFACTURE_MANAGE];
 const storeBalloons: Record<number, [SysString_T, number]> = { [GamePackets.PrivateStoreType_T.STORE_PRIVATE_SELL]: [SysString_T.PrivateStoreSell, NWindowStyle.CHAT_TRADE_COLOR], [GamePackets.PrivateStoreType_T.STORE_PRIVATE_BUY]: [SysString_T.PrivateStoreBuy, NWindowStyle.STORE_BUY_BALLOON_COLOR], [GamePackets.PrivateStoreType_T.STORE_PRIVATE_MANUFACTURE]: [SysString_T.PrivateCreation, NWindowStyle.STORE_MANUFACTURE_BALLOON_COLOR], [GamePackets.PrivateStoreType_T.STORE_PRIVATE_PACKAGE_SELL]: [SysString_T.PrivateStoreSaleByBulk, NWindowStyle.STORE_PACKAGE_SELL_BALLOON_COLOR] }; // FDynamicActor::DrawChat 0x106185ef..0x1061889d: sysstring label, text colour.
-const equipmentSlots: Record<number, number> = { 1: 0, 8: 4, 64: 1, 128: 5, 256: 7, 512: 10, 1024: 6, 2048: 11, 4096: 12, 8192: 2, 16384: 5, 32768: 6, 65536: 3, 131072: 6 }; // NWindow 0x100744e0, primary cells for 16 / 15 / 17.
+const equipmentSlots: Record<number, number> = { // NWindow 0x100744e0, primary cells for 16 / 15 / 17.
+    1: InventoryEquipmentSlot_T.Underwear, 8: InventoryEquipmentSlot_T.Neck, 64: InventoryEquipmentSlot_T.Head,
+    128: InventoryEquipmentSlot_T.RightHand, 256: InventoryEquipmentSlot_T.LeftHand,
+    512: InventoryEquipmentSlot_T.Gloves, 1024: InventoryEquipmentSlot_T.Chest, 2048: InventoryEquipmentSlot_T.Legs,
+    4096: InventoryEquipmentSlot_T.Feet, 8192: InventoryEquipmentSlot_T.Back, 16384: InventoryEquipmentSlot_T.RightHand,
+    32768: InventoryEquipmentSlot_T.Chest, 65536: InventoryEquipmentSlot_T.Hair, 131072: InventoryEquipmentSlot_T.Chest
+};
 const tmpNameplateAnchor = new Vector3();
 const tmpBalloonAnchor = new Vector3();
 const tmpBalloonUp = new Vector3();
@@ -101,12 +107,12 @@ type WindowGroupEntry_T = { element: HTMLElement, modalIndex: number };
 
 function getEquipmentSlot(bodyPart: number, objectId: number, paperdoll: number[]): number {
     if (bodyPart & 0x6) {
-        if (paperdoll[GamePackets.Paperdoll_T.PAPERDOLL_REAR] === objectId) return 8;
-        if (paperdoll[GamePackets.Paperdoll_T.PAPERDOLL_LEAR] === objectId) return 9;
+        if (paperdoll[GamePackets.Paperdoll_T.PAPERDOLL_REAR] === objectId) return InventoryEquipmentSlot_T.RightEar;
+        if (paperdoll[GamePackets.Paperdoll_T.PAPERDOLL_LEAR] === objectId) return InventoryEquipmentSlot_T.LeftEar;
     }
     if (bodyPart & 0x30) {
-        if (paperdoll[GamePackets.Paperdoll_T.PAPERDOLL_RFINGER] === objectId) return 13;
-        if (paperdoll[GamePackets.Paperdoll_T.PAPERDOLL_LFINGER] === objectId) return 14;
+        if (paperdoll[GamePackets.Paperdoll_T.PAPERDOLL_RFINGER] === objectId) return InventoryEquipmentSlot_T.RightFinger;
+        if (paperdoll[GamePackets.Paperdoll_T.PAPERDOLL_LFINGER] === objectId) return InventoryEquipmentSlot_T.LeftFinger;
     }
 
     return equipmentSlots[bodyPart] ?? -1;
@@ -2498,8 +2504,8 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
             let slot = -1;
 
             if (item.isEquipped) {
-                if (item.bodyPart & 0x6) { slot = hasEar ? 8 : 9; hasEar = true; }
-                else if (item.bodyPart & 0x30) { slot = hasRing ? 13 : 14; hasRing = true; }
+                if (item.bodyPart & 0x6) { slot = hasEar ? InventoryEquipmentSlot_T.RightEar : InventoryEquipmentSlot_T.LeftEar; hasEar = true; }
+                else if (item.bodyPart & 0x30) { slot = hasRing ? InventoryEquipmentSlot_T.RightFinger : InventoryEquipmentSlot_T.LeftFinger; hasRing = true; }
                 else if (item.bodyPart !== 131072) slot = equipmentSlots[item.bodyPart] ?? -1;
             }
             return { objectId: item.objectId, itemId: item.itemId, name: this.strings.itemNames[item.itemId], icon: this.strings.itemIcons[item.itemId], count: item.count, enchant: item.enchantLevel, customType1: item.customType1, customType2: item.customType2, itemClass: item.type2, bodyPart: item.bodyPart, info: this.strings.itemInfos[item.itemId], slot, isQuest: item.type2 === GamePackets.ItemType2_T.TYPE2_QUEST, isMoney: item.type2 === GamePackets.ItemType2_T.TYPE2_MONEY };

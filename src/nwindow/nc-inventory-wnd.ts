@@ -55,6 +55,24 @@ const SLOT_FULL_ARMOR = 0x8000;
 const SLOT_HAIR = 0x10000;
 const SLOT_ALLDRESS = 0x20000;
 
+export enum InventoryEquipmentSlot_T {
+    Underwear = 0,
+    Head = 1,
+    Back = 2,
+    Hair = 3,
+    Neck = 4,
+    RightHand = 5,
+    Chest = 6,
+    LeftHand = 7,
+    RightEar = 8,
+    LeftEar = 9,
+    Gloves = 10,
+    Legs = 11,
+    Feet = 12,
+    RightFinger = 13,
+    LeftFinger = 14
+}
+
 export type InventoryEntry_T = { objectId: number, itemId: number, name: string, icon: string, count: number, enchant: number, itemClass: number, bodyPart: number, slot: number, isQuest: boolean, isMoney: boolean, info: ItemInfo_T, customType1?: number, customType2?: number, maxCount?: number };
 type ItemLine_T = { label: string, value: string, color?: number };
 type InventoryInput_T = { pressed: number, hovered: number, selected: number, isArmed: boolean, isDoubleClick: boolean, isReleaseBlocked: boolean };
@@ -612,7 +630,9 @@ export class NCInventoryWnd { // NCConsole 0x10060bc2, NCInventoryWnd::OnCreate 
             if (!this.layer.hasTexture(item.icon)) continue;
 
             if (item.slot >= 0) {
-                const arrSlots = item.bodyPart === SLOT_LR_HAND ? [5, 7] : item.bodyPart === SLOT_FULL_ARMOR ? [6, 11] : item.bodyPart === SLOT_ALLDRESS ? [6, 11, 10, 12] : [item.slot];
+                const arrSlots = item.bodyPart === SLOT_LR_HAND ? [InventoryEquipmentSlot_T.RightHand, InventoryEquipmentSlot_T.LeftHand]
+                    : item.bodyPart === SLOT_FULL_ARMOR ? [InventoryEquipmentSlot_T.Chest, InventoryEquipmentSlot_T.Legs]
+                    : item.bodyPart === SLOT_ALLDRESS ? [InventoryEquipmentSlot_T.Chest, InventoryEquipmentSlot_T.Legs, InventoryEquipmentSlot_T.Gloves, InventoryEquipmentSlot_T.Feet] : [item.slot];
                 const arrIcons = arrSlots.length > 1 ? item.info.equipmentIcons : [];
                 if (arrIcons.some(path => path && path.toLowerCase() !== "none" && !this.layer.hasTexture(path))) continue;
                 let icon = arrIcons[0] && arrIcons[0].toLowerCase() !== "none" ? arrIcons[0] : null;
@@ -718,7 +738,7 @@ export class NCInventoryWnd { // NCConsole 0x10060bc2, NCInventoryWnd::OnCreate 
         return Math.trunc(this.arrBags[source].getScroll() / 35) * 6 + index;
     }
 
-    protected getEquipSlot(item: InventoryEntry_T) { return item.bodyPart === SLOT_LR_HAND ? 5 : item.bodyPart === SLOT_FULL_ARMOR || item.bodyPart === SLOT_ALLDRESS ? 6 : item.slot; }
+    protected getEquipSlot(item: InventoryEntry_T) { return item.bodyPart === SLOT_LR_HAND ? InventoryEquipmentSlot_T.RightHand : item.bodyPart === SLOT_FULL_ARMOR || item.bodyPart === SLOT_ALLDRESS ? InventoryEquipmentSlot_T.Chest : item.slot; }
     protected getInputItem(source: number, index: number) {
         if (index < 0) return null;
         if (source === 2) return this.items.find(item => item.slot >= 0 && this.getEquipSlot(item) === index);

@@ -16,6 +16,20 @@ import CloakSimulation from "../cloak-simulation";
 
 const basePawnSize = Math.fround(Math.sqrt(207));
 
+export enum PawnMeshSlot_T {
+    RightHand = 8,
+    LeftHand = 9,
+    RightArm = 10,
+    LeftArm = 11
+}
+
+const weaponBones: Record<number, string> = {
+    [PawnMeshSlot_T.RightHand]: "RightHandBone",
+    [PawnMeshSlot_T.LeftHand]: "LeftHandBone",
+    [PawnMeshSlot_T.RightArm]: "RightArmBone",
+    [PawnMeshSlot_T.LeftArm]: "LeftArmBone"
+};
+
 class EquippedItem extends GameObject {
     public readonly scriptProperties = new Map<string, any>();
 }
@@ -197,7 +211,7 @@ export class PawnEquipmentComponent extends ObjectComponent<BaseActor> {
     }
 
     protected getWeaponItem(kind: number) {
-        const bone = ["RightHandBone", "LeftHandBone", "RightArmBone", "LeftArmBone"][kind - 8];
+        const bone = weaponBones[kind];
         return this.items.find(item => item.bone === bone && item.mesh);
     }
 
