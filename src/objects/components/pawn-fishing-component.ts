@@ -3,7 +3,7 @@ import { ObjectComponent } from "../../game/components";
 import Rotator, { getPawnRotation } from "../../utils/rotator";
 import ViewportWindowController, { ECALCSTEP_T } from "../../rendering/viewport-window-controller";
 import FishingFloat from "../fishing-float";
-import { PawnMeshSlot_T, type PawnEquipmentComponent } from "./pawn-equipment-component";
+import { EPawnSubMeshStyle_T, type PawnEquipmentComponent } from "./pawn-equipment-component";
 import type BaseActor from "../../base-actor";
 import type RenderManager from "../../rendering/render-manager";
 import type PhysicsManager from "../../physics/physics-manager";
@@ -139,7 +139,7 @@ export class PawnFishingComponent extends ObjectComponent<BaseActor> {
                 this.renderManager.addTransientEffect(this.float);
                 pawn.setUnrealScriptProperty("FishFloat", this.float as any);
                 const equipment = pawn.findComponent<PawnEquipmentComponent>("pawnEquipment");
-                if (equipment) equipment.playWeaponAnimation(PawnMeshSlot_T.RightHand, "Fishing_wait", 0.1, pawn.getUnrealScriptProperty("NonAttackSpeedRate") as number, true);
+                if (equipment) equipment.playWeaponAnimation(EPawnSubMeshStyle_T.PMS_RightHand, "Fishing_wait", 0.1, pawn.getUnrealScriptProperty("NonAttackSpeedRate") as number, true);
                 this.actionStage = 1;
                 if (this.controller) this.controller.setCalcStep(ECALCSTEP_T.STEP_MOVE_BACK, this.rotation);
                 this.onFloatReady();
@@ -194,7 +194,7 @@ export class PawnFishingComponent extends ObjectComponent<BaseActor> {
 
     protected stopRodAnimation(): void {
         const equipment = this.findComponent<PawnEquipmentComponent>("pawnEquipment");
-        if (equipment) equipment.stopWeaponAnimation(PawnMeshSlot_T.RightHand);
+        if (equipment) equipment.stopWeaponAnimation(EPawnSubMeshStyle_T.PMS_RightHand);
     }
 
     protected clearState(): void {
