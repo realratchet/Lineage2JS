@@ -109,6 +109,7 @@ export class PawnFishingComponent extends ObjectComponent<BaseActor> {
         if (!this.active) {
             if (this.endResult === null) return;
 
+            this.stopRodAnimation();
             const action = pawn.getAnimationAction();
             const name = action ? action.getClip().name : "None";
             const endName = pawn.getUnrealScriptProperty("bFish") ? pawn.getUnrealScriptProperty("FishEndAnimName") as string : "None";
@@ -191,6 +192,11 @@ export class PawnFishingComponent extends ObjectComponent<BaseActor> {
         this.controller = null;
     }
 
+    protected stopRodAnimation(): void {
+        const equipment = this.findComponent<PawnEquipmentComponent>("pawnEquipment");
+        if (equipment) equipment.stopWeaponAnimation(8);
+    }
+
     protected clearState(): void {
         const pawn = this.getParent();
 
@@ -208,6 +214,7 @@ export class PawnFishingComponent extends ObjectComponent<BaseActor> {
         if (!this.active && this.endResult === null) return;
 
         if (this.controller) this.renderManager.clearViewportWindowParam();
+        this.stopRodAnimation();
         this.clearActors();
         this.clearState();
     }

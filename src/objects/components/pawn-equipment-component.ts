@@ -196,16 +196,24 @@ export class PawnEquipmentComponent extends ObjectComponent<BaseActor> {
             object.visible = !(typeof bone === "string" && (bone.startsWith("Right") && right || bone.startsWith("Left") && left));
     }
 
-    public getWeaponMesh(kind: number): LitSkinnedMesh {
+    protected getWeaponItem(kind: number) {
         const bone = ["RightHandBone", "LeftHandBone", "RightArmBone", "LeftArmBone"][kind - 8];
-        const item = this.items.find(item => item.bone === bone && item.mesh);
+        return this.items.find(item => item.bone === bone && item.mesh);
+    }
+
+    public getWeaponMesh(kind: number): LitSkinnedMesh {
+        const item = this.getWeaponItem(kind);
         return item ? item.mesh : null;
     }
 
     public playWeaponAnimation(kind: number, name: string, tween: number, rate: number, loop: boolean): void {
-        const mesh = this.getWeaponMesh(kind);
-        const item = this.items.find(item => item.mesh === mesh);
+        const item = this.getWeaponItem(kind);
         if (item && item.animation) item.animation.play(name, tween, rate, loop, true);
+    }
+
+    public stopWeaponAnimation(kind: number): void {
+        const item = this.getWeaponItem(kind);
+        if (item && item.animation) item.animation.stopOwnerAnimation(this.getParent().getAnimationAction());
     }
 
     public playExtraAnimation(name: string, tween: number, rate: number, loop: boolean, restart: boolean): void {

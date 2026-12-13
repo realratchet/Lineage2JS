@@ -13,7 +13,7 @@ import type PawnFishingComponent from "./pawn-fishing-component";
 import type PawnEquipmentComponent from "./pawn-equipment-component";
 import type NpcLifecycleComponent from "./npc-lifecycle-component";
 import type { IAnimationNotifyDecodeInfo } from "@l2js/engine/contracts/anim-notify";
-import SkeletalAnimationMixer from "../skeletal-animation-mixer";
+import SkeletalAnimationMixer, { evaluateDeferredPose } from "../skeletal-animation-mixer";
 import type { Vector3Arr } from "@l2js/engine";
 
 export const MESHES_CHANGED_EVENT = "meshesChanged";
@@ -811,6 +811,8 @@ type BoneScaler_T = { scale: number, bones: Map<Bone, Vector3> };
 type BasicActorAnimations_T = Record<PawnMovementState_T, string>;
 
 export class ExtraMeshAnimationComponent extends AnimationComponent {
+    protected stoppedOwner: AnimationAction = null;
+
     public constructor(renderManager: RenderManager, mesh: LitSkinnedMesh) {
         super(renderManager);
 
@@ -833,10 +835,13 @@ export class ExtraMeshAnimationComponent extends AnimationComponent {
         if (resolved === null) return;
         if (!this.getAnimationClip(resolved)) { this.stop(); return; }
 
+        this.stoppedOwner = null;
         this.play(resolved, tween, rate, loop, restart);
     }
 
     public copyOwnerAnimation(owner: AnimationAction, deltaTime: number): void {
+        if (owner === this.stoppedOwner) return;
+        this.stoppedOwner = null;
         if (!owner) return;
 
         const name = owner.getClip().name;
@@ -855,6 +860,19 @@ export class ExtraMeshAnimationComponent extends AnimationComponent {
         this.onUpdate(0, deltaTime);
         action.time = owner.getClip().duration > 0 ? owner.time / owner.getClip().duration * action.getClip().duration : 0;
         this.mixer.update(0);
+    }
+
+    public stopOwnerAnimation(owner: AnimationAction): void {
+        this.stop();
+        this.stoppedOwner = owner;
+    }
+
+    public stop(): void {
+        const mesh = this.meshes[0] as LitSkinnedMesh;
+
+        evaluateDeferredPose(mesh, true);
+        super.stop();
+        mesh.skeleton.clearClipPose();
     }
 
     public onDetach(): void {
