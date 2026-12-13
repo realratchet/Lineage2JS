@@ -14,6 +14,7 @@ import "./ue2-conventions";
 import { setTerrainTextureUnits } from "../materials/mesh-terrain-material/mesh-terrain-material";
 import "../materials/shader-chunks/register-chunks";
 import { ColorManagement, WebGLRenderer, LinearSRGBColorSpace, PerspectiveCamera, Vector2, Scene, Mesh, type InstancedBufferGeometry, BoxGeometry, Vector3, Frustum, Matrix4, Object3D, Box3, Camera, Color, NormalBlending, AnimationClip, CameraHelper, Fog, MathUtils, WebGLRenderTarget, RGBAFormat, LinearFilter, Sphere, Quaternion, DepthTexture, FloatType, WebGLCoordinateSystem } from "three";
+import type { RenderItem } from "three/src/renderers/webgl/WebGLRenderLists.js";
 import PostProcessingComponent from "./components/post-processing-component";
 import type { AmbientOcclusionMode_T } from "../assets/unreal/conf-files/un-conf-system";
 import GLOBAL_UNIFORMS from "../materials/global-uniforms";
@@ -665,6 +666,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
 
     protected installWorldRenderListSort(): void {
         const worldList = this.renderer.renderLists.get(this.scene, 0), sortWorldList = worldList.sort;
+        const arrPawnHair: RenderItem[] = [];
         (worldList as any).projectSkinnedMesh = (mesh: PawnMesh, camera: Camera) => mesh.isPawnMesh && !this.scene.overrideMaterial && this.crowd.projectMesh(mesh, camera);
         worldList.sort = (opaque, transparent) => {
             (sortWorldList as (a: typeof opaque, b: typeof transparent) => void)(opaque, transparent);
@@ -694,9 +696,14 @@ export class RenderManager implements IEngineComponent<GameManager> {
             this.alphaCoreCount = coreCount;
             for (const item of worldList.transparent) {
                 const actor = (item.object as LitSkinnedMesh).actorRenderable;
-                if (actor && actor.isOpaque() && item.material.blending === NormalBlending && item.material.depthWrite) worldList.opaque.push(item);
-                else worldList.transparent[count++] = item;
+                if (actor && actor.isOpaque() && item.material.blending === NormalBlending && item.material.depthWrite) {
+                    if (/_(?:ah|bh)$/i.test(item.object.name)) arrPawnHair.push(item);
+                    else worldList.opaque.push(item);
+                } else worldList.transparent[count++] = item;
             }
+            // L2.elf_hair.trace 7000757–7000797 draws the clothing before the depth-writing hair.
+            for (const item of arrPawnHair) worldList.opaque.push(item);
+            arrPawnHair.length = 0;
             worldList.transparent.length = count;
             if (this.sortTransparent) this.translucentRenderList.sort(worldList.transparent, this.worldCamera, this.arrSceneSectors);
             if (this.worldVisibility.needsFiltering()) {
