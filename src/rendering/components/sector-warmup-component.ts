@@ -51,9 +51,11 @@ function findVisibleMaterialBinding(bindings: SectorMaterialBinding_T[], cacheVi
 }
 
 export function setReversedDepth(renderer: WebGLRenderer, reversedDepth: boolean) {
-    const depth = renderer.state.buffers.depth;
+    const state = renderer.state, depth = state.buffers.depth;
     depth.setReversed(reversedDepth);
     depth.setClear(1);
+    state.setPolygonOffset(true, 0, 0); // three keeps the factor from before the sign change, WebGLState.js:866
+    state.setPolygonOffset(false, 0, 0);
 }
 
 function collectTexturesDeep(value: any, textures: Set<THREE.Texture>, seen: WeakSet<object>): void {
@@ -207,6 +209,8 @@ export class SectorWarmupComponent {
     public queueShaderCompile(root: Object3D): void { this.pendingShaderCompiles.add(root); }
 
     public onContextRestored(): void {
+        this.pendingShaderChecks.length = 0;
+        this.parallelShaderCompileExt = undefined;
         for (const job of this.pendingSectorWarmups)
             for (const binding of job.materialQueue) binding.program = null;
     }

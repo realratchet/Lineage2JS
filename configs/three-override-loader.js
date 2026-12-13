@@ -105,6 +105,11 @@ module.exports = function(source) {
 `);
             return replaceOnce(source, name, "\t\t\tinfo.programs = programCache.programs;\n", `\t\t\tinfo.programs = programCache.programs;
 \t\t\t_this.programCache = programCache;
+\t\t\tconst lostAttributes = attributes, lostStates = bindingStates, lostProperties = properties;
+\t\t\tcanvas.addEventListener( 'webglcontextlost', function () { // dispose listeners of the lost context would delete its objects in the restored one
+\t\t\t\tlostAttributes.remove = lostStates.releaseStatesOfGeometry = lostStates.releaseStatesOfObject = function () {};
+\t\t\t\tlostProperties.dispose();
+\t\t\t}, { once: true } );
 \t\t\t_this.uploadGeometry = function ( object ) {
 \t\t\t\tif ( object.isInstancedMesh ) objects.update( object );
 \t\t\t\telse geometries.update( geometries.get( object, object.geometry ) );
