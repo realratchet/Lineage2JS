@@ -284,6 +284,8 @@ export class AssetManager implements IEngineComponent<GameManager> {
     protected preferCompressedTextures = false;
     public userConfig: UserConfig_T = null;
     public playerController: PlayerController = null;
+    public readonly hasSystemVoice: boolean = false;
+    public readonly hasTutorialVoice: boolean = false;
     protected warriorAnimations: Record<string, WarriorAnimations_T> = null;
     protected charGroups: ICharacterGroup[] = [];
     protected characterPrecache: Promise<void> = null;
@@ -324,6 +326,10 @@ export class AssetManager implements IEngineComponent<GameManager> {
         this.maxConcurrentDecodes = 2;
 
         for (const path of Object.keys(assetList.supported)) {
+            if (path.startsWith("voice/")) {
+                if (path.startsWith("voice/systemmsg_") && path.endsWith(".uax")) this.hasSystemVoice = true;
+                if (path.endsWith("-e.ogg")) this.hasTutorialVoice = true;
+            }
             if (!path.endsWith(".unr")) continue;
 
             this.levelSectors.add(path.slice(path.lastIndexOf("/") + 1, -".unr".length));

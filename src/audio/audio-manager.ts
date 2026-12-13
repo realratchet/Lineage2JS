@@ -77,7 +77,7 @@ type AmbientChannel_T = {
 };
 
 type AmbientCandidate_T = { component: AmbientSoundComponent, priority: number };
-type VoiceRequest_T = { path: string, isStream: boolean, id: number };
+type VoiceRequest_T = { path: string, isStream: boolean, id: number, time: number };
 type MusicBuffer_T = { path: string, pending: Promise<Blob | null> };
 type SoundData_T = string | Uint8Array | Blob;
 
@@ -436,6 +436,7 @@ export class AudioManager implements IEngineComponent<GameManager> {
 
         source.buffer = buffer;
         source.loop = true;
+        source.playbackRate.value = 2; // ALAudio C4 0x1000c6a9: pitch 64, PlaySound 0x1000ab2a limits it to 2
         source.connect(gain);
         gain.gain.value = Math.SQRT1_2;
         gain.connect(this.effectsGainNode);
@@ -649,11 +650,11 @@ export class AudioManager implements IEngineComponent<GameManager> {
         for (const nodes of this.arrActorChannels) { // ALAudio.dll UALAudioSubsystem::Update 0x1000d1ea..0x1000d217
             if (!nodes.actorRange) continue;
 
-            nodes.owner.getWorldPosition(nodes.position).add(nodes.offset);
+            if (nodes.owner.parent) nodes.owner.getWorldPosition(nodes.position).add(nodes.offset); // NoteDestroy 0x10009230 forgets the actor, the sound stays
             this.updateSoundPan(nodes);
         }
 
-        if (this.requestedVoice && !this.gameManager.isWorldLoading()) {
+        if (this.requestedVoice && currentTime >= this.requestedVoice.time && !this.gameManager.isWorldLoading()) {
             const request = this.requestedVoice;
 
             this.requestedVoice = null;
@@ -673,6 +674,8 @@ export class AudioManager implements IEngineComponent<GameManager> {
             if (!buffer && targetIndex !== undefined) {
                 buffer = await this.fetchRandomBuffer(targetIndex);
             }
+
+            if (!buffer && typeof targetIndex === "string" && this.currentPlayId === playId) return this.handleTrackEnd(currentTime);
 
             if (buffer && targetIndex !== undefined && (playId === undefined || this.currentPlayId === playId)) {
                 await this.playBuffer(buffer);
@@ -724,8 +727,8 @@ export class AudioManager implements IEngineComponent<GameManager> {
         return binary.buffer;
     }
 
-    public async playVoice(path: string): Promise<void> { this.requestedVoice = { path, isStream: true, id: ++this.voicePlayId }; }
-    public async playInterfaceVoice(path: string): Promise<void> { this.requestedVoice = { path, isStream: false, id: ++this.voicePlayId }; }
+    public async playVoice(path: string, delay: number = 0): Promise<void> { this.requestedVoice = { path, isStream: true, id: ++this.voicePlayId, time: this.lastTime + delay * 1000 }; }
+    public async playInterfaceVoice(path: string): Promise<void> { this.requestedVoice = { path, isStream: false, id: ++this.voicePlayId, time: 0 }; }
 
     public stopAllVoice(isStream: boolean) {
         if (this.requestedVoice?.isStream === isStream) {
@@ -860,14 +863,12 @@ export class AudioManager implements IEngineComponent<GameManager> {
     }
 
     protected setupUnlock() {
-        const unlock = async () => {
-            if (this.unlocked) return;
+        const unlock = async () => { // Chrome also suspends the context when the sound device fails, the next click or key starts it again.
+            if (this.unlocked && this.audioContext.state === "running") return;
             try {
                 await this.audioContext.resume();
             } finally {
                 this.unlocked = true;
-                window.removeEventListener("pointerdown", unlock);
-                window.removeEventListener("keydown", unlock);
             }
         };
         window.addEventListener("pointerdown", unlock);
@@ -1001,7 +1002,7 @@ export class AudioManager implements IEngineComponent<GameManager> {
         for (const [id, entry] of this.activeAmbientSounds)
             if (!entry.isAudible) this.stopAmbientSound(id);
 
-        if (this.activeAmbientSounds.size >= Math.min(this.alAudio.channels, 16)) { // ALAudio.dll 0x1000b878: ambient channel partition.
+        if (this.activeAmbientSounds.size >= this.getAmbientChannels()) { // ALAudio.dll 0x1000b878: ambient channel partition.
             let minPriority = Infinity;
             for (const entry of this.activeAmbientSounds.values()) minPriority = Math.min(minPriority, entry.priority);
             if (maxPriority <= minPriority) return;
@@ -1060,7 +1061,7 @@ export class AudioManager implements IEngineComponent<GameManager> {
     ): boolean {
         if (this.activeAmbientSounds.has(id)) return true;
 
-        if (this.activeAmbientSounds.size >= Math.min(this.alAudio.channels, 16) && !this.stealAmbientChannel(priority)) return false;
+        if (this.activeAmbientSounds.size >= this.getAmbientChannels() && !this.stealAmbientChannel(priority)) return false;
 
         const entry: AmbientChannel_T = {
             priority,
@@ -1076,6 +1077,8 @@ export class AudioManager implements IEngineComponent<GameManager> {
 
         return true;
     }
+
+    protected getAmbientChannels(): number { return Math.min(this.alAudio.channels, 16); }
 
     // PlaySound takes the lowest-priority voice still below the incoming priority
     protected stealAmbientChannel(priority: number): boolean {
@@ -1101,12 +1104,11 @@ export class AudioManager implements IEngineComponent<GameManager> {
         await this.ensureUnlocked();
 
         const buffer = await pendingBuffer;
-        if (!buffer) {
+        if (this.activeAmbientSounds.get(id) !== entry) return;
+        if (!buffer || this.gameManager.isWorldLoading()) {
             this.activeAmbientSounds.delete(id);
             return;
         }
-
-        if (this.activeAmbientSounds.get(id) !== entry) return;
 
         this.startAmbientSource(id, buffer, entry);
     }
@@ -1337,9 +1339,10 @@ export class AudioManager implements IEngineComponent<GameManager> {
         if (buffer && onStarted) onStarted(buffer.duration);
         await pendingUnlock;
         if (!buffer || this.gameManager.isWorldLoading()) return;
+        if (this.audioContext.state !== "running") return; // a source never ends in a suspended context
         if (skipIfPlaying && owner && this.isPlaying(owner, soundName)) return;
 
-        if (owner) {
+        if (owner && owner.parent) {
             owner.getWorldPosition(tmpPosition);
             x = tmpPosition.x + dx;
             y = tmpPosition.y + dy;

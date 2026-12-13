@@ -29,9 +29,7 @@ const tmpEarthquakePosition = new Vector3();
 const tmpSpoilLightPosition = new Vector3();
 
 const tmpEarthquakeRotationAmplitude = new Vector3(0, 0.1, 0);
-
-const tmpEarthquakeRotationVelocity = new Vector3(0, 1000, 0);
-
+const tmpEarthquakeRotationVelocity = new Vector3(0, 100, 0);
 const tmpEarthquakePositionAmplitude = new Vector3();
 
 type IncomingAttack_T = { objectId: number, targetIds: number[], time: number };
@@ -685,12 +683,12 @@ export class NetworkCombat {
         const positionFrequency = 30 * duration;
 
         tmpEarthquakePositionAmplitude.set(positionFrequency, positionFrequency, 0);
-        render.addViewShakeState(duration + 2, 1, intensity * 60, positionFrequency, tmpEarthquakeRotationAmplitude, tmpEarthquakeRotationVelocity, tmpEarthquakePositionAmplitude, tmpEarthquakePosition, intensity, 0); // UGameEngine::OnEarthQuake 0x10438.
+        render.addViewShakeState(duration + 2, 1, intensity * 60, positionFrequency, tmpEarthquakeRotationAmplitude, tmpEarthquakeRotationVelocity, tmpEarthquakePositionAmplitude, tmpEarthquakePosition, intensity, 0, "upDown"); // OnEarthQuake C4 0x10478e3f
 
         const name = duration <= 7 ? "MonSound3.antaras_earthquake" : "MonSound3.antaras_earthquake_2";
         const uri = await this.network.getParent().getComponent("asset").loadSound(name);
 
-        await this.network.getParent().getComponent("audio").playOneShotSound(uri, render.player.position, 1, 1, 80, 8000, true, undefined, true);
+        await this.network.getParent().getComponent("audio").playOneShotSound(uri, render.player.position, 1, 1, 500, 50000, true, undefined, true, render.player, name); // OnEarthQuake C4 0x10478ed9
     }
 
     public setTarget(objectId: number, levelDifference: number = 0) {

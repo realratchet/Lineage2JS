@@ -24,7 +24,7 @@ import type { GameStrings_T, IntrinsicAlpha_T, SkillInfo_T, ItemInfo_T, MatineeS
 import DecodeLibrary, { mergeLibraryScripts } from "@l2js/engine/decode-library";
 import DecodeLibraryBuilder from "@chronicle/assets/unreal/decode-library-builder";
 import getNpcBundleName, { isNpcMeshPackage } from "@chronicle/assets/decode-worker/npc-bundle";
-import UConfigAudio, { SwimSoundConfig_T, SwimSoundSet_T } from "@l2js/engine/conf-files/un-conf-audio";
+import UConfigAudio, { SwimSoundSet_T } from "@l2js/engine/conf-files/un-conf-audio";
 import decodeSkillVisuals, { applyEffectSkinDefaults, getSkillVisualCacheKey, validatePlayerSkillSource } from "../unreal/skills/skill-visual-decoder";
 import mobSkillTable from "@chronicle/assets/decode-worker/mob-skill-table";
 import { WeaponType, PawnMeshType_T, type UPawn } from "@l2js/engine/un-pawn";
@@ -1083,8 +1083,6 @@ export class DecodeEngine {
         return this.cacheAudioConfig;
     }
 
-    protected async getSwimSoundConfig(): Promise<SwimSoundConfig_T> { return (await this.getAudioConfig()).getSwimSound(); }
-
     protected async pullPawnSounds(library: DecodeLibrary, builder: DecodeLibraryBuilder, profile: IPawnSoundsDecodeInfo): Promise<void> {
         const config = await this.getAudioConfig();
 
@@ -1211,7 +1209,7 @@ export class DecodeEngine {
 
         if (swimNotifies.length === 0) return;
 
-        const config = await this.getSwimSoundConfig();
+        const config = (await this.getAudioConfig()).getSwimSound();
         const [surface, underwater] = await Promise.all([this.pullSwimSoundSet(builder, config.surface), this.pullSwimSoundSet(builder, config.underwater)]);
 
         for (const notify of swimNotifies) {
