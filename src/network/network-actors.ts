@@ -639,8 +639,14 @@ export class NetworkActors {
         const info = GamePackets.readCharInfo(packet);
 
         if (info.clanId > 0) this.network.community.updatePledgeInfo(info.clanId, info.clanCrestId, info.allyId, info.allyCrestId, info.largeCrestId);
-        this.appearances.set(info.objectId, { ...info, paperdoll: info.paperdoll.slice() });
         let object = this.objects.get(info.objectId);
+
+        if (info.isInvisible) {
+            if (object) this.removeObject(info.objectId);
+            return;
+        }
+
+        this.appearances.set(info.objectId, { ...info, paperdoll: info.paperdoll.slice() });
 
         if (object) {
             Object.assign(object, { clanId: info.clanId, clanCrestId: info.clanCrestId, allyId: info.allyId, allyCrestId: info.allyCrestId });
