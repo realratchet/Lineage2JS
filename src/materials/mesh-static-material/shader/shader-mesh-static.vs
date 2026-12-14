@@ -118,7 +118,7 @@ varying vec3 vSkillLightNormal;
 
     #ifdef USE_MAP_DIFFUSE_TRANSFORM
         varying vec2 vUvTransformedDiffuse;
-        
+
         struct TransformDiffuseData {
             mat3 matrix;
             #if USE_MAP_DIFFUSE_TRANSFORM == PAN
@@ -170,7 +170,7 @@ varying vec3 vSkillLightNormal;
 
     #ifdef USE_MAP_OPACITY_TRANSFORM
         varying vec2 vUvTransformedOpacity;
-        
+
         struct TransformOpacityData {
             mat3 matrix;
             #if USE_MAP_OPACITY_TRANSFORM == PAN
@@ -232,7 +232,7 @@ varying vec3 vSkillLightNormal;
                 int fadeType;
             };
         #endif
-        
+
         struct TransformSpecularData {
             mat3 matrix;
             #if USE_MAP_SPECULAR_TRANSFORM == PAN
@@ -288,7 +288,7 @@ varying vec3 vSkillLightNormal;
 
     #ifdef USE_MAP_SPECULAR_MASK_TRANSFORM
         varying vec2 vUvTransformedSpecularMask;
-        
+
         struct TransformSpecularMaskData {
             mat3 matrix;
             #if USE_MAP_SPECULAR_MASK_TRANSFORM == PAN
@@ -485,7 +485,7 @@ vec2 rotateUV(vec2 uv, vec3 rotation, vec3 oscillationRate, vec3 oscillationAmpl
     } else { // Fixed
         angle = rotationAngle;
     }
-    
+
     vec2 center = vec2(offsetU, offsetV) / size;
     float s = sin(angle);
     float c = cos(angle);
@@ -575,7 +575,7 @@ void main() {
     #ifdef USE_INSTANCED_ATTRIBUTES
         vColorInstance = colorInstance;
     #endif
-    
+
     #ifdef USE_LIT_ATTRIBUTES
         vec3 hardwareSunLight = vec3(0.0);
 
@@ -1101,7 +1101,7 @@ void main() {
     //     // vViewPosition = -mvPosition.xyz;
 
     //     getDirectionalAmbientLightInfo( directionalAmbient, geometry, directLight );
-        
+
     //     vec3 lightDir = -normalize(mat3(viewMatrix) * directLight.direction);
 
     //     dotNL = dot( geometry.normal, lightDir );

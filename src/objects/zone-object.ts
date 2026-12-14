@@ -6,6 +6,7 @@ import type Terrain from "./terrain";
 import type { L2Environment } from "../rendering/l2-env";
 import { Box3, Color, Fog, InstancedBufferAttribute, Object3D, Sphere, Vector3, Vector4, Mesh, Quaternion, BufferGeometry, Material } from "three";
 import type { TerrainDecoration } from "./terrain-decoration";
+import type { EnvWind_T } from "@l2js/engine/contracts/config";
 import { encompassesVolume } from "../physics/volume-bsp";
 import { GameObject } from "../game/components";
 import PhysicsVolume from "./physics-volume";
@@ -2791,6 +2792,13 @@ export class SectorObject extends GameObject {
 
         for (const decorations of this.terrainRenderables.decorations.values())
             for (let i = 0; i < decorations.length; i++) decorations[i].offerSort(cameraPosition);
+    }
+
+    public updateDecorationWind(wind: EnvWind_T, deltaTime: number, cameraPosition: THREE.Vector3, cameraFrustum: THREE.Frustum) {
+        if (!this.terrainRenderables) return;
+
+        for (const decorations of this.terrainRenderables.decorations.values())
+            for (let i = 0; i < decorations.length; i++) decorations[i].updateWind(wind, deltaTime, cameraPosition, cameraFrustum);
     }
 
     protected updateTerrainSectors(environment: L2Environment, cameraPosition: THREE.Vector3, cameraFrustum: THREE.Frustum, frustumCullingEnabled: boolean, zoneVisible: boolean = true) {

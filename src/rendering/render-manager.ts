@@ -1722,7 +1722,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
         return activeSector;
     }
 
-    protected updateObjects(currentTime: number) {
+    protected updateObjects(currentTime: number, deltaTime: number = 0) {
         this.visibleWorldBatchEmitters.length = 0;
         this.neighborVisibilitySectors.length = 0;
 
@@ -1760,6 +1760,14 @@ export class RenderManager implements IEngineComponent<GameManager> {
 
         const bspCullingCamera = (this.bspHelperCamera && this.bspHelperActive) ? this.bspHelperCamera : this.camera;
         const activeSector = this.updateViewVisibility(bspCullingCamera, this.frustum);
+
+        const wind = this.environment.getWind();
+        if (wind && deltaTime > 0) {
+            const seconds = deltaTime / 1000;
+            for (const sector of this.arrSceneSectors)
+                if (sector.visible) sector.updateDecorationWind(wind, seconds, bspCullingCamera.position, this.frustum);
+        }
+
         const sunLight = activeSector?.getSunLight();
 
         if (sunLight && activeSector.brightness > 0) {
@@ -1951,7 +1959,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
 
         this.audioManager.update(currentTime);
 
-        this.updateObjects(currentTime);
+        this.updateObjects(currentTime, deltaTime);
 
         const activeSector = this.getSector(this.camera.position);
         const musicPosition = this.getInputManager().isFollowingPlayer() ? this.player.position : this.camera.position;

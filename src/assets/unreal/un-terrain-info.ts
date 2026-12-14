@@ -98,6 +98,24 @@ function getTextureRed(texture: any, offset: number): number {
     return index === 2 ? Math.floor((2 * red0 + red1) / 3) : Math.floor((red0 + 2 * red1) / 3);
 }
 
+function getDxt1LayerAlpha(data: Uint8Array, width: number, x: number, y: number) {
+    const block = ((x >> 2) + (y >> 2) * (width >> 2)) * 8;
+    const index = (data[block + 4 + (y & 3)] >> ((x & 3) * 2)) & 3;
+    const c0 = data[block] | (data[block + 1] << 8), c1 = data[block + 2] | (data[block + 3] << 8);
+
+    // Engine.dll 0x9A07B0 interpolates the packed RGB565 words before unpacking.
+    let color: number;
+    switch (index) {
+        case 0: color = c0; break;
+        case 1: color = c1; break;
+        case 2: color = c0 > c1 ? Math.trunc((2 * c0 + c1 + 1) / 3) : (c0 + c1) >> 1; break;
+        case 3: color = c0 > c1 ? Math.trunc((c0 + 2 * c1 + 1) / 3) : 0; break;
+        default: throw new Error(`Invalid DXT1 color index '${index}'.`);
+    }
+
+    return Math.trunc(((color >> 8 & 0xf8) + (color >> 3 & 0xfc) + ((color & 0x1f) << 3)) / 3);
+}
+
 export enum ETerrainRenderMethod_T {
     RM_WeightMap = 0,
     RM_CombinedWeightMap = 1,
@@ -371,6 +389,39 @@ export abstract class ATerrainInfo extends AInfo {
             case ETextureFormat.TEXF_DXT5: return getTextureRed(texture, offset);
             default: debugger; throw new Error("invalid");
         }
+    }
+
+    public getDecorationDensity(x: number, y: number, densityMap: UTexture) {
+        const { format, width, height, mipCount, data, paletteRed } = this.getTextureSource(densityMap);
+        if (mipCount <= 0 || !data) return 0;
+
+        const scaleX = Math.fround(width / this.heightmapX), scaleY = Math.fround(height / this.heightmapY);
+        const samplesX = Math.trunc(scaleX + 0.5), samplesY = Math.trunc(scaleY + 0.5);
+        const startX = Math.trunc(x * scaleX), startY = Math.trunc(y * scaleY);
+        let alpha = 0, hasBlack = false, hasWhite = false;
+
+        // ATerrainInfo::GetLayerAlpha at 0x9A17A0 samples the texels covered by the quad.
+        for (let dy = 0; dy < samplesY; dy++) {
+            for (let dx = 0; dx < samplesX; dx++) {
+                const u = Math.min(startX + dx, width - 1), v = Math.min(startY + dy, height - 1);
+                const offset = u + v * width;
+
+                switch (format) {
+                    case ETextureFormat.TEXF_P8: alpha = paletteRed[data[offset]]; break;
+                    case ETextureFormat.TEXF_RGBA8: alpha = data[offset * 4 + 3]; break;
+                    case ETextureFormat.TEXF_DXT1: alpha = getDxt1LayerAlpha(data, width, u, v); break;
+                    default: return 0;
+                }
+
+                if (alpha === 0) hasBlack = true;
+                else if (alpha === 255) hasWhite = true;
+                else return alpha;
+
+                if (hasBlack && hasWhite) return 100;
+            }
+        }
+
+        return alpha;
     }
 
     public getTextureColor(x: number, y: number, texture: UTexture): Vector3Arr {

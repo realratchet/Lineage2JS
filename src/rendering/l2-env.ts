@@ -109,6 +109,7 @@ export class L2Environment {
         this.setTimeScale(0);
     }
     public getEnvColor() { return this.envColors[this.activeEnv]; }
+    public getWind() { return this.env.wind; }
     public getTimeSeconds() { return this.time; }
     public getActiveEnv() { return this.activeEnv; }
     public setActiveEnv(index: 0 | 1 | 2) {
