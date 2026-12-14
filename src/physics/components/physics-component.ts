@@ -78,11 +78,17 @@ export class ColliderComponent extends PhysicsComponent<ICollidable & IObject> {
     }
 
     public refresh(object: ICollidable & IObject & { refreshCollisionGeometry(): void }): void {
-        if (this.isRegistered) this.physicsManager.unregisterCollider(object);
+        if (this.isRegistered) {
+            this.physicsManager.unregisterCollider(object);
+            this.isRegistered = false;
+        }
 
         object.refreshCollisionGeometry();
 
-        if (this.isRegistered) this.physicsManager.registerCollider(object);
+        if (this.physicsManager && object.isCollidable) {
+            this.physicsManager.registerCollider(object);
+            this.isRegistered = true;
+        }
     }
 }
 

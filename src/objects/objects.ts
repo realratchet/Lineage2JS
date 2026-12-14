@@ -28,6 +28,7 @@ export function getScriptActor(actor: ICollidable | null): ScriptHost_T | null {
 export type ICollidable = THREE.Object3D & {
     readonly isCollidable: boolean;
     scriptClassId?: string;
+    bImmediatelyStop?: boolean;
 
     createCollider(physicsWorld: RAPIER.World): RAPIER.Collider;
     releaseCollider?(): void;

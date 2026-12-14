@@ -22,6 +22,7 @@ import VolumeCollisionComponent from "./components/volume-collision-component";
 
 const tmpVolumeBounds = new Box3();
 const tmpMaterialLocation = new Vector3();
+const tmpTerrainLocation = new Vector3();
 const tmpBodyPosition = new Vector3();
 const tmpTestDelta = new Vector3();
 const tmpRayDelta = new Vector3();
@@ -43,6 +44,7 @@ const tmpOverlapOffset = new Vector3();
 const CELL_SIZE = 1024;
 const PAWN_CELL_SIZE = 64;
 const MAX_QUERY_CELLS = 4096;
+const TERRAIN_TRACE_BACKOFF = 0.5;
 const MAX_ENTRY_CELLS = 16384;
 // const ACTORBOX_EPSILON = Math.fround(4.2);
 const DYNAMIC_CELL_MARGIN = 256; // Non-pawn movers retain a margin between dynamic re-grids.
@@ -72,6 +74,7 @@ export type CollisionQuery_T = {
     onlyWorldGeometry?: boolean;
     zeroExtent?: boolean;
     traceWorld?: boolean;
+    tracePawns?: boolean;
     traceActors?: boolean;
     traceMovers?: boolean;
     traceShadowCast?: boolean;
@@ -1074,6 +1077,13 @@ export class CollisionWorld {
 
             const hit = pointPrimitive(entry.primitive, query.location, query.extent);
             if (hit) {
+                if (entry.primitive.kind === "terrain") {
+                    const height = 2 * query.extent.z;
+                    const z = query.location.z + height - Math.max(0, height * hit.time - TERRAIN_TRACE_BACKOFF);
+
+                    // TerrainInfo::PointCheck C3 0x1069dc59, ULevel::MultiPointCheck 0x10564a25.
+                    if (!(entry.actor as Terrain).isInZone(tmpTerrainLocation.copy(query.location).setZ(z), false)) continue;
+                }
                 if (unsupported) this.stats.unsupportedQueries++;
                 if (records && records.length) return (entry.actor as CollidingMesh).getCollisionActor(hit.item);
                 return (entry.actor as any).scriptActor || entry.actor;
@@ -1333,6 +1343,8 @@ export class CollisionWorld {
     protected setAnalyticalHit(entry: AnalyticalEntry_T, primitive: CollisionPrimitive_T, hit: PrimitiveHit_T, item: number, actorItem = item): void {
         const time = Math.max(0, hit.time - getTraceBackoff(primitive, this.analyticalTestDistance, this.analyticalZeroExtent) / this.analyticalTestDistance);
         if (!this.analyticalMoveHits && (time > this.analyticalBestTime || time === this.analyticalBestTime && entry.order >= this.analyticalBestOrder)) return;
+        // ULevel::MultiLineCheck C3 0x105662c9 tests the location backed off by TerrainInfo::LineCheck.
+        if (primitive.kind === "terrain" && !(entry.actor as Terrain).isInZone(tmpTerrainLocation.copy(this.analyticalStart).lerp(this.analyticalEnd, time), true)) return;
         const records = (entry.actor as any).collisionActors;
         const actor = records && records.length ? (entry.actor as any).getCollisionActor(actorItem) : (entry.actor as any).scriptActor || entry.actor;
         if (this.analyticalQuery.traceShadowCast && !getTraceProperty(actor, "bShadowCast")) return;
@@ -1519,7 +1531,7 @@ export class CollisionWorld {
 
         if (query.traceWorld) {
             // TRACE_World: AActor 0x7cf0f1, APawn 0x8afb34, AMover 0x60ddc0.
-            if (target.isPawn) return !!getTraceProperty(actor as ScriptHost_T, "bAsTreatWorld");
+            if (target.isPawn) return query.tracePawns || !!getTraceProperty(actor as ScriptHost_T, "bAsTreatWorld");
             if ((actor as any).isMovableObject) return true;
             return target.worldGeometry;
         }
@@ -1530,6 +1542,7 @@ export class CollisionWorld {
 
         if (source.isPawn && target.isPawn && actor.isEnterRising?.()) return false;
         if (target.worldGeometry) return source.collideWorld;
+        if (!zeroExtent && source.isPawn && target.isPawn && target.collisionRadius === 0 && target.collisionHeight === 0 && actor.getCollisionPrimitive()?.kind === "cylinder") return false; // xmas tree
         if (!target.collideActors || !source.collideActors) return false;
         if (!(source.isPawn ? target.blockPlayers : target.blockActors)) return false;
 
@@ -1746,7 +1759,7 @@ function encroachmentOverlap(source: ScriptHost_T, sourceProfile: ActorCollision
 
 function getTraceBackoff(primitive: CollisionPrimitive_T | null, testDistance: number, zeroExtent: boolean): number {
     if (!primitive) return 0;
-    if (primitive.kind === "terrain") return 0.5;
+    if (primitive.kind === "terrain") return TERRAIN_TRACE_BACKOFF;
     if (primitive.kind === "bsp") return zeroExtent ? 0.5 : Math.max(0.1, Math.min(4, 0.1 * testDistance));
     if (primitive.kind === "staticMesh" && primitive.collisionModel && (zeroExtent ? primitive.useSimpleLineCollision : primitive.useSimpleBoxCollision))
         return zeroExtent ? 0.5 : Math.max(0.1, Math.min(4, 0.1 * testDistance));
