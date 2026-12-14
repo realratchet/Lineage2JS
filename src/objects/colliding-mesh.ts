@@ -28,7 +28,8 @@ function getCollisionActorCell(x: number, y: number) { return (x + 32768) * 6553
 export type CollidingMeshProps_T = { geometry: THREE.BufferGeometry, materials: THREE.Material | THREE.Material[], lightInfo: MeshLight_T, colliderIndices: Uint32Array, scaledGlow: number, isSunAffected?: boolean, isSpecialLit?: boolean, forcedRegionTag?: string, forcedRegion?: number, permeatingLights?: string[], ambient?: { glow: number, vector: number[], isUnlit: boolean }, collision?: ActorCollisionProfile_T, staticMeshCollision?: IStaticMeshCollisionDecodeInfo, collisionIndex?: CollisionTriangleIndex_T };
 
 export class CollidingMesh extends LitActorMesh implements ICollidable {
-    public readonly isCollidable: boolean = true;
+    public isCollidable: boolean = true;
+    declare public bImmediatelyStop: boolean;
     declare public readonly isStaticMeshActor: boolean;
     public actorUuid: string;
     public readonly collisionActors: { actor: IStaticMeshActorDecodeInfo; object: StaticMeshActor; primitive: CollisionPrimitive_T<"staticMesh">; firstTriangle: number; triangleCount: number }[] = [];
@@ -280,6 +281,8 @@ export class CollidingMesh extends LitActorMesh implements ICollidable {
         if (actor !== this) this.hasChangedCollisionActors = true;
     }
 
+    public isWarm(): boolean { return !(Array.isArray(this.material) ? this.material : [this.material]).some(material => (material as any).isSectorFallbackMaterial); }
+
     public setHighlight(actor: CollidingMesh | StaticMeshActor, visible: boolean): void {
         if (this.highlightMesh) {
             this.remove(this.highlightMesh);
@@ -289,7 +292,7 @@ export class CollidingMesh extends LitActorMesh implements ICollidable {
             for (const material of this.highlightMesh.material) material.dispose();
             this.highlightMesh = null;
         }
-        if (!visible) return;
+        if (!visible || !this.geometry.getAttribute("position").count) return;
 
         const groups = actor === this ? this.geometry.groups.length ? this.geometry.groups : [{ start: 0, count: this.geometry.index ? this.geometry.index.count : this.geometry.attributes.position.count, materialIndex: 0 }] : this.batchElements.find(element => element.uuid === actor.actorUuid)?.groups;
         if (!groups) throw new Error(`Actor '${actor.name}' has no render groups in '${this.name}'.`);

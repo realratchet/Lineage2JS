@@ -43,7 +43,7 @@ export abstract class UStaticMesh extends UPrimitive {
 
     declare protected sections: FArray<FStaticMeshSection>;
     declare protected vertexStream: FStaticMeshVertexStream;
-    // declare protected colorStream: FRawColorStream;
+    declare protected colorStream: FRawColorStream;
     declare protected alphaStream: FRawColorStream;
     declare protected uvStream: FArray<FStaticMeshUVStream>;
     declare protected indexStream: FRawIndexBuffer; // triangle indices
@@ -91,6 +91,7 @@ export abstract class UStaticMesh extends UPrimitive {
             ["bStaticMeshLodBlend", "BoolProperty"],
             ["bMakeTwoSideMesh", "BoolProperty"],
             ["bUseBillBoard", "BoolProperty"],
+            ["UseVertexColor", "BoolProperty"],
         ];
     }
 
@@ -108,7 +109,7 @@ export abstract class UStaticMesh extends UPrimitive {
             "bSwayObject": "swayObject",
             "Frequency": "frequency",
             "MaxSwayAngle": "maxSwayAngle",
-            "bUseVertexColor": "useVertexColor",
+            "UseVertexColor": "useVertexColor",
             "UseSimpleLineCollision": "useSimpleLineCollision",
             "UseSimpleBoxCollision": "UseSimpleBoxCollision",
         });
@@ -127,7 +128,7 @@ export abstract class UStaticMesh extends UPrimitive {
 
         this.sections = new FArray(FStaticMeshSection);
         this.vertexStream = new FStaticMeshVertexStream();
-        // this.colorStream = new FRawColorStream();
+        this.colorStream = new FRawColorStream();
         this.alphaStream = new FRawColorStream();
         this.uvStream = new FArray(FStaticMeshUVStream);
         this.indexStream = new FRawIndexBuffer(); // triangle indices
@@ -139,8 +140,7 @@ export abstract class UStaticMesh extends UPrimitive {
         this.sections.load(pkg);
         this.boundingBox.load(pkg);
         this.vertexStream.load(pkg);
-        // this.colorStream.load(pkg);
-        pkg.seek(pkg.read("compat32") * 4 + 4);
+        this.colorStream.load(pkg);
         this.alphaStream.load(pkg);
         this.uvStream.load(pkg);
         this.indexStream.load(pkg);
@@ -349,10 +349,11 @@ export abstract class UStaticMesh extends UPrimitive {
         const normals = new Float32Array(countVerts * 3);
         const uvs = Array.from({ length: countUvs }, () => new Float32Array(countVerts * 2));
         const indices = new TypedIndicesArray(countIndices);
-        const alphaCount = this.alphaStream.getElemCount();
+        const alphaStream = this.useVertexColor ? this.colorStream : this.alphaStream; // C4 0x1063dd4d
+        const alphaCount = alphaStream.getElemCount();
         if (alphaCount && alphaCount !== countVerts) throw new Error(`Static mesh '${this.objectName}' has ${alphaCount} alpha values for ${countVerts} vertices.`);
         const vertexAlpha = alphaCount ? new Uint8Array(countVerts) : null;
-        if (vertexAlpha) for (let i = 0; i < countVerts; i++) vertexAlpha[i] = this.alphaStream.getColor(i)[3];
+        if (vertexAlpha) for (let i = 0; i < countVerts; i++) vertexAlpha[i] = alphaStream.getColor(i)[3];
 
         // if (countVerts === 0x42)
         //     debugger;
@@ -362,7 +363,8 @@ export abstract class UStaticMesh extends UPrimitive {
         // }
 
         this.vertexStream.copyTo(positions, normals);
-        colors.fill(255);
+        if (this.useVertexColor && alphaCount) for (let i = 0; i < countVerts; i++) colors.set(this.colorStream.getColor(i).slice(0, 3).reverse(), i * 3); // FColor is stored as BGRA
+        else colors.fill(255);
 
         for (let s = 0; s < countUvs; s++) this.uvStream.getElem(s).copyTo(uvs[s]);
 

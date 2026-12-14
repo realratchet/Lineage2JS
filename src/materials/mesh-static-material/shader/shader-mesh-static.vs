@@ -566,11 +566,19 @@ float oscillateAxis(float val, float rate, float phase, float amplitude, float o
     varying vec3 vAuthoredProjectorNormal;
 #endif
 
+#ifdef USE_ACTOR_VIEW_ATTRIBUTE
+    attribute float actorViewAlpha;
+    flat varying float vActorViewAlpha;
+#endif
+
 #ifdef USE_STATIC_MESH_LOD
     #include <static_mesh_lod_vertex>
 #endif
 
 void main() {
+    #ifdef USE_ACTOR_VIEW_ATTRIBUTE
+        vActorViewAlpha = actorViewAlpha;
+    #endif
     #if defined(USE_TERRAIN_DECORATION_FADE) && defined(USE_INSTANCING)
         mat4 decorationMatrix = instanceMatrix;
         vec4 rotation = decorationWind;
@@ -952,7 +960,7 @@ void main() {
     // #endif
 
     #include <color_vertex>
-    #if defined ( USE_ENVMAP ) || defined ( USE_SKINNING ) || defined( HAS_LIGHTS ) || defined( USE_ACTOR_LIGHTS ) || defined(USE_SKILL_LIGHTS)
+    #if defined ( USE_ENVMAP ) || defined ( USE_SKINNING ) || defined( HAS_LIGHTS ) || defined( USE_ACTOR_LIGHTS ) || defined(USE_SKILL_LIGHTS) || defined(USE_AUTHORED_PROJECTOR)
         #include <beginnormal_vertex>
         #include <morphnormal_vertex>
         #include <skinbase_vertex>

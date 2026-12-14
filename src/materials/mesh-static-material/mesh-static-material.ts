@@ -3,7 +3,7 @@ import FRAGMENT_SHADER from "@chronicle/materials/mesh-static-material/shader/sh
 import HIGHLIGHT_SHADER from "./shader/highlight.fs";
 import { appendGlobalUniforms, getLocalUniforms } from "../global-uniforms";
 import { MAX_TRANSFORM_STAGES, padTransformStages } from "./transform-stage";
-import { Material, ShaderMaterial, Uniform, Matrix3, Color, CustomBlending, Vector2, Vector3, UniformsUtils, NormalBlending, OneFactor, OneMinusSrcColorFactor, OneMinusSrcAlphaFactor, ZeroFactor, DstColorFactor, SrcColorFactor, SrcAlphaFactor, FrontSide, DoubleSide, Texture } from "three";
+import { Material, ShaderMaterial, Uniform, Matrix3, Color, CustomBlending, Vector2, Vector3, UniformsUtils, NormalBlending, NoBlending, AddEquation, OneFactor, OneMinusSrcColorFactor, OneMinusSrcAlphaFactor, ZeroFactor, DstColorFactor, SrcColorFactor, SrcAlphaFactor, FrontSide, DoubleSide, Texture } from "three";
 import type { SupportedBlendingTypes_T, IDecodedParameter, IDecodedSpriteParameter } from "@l2js/engine/contracts/material";
 import type { MapData_T } from "@l2js/engine/contracts/texture";
 import type DynamicLight from "../../objects/dynamic-light";
@@ -12,7 +12,7 @@ import type { PawnLight_T } from "../../rendering/components/pawn-light-componen
 
 const LIGHTMAP_HOUR_SCALE = Math.fround(1 / 24);
 
-const TRANSFORM_CHAIN_SLOTS = new Set(["shDiffuse", "shOpacity", "shSpecular", "shSpecularMask", "shDetail"]);
+export const TRANSFORM_CHAIN_SLOTS = new Set(["shDiffuse", "shOpacity", "shSpecular", "shSpecularMask", "shDetail"]);
 
 // Actor.MaxLights - retail enables at most four per actor draw (L2.heine_fountain.trace call 192833)
 export const NUM_ACTOR_LIGHTS = 4;
@@ -57,7 +57,7 @@ function getTriggeredTransforms(uniforms: Record<string, THREE.IUniform>): any[]
     return transforms;
 }
 
-function applyParameters({ name, parameters, uniforms, defines, sprites }: ApplyParams_T): void {
+export function applyParameters({ name, parameters, uniforms, defines, sprites }: ApplyParams_T): void {
 
     let defName;
 
@@ -128,7 +128,9 @@ function applyParameters({ name, parameters, uniforms, defines, sprites }: Apply
 
 export const ALPHA_CORE_REF = new Uniform(0.75);
 
-export function usesAlphaCore(material: THREE.Material) { return ALPHA_CORE_REF.value > 0 && material.transparent && material.blending === NormalBlending && material.depthWrite; }
+export function usesAlphaCore(material: THREE.Material) {
+    return ALPHA_CORE_REF.value > 0 && material.transparent && material.blending === NormalBlending && material.depthWrite && (material as ShaderMaterial).defines?.USE_ACTOR_VIEW_FADE === undefined;
+}
 
 export default class MeshStaticMaterial extends ShaderMaterial {
     public readonly isStaticMeshMaterial = true;
@@ -240,7 +242,7 @@ export default class MeshStaticMaterial extends ShaderMaterial {
 
         if (info.opacity || info.alphaTest !== undefined) defines["USE_ALPHATEST"] = "";
         if (info.blendingMode === "masked") {
-            defines["USE_MASKING"] = "";
+            if (info.combiner || !info.opacity?.isUsingMap) defines["USE_MASKING"] = ""; // SetShaderMaterial C4 D3DDrv 0x10008cc6: an opacity texture replaces the diffuse alpha
             defines["USE_ALPHATEST"] = "";
         }
 
@@ -668,6 +670,37 @@ export default class MeshStaticMaterial extends ShaderMaterial {
         return material;
     }
 
+    public createActorViewMaterial(batched: boolean): MeshStaticMaterial {
+        const material = this.clone();
+        const opaque = this.blending === NoBlending || this.blending === NormalBlending && !this.transparent ||
+            this.blending === CustomBlending && this.blendSrc === OneFactor && this.blendDst === ZeroFactor;
+
+        material.uniforms = { ...this.uniforms, texModifierAlpha: new Uniform(-1) };
+        material.proceduralMaps = this.proceduralMaps;
+        material.triggeredTransforms = this.triggeredTransforms;
+        material.defaultAttributeValues = { ...this.defaultAttributeValues };
+        material.onBeforeCompile = this.onBeforeCompile;
+        material.customProgramCacheKey = this.customProgramCacheKey;
+        material.defines.USE_ACTOR_VIEW_FADE = "";
+
+        if (batched) {
+            material.defines.USE_ACTOR_VIEW_ATTRIBUTE = "";
+            (material.defaultAttributeValues as any).actorViewAlpha = [1];
+        }
+
+        if (opaque) { // C3 D3DDrv.dll 0x1000a380..0x1000a3e9
+            material.defines.USE_ACTOR_VIEW_OPAQUE = "";
+            material.transparent = true;
+            material.blending = CustomBlending;
+            material.blendEquation = material.blendEquationAlpha = AddEquation;
+            material.blendSrc = material.premultipliedAlpha ? OneFactor : SrcAlphaFactor;
+            material.blendDst = material.blendDstAlpha = OneMinusSrcAlphaFactor;
+            material.blendSrcAlpha = OneFactor;
+        }
+
+        return material;
+    }
+
     protected createAlphaPass(uniforms: Record<string, THREE.IUniform>): ShaderMaterial {
         const material = new ShaderMaterial({ vertexShader: this.vertexShader, fragmentShader: this.fragmentShader, defines: this.defines, uniforms: Object.assign(Object.create(this.uniforms), uniforms) });
 
@@ -676,6 +709,11 @@ export default class MeshStaticMaterial extends ShaderMaterial {
         (material as any).isStaticMeshMaterial = true;
 
         return material;
+    }
+
+    public setSpecularPass() { // D3DDrv.dll SetShaderMaterial 0x1000929d adds the specular in its own ONE/SRCALPHA, ONE pass
+        this.defines.USE_SPECULAR_PASS = "";
+        this.premultipliedAlpha = true;
     }
 
     protected updateAlphaPasses() {
@@ -691,6 +729,7 @@ export default class MeshStaticMaterial extends ShaderMaterial {
         this.alphaCore.blendDst = ZeroFactor;
         this.alphaCore.blendDstAlpha = OneMinusSrcAlphaFactor;
         this.alphaCore.depthWrite = true;
+        if ("USE_SPECULAR_PASS" in this.defines) this.alphaCore.defines = { ...this.alphaCore.defines, USE_ALPHA_CORE: "" };
 
         this.alphaFringe = this.createAlphaPass({ alphaCeil: ALPHA_CORE_REF });
         this.alphaFringe.depthWrite = false;

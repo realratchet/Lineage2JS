@@ -30,7 +30,7 @@ import type { DecodeLibrary, IGeometryDecodeInfo, IndexTypedArray, IndexTypedArr
 import type { IAnimationNotifyDecodeInfo, ISkinNotifyDecodeInfo } from "@l2js/engine/contracts/anim-notify";
 import type { IEmitterActorDecodeInfo, IEmitterDecodeInfo, IMeshEmitterDecodeInfo, ISpriteEmitterDecodeInfo, EmitterConfig_T } from "@l2js/engine/contracts/emitter";
 import type { ILightDecodeInfo, ISunLightDecodeInfo } from "@l2js/engine/contracts/light";
-import type { IBaseMaterialDecodeInfo, IMaterialGroupDecodeInfo, IShaderDecodeInfo, IParticleMaterialDecodeInfo } from "@l2js/engine/contracts/material";
+import type { IBaseMaterialDecodeInfo, IBaseMaterialModifierDecodeInfo, ILightmappedDecodeInfo, IMaterialGroupDecodeInfo, IShaderDecodeInfo, IParticleMaterialDecodeInfo } from "@l2js/engine/contracts/material";
 import type { IEdgesObjectDecodeInfo, IStaticMeshObjectDecodeInfo, IStaticMeshActorDecodeInfo } from "@l2js/engine/contracts/mesh";
 import type { IBoneDecodeInfo, IKeyframeDecodeInfo_T, IAnimationSequenceDecodeInfo, ISkinnedMeshObjectDecodeInfo } from "@l2js/engine/contracts/skeletal-mesh";
 import type { ITerrainSegmentDecodeInfo, ITerrainDecorationDecodeInfo } from "@l2js/engine/contracts/terrain";
@@ -55,7 +55,7 @@ function getAttributeForTypedArray(IndexArrayConstructor: IndexTypedArray): Inde
     }
 }
 
-function fetchGeometry(info: IGeometryDecodeInfo) {
+export function fetchGeometry(info: IGeometryDecodeInfo) {
     const name = (info as any).assetName as string;
 
     const cached = name ? cacheGeometriesByName.get(name)?.deref() : null;
@@ -246,7 +246,10 @@ function decodeStaticMeshData(library: DecodeLibrary, info: IStaticMeshObjectDec
 export function decodeSpawnableStaticMesh(library: DecodeLibrary, info: IStaticMeshObjectDecodeInfo) {
     const { geometry, materials } = decodeStaticMeshData(library, info);
     const data = library.geometries[info.geometry];
-    return new CollidingMesh({ geometry, materials, lightInfo: null, scaledGlow: 1, isSunAffected: false, colliderIndices: data.colliderIndices, staticMeshCollision: data.staticMeshCollision, collisionIndex: (data as any).collisionIndex, collision: { collideActors: true, collideWorld: true, blockActors: true, blockPlayers: true, blockZeroExtent: true, blockNonZeroExtent: true, worldGeometry: true, useCylinderCollision: false, collisionRadius: 0, collisionHeight: 0 } });
+    const mesh = new CollidingMesh({ geometry, materials, lightInfo: null, scaledGlow: 1, isSunAffected: false, colliderIndices: data.colliderIndices, staticMeshCollision: data.staticMeshCollision, collisionIndex: (data as any).collisionIndex, collision: { collideActors: true, collideWorld: true, blockActors: true, blockPlayers: true, blockZeroExtent: true, blockNonZeroExtent: true, worldGeometry: true, useCylinderCollision: false, collisionRadius: 0, collisionHeight: 0 } });
+
+    mesh.bImmediatelyStop = true; // SpawnableStaticMeshActor default, Engine.u C4
+    return mesh;
 }
 
 function decodeStaticMeshWrapped(library: DecodeLibrary, info: IStaticMeshObjectDecodeInfo): THREE.Object3D {
@@ -385,6 +388,8 @@ function decodeBSPSection(library: DecodeLibrary, sectionInfo: IBSPSectionDecode
     // if (sectionInfo.sectionName.startsWith("Texture_Cm_o_wall010_")) debugger;
 
     const materials = decodeMaterial(library, materialInfo);
+    const surfaceInfo = materialInfo.materialType === "lightmapped" ? library.materials[(materialInfo as ILightmappedDecodeInfo).material] : materialInfo;
+    const isColorModifier = (surfaceInfo as IBaseMaterialModifierDecodeInfo).modifierType === "colorModifier";
 
     if (sectionInfo.isUnlit) {
         if (Array.isArray(materials)) {
@@ -404,9 +409,9 @@ function decodeBSPSection(library: DecodeLibrary, sectionInfo: IBSPSectionDecode
             material.needsUpdate = true;
         }
         // L2.water.trace 8015890: D3DTOP_MODULATE2X against the baked lightmap, D3DRS_LIGHTING=0.
-        if (sectionInfo.isWaterSheet && material.defines?.USE_LIGHTMAP !== undefined) {
-            material.uniforms.lightMapIntensity.value = 2;
-        } else if (!sectionInfo.isUnlit && sectionInfo.isOutdoor && material.uniforms?.ambient?.value?.color && material.defines) {
+        // FBspDrawList::Render 0x106633db..0x10663499: MODULATE2X unless a ColorModifier, ModulateStaticLighting2X only affects vertex light.
+        if (material.defines?.USE_LIGHTMAP !== undefined) material.uniforms.lightMapIntensity.value = isColorModifier ? 1 : 2;
+        if (!sectionInfo.isWaterSheet && !sectionInfo.isUnlit && sectionInfo.isOutdoor && material.uniforms?.ambient?.value?.color && material.defines) {
             if (material.defines.USE_LIGHTMAP !== undefined) {
                 if (!sectionInfo.isUnlit && material.defines.USE_BSP_AMBIENT === undefined) {
                     material.defines.USE_BSP_AMBIENT = "";

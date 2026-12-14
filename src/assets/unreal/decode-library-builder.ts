@@ -262,8 +262,7 @@ export class DecodeLibraryBuilder {
             renderBounds: mesh.getRenderBoundingBox().getDecodeInfo(),
             collisionBounds: (mesh as any).collisionModel ? (mesh as any).collisionModel.loadSelf().getCollisionBoundingBox().getDecodeInfo() : null,
             lods: mesh.getLodReferences(),
-            billboard: mesh.billboard,
-            useVertexColor: mesh.useVertexColor
+            billboard: mesh.billboard
         };
         this.staticMeshMetadata.set(mesh.uuid, metadata);
         this.packageCache?.end(mesh, this.library, { object: result.object, metadata, colorMaterials: result.colorMaterials });
