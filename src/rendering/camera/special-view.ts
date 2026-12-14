@@ -1,5 +1,5 @@
 import { Quaternion, Vector2, Vector3 } from "three";
-import getRotatorQuaternionElements, { sinRotator } from "../../assets/unreal/utils/rotator";
+import getRotatorQuaternionElements, { sinRotator } from "@l2js/engine/utils/rotator";
 import type InputManager from "../../game/input-manager";
 import type NetworkManager from "../../network/network-manager";
 import type { SpecialCamera_T } from "../../network/game-packets";

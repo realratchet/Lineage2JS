@@ -1,9 +1,7 @@
 import { MathUtils, NormalBlending, Vector2 } from "three";
 import type { Fog, PerspectiveCamera, Scene, Texture, WebGLRenderer, WebGLRenderTarget } from "three";
 import type { RenderItem } from "three/src/renderers/webgl/WebGLRenderLists.js";
-import type { DisplayConfig_T } from "@l2js/engine/contracts/config";
-import type { AmbientOcclusionMode_T } from "../../assets/unreal/conf-files/un-conf-system";
-import type { PostProcessPreset_T } from "../../assets/unreal/conf-files/un-conf-env";
+import type { DisplayConfig_T, AmbientOcclusionMode_T, PostProcessPreset_T } from "@l2js/engine/contracts/config";
 import type LitSkinnedMesh from "../../objects/lit-skinned-mesh";
 import DisplayGammaPass from "../display-gamma";
 import type L2Environment from "../l2-env";

@@ -6,8 +6,8 @@ import TransformComponent from "./components/transform-component";
 import decodeObject3D from "../assets/decoders/object3d-decoder";
 import { getRotatorQuaternionElements, sinRotator } from "@l2js/engine/utils/rotator";
 import type RenderManager from "../rendering/render-manager";
-import type DecodeLibrary from "@l2js/engine/decode-library";
-import type { IStaticMeshObjectDecodeInfo } from "@l2js/engine/static-mesh/un-static-mesh";
+import type { DecodeLibrary } from "@l2js/engine";
+import type { IStaticMeshObjectDecodeInfo } from "@l2js/engine/contracts/mesh";
 
 const tmpQuaternion: [number, number, number, number] = [0, 0, 0, 1];
 

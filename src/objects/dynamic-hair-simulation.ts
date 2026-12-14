@@ -3,7 +3,7 @@ import type { IDynamicHairDecodeInfo } from "@l2js/engine/contracts/skeletal-mes
 import { evaluateDeferredPose } from "./skeletal-animation-mixer";
 import { requireBonePose } from "./local-space-skeleton";
 import Rotator from "../utils/rotator";
-import { NActionList_T } from "../assets/unreal/un-pawn";
+import { NActionList_T } from "@l2js/engine/contracts/pawn";
 
 const rotationUnit = 65535 / (2 * Math.PI);
 

@@ -1,7 +1,6 @@
 import { BufferAttribute, BufferGeometry, DynamicDrawUsage, Matrix4, Vector3 } from "three";
 import { CLIPPING_RANGE_SCALE } from "../rendering/l2-env";
-import type { IStaticMeshActorDecodeInfo } from "@l2js/engine/contracts/mesh";
-import type { StaticMeshLodLevel_T } from "../assets/unreal/static-mesh/static-mesh-lod";
+import type { IStaticMeshActorDecodeInfo, StaticMeshLodLevel_T } from "@l2js/engine/contracts/mesh";
 
 const tmpPivot = new Vector3();
 

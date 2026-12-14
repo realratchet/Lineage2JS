@@ -1,6 +1,6 @@
 import { Euler, Matrix4, Object3D, Quaternion, Vector3 } from "three";
 import { PhysicsComponent } from "./physics-component";
-import { EPhysics_T } from "../../assets/unreal/un-aactor";
+import { EPhysics_T } from "@l2js/engine/contracts/actor";
 import Rotator from "../../utils/rotator";
 import { COMPONENT_EVENT_NOT_HANDLED, ComponentEventResult_T, type IObject } from "../../game/components";
 import { SCRIPT_NATIVE_EVENT } from "../../game/script-component";

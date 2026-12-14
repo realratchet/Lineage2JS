@@ -9,10 +9,9 @@ import type RenderManager from "../rendering/render-manager";
 import type BaseActor from "../base-actor";
 import type { PawnAttackSelection_T } from "../objects/components/pawn-attack-component";
 import type GameManager from "./game-manager";
-import type { ICharacterArmorOptions, ICharacterArmorSelection } from "@l2js/engine/contracts/pawn";
-import { WeaponType } from "../assets/unreal/un-pawn";
+import { type ICharacterArmorOptions, type ICharacterArmorSelection, WeaponType } from "@l2js/engine/contracts/pawn";
 import type NDomLayer from "../nwindow/ndom";
-import { AMBIENT_OCCLUSION_OPTIONS, SHADER_OPTIONS, getAmbientOcclusionMode } from "../assets/unreal/conf-files/un-conf-system";
+import { AMBIENT_OCCLUSION_OPTIONS, SHADER_OPTIONS, getAmbientOcclusionMode } from "@l2js/engine/contracts/config";
 
 type DebugTab = "controls" | "environment" | "bsp" | "statistics" | "inspect" | VisualizerMode.Fogs | VisualizerMode.Audio | VisualizerMode.Emitters;
 type GraphSeries_T = { label: string, color: string, values: number[] };

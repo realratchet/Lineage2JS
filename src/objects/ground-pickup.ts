@@ -1,7 +1,7 @@
 import { NativeFunctionIndex_T } from "../ue-script/native-function-index";
 import { Box3, Matrix4, Object3D, Quaternion, Raycaster, Vector3 } from "three";
 import { decodeSkinnedMesh } from "../assets/decoders/object3d-decoder";
-import type DecodeLibrary from "../assets/unreal/decode-library";
+import type { DecodeLibrary } from "@l2js/engine";
 import type LitSkinnedMesh from "./lit-skinned-mesh";
 import type RenderManager from "../rendering/render-manager";
 import L2NMover from "../physics/l2-nmover";

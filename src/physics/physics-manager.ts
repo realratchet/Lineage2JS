@@ -1,5 +1,5 @@
 import { NativeFunctionIndex_T } from "../ue-script/native-function-index";
-import { ENetMode_T } from "@l2js/engine/un-level-info";
+import { ENetMode_T, EPhysics_T } from "@l2js/engine/contracts/actor";
 import RAPIER from "@dimforge/rapier3d";
 import { Object3D, Quaternion, Vector3 } from "three";
 import { IEngineComponent, IObject } from "../game/components";
@@ -25,7 +25,6 @@ import type { default as UnScriptVM, ScriptHost_T, ScriptValue_T } from "../ue-s
 import type RenderManager from "../rendering/render-manager";
 import type TransformComponent from "../objects/components/transform-component";
 import Rotator from "../utils/rotator";
-import { EPhysics_T } from "../assets/unreal/un-aactor";
 import BaseEmitter from "../objects/emitters/base-emitter";
 import type { Vector3Arr } from "@l2js/engine";
 

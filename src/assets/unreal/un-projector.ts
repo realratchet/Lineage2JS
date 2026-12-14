@@ -2,14 +2,9 @@ import UAActor from "./un-aactor";
 import type { UMaterial } from "./un-material";
 import type { DecodeLibraryBuilder } from "./decode-library-builder";
 
-export type ProjectorDecodeInfo_T = { uuid: string, material: string, size: [number, number] };
+export { EProjectorBlending_T } from "./contracts/projector";
 
-export enum EProjectorBlending_T {
-    PB_None,
-    PB_Modulate,
-    PB_AlphaBlend,
-    PB_Add
-}
+export type ProjectorDecodeInfo_T = { uuid: string, material: string, size: [number, number] };
 
 export abstract class UProjector extends UAActor {
     declare protected projTexture: UMaterial;

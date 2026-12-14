@@ -1,4 +1,4 @@
-import { EInputKey_T, EInputAction_T } from "@l2js/engine/un-interactions";
+import { EInputKey_T, EInputAction_T } from "@l2js/engine/contracts/input";
 import L2ReplayFile from "./l2-replay-file";
 import PacketReader from "./packet-reader";
 import { isReplayCameraInput } from "./l2-replay-input";

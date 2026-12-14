@@ -4,54 +4,9 @@ import type { DecodeLibraryBuilder } from "./decode-library-builder";
 import type { Vector3Arr } from "./library-types";
 import type { SkillVisualDefinition_T } from "./skills/skill-visual-definition";
 import type { UClass } from "@l2js/core";
+import type { PawnMeshType_T } from "./contracts/pawn";
 
-export enum PawnMeshType_T {
-    MFighter,
-    FFighter,
-    MDarkElf,
-    FDarkElf,
-    MDwarf,
-    FDwarf,
-    MElf,
-    FElf,
-    MMagic,
-    FMagic,
-    MOrc,
-    FOrc,
-    MShaman,
-    FShaman
-}
-
-export enum WeaponType {
-    WT_HAND,
-    WT_1HS,
-    WT_2HS,
-    WT_DUAL,
-    WT_POLE,
-    WT_BOW,
-    WT_THROW,
-    WT_DUALFIST
-}
-
-export enum RideType_T {
-    RD_NONE,
-    RD_STRIDER,
-    RD_WYVERN
-}
-
-// Retail Pawn.NActionList omits the editor leak's NACT_SKILLINPUTWAIT.
-export enum NActionList_T {
-    NACT_NONE,
-    NACT_MELLEATTACK,
-    NACT_BOWATTACK,
-    NACT_PICITEM,
-    NACT_CHANGEITEM,
-    NACT_SKILLUSE,
-    NACT_THROWATTACK,
-    NACT_SHOTATTACK,
-    NACT_PRIVATESTORE,
-    NACT_OBSERVING
-}
+export { PawnMeshType_T, WeaponType, RideType_T, NActionList_T } from "./contracts/pawn";
 
 export type INpcDefinition = {
     movementAnimationRate: number;

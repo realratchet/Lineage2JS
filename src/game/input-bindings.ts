@@ -1,4 +1,4 @@
-import { EInputAction_T, EInputKey_T } from "@l2js/engine/un-interactions";
+import { EInputAction_T, EInputKey_T } from "@l2js/engine/contracts/input";
 import type ConfigCache from "../ue-script/config-cache";
 import { parseScriptInteger, parseScriptFloat } from "../ue-script/vm";
 

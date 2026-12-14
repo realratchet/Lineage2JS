@@ -1,7 +1,7 @@
 import { ItemConsumeType_T, ItemEtcType_T, ItemWeaponType_T, CrystalGrade_T } from "../assets/decode-worker/decode-protocol";
 import { TradePane_T } from "../nwindow/nc-trade-wnd";
 import type NetworkManager from "./network-manager";
-import { CHARACTER_FULL_ARMOR_SLOT, CHARACTER_ALLDRESS_SLOT } from "@l2js/engine/datafile/schema/armorgrp.schema";
+import { CHARACTER_FULL_ARMOR_SLOT, CHARACTER_ALLDRESS_SLOT } from "@l2js/engine/contracts/pawn";
 import * as GamePackets from "./game-packets";
 import PacketReader from "./packet-reader";
 import SystemMessage_T from "../nwindow/system-message";

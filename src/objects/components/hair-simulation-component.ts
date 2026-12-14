@@ -1,4 +1,4 @@
-import { NActionList_T, RideType_T, WeaponType } from "../../assets/unreal/un-pawn";
+import { NActionList_T, RideType_T, WeaponType } from "@l2js/engine/contracts/pawn";
 import { Mesh, SkinnedMesh } from "three";
 import { COMPONENT_EVENT_NOT_HANDLED, ComponentEventResult_T, ObjectComponent } from "../../game/components";
 import { MESHES_CHANGED_EVENT } from "./animation-component";

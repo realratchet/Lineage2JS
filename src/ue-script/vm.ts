@@ -3,7 +3,7 @@ import UNativeRegistry from "./native-registry";
 import ConfigCache from "./config-cache";
 import { CastToken_T, ExprToken_T, EStateFlags_T, ObjectFlags_T, PropertyFlags_T } from "@l2js/core";
 import { EClassFlags_T } from "@l2js/core/unreal/un-class";
-import { ENetRole_T } from "../assets/unreal/un-aactor";
+import { ENetRole_T } from "@l2js/engine/contracts/actor";
 import DecodeLibrary, { hasScriptStateCode } from "@l2js/engine/decode-library";
 import type GameManager from "../game/game-manager";
 import type { IEngineComponent } from "../game/components";

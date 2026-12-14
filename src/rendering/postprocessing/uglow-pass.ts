@@ -1,7 +1,7 @@
 import { GLSL3, ShaderMaterial, Vector2, Vector4, WebGLRenderTarget } from "three";
 import type { Texture, WebGLRenderer } from "three";
 import { FullScreenQuad } from "three/examples/jsm/postprocessing/Pass";
-import type { PostProcessPreset_T } from "../../assets/unreal/conf-files/un-conf-env";
+import type { PostProcessPreset_T } from "@l2js/engine/contracts/config";
 import VERTEX_SHADER from "./shader/uglow.vs";
 import LUMINANCE_PACKING from "./shader/uglow-luminance-packing.glsl";
 import LUMINANCE_SHADER from "./shader/uglow-luminance.fs";

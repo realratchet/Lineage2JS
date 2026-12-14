@@ -3,7 +3,7 @@ import { type default as NDomLayer, NDOM_SCROLL_TEXTURES, type NDomButton_T, typ
 import NCFrameCtrl from "./nc-frame-ctrl";
 import NCComboBox from "./nc-combo-box";
 import { FontType_T } from "./nwindow-canvas";
-import { AMBIENT_OCCLUSION_OPTIONS, type AudioConfig_T, type BackgroundAudio_T, type ModifierKey_T, type GameConfig_T, type GameOptions_T, type SkillEffectLighting_T } from "../assets/unreal/conf-files/un-conf-system";
+import { AMBIENT_OCCLUSION_OPTIONS, type AudioConfig_T, type BackgroundAudio_T, type ModifierKey_T, type GameConfig_T, type GameOptions_T, type SkillEffectLighting_T } from "@l2js/engine/contracts/config";
 import { SKIN_SLOTS } from "./skin-textures";
 import { GAMMA_STEPS } from "../rendering/display-gamma";
 import SysString_T from "./sys-string";

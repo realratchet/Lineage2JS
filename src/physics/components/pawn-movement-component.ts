@@ -1,15 +1,13 @@
 import { NativeFunctionIndex_T } from "../../ue-script/native-function-index";
-import { ENetMode_T } from "@l2js/engine/un-level-info";
+import { ENetMode_T, EPhysics_T } from "@l2js/engine/contracts/actor";
 import RAPIER from "@dimforge/rapier3d";
 import { Box3, Euler, LoopOnce, Object3D, Quaternion, Vector3 } from "three";
 import { COMPONENT_EVENT_NOT_HANDLED, ComponentEventResult_T } from "../../game/components";
 import { SCRIPT_NATIVE_EVENT, type ScriptComponent } from "../../game/script-component";
 import { PhysicsComponent } from "./physics-component";
 import L2NMover from "../l2-nmover";
-import { EPhysics_T } from "../../assets/unreal/un-aactor";
-import { PMoveType_T } from "../../assets/unreal/un-controller";
-import { RideType_T } from "../../assets/unreal/un-pawn";
-import { sinRotator } from "../../assets/unreal/utils/rotator";
+import { PMoveType_T, RideType_T } from "@l2js/engine/contracts/pawn";
+import { sinRotator } from "@l2js/engine/utils/rotator";
 import type PhysicsVolume from "../../objects/physics-volume";
 import type BaseActor from "../../base-actor";
 import type Vehicle from "../../objects/vehicle";

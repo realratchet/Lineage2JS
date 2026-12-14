@@ -1,8 +1,8 @@
 import { AnimationAction } from "three";
 import { ObjectComponent } from "../../game/components";
 import { NPC_ENTER_EVENT } from "../../audio/components/sound-component";
-import { EPhysics_T } from "../../assets/unreal/un-aactor";
-import { PMoveType_T } from "../../assets/unreal/un-controller";
+import { EPhysics_T } from "@l2js/engine/contracts/actor";
+import { PMoveType_T, type INpcEnterEvent } from "@l2js/engine/contracts/pawn";
 import { getProperty, setProperty, type ScriptHost_T, type ScriptValue_T } from "../../ue-script/vm";
 import { MountType_T } from "../../network/game-packets";
 import type AnimationComponent from "./animation-component";
@@ -10,7 +10,6 @@ import type PawnMovementComponent from "../../physics/components/pawn-movement-c
 import type { ScriptComponent } from "../../game/script-component";
 import type BaseActor from "../../base-actor";
 import type TransformComponent from "./transform-component";
-import type { INpcEnterEvent } from "@l2js/engine/contracts/pawn";
 
 export enum PStopType_T { STP_SIT, STP_STAND, STP_FAKE_DEAD, STP_FAKE_DEAD_STAND, STP_CHAIR_SIT }
 

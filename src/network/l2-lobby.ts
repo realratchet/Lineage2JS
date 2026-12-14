@@ -1,7 +1,7 @@
 import { Object3D, Vector3 } from "three";
 import BaseActor from "../base-actor";
-import { EActorViewType_T } from "../assets/unreal/un-aactor";
-import { PawnMeshType_T } from "../assets/unreal/un-pawn";
+import { EActorViewType_T } from "@l2js/engine/contracts/actor";
+import { PawnMeshType_T } from "@l2js/engine/contracts/pawn";
 import type PawnRenderableComponent from "../rendering/components/pawn-renderable-component";
 import MatineePlayer from "../rendering/camera/matinee-player";
 import type GameManager from "../game/game-manager";

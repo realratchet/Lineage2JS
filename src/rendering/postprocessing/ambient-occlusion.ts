@@ -1,6 +1,6 @@
 import { BufferGeometry, CustomBlending, Mesh, OneFactor, RedFormat, ShaderMaterial, SrcColorFactor, Vector2, Vector3, Vector4, WebGLRenderTarget, ZeroFactor } from "three";
 import type { DepthTexture, PerspectiveCamera, Scene, WebGLRenderer } from "three";
-import type { AmbientOcclusionMode_T } from "../../assets/unreal/conf-files/un-conf-system";
+import type { AmbientOcclusionMode_T } from "@l2js/engine/contracts/config";
 import VERTEX_SHADER from "./shader/fullscreen-triangle.vs";
 import DEPTH_SHADER from "./shader/ambient-occlusion-depth.glsl";
 import FRAGMENT_SHADER from "./shader/ambient-occlusion.fs";

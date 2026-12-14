@@ -1,7 +1,7 @@
 import { Color, Object3D, Sphere, Vector2, Vector3 } from "three";
 import { ObjectComponent } from "../../game/components";
 import type BaseActor from "../../base-actor";
-import { sinRotator } from "../../assets/unreal/utils/rotator";
+import { sinRotator } from "@l2js/engine/utils/rotator";
 
 const lightCone = Math.cos(Math.fround(Math.PI / 2) / 2);
 const pulseBase = Math.fround(0.6);
