@@ -78,7 +78,7 @@ export class FStaticLightmapTexture implements Constructable_T {
     }
 }
 
-class FLightmapTexture implements Constructable_T {
+export class FLightmapTexture implements Constructable_T {
     public levelIndex: number;
     public levelExp: UExport;
 
