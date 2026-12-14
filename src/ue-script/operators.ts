@@ -1,6 +1,6 @@
 import { NativeFunctionIndex_T } from "./native-function-index";
 import { MathUtils } from "three";
-import FVector from "@l2js/engine/un-vector";
+import { applyQuaternionElements } from "@l2js/engine/utils/quaternion";
 import { getRotatorQuaternionElements, sinRotator } from "@l2js/engine/utils/rotator";
 import type { QuaternionArr, Vector3Arr } from "@l2js/engine";
 import type { ScriptSlot_T } from "./vm";
@@ -201,11 +201,11 @@ function op_vec_rot_lsh(a: Vector3Arr, b: Vector3Arr): Vector3Arr {
     tmpRotation[1] = -tmpRotation[1];
     tmpRotation[2] = -tmpRotation[2];
 
-    return FVector.applyQuaternionElements(a, tmpRotation, [0, 0, 0]);
+    return applyQuaternionElements(a, tmpRotation, [0, 0, 0]);
 }
 function op_vec_rot_rsh(a: Vector3Arr, b: Vector3Arr): Vector3Arr {
     getRotatorQuaternionElements(b[0], b[1], b[2], tmpRotation);
-    return FVector.applyQuaternionElements(a, tmpRotation, [0, 0, 0]);
+    return applyQuaternionElements(a, tmpRotation, [0, 0, 0]);
 }
 
 function op_eq_vector_vector(a: Vector3Arr, b: Vector3Arr) { return a[0] === b[0] && a[1] === b[1] && a[2] === b[2]; }

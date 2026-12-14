@@ -1,7 +1,7 @@
 import FireCrackerAction from "./firecracker-action";
 import SkillEffectPlacement from "./skill-effect-placement";
-import FVector from "../un-vector";
-import { EPhysics_T } from "../un-aactor";
+import { subElements } from "../utils/vector";
+import { EPhysics_T } from "../contracts/actor";
 import { getNativeEffectBinding } from "./native-effect-bindings";
 import type { SkillActor_T, SkillEffectHost_T, SkillScriptHost_T } from "./skill-effect-host";
 import type { NativeSkillEffect_T } from "./native-effects";
@@ -474,7 +474,7 @@ export class SkillVisualEffect implements SkillScriptHost_T {
             this.host.getEffectTargetLocation(destination, tmpPosition);
             this.host.getPosition(caster, tmpCasterPosition, true);
             tmpCasterPosition[2] += this.host.getCollisionHeight(caster);
-            FVector.subElements(tmpPosition, tmpCasterPosition, tmpPosition);
+            subElements(tmpPosition, tmpCasterPosition, tmpPosition);
 
             if (flight.hermite) projectile.prepareHermiteInterpolation(tmpPosition, this.host.getRotation(actor, tmpRotation), flight.hermite.duration, flight.hermite.tangentScale, flight.hermite.finalDirectionZ);
             else projectile.prepareInterpolation(flight.interpolation, tmpPosition);

@@ -1,7 +1,12 @@
 
-import type { QuaternionArr } from "../library-types";
+import { applyQuaternionElements } from "./quaternion";
+import type { QuaternionArr, Vector3Arr } from "../library-types";
 
 const _TWO_PI = 2 * Math.PI;
+
+const tmpOrthoRotation: QuaternionArr = [0, 0, 0, 1];
+const tmpOrthoAxisY: Vector3Arr = [0, 0, 0];
+const tmpOrthoAxisYInput: Vector3Arr = [0, 1, 0];
 
 export function getRotatorQuaternionElements(pitch: number, yaw: number, roll: number, target: QuaternionArr = [0, 0, 0, 1]): QuaternionArr {
     const SR = sinRotator(roll),
@@ -74,6 +79,37 @@ export function sinRotator(value: number): number {
 
     // Core 0x101e29dc: float32 SinTab; its half-turn value differs from Math.sin(Math.PI).
     return index === 0x2000 ? 1.2246063538223773e-16 : Math.fround(Math.sin(index * _TWO_PI / 0x4000));
+}
+
+export function getRotationQuaternionElements(direction: Vector3Arr, out: QuaternionArr): QuaternionArr {
+    // Retail Core FVector::Rotation 0x1014f310: 65535/(2*PI), float-to-int truncation at 0x1017cfa0.
+    const unit = 65535 / (2 * Math.PI);
+
+    return getRotatorQuaternionElements(
+        Math.trunc(Math.atan2(direction[2], Math.hypot(direction[0], direction[1])) * unit),
+        Math.trunc(Math.atan2(direction[1], direction[0]) * unit),
+        0,
+        out
+    );
+}
+
+export function getOrthoRotationQuaternionElements(xAxis: Vector3Arr, yAxis: Vector3Arr, zAxis: Vector3Arr, out: QuaternionArr): QuaternionArr {
+    const m11 = xAxis[0], m12 = yAxis[0], m13 = zAxis[0];
+    const m21 = xAxis[1], m22 = yAxis[1], m23 = zAxis[1];
+    const m31 = xAxis[2], m32 = yAxis[2], m33 = zAxis[2];
+    // Retail Core FCoords::OrthoRotation 0x1014f940: double[0x10195450]=32768/PI, truncation at 0x1017cfa0.
+    const pitch = Math.trunc(Math.atan2(m31, Math.hypot(m11, m21)) * 32768 / Math.PI);
+    const yaw = Math.trunc(Math.atan2(m21, m11) * 32768 / Math.PI);
+
+    getRotatorQuaternionElements(pitch, yaw, 0, tmpOrthoRotation);
+    applyQuaternionElements(tmpOrthoAxisYInput, tmpOrthoRotation, tmpOrthoAxisY);
+    // 0x1014f9f5..0x1014fa3f: atan2(ZAxis dot S.YAxis, YAxis dot S.YAxis).
+    const roll = Math.trunc(Math.atan2(
+        m13 * tmpOrthoAxisY[0] + m23 * tmpOrthoAxisY[1] + m33 * tmpOrthoAxisY[2],
+        m12 * tmpOrthoAxisY[0] + m22 * tmpOrthoAxisY[1] + m32 * tmpOrthoAxisY[2]
+    ) * 32768 / Math.PI);
+
+    return getRotatorQuaternionElements(pitch, yaw, roll, out);
 }
 
 export default getRotatorQuaternionElements;

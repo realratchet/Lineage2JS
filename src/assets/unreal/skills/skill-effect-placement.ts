@@ -1,8 +1,7 @@
-import { getRotatorQuaternionElements } from "../utils/rotator";
-import FVector from "../un-vector";
-import FQuaternion from "../un-quaternion";
-import FCoords from "../un-coords";
-import { EPhysics_T } from "../un-aactor";
+import { getRotatorQuaternionElements, getRotationQuaternionElements, getOrthoRotationQuaternionElements } from "../utils/rotator";
+import { applyQuaternionElements, multiplyElements, removeEulerY } from "../utils/quaternion";
+import * as vector from "../utils/vector";
+import { EPhysics_T } from "../contracts/actor";
 import type { NpcSkillAttack_T, NpcSkillEffectAction_T } from "../un-pawn";
 import type { NativeSkillEffect_T } from "./native-effects";
 import type { SkillActor_T, SkillCoords_T, SkillEffectHost_T } from "./skill-effect-host";
@@ -41,7 +40,7 @@ export function getPawnCastingEffectScale(pawn: SkillActor_T): number {
 
 export function getPawnRotation(host: SkillEffectHost_T, pawn: SkillActor_T, out: QuaternionArr): QuaternionArr {
     host.getRotation(pawn, out, true);
-    return FQuaternion.multiplyElements(out, pawnMeshRotation, out);
+    return multiplyElements(out, pawnMeshRotation, out);
 }
 
 export function getTargetRotation(host: SkillEffectHost_T, caster: SkillActor_T, target: SkillActor_T, out: QuaternionArr, useCasterRotation: boolean = true): QuaternionArr {
@@ -49,15 +48,15 @@ export function getTargetRotation(host: SkillEffectHost_T, caster: SkillActor_T,
 
     host.getPosition(target, tmpTargetPosition, true);
     host.getPosition(caster, tmpTargetCasterPosition, true);
-    FVector.subElements(tmpTargetPosition, tmpTargetCasterPosition, tmpTargetPosition);
+    vector.subElements(tmpTargetPosition, tmpTargetCasterPosition, tmpTargetPosition);
     tmpTargetPosition[2] += host.getCollisionHeight(target) - host.getCollisionHeight(caster);
-    return FVector.getRotationQuaternionElements(tmpTargetPosition, out);
+    return getRotationQuaternionElements(tmpTargetPosition, out);
 }
 
 function getBoneRotation(host: SkillEffectHost_T, actor: SkillActor_T, bone: string, out: QuaternionArr, fallback?: number): QuaternionArr {
     host.getBoneCoords(actor, bone, tmpBoneCoords, fallback);
     const { xAxis, yAxis, zAxis } = tmpBoneCoords;
-    return FCoords.getOrthoRotationQuaternionElements(xAxis, yAxis, zAxis, out);
+    return getOrthoRotationQuaternionElements(xAxis, yAxis, zAxis, out);
 }
 
 export class SkillEffectPlacement {
@@ -83,10 +82,10 @@ export class SkillEffectPlacement {
             if (relative) {
                 if (host.isActor) getPawnRotation(this.host, host, tmpRotation);
                 else this.host.getRotation(host, tmpRotation, true);
-                FVector.applyQuaternionElements(offset, tmpRotation, tmpPosition2);
+                applyQuaternionElements(offset, tmpRotation, tmpPosition2);
                 if (host.isActor) tmpPosition[2] += this.host.getCollisionHeight(host);
-            } else FVector.setElements(tmpPosition2, ...offset);
-            FVector.addElements(tmpPosition, tmpPosition2, tmpPosition);
+            } else vector.setElements(tmpPosition2, ...offset);
+            vector.addElements(tmpPosition, tmpPosition2, tmpPosition);
             this.host.setPosition(effect, tmpPosition);
             if (sameRotation) {
                 if (host.isActor) getPawnRotation(this.host, host, tmpRotation);
@@ -260,14 +259,14 @@ export class SkillEffectPlacement {
         }
 
         this.host.getPosition(effectHost, tmpPosition, true);
-        if (info.location) FVector.setElements(tmpPosition, info.location[0], info.location[1], info.location[2]);
-        if (!hasPosition) FVector.setElements(tmpPosition, 0, 0, 0);
+        if (info.location) vector.setElements(tmpPosition, info.location[0], info.location[1], info.location[2]);
+        if (!hasPosition) vector.setElements(tmpPosition, 0, 0, 0);
         if (hasPosition && info.positionBone && info.rotation !== "bone") this.host.getBonePosition(effectHost, info.positionBone, tmpPosition, info.boneOffset);
         if (info.positionBoneProperty || info.positionBone && info.rotation === "bone") {
             const bone = info.positionBone || effectHost.getUnrealScriptProperty(info.positionBoneProperty);
             if (typeof bone !== "string") throw new Error(`${effectHost.name} has invalid bone property '${info.positionBoneProperty}': '${bone}'.`);
             this.host.getBoneCoords(effectHost, bone, tmpBoneCoords, info.boneFallback);
-            FVector.setElements(tmpPosition, ...tmpBoneCoords.origin);
+            vector.setElements(tmpPosition, ...tmpBoneCoords.origin);
             if (info.rotation === "bone") getBoneRotation(this.host, effectHost, bone, effectRotation, info.boneFallback);
         }
 
@@ -276,11 +275,11 @@ export class SkillEffectPlacement {
             // Engine.dll SpawnSkillEffect 0x79841e..0x798443: location mode 1 negates scaled mesh Origin.Z; 0x7983de skips it for a null host.
             if (!info.templatePivot) pivot[2] = info.trailerPrePivot === "casterFeet" ? -this.host.getCollisionHeight(caster) : -getPawnMeshHeight(this.host, effectHost);
             tmpPosition[2] += this.host.getCollisionHeight(effectHost);
-            if (effect.scriptProperties.get("bTrailerPrePivot")) FVector.addElements(tmpPosition, pivot, tmpPosition);
+            if (effect.scriptProperties.get("bTrailerPrePivot")) vector.addElements(tmpPosition, pivot, tmpPosition);
         } else if (info.position === "center") tmpPosition[2] += this.host.getCollisionHeight(effectHost);
         // Engine.dll Shot 0x7abdd6..0x7abdd9: Actor.Location.Z - USkeletalMesh.Origin.Z, without DrawScale.
         else if (info.position === "meshOrigin") tmpPosition[2] += this.host.getCollisionHeight(effectHost) - getPawnMeshHeight(this.host, effectHost, false);
-        else if (info.position === "lastTarget") FVector.setElements(tmpPosition, ...(source.scriptProperties.get("LastTargetLocation") as Vector3Arr));
+        else if (info.position === "lastTarget") vector.setElements(tmpPosition, ...(source.scriptProperties.get("LastTargetLocation") as Vector3Arr));
         else if (info.position === "source") this.host.getPosition(source, tmpPosition, true);
         if (hasPosition && info.height === "targetFeet") {
             this.host.getPosition(target, tmpPosition2, true);
@@ -289,7 +288,7 @@ export class SkillEffectPlacement {
         if (info.heightOffset !== undefined) tmpPosition[2] += info.heightOffset * this.host.getCollisionHeight(effectHost);
         if (effect && info.lifeSpan) effect.scriptProperties.set("LifeSpan", shotTime + (info.lifeSpanOffset || 0));
         if (effect && info.physics === "none") effect.scriptProperties.set("Physics", EPhysics_T.PHYS_None);
-        if (info.offset) { FVector.addElements(tmpPosition, info.offset, tmpPosition); }
+        if (info.offset) { vector.addElements(tmpPosition, info.offset, tmpPosition); }
         if (effect && info.trailerPrePivot === "casterMeshOrigin") {
             // Engine.dll 0x7afbe9 writes TrailerPrePivot.Z; AEmitter::GetTrailerPrePivot 0x60d794 reads +0x454.
             const height = getPawnMeshHeight(this.host, caster, false);
@@ -306,13 +305,13 @@ export class SkillEffectPlacement {
         else if (info.rotation === "hitActorNormal") {
             // Engine.dll 0x790881/0x790887: AMover.HitActorNormal (+0x410), FVector::Rotation.
             this.host.getHitNormal(impactActor, tmpNormal);
-            FVector.getRotationQuaternionElements(tmpNormal, effectRotation);
+            getRotationQuaternionElements(tmpNormal, effectRotation);
         } else if (info.rotation === "hit") getRotatorQuaternionElements(...(source.scriptProperties.get("HitRot") as Vector3Arr), effectRotation);
         else if (info.rotation === "reverseHitHorizontal") {
             // Engine.dll 0x7907ac..0x7907db negates incoming XY and clears Z before FVector::Rotation.
             getRotatorQuaternionElements(...(source.scriptProperties.get("HitRot") as Vector3Arr), tmpRotation);
-            FVector.applyQuaternionElements([-1, 0, 0], tmpRotation, tmpPosition2);
-            FVector.getRotationQuaternionElements([tmpPosition2[0], tmpPosition2[1], 0], effectRotation);
+            applyQuaternionElements([-1, 0, 0], tmpRotation, tmpPosition2);
+            getRotationQuaternionElements([tmpPosition2[0], tmpPosition2[1], 0], effectRotation);
         } else if (info.rotation === "caster") getPawnRotation(this.host, caster, effectRotation);
         else if (info.rotation === "target") getPawnRotation(this.host, target, effectRotation);
         else if (info.rotation === "desiredCaster") getRotatorQuaternionElements(0, this.host.getDesiredRotationYaw(caster), 0, effectRotation);
@@ -321,7 +320,7 @@ export class SkillEffectPlacement {
             getRotatorQuaternionElements(0, Math.trunc(Math.atan2(tmpPosition2[1], tmpPosition2[0]) * 65535 / (2 * Math.PI)), 0, effectRotation);
         } else if (info.rotation === "targetDirection" || info.rotation === "targetDisplacement") getTargetRotation(this.host, caster, target, effectRotation, info.rotation === "targetDirection");
         // Engine.dll Shot 0x7a4a2b..0x7a4a3f replaces Roll with appFrand() * 16384.
-        if (info.randomRoll) FQuaternion.multiplyElements(effectRotation, getRotatorQuaternionElements(0, 0, Math.trunc(Math.random() * info.randomRoll), tmpRotation), effectRotation);
+        if (info.randomRoll) multiplyElements(effectRotation, getRotatorQuaternionElements(0, 0, Math.trunc(Math.random() * info.randomRoll), tmpRotation), effectRotation);
 
         if (hasPosition && info.forwardOffset !== undefined) {
             const rotation = effectRotation;
@@ -330,8 +329,8 @@ export class SkillEffectPlacement {
             else if (info.offsetRotation === "targetDirection") getTargetRotation(this.host, caster, target, tmpRotation);
             else if (info.offsetRotation === "hit") getRotatorQuaternionElements(...(source.scriptProperties.get("HitRot") as Vector3Arr), tmpRotation);
             else tmpRotation.splice(0, 4, ...rotation);
-            FVector.applyQuaternionElements([info.forwardOffset, 0, 0], tmpRotation, tmpPosition2);
-            FVector.addElements(tmpPosition, tmpPosition2, tmpPosition);
+            applyQuaternionElements([info.forwardOffset, 0, 0], tmpRotation, tmpPosition2);
+            vector.addElements(tmpPosition, tmpPosition2, tmpPosition);
         }
         if (info.radiusOffset !== undefined) {
             if (info.offsetRotation === "caster") getPawnRotation(this.host, caster, tmpRotation);
@@ -339,7 +338,7 @@ export class SkillEffectPlacement {
             else if (info.offsetRotation === "targetDirection") getTargetRotation(this.host, caster, target, tmpRotation);
             else tmpRotation.splice(0, 4, ...effectRotation);
             const distance = info.npcForwardOffset !== undefined && effectHost.getUnrealScriptProperty("bNpc") ? info.npcForwardOffset : info.radiusOffset * this.host.getCollisionRadius(effectHost);
-            FVector.applyQuaternionElements([distance, 0, 0], tmpRotation, tmpPosition2);
+            applyQuaternionElements([distance, 0, 0], tmpRotation, tmpPosition2);
             if (info.attach === "trail") {
                 // Engine.dll 0x798449..0x798481: XY requires both nonzero; 0x79849b..0x7984a4 adds the supplied Z to TrailerPrePivot.Y.
                 if (tmpPosition2[0] !== 0 && tmpPosition2[1] !== 0) {
@@ -347,19 +346,19 @@ export class SkillEffectPlacement {
                     tmpPosition[1] += tmpPosition2[1];
                 }
                 tmpPosition[1] += tmpPosition2[2];
-            } else FVector.addElements(tmpPosition, tmpPosition2, tmpPosition);
+            } else vector.addElements(tmpPosition, tmpPosition2, tmpPosition);
         }
         // Engine.dll 0x7a9ccc/0x7a9ce4, 0x7aa08c/0x7aa0a4, 0x7aadf4/0x7aae09 replace offset Z with target Location.Z - mesh Origin.Z.
         if (targetHeight !== undefined) tmpPosition[2] = targetHeight;
 
         if (info.viewShake) {
             const shake = info.viewShake;
-            if (shake.direction === "fixedY") FVector.setElements(tmpShakeAmplitude, 0, 1, 0);
-            else FVector.setElements(tmpShakeAmplitude, shake.direction === "y" ? 0 : Math.random(), Math.random(), 0);
-            FVector.safeNormalElements(tmpShakeAmplitude, tmpShakeAmplitude);
-            FVector.scaleElements(tmpShakeAmplitude, shake.rotationVelocity, tmpShakeVelocity);
-            FVector.scaleElements(tmpShakeAmplitude, shake.rotationAmplitude, tmpShakeAmplitude);
-            FVector.setElements(tmpShakePosition, ...shake.positionAmplitude);
+            if (shake.direction === "fixedY") vector.setElements(tmpShakeAmplitude, 0, 1, 0);
+            else vector.setElements(tmpShakeAmplitude, shake.direction === "y" ? 0 : Math.random(), Math.random(), 0);
+            vector.safeNormalElements(tmpShakeAmplitude, tmpShakeAmplitude);
+            vector.scaleElements(tmpShakeAmplitude, shake.rotationVelocity, tmpShakeVelocity);
+            vector.scaleElements(tmpShakeAmplitude, shake.rotationAmplitude, tmpShakeAmplitude);
+            vector.setElements(tmpShakePosition, ...shake.positionAmplitude);
             this.host.addViewShakeState(shake.duration, shake.rotationScale, shake.rotationFrequency, shake.positionFrequency, tmpShakeAmplitude, tmpShakeVelocity, tmpShakePosition, tmpPosition, shake.strength, shake.range, shake.type);
             if (shake.event) this.host.triggerL2Event(shake.event.name, tmpPosition, shake.event.radius);
             return true;
@@ -396,7 +395,7 @@ export class SkillEffectPlacement {
             // SpawnSkillEffect 0x798306..0x7983b0 spawns at zero; performPhysics 0x8d4695..0x8d46d0 only follows for PHYS_Trailer.
             if (!trailer && info.position === undefined) {
                 const hasPlacement = info.initialPosition !== undefined || info.bone !== undefined || info.boneProperty !== undefined || info.relativeLocation !== undefined;
-                FVector.setElements(tmpPosition, 0, 0, 0);
+                vector.setElements(tmpPosition, 0, 0, 0);
                 // Without physics or later placement this actor remains stranded at the default spawn origin.
                 if (properties.get("Physics") === EPhysics_T.PHYS_None && !hasPlacement && !info.projectile && !info.pawnLight && !info.damageEffect) {
                     this.host.setPosition(effect, tmpPosition);
@@ -405,7 +404,7 @@ export class SkillEffectPlacement {
                 }
             }
             if (trailer && info.relativeTrailOffset === undefined) {
-                FVector.subElements(tmpPosition, tmpPosition2, tmpPosition2);
+                vector.subElements(tmpPosition, tmpPosition2, tmpPosition2);
                 this.addTrailer(effect, effectHost, tmpPosition2, false, sameRotation);
             }
         }
@@ -423,21 +422,21 @@ export class SkillEffectPlacement {
                 pivot[2] = tmpMeshOrigin[2] * info.trailerPrePivot.meshOriginScale;
                 if (info.trailerPrePivot.radiusOffset !== undefined && !caster.getUnrealScriptProperty("bNpc")) {
                     getRotatorQuaternionElements(0, this.host.getDesiredRotationYaw(caster), 0, tmpRotation);
-                    FVector.applyQuaternionElements([this.host.getCollisionRadius(caster) * info.trailerPrePivot.radiusOffset, 0, 0], tmpRotation, tmpPosition2);
+                    applyQuaternionElements([this.host.getCollisionRadius(caster) * info.trailerPrePivot.radiusOffset, 0, 0], tmpRotation, tmpPosition2);
                     pivot[0] = tmpPosition2[0];
                     pivot[1] = tmpPosition2[1];
                 }
             }
             // Engine.dll physTrailer 0x8ce46a..0x8ce581: the authored trailer follows its Owner without a bone attachment.
             if (properties.get("Physics") === EPhysics_T.PHYS_Trailer) {
-                FVector.setElements(tmpPosition2, 0, 0, this.host.getCollisionHeight(effectHost));
-                if (properties.get("bTrailerPrePivot")) FVector.addElements(tmpPosition2, pivot, tmpPosition2);
+                vector.setElements(tmpPosition2, 0, 0, this.host.getCollisionHeight(effectHost));
+                if (properties.get("bTrailerPrePivot")) vector.addElements(tmpPosition2, pivot, tmpPosition2);
                 const sameRotation = !!properties.get("bTrailerSameRotation");
 
                 if (sameRotation) getPawnRotation(this.host, effectHost, effectRotation);
                 this.addTrailer(effect, effectHost, tmpPosition2, false, sameRotation);
                 this.host.getPosition(effectHost, tmpPosition, true);
-                FVector.addElements(tmpPosition, tmpPosition2, tmpPosition);
+                vector.addElements(tmpPosition, tmpPosition2, tmpPosition);
             }
         }
         if (info.initialPosition === "center") {
@@ -457,7 +456,7 @@ export class SkillEffectPlacement {
             properties.set("Physics", EPhysics_T.PHYS_Trailer);
             properties.set("bTrailerPrePivot", true);
             properties.set("bTrailerSameRotation", false);
-            FVector.setElements(tmpPosition, ...(properties.get("TrailerPrePivot") as Vector3Arr));
+            vector.setElements(tmpPosition, ...(properties.get("TrailerPrePivot") as Vector3Arr));
             tmpPosition[2] += this.host.getCollisionHeight(caster);
             this.addTrailer(effect, caster, tmpPosition, false, false);
         }
@@ -484,10 +483,10 @@ export class SkillEffectPlacement {
             // Engine.dll physTrailer 0x8ce46a..0x8ce581: an unbased PHYS_Trailer still follows Owner after AttachToBone fails.
             if (!attached && properties.get("Physics") === EPhysics_T.PHYS_Trailer && owner && !effect.scriptBase) {
                 const relative = !!properties.get("bRelativeTrail");
-                FVector.setElements(tmpPosition, 0, 0, 0);
-                if (relative) FVector.setElements(tmpPosition, ...(properties.get("RelativeTrailOffset") as Vector3Arr));
+                vector.setElements(tmpPosition, 0, 0, 0);
+                if (relative) vector.setElements(tmpPosition, ...(properties.get("RelativeTrailOffset") as Vector3Arr));
                 else {
-                    if (properties.get("bTrailerPrePivot")) FVector.setElements(tmpPosition, ...(properties.get("TrailerPrePivot") as Vector3Arr));
+                    if (properties.get("bTrailerPrePivot")) vector.setElements(tmpPosition, ...(properties.get("TrailerPrePivot") as Vector3Arr));
                     if (owner.isActor) tmpPosition[2] += this.host.getCollisionHeight(owner);
                 }
                 this.addTrailer(effect, owner, tmpPosition, relative, !!properties.get("bTrailerSameRotation") && !properties.get("bSelfRotation"));
@@ -582,13 +581,13 @@ export class SkillEffectPlacement {
             tmpPosition[0] = offset[0] * radius;
             tmpPosition[1] = offset[1];
             tmpPosition[2] = offset[2] * (hostIsPawn ? getPawnMeshHeight(this.host, attachHost) : attachHost.scriptProperties.get("CollisionHeight") as number);
-            FVector.applyQuaternionElements(tmpPosition, tmpRotation, tmpPosition2);
+            applyQuaternionElements(tmpPosition, tmpRotation, tmpPosition2);
         } else {
-            FVector.setElements(tmpPosition, ...offset);
-            FVector.setElements(tmpPosition2, ...offset);
+            vector.setElements(tmpPosition, ...offset);
+            vector.setElements(tmpPosition2, ...offset);
         }
         // Engine.dll LocateEffect 0x796217 clears pitch after transforming the offset.
-        FQuaternion.removeEulerY(tmpRotation, tmpRotation2);
+        removeEulerY(tmpRotation, tmpRotation2);
         this.host.setRotation(effect, tmpRotation2);
 
         if (action.attachOn !== "none" && action.attachOn !== "trail") {
@@ -598,9 +597,9 @@ export class SkillEffectPlacement {
                 bone = hostIsPawn ? attachHost.getUnrealScriptProperty(action.attachOn === "rightHand" ? "RightHandBone" : "LeftHandBone") as string : "None";
             if (action.attachOn === "aliasSpecified") {
                 // Engine.dll 0x7964b2/0x7964e7: resolve TagNames, then add only TagCoords.Origin.
-                FVector.setElements(tmpPosition, 0, 0, 0);
+                vector.setElements(tmpPosition, 0, 0, 0);
                 bone = hostIsPawn ? this.host.getBoneAlias(attachHost, action.attachBoneName, tmpPosition) : "None";
-                FVector.addElements(tmpPosition2, tmpPosition, tmpPosition2);
+                vector.addElements(tmpPosition2, tmpPosition, tmpPosition2);
             }
             if (typeof bone !== "string") throw new Error(`${attachHost.name} has invalid skill attachment bone '${bone}'.`);
             // Engine.dll 0x796578/0x796596 -> 0x79660c destroys the effect for NAME_None or failed attachment.
@@ -628,18 +627,18 @@ export class SkillEffectPlacement {
             }
             this.host.getPosition(attachHost, tmpPosition, true);
             tmpPosition[2] += height;
-            FVector.addElements(tmpPosition, tmpPosition2, tmpPosition);
+            vector.addElements(tmpPosition, tmpPosition2, tmpPosition);
             this.host.setPosition(effect, tmpPosition);
             return effect;
         }
 
         // Engine.dll LocateEffect 0x79608f / 0x796221: the HitRot branch retains the projectile's LastTargetLocation.
-        if (action.attachOn === "none" && sourceProjectile) FVector.setElements(tmpPosition, ...(source.scriptProperties.get("LastTargetLocation") as Vector3Arr));
+        if (action.attachOn === "none" && sourceProjectile) vector.setElements(tmpPosition, ...(source.scriptProperties.get("LastTargetLocation") as Vector3Arr));
         else {
             this.host.getPosition(attachHost, tmpPosition, true);
             tmpPosition[2] += height;
         }
-        FVector.addElements(tmpPosition, tmpPosition2, tmpPosition);
+        vector.addElements(tmpPosition, tmpPosition2, tmpPosition);
         this.host.setPosition(effect, tmpPosition);
         this.host.setRotation(effect, tmpRotation2);
         return effect;
@@ -676,11 +675,11 @@ export class SkillEffectPlacement {
         tmpPosition[2] += this.host.getCollisionHeight(target);
         this.host.getPosition(caster, tmpCasterPosition, true);
         tmpCasterPosition[2] += this.host.getCollisionHeight(caster);
-        FVector.subElements(tmpPosition, tmpCasterPosition, tmpPosition2);
-        const distance = Math.sqrt(FVector.lengthSqElements(tmpPosition2));
+        vector.subElements(tmpPosition, tmpCasterPosition, tmpPosition2);
+        const distance = Math.sqrt(vector.lengthSqElements(tmpPosition2));
         const offset = this.host.getCollisionHeight(target) + this.host.getCollisionRadius(target) > 150 ? Math.min(distance * 0.85, distance - this.host.getCollisionRadius(caster)) : this.host.getCollisionRadius(target) / 2;
 
-        FVector.applyQuaternionElements([1, 0, 0], tmpRotation, tmpPosition2);
+        applyQuaternionElements([1, 0, 0], tmpRotation, tmpPosition2);
         tmpPosition[0] -= tmpPosition2[0] * offset;
         tmpPosition[1] -= tmpPosition2[1] * offset;
         tmpPosition[2] -= tmpPosition2[2] * offset;
@@ -695,24 +694,24 @@ export class SkillEffectPlacement {
         if (light.position === "center") {
             this.host.getPosition(host, tmpLightPosition, true);
             tmpLightPosition[2] += this.host.getCollisionHeight(host);
-        } else if (light.position === "lastTarget") FVector.setElements(tmpLightPosition, ...(source.scriptProperties.get("LastTargetLocation") as Vector3Arr));
+        } else if (light.position === "lastTarget") vector.setElements(tmpLightPosition, ...(source.scriptProperties.get("LastTargetLocation") as Vector3Arr));
         else if (effect) this.host.getPosition(effect, tmpLightPosition);
         if (light.spot) {
             if (light.rotation === "hit") getRotatorQuaternionElements(...(source.scriptProperties.get("HitRot") as Vector3Arr), tmpRotation);
             // Engine.dll Action_Attack 0x8bde58..0x8bde8c uses target minus caster, including a zero displacement.
             else if (light.rotation === "targetDisplacement") getTargetRotation(this.host, caster, host, tmpRotation, false);
             else if (effect) this.host.getRotation(effect, tmpRotation);
-            FVector.applyQuaternionElements([1, 0, 0], tmpRotation, tmpLightDirection);
+            applyQuaternionElements([1, 0, 0], tmpRotation, tmpLightDirection);
             if (light.radiusOffset !== undefined) {
-                FVector.scaleElements(tmpLightDirection, light.radiusOffset * this.host.getCollisionRadius(host), tmpPosition2);
-                FVector.addElements(tmpLightPosition, tmpPosition2, tmpLightPosition);
+                vector.scaleElements(tmpLightDirection, light.radiusOffset * this.host.getCollisionRadius(host), tmpPosition2);
+                vector.addElements(tmpLightPosition, tmpPosition2, tmpLightPosition);
             }
         }
         if (light.target === "caster") {
             this.host.getPosition(caster, tmpCasterPosition, true);
             tmpCasterPosition[2] += this.host.getCollisionHeight(caster);
-            FVector.subElements(tmpCasterPosition, tmpLightPosition, tmpLightDirection);
-            FVector.normalElements(tmpLightDirection, tmpLightDirection);
+            vector.subElements(tmpCasterPosition, tmpLightPosition, tmpLightDirection);
+            vector.normalElements(tmpLightDirection, tmpLightDirection);
         }
         this.pawnLights.push({
             actor: host,
