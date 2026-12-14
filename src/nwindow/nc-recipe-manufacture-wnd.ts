@@ -45,6 +45,8 @@ export class NCRecipeManufactureWnd {
     protected isHeld = false;
     protected generation = 0;
     protected isDwarven = true;
+    protected curMp = 0;
+    protected maxMp = 0;
 
     public constructor(protected readonly layer: NDomLayer) {
         const manager = layer.getManager();
@@ -148,6 +150,17 @@ export class NCRecipeManufactureWnd {
             if (!item.isEquipped && item.itemId === this.recipe.productId) count += item.count;
         this.layer.renderText(this.inventoryCount, String(count), NWindowStyle.VALUE_COLOR);
     }
+    public setMp(curMp = this.curMp, maxMp = this.maxMp) {
+        this.curMp = curMp;
+        this.maxMp = maxMp;
+        const width = getRecipeMpWidth(curMp, maxMp);
+
+        this.mp.hidden = !(width > 0);
+        if (width > 0) {
+            this.layer.place(this.mp, 75, 261, width, 12);
+            this.layer.setTile(this.mp, width, 12, 0, 0, 8, 12, TEX_MP);
+        }
+    }
     public async show(recipe: RecipeInfo_T, state: RecipeItemMakeInfo_T, inventory: InventoryItem_T[]) {
         const manager = this.layer.getManager(), strings = manager.strings, generation = ++this.generation;
 
@@ -160,13 +173,7 @@ export class NCRecipeManufactureWnd {
         if (this.onHideTooltip) this.onHideTooltip();
         this.materials = recipe.materials.slice(0, 160).map(([itemId, required]) => ({ itemId, required, count: inventory.reduce((count, item) => count + (!item.isEquipped && item.itemId === itemId ? item.count : 0), 0) }));
         this.setInventory(inventory);
-        const width = getRecipeMpWidth(state.curMp, state.maxMp);
-
-        this.mp.hidden = !(width > 0);
-        if (width > 0) {
-            this.layer.place(this.mp, 75, 261, width, 12);
-            this.layer.setTile(this.mp, width, 12, 0, 0, 8, 12, TEX_MP);
-        }
+        this.setMp(state.curMp, state.maxMp);
         if (state.status === RecipeMakeStatus_T.Failure || state.status === RecipeMakeStatus_T.Success) {
             const text = manager.getSystemMessage(state.status === RecipeMakeStatus_T.Failure ? SystemMessage_T.ManufacturingFailure : SystemMessage_T.ManufacturingSuccess).replace(/\$[sc](\d)/g, (match, index) => [strings.itemNames[recipe.productId], state.status === RecipeMakeStatus_T.Failure ? "0" : String(recipe.count)][Number(index) - 1] ?? match);
             const lines = manager.canvas.wrapText(text.replace(/\\n/g, "\n"), 226);

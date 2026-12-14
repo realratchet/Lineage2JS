@@ -2279,6 +2279,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.trainWnd.setStatus(info);
         this.mainWnd.actionWnd.setClass(info.classId);
         this.playerStatusWnd.setStatus(info);
+        if (this.recipeManufactureWnd.isVisible()) this.recipeManufactureWnd.setMp(info.curMp, info.maxMp);
         this.mainWnd.detailStatusWnd.setStatus(info);
         this.mainWnd.clanWnd.setStatus(info);
         this.gmClanWnd.setStatus(info);
@@ -2582,7 +2583,8 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
 
         if (!recipe) return;
         this.recipeBookWnd.setVisible(false);
-        this.layer.place(this.recipeManufactureWnd.element, parseFloat(this.recipeBookWnd.element.style.left), parseFloat(this.recipeBookWnd.element.style.top));
+        if (!this.recipeManufactureWnd.isVisible())
+            this.layer.place(this.recipeManufactureWnd.element, parseFloat(this.recipeBookWnd.element.style.left), parseFloat(this.recipeBookWnd.element.style.top));
         void this.recipeManufactureWnd.show(recipe, state, this.inventory);
     }
     public setRecipeLimits(dwarf: number, common: number) { this.recipeBookWnd.setLimits(dwarf, common); }
@@ -3238,6 +3240,8 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         if (GamePackets.StatusUpdate_T.MAX_HP in status) info.maxHp = status[GamePackets.StatusUpdate_T.MAX_HP];
         if (GamePackets.StatusUpdate_T.CUR_MP in status) info.curMp = status[GamePackets.StatusUpdate_T.CUR_MP];
         if (GamePackets.StatusUpdate_T.MAX_MP in status) info.maxMp = status[GamePackets.StatusUpdate_T.MAX_MP];
+        if (this.recipeManufactureWnd.isVisible() && (GamePackets.StatusUpdate_T.CUR_MP in status || GamePackets.StatusUpdate_T.MAX_MP in status))
+            this.recipeManufactureWnd.setMp(status[GamePackets.StatusUpdate_T.CUR_MP], status[GamePackets.StatusUpdate_T.MAX_MP]);
         if (GamePackets.StatusUpdate_T.MAX_CP in status) info.maxCp = status[GamePackets.StatusUpdate_T.MAX_CP];
         if (GamePackets.StatusUpdate_T.STR in status) info.str = status[GamePackets.StatusUpdate_T.STR];
         if (GamePackets.StatusUpdate_T.DEX in status) info.dex = status[GamePackets.StatusUpdate_T.DEX];
