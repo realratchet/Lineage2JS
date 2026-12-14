@@ -16,6 +16,7 @@ const TEX_SIZECONTROL = "L2UI_CH3.ChatWnd.Chatting_sizeControl";
 const TEX_IME_EN = "L2UI_CH3.ChatWnd.Chatting_IMEen";
 const TEX_TAB1 = "L2UI_CH3.ChatWnd.Chatting_Tab1";
 const TEX_TAB2 = "L2UI_CH3.ChatWnd.Chatting_Tab2";
+const TEX_TAB2_OVER = "L2UI_CH3.ChatWnd.Chatting_Tab2_over";
 const TEX_OPTION1 = "L2UI_CH3.ChatWnd.Chatting_Option1";
 const TEX_OPTION2 = "L2UI_CH3.ChatWnd.Chatting_Option2";
 const TEX_MSN1 = "L2UI_CH3.Msn.chatting_msn5"; // NCChatWnd OnPaint re-skins the button from messenger status; an empty status (no messenger login) is msn5.
@@ -42,7 +43,7 @@ function foldName(name: string) { return name.replace(/[A-Z]/g, value => value.t
 function isCommand(line: string) { return line.startsWith("/") || line.startsWith("／"); }
 
 export class NCChatWnd { // NCChatWnd (vtable 0x101acbc8): NCConsole 0x10062948 SetWindow(0, H - 187, 348, 187), bottom anchored.
-    public static getTextures(): string[] { return [TEX_BACK1, TEX_BACK2, TEX_BACK3, TEX_BACK4, TEX_SIZECONTROL, TEX_IME_EN, TEX_TAB1, TEX_TAB2, TEX_OPTION1, TEX_OPTION2, `?${TEX_OPTION1}_over`, TEX_MSN1, TEX_MSN2, `?${TEX_MSN1}_over`, ...NCChatListBox.getTextures()]; }
+    public static getTextures(): string[] { return [TEX_BACK1, TEX_BACK2, TEX_BACK3, TEX_BACK4, TEX_SIZECONTROL, TEX_IME_EN, TEX_TAB1, TEX_TAB2, `?${TEX_TAB2_OVER}`, TEX_OPTION1, TEX_OPTION2, `?${TEX_OPTION1}_over`, TEX_MSN1, TEX_MSN2, `?${TEX_MSN1}_over`, ...NCChatListBox.getTextures()]; }
 
     public readonly element: HTMLDivElement;
     protected readonly loadingStatus = document.createElement("div");
@@ -58,6 +59,7 @@ export class NCChatWnd { // NCChatWnd (vtable 0x101acbc8): NCConsole 0x10062948 
     protected readonly back1: HTMLDivElement;
     protected readonly imeMode: HTMLDivElement;
     protected readonly tabs: NDomButton_T[] = [];
+    protected readonly arrTabLabels: HTMLDivElement[] = [];
     protected readonly optionButton: NDomButton_T;
     protected readonly messengerButton: NDomButton_T;
     protected readonly editBox: NDomEdit_T;
@@ -111,12 +113,14 @@ export class NCChatWnd { // NCChatWnd (vtable 0x101acbc8): NCConsole 0x10062948 
         this.systemPane = new NCChatListBox(layer, this.element, 0, -130, W, 125, true); // 0x1005b165 hidden at create; ShowWindow 0x10053c2a keeps it hidden unless GL2SystemMsgWnd.
         this.systemPane.setVisible(false);
 
-        TABS.forEach(([labelId], index) => { // NCTabButton (uclass 0x102b5350): paint 0x10002410 -> 0x10001000, state 0 selected [+0x200], 1 unselected [+0x204]; AddTab 0x1002ded0 lays them left to right.
-            const texture = index === 0 ? TEX_TAB2 : TEX_TAB1, label = manager.getSysString(labelId);
-            const tab = layer.button(this.element, 23 + index * 64, 0, 64, 23, texture, texture, texture, null, () => this.select(index));
+        TABS.forEach(([labelId], index) => {
+            const texture = index === 0 ? TEX_TAB1 : TEX_TAB2, label = manager.getSysString(labelId);
+            const tab = layer.button(this.element, 23 + index * 64, 0, 64, 23, texture, texture, texture, null, null, isDown => { if (isDown) this.onTabClick(index); });
+            const caption = layer.text(tab, label, LABEL_COLOR, undefined, Math.trunc(64 * 0.5 + 2 - Math.trunc(layer.measureText(label) / 2)), Math.trunc(23 * 0.5 + 1 - Math.trunc(manager.canvas.getLineHeight() / 2)));
 
-            layer.text(tab, label, LABEL_COLOR, undefined, Math.trunc(64 * 0.5 + 2 - Math.trunc(layer.measureText(label) / 2)), Math.trunc(23 * 0.5 + 1 - Math.trunc(manager.canvas.getLineHeight() / 2)));
             this.tabs.push(tab);
+            this.arrTabLabels.push(caption);
+            this.updateTabTexture(index);
         });
 
         this.optionButton = layer.button(this.element, 5, 0, 15, 15, TEX_OPTION1, TEX_OPTION2, null, null, () => { if (this.onOptions) this.onOptions(this.selected); });
@@ -151,6 +155,7 @@ export class NCChatWnd { // NCChatWnd (vtable 0x101acbc8): NCConsole 0x10062948 
             if (!this.systemPane.element.contains(event.target as Node) && !this.lists.some(list => list.element.contains(event.target as Node))) this.lists[this.selected].onWheel(Math.sign(event.deltaY));
         });
         this.element.appendChild(this.filterWindow);
+        this.setPledgeChat(0, 0);
         this.layout();
     }
 
@@ -308,15 +313,47 @@ export class NCChatWnd { // NCChatWnd (vtable 0x101acbc8): NCConsole 0x10062948 
         }
     }
 
-    protected select(index: number) { // 0x10001a50: the first tab starts selected; selecting the current one does nothing.
+    public setPledgeChat(clanId: number, allyId: number) { // 0x10053cd0 / 0x10053d60 set enabled state for indices 3 / 4.
+        this.setTabEnabled(3, clanId > 0);
+        this.setTabEnabled(4, clanId > 0 && allyId > 0);
+    }
+
+    protected setTabEnabled(index: number, isEnabled: boolean) {
+        const tab = this.tabs[index], caption = this.arrTabLabels[index], disabled = String(!isEnabled);
+
+        if (tab.getAttribute("aria-disabled") === disabled) return;
+
+        tab.setEnabled(isEnabled);
+        tab.setAttribute("aria-disabled", disabled);
+        this.layer.renderText(caption, caption.textContent, isEnabled ? LABEL_COLOR : NWindowStyle.DISABLED_LABEL_COLOR);
+        this.updateTabTexture(index);
+    }
+
+    protected updateTabTexture(index: number) { // 0x10001a50 / 0x10001000: state 1 paints Tab1, state 0 paints Tab2.
+        const tab = this.tabs[index], texture = index === this.selected ? TEX_TAB1 : TEX_TAB2;
+        const over = texture === TEX_TAB2 && tab.getAttribute("aria-disabled") !== "true" && this.layer.hasTexture(TEX_TAB2_OVER) ? TEX_TAB2_OVER : texture;
+
+        tab.setTextures(texture, texture, over);
+    }
+
+    protected onTabClick(index: number) { // 0x10002a50 -> 0x1002e550; sound 5 at 0x1002e59d and 0x1002e680.
+        if (this.tabs[index].getAttribute("aria-disabled") === "true") return;
+
+        const manager = this.layer.getManager();
+
+        if (index !== this.selected) manager.playWindowSound();
+        this.select(index);
+        manager.playWindowSound();
+    }
+
+    protected select(index: number) {
         if (index === this.selected) return;
 
-        this.selected = index;
-        this.tabs.forEach((tab, i) => {
-            const texture = i === index ? TEX_TAB2 : TEX_TAB1;
+        const previous = this.selected;
 
-            tab.setTextures(texture, texture, texture);
-        });
+        this.selected = index;
+        this.updateTabTexture(previous);
+        this.updateTabTexture(index);
 
         if (this.oldChatting) {
             const text = this.editBox.getValue();
@@ -326,7 +363,7 @@ export class NCChatWnd { // NCChatWnd (vtable 0x101acbc8): NCConsole 0x10062948 
         }
 
         for (let i = 0; i < this.lists.length; i++)
-            this.lists[i].setVisible(i === index);
+            this.lists[i].setVisible(!this.element.hidden && i === index);
     }
 
     protected submit(line: string, isShift: boolean = false) { // Enter handler 0x10059a3a..0x10059f66; U+FF02 is a tell prefix (0x10059aff) outside the strip list.

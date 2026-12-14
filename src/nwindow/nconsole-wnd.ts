@@ -2213,6 +2213,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.xmasSealWnd.setVisible(false);
         this.shortCutWnd.setVisible(false);
         this.chatWnd.setVisible(false);
+        this.chatWnd.setPledgeChat(0, 0);
         this.chatWnd.resetRecipients();
         this.chatFilterWnd.setVisible(false);
         this.restartMenuWnd.setVisible(false);
@@ -2273,6 +2274,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         const previous = this.statusInfo;
 
         this.statusInfo = info;
+        this.chatWnd.setPledgeChat(info.clanId, info.allyId);
         this.optionWnd.updateGMControls();
         this.trainWnd.setStatus(info);
         this.mainWnd.actionWnd.setClass(info.classId);
@@ -2320,7 +2322,13 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
     public updateClanMember(member: GamePackets.ClanMember_T) { this.mainWnd.clanWnd.updateMember(member); }
     public deleteClanMember(name: string) { this.mainWnd.clanWnd.deleteMember(name); }
     public setPledgePower(power: Uint8Array) { this.pledgePowerWnd.setPower(power); }
-    public setPledgeStatus(objectId: number, clanId: number) { if (this.statusInfo && this.statusInfo.objectId === objectId) this.statusInfo.clanId = clanId; }
+    public setPledgeStatus(objectId: number, clanId: number, allyId: number) {
+        if (!this.statusInfo || this.statusInfo.objectId !== objectId) return;
+
+        this.statusInfo.clanId = clanId;
+        this.statusInfo.allyId = allyId;
+        this.chatWnd.setPledgeChat(clanId, allyId);
+    }
 
     public setRunning(isRunning: boolean) {
         if (!this.statusInfo) return;
