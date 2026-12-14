@@ -537,6 +537,14 @@ function isActorInRange(min: number[], max: number[], position: Vector3, rangeSq
     return x * x + y * y + z * z <= rangeSq;
 }
 
+export type SectorClippingRanges_T = { staticMesh: number, staticMeshLod: number, terrain: number };
+
+function isWithinPlanarRange(x: number, y: number, view: Vector3, rangeSq: number) {
+    const dx = x - view.x, dy = y - view.y;
+
+    return dx * dx + dy * dy <= rangeSq;
+}
+
 function buildBatchBounds(elements: any[], centers: Float64Array, order: number[], nodes: BatchBoundsNode_T[], start: number, end: number): number {
     const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
     for (let i = start; i < end; i++) {
@@ -750,6 +758,7 @@ export class SectorObject extends GameObject {
     protected staticMeshLod = false;
     public lodTransitioning = false;
     protected readonly cacheTerrainVisibility = new WeakMap<Mesh, TerrainVisibility_T>();
+    protected readonly terrainRangeHidden = new WeakSet<Terrain>();
     protected cacheTerrainSegments: Map<string, Terrain[]>;
     protected readonly arrTerrainSectorKeys: number[] = [];
     protected terrainRenderables?: { batches: THREE.Mesh[], standalone: any[], stitched: Terrain[], decorations: Map<string, TerrainDecoration[]>, decorationGroups: Object3D[] };
@@ -2862,7 +2871,7 @@ export class SectorObject extends GameObject {
             for (let i = 0; i < decorations.length; i++) decorations[i].updateWind(wind, deltaTime, cameraPosition, cameraFrustum, simulation);
     }
 
-    protected updateTerrainSectors(environment: L2Environment, cameraPosition: THREE.Vector3, cameraFrustum: THREE.Frustum, frustumCullingEnabled: boolean, zoneVisible: boolean = true, outdoorMask = 0n) {
+    protected updateTerrainSectors(environment: L2Environment, cameraPosition: THREE.Vector3, cameraFrustum: THREE.Frustum, frustumCullingEnabled: boolean, zoneVisible: boolean = true, outdoorMask = 0n, terrainCullDistanceSq = Infinity) {
         if (!this.terrainRenderables) {
             const batches: Mesh[] = [];
             const standalone: any[] = [];
@@ -2904,7 +2913,7 @@ export class SectorObject extends GameObject {
 
         for (const batch of this.terrainRenderables.batches) {
             const batchGeo = batch.geometry as BufferGeometry;
-            const sectors = (batch as any).sectors as any[];
+            const sectors = (batch as any).sectors as (Terrain & { batchGroupOffset: number, batchGroupCount: number })[];
             const originalGroups = (batch as any).originalGroups as any[];
             if (!sectors || !batchGeo || !originalGroups) continue;
 
@@ -2918,7 +2927,8 @@ export class SectorObject extends GameObject {
             let visibleCount = 0;
             for (let i = 0; i < sectors.length; i++) {
                 const sector = sectors[i];
-                const isVisible = zoneVisible && (!frustumCullingEnabled || intersectsBoxIgnoringRange(sector.bounds, cameraFrustum)); // bIgnoredRange meshes draw past the fog plane, terrain must still occlude them
+                const isVisible = zoneVisible && (!frustumCullingEnabled || intersectsBoxIgnoringRange(sector.bounds, cameraFrustum)) // bIgnoredRange meshes draw past the fog plane, terrain must still occlude them
+                    && (terrainCullDistanceSq === Infinity || isWithinPlanarRange(sector.decorationCenter.x, sector.decorationCenter.y, cameraPosition, terrainCullDistanceSq));
                 if (isVisible) {
                     if (cached.visible[visibleCount] !== i) { changed = true; cached.visible[visibleCount] = i; }
                     visibleCount++;
@@ -2964,6 +2974,13 @@ export class SectorObject extends GameObject {
         }
 
         for (const terrain of this.terrainRenderables.standalone) {
+            if (terrainCullDistanceSq !== Infinity && !isWithinPlanarRange(terrain.decorationCenter.x, terrain.decorationCenter.y, cameraPosition, terrainCullDistanceSq)) {
+                if (terrain.visible) {
+                    terrain.visible = false;
+                    this.terrainRangeHidden.add(terrain);
+                }
+            } else if (this.terrainRangeHidden.delete(terrain)) terrain.visible = true;
+
             const isVisible = zoneVisible && terrain.visible;
             if (isVisible) {
                 terrain.update?.(this, environment);

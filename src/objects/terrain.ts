@@ -4,6 +4,7 @@ import { SectorObject } from "./zone-object";
 import type { L2Environment } from "../rendering/l2-env";
 import { Box3, DynamicDrawUsage, Vector3 } from "three";
 import type { CollisionPrimitive_T, ICollidable } from "./objects";
+import type { Vector3Arr } from "@l2js/engine";
 import RAPIER, { ColliderDesc, RigidBodyDesc } from "@dimforge/rapier3d";
 import { ColorByte } from "../utils/color-byte";
 import buildTriangleIndex from "../physics/triangle-index";
@@ -86,6 +87,8 @@ export class Terrain extends GameMesh implements ICollidable {
     public terrainSegmentUuid: string;
     public terrainInfoUuid: string;
     public terrainInfoActor: ScriptHost_T = null;
+    protected sector: SectorObject = null;
+    protected zone: ScriptHost_T = null;
 
     public useShadowLerp: boolean = true;
     public lightingRevision: number = 0;
@@ -129,6 +132,25 @@ export class Terrain extends GameMesh implements ICollidable {
         if (offsetY !== undefined) this.offsetY = offsetY;
         if (heightmapX !== undefined) this.heightmapX = heightmapX;
         if (heightmapY !== undefined) this.heightmapY = heightmapY;
+    }
+
+    public setTerrainInfo(sector: SectorObject): void {
+        if (this.sector === sector) return;
+
+        const actor = sector.getTerrainInfoActor(this.terrainInfoUuid);
+        const zone = sector.pointRegion(tmpVertex.fromArray(getProperty(actor, "Location") as Vector3Arr)).Zone;
+
+        this.terrainInfoActor = actor;
+        this.sector = sector;
+        this.zone = zone;
+    }
+
+    public isInZone(location: Vector3, acceptLevelZone: boolean): boolean {
+        if (!this.sector) return true;
+
+        const zone = this.sector.pointRegion(location).Zone;
+
+        return zone === this.zone || acceptLevelZone && zone === this.sector.levelInfoActor;
     }
 
     public getDecoLayerAlpha(location: THREE.Vector3, radius: number = 0): number {

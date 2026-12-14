@@ -513,13 +513,8 @@ export abstract class UTerrainSector extends UObject {
     }
 
     public generateTriangles() {
-        const info = this.info.loadSelf();
+        this.info.loadSelf();
         const normals = new Float32Array(17 * 17 * 3);
-
-        if (info.texModifyInfo.loadSelf().colorOp !== 1) {
-            debugger;
-            throw new Error("not implemented");
-        }
 
         for (let y = 0, i = 0; y <= 16; y++) {
             for (let x = 0; x <= 16; x++, i += 3) {
