@@ -1,11 +1,11 @@
-import BaseConfigFile from "./un-base-config";
+import UConfigIni from "./un-conf-ini";
 import { consumeNextValue, skipToNextToken } from "./conf-parser";
 import { PartyLootType_T, type ClippingRangeConfig_T, type DisplayConfig_T, type GameConfig_T, type AudioVolumeConfig_T, type ALAudioConfig_T, type CharacterDisplayConfig_T, type UserConfig_T } from "../contracts/config";
 
 export { SHADER_OPTIONS, AMBIENT_OCCLUSION_OPTIONS, getAmbientOcclusionMode } from "../contracts/config";
 export type { ClippingRangeConfig_T, DisplayConfig_T, SkillEffectLighting_T, AmbientOcclusionMode_T, GameConfig_T, BackgroundAudio_T, AudioVolumeConfig_T, AudioConfig_T, ALAudioConfig_T, CharacterDisplayConfig_T, UserConfig_T } from "../contracts/config";
 
-export class UConfigSystem extends BaseConfigFile {
+export class UConfigSystem extends UConfigIni {
     public clippingRange: ClippingRangeConfig_T = {
         staticMesh: 4.0,
         staticMeshLod: 5.0,
@@ -143,11 +143,8 @@ export class UConfigSystem extends BaseConfigFile {
     }
 }
 
-export async function getUserConfig(): Promise<UserConfig_T> {
-    const defaults = new UConfigSystem("assets/system/l2.ini");
-    const user = new UConfigSystem("assets/system/user.ini");
-
-    await Promise.all([defaults.decode(), user.decode()]);
+export async function getUserConfig(defaultsFile: Promise<UConfigSystem>, userFile: Promise<UConfigSystem>): Promise<UserConfig_T> {
+    const [defaults, user] = await Promise.all([defaultsFile, userFile]);
     await Promise.all([defaults.load(), user.loadCamera()]);
 
     return { audio: defaults.audio, alAudio: defaults.alAudio, characterDisplay: defaults.characterDisplay, clippingRange: defaults.clippingRange, display: defaults.display, game: defaults.game, cameraViewHeightAdjust: user.cameraViewHeightAdjust, useAutoTrackingPawn: user.useAutoTrackingPawn, autoTrackingPawnSpeed: user.autoTrackingPawnSpeed, minZoomingDist: user.minZoomingDist, maxZoomingDist: user.maxZoomingDist, fixedDefaultCamera: user.fixedDefaultCamera };
