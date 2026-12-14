@@ -126,6 +126,7 @@ export type UITexturesDecodedMessage_T = { type: "uiTexturesDecoded"; requestId:
 export type MusicInfoMessage_T = { type: "musicInfo"; requestId: number; }
 export type ClientConfigMessage_T = { type: "clientConfig"; requestId: number; settings: LoadSettings_T; }
 export type ScriptLocalizationMessage_T = { type: "scriptLocalization"; requestId: number; scriptClassPath: string; }
+export type BigHeadScalesMessage_T = { type: "bigHeadScales"; requestId: number; settings: LoadSettings_T; };
 export type L2TextMessage_T = { type: "l2Text"; requestId: number; name: string; }
 export type MemoryStatsMessage_T = { type: "memoryStats"; requestId: number; }
 export type WorkerMemoryStats_T = { buffers: number; packages: number; };
@@ -166,6 +167,7 @@ export type MainToWorkerMessage_T =
     | MusicInfoMessage_T
     | ClientConfigMessage_T
     | ScriptLocalizationMessage_T
+    | BigHeadScalesMessage_T
     | L2TextMessage_T
     | MemoryStatsMessage_T;
 
@@ -198,6 +200,7 @@ export type MusicInfoDecodedMessage_T = {
 export type ClientConfig_T = { userConfig: UserConfig_T; warriorAnimations: Record<string, WarriorAnimations_T>; scriptLocalization: Map<string, Map<string, Map<string, string>>>; scriptLocalizationProperties: Map<string, Map<string, LocalizationProperty_T[]>>; scriptConfig: Map<string, Map<string, [string, string][]>>; };
 export type ClientConfigDecodedMessage_T = { type: "clientConfigDecoded"; requestId: number; config: ClientConfig_T; };
 export type ScriptLocalizationDecodedMessage_T = { type: "scriptLocalizationDecoded"; requestId: number; properties: LocalizationProperty_T[]; };
+export type BigHeadScalesDecodedMessage_T = { type: "bigHeadScalesDecoded"; requestId: number; scales: Record<string, number>; };
 export type L2TextDecodedMessage_T = { type: "l2TextDecoded"; requestId: number; text: string; };
 export type MemoryStatsDecodedMessage_T = { type: "memoryStatsDecoded"; requestId: number; stats: WorkerMemoryStats_T; };
 
@@ -225,5 +228,6 @@ export type WorkerToMainMessage_T =
     | MusicInfoDecodedMessage_T
     | ClientConfigDecodedMessage_T
     | ScriptLocalizationDecodedMessage_T
+    | BigHeadScalesDecodedMessage_T
     | L2TextDecodedMessage_T
     | MemoryStatsDecodedMessage_T;

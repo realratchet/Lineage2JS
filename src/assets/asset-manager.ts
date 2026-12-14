@@ -3,7 +3,6 @@ import loginServer from "../network/login-server";
 import { setLoadingProgress, loadingTexts } from "../loading-progress";
 import { printLoadingProfile } from "../loading-profile";
 import decodeCursors from "./decoders/cursor-decoder";
-import UConfigBigHead from "./unreal/conf-files/un-conf-bighead";
 import fetchAssetHandle from "./unreal/asset-handle";
 import RenderManager from "../rendering/render-manager";
 import BaseActor from "../base-actor";
@@ -551,10 +550,12 @@ export class AssetManager implements IEngineComponent<GameManager> {
     }
 
     protected async decodeBigHeadScales(): Promise<Record<string, number>> {
-        const config = await new UConfigBigHead("assets/system/bighead.int").decode();
-
-        await config.load();
-        return config.scales;
+        try {
+            return await this.decodeWorker.getBigHeadScales(this.loadSettings);
+        } catch (error) {
+            this.bigHeadScales = null;
+            throw error;
+        }
     }
 
     public async loadHeroEffects(): Promise<DecodeLibrary> {

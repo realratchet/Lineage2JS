@@ -362,6 +362,15 @@ async function handleMessage(msg: MainToWorkerMessage_T) {
             }
             break;
         }
+        case "bigHeadScales": {
+            try {
+                post({ type: "bigHeadScalesDecoded", requestId: msg.requestId, scales: await engine.decodeBigHeadScales(msg.settings) });
+            } catch (e) {
+                console.error("[decode-worker] failed to decode big-head scales:", e);
+                post({ type: "decodeError", requestId: msg.requestId, message: (e as Error)?.message ?? String(e), stack: (e as Error)?.stack });
+            }
+            break;
+        }
         case "l2Text": {
             try {
                 post({ type: "l2TextDecoded", requestId: msg.requestId, text: await engine.decodeL2Text(msg.name) });

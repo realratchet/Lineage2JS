@@ -1000,6 +1000,16 @@ export class DecodeWorkerClient {
         return this.dispatch(workerIndex, { type: "scriptLocalization", scriptClassPath });
     }
 
+    public getBigHeadScales(settings: LoadSettings_T = {}): Promise<Record<string, number>> {
+        if (this.mainThreadEngine) return this.mainThreadEngine.decodeBigHeadScales(settings);
+
+        const workerIndex = this.pickWorker();
+
+        if (workerIndex < 0) return Promise.reject(new Error("decode worker is dead"));
+
+        return this.dispatch(workerIndex, { type: "bigHeadScales", settings });
+    }
+
     public getL2Text(name: string): Promise<string> {
         if (this.mainThreadEngine) return this.mainThreadEngine.decodeL2Text(name);
 
@@ -1159,6 +1169,13 @@ export class DecodeWorkerClient {
                 if (!request) break;
 
                 request.resolve(msg.properties);
+                break;
+            }
+            case "bigHeadScalesDecoded": {
+                const request = this.settlePending(msg.requestId);
+                if (!request) break;
+
+                request.resolve(msg.scales);
                 break;
             }
             case "l2TextDecoded": {

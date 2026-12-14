@@ -28,6 +28,7 @@ import { WeaponType, PawnMeshType_T, type UPawn } from "@l2js/engine/un-pawn";
 import UConfigHair from "@l2js/engine/conf-files/un-conf-hair";
 import UConfigWarrior, { WarriorAnimations_T } from "@l2js/engine/conf-files/un-conf-warrior";
 import UConfigLocalization, { LocalizationProperty_T } from "@l2js/engine/conf-files/un-conf-localization";
+import UConfigBigHead from "@l2js/engine/conf-files/un-conf-bighead";
 import UConfigIni from "@l2js/engine/conf-files/un-conf-ini";
 import UConfigTTFontInfo from "@l2js/engine/conf-files/un-conf-ttfont-info";
 import UL2Text from "@l2js/engine/conf-files/un-l2text";
@@ -607,6 +608,20 @@ export class DecodeEngine {
         }));
 
         return new Map(entries);
+    }
+
+    public async decodeBigHeadScales(settings: LoadSettings_T = {}): Promise<Record<string, number>> {
+        const cacheSettings = { cache: settings.cache };
+        const cached = await DecodeCache.loadCachedLibrary("big_head_scales", cacheSettings);
+
+        if (cached) return cached;
+
+        const config = await new UConfigBigHead("assets/system/bighead.int").decode();
+
+        await config.load();
+        await DecodeCache.storeCachedLibraryDurable("big_head_scales", cacheSettings, config.scales);
+
+        return config.scales;
     }
 
     public async decodeL2Text(name: string): Promise<string> {
