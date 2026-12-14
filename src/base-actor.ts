@@ -1,9 +1,8 @@
 import { NativeFunctionIndex_T } from "./ue-script/native-function-index";
-import { ENetMode_T } from "@l2js/engine/un-level-info";
+import { ENetMode_T, EDrawType_T, EPhysics_T } from "@l2js/engine/contracts/actor";
 import { AnimationAction, AnimationClip, Mesh, Object3D, Sphere, Vector3 } from "three";
 import RAPIER from "@dimforge/rapier3d";
-import { EDrawType_T, EPhysics_T } from "./assets/unreal/un-aactor";
-import type { PawnMeshType_T } from "./assets/unreal/un-pawn";
+import type { PawnMeshType_T, INpcEnterEvent } from "@l2js/engine/contracts/pawn";
 import { getScriptActor, type ActorCollisionProfile_T, type CollisionPrimitive_T, type ICollidable } from "./objects/objects";
 import type RenderManager from "./rendering/render-manager";
 import type { CheckResult_T } from "./physics/collision-world";
@@ -22,7 +21,6 @@ import PawnRenderableComponent from "./rendering/components/pawn-renderable-comp
 import { ScriptComponent, ScriptObjectFactory_T } from "./game/script-component";
 import { findScriptPropertyKey, getScriptPropertyName } from "./ue-script/script-properties";
 import type { Vector3Arr } from "@l2js/engine";
-import type { INpcEnterEvent } from "@l2js/engine/contracts/pawn";
 
 const tmpUp = new Vector3(0, 0, 1);
 const tmpScriptLocation = new Vector3();

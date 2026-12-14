@@ -1,11 +1,8 @@
 import UAActor from "./un-aactor";
 import type FVector from "./un-vector";
+import type { TagState_T } from "./contracts/actor";
 
-export enum TagState_T {
-    L2TAG_NONE,
-    L2TAG_WAIT,
-    L2TAG_BATTLE
-}
+export { TagState_T } from "./contracts/actor";
 
 export abstract class UL2Float extends UAActor {
     declare public readonly state: TagState_T;

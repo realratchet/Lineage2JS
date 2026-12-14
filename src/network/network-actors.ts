@@ -10,15 +10,14 @@ import { CommandType_T } from "./command-parser";
 import GroundPickup from "../objects/ground-pickup";
 import L2Dice from "../objects/l2-dice";
 import type { SectorObject } from "../objects/zone-object";
-import { getRotatorQuaternionElements } from "../assets/unreal/utils/rotator";
+import { getRotatorQuaternionElements } from "@l2js/engine/utils/rotator";
 import * as GamePackets from "./game-packets";
 import PacketReader from "./packet-reader";
-import type { ICharacterArmorSelection, INpcDefinition } from "@l2js/engine/contracts/pawn";
 import type MovableObject from "../objects/movable-object";
 import { setVector } from "./network-location";
-import { EActorViewType_T, EL2GameAction_T } from "../assets/unreal/un-aactor";
+import { EActorViewType_T, EL2GameAction_T } from "@l2js/engine/contracts/actor";
 import type { ScriptComponent } from "../game/script-component";
-import { PawnMeshType_T } from "../assets/unreal/un-pawn";
+import { type ICharacterArmorSelection, type INpcDefinition, PawnMeshType_T } from "@l2js/engine/contracts/pawn";
 import type PawnRenderableComponent from "../rendering/components/pawn-renderable-component";
 import type { CollisionQuery_T } from "../physics/collision-world";
 import type PawnMovementComponent from "../physics/components/pawn-movement-component";
@@ -640,8 +639,14 @@ export class NetworkActors {
         const info = GamePackets.readCharInfo(packet);
 
         if (info.clanId > 0) this.network.community.updatePledgeInfo(info.clanId, info.clanCrestId, info.allyId, info.allyCrestId, info.largeCrestId);
-        this.appearances.set(info.objectId, { ...info, paperdoll: info.paperdoll.slice() });
         let object = this.objects.get(info.objectId);
+
+        if (info.isInvisible) {
+            if (object) this.removeObject(info.objectId);
+            return;
+        }
+
+        this.appearances.set(info.objectId, { ...info, paperdoll: info.paperdoll.slice() });
 
         if (object) {
             Object.assign(object, { clanId: info.clanId, clanCrestId: info.clanCrestId, allyId: info.allyId, allyCrestId: info.allyCrestId });

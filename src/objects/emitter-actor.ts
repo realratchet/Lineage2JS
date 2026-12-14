@@ -7,7 +7,7 @@ import ActorOwnershipComponent from "./components/actor-ownership-component";
 import { setScriptObjectProperty } from "./actor-properties";
 import type { BaseEmitter } from "./emitters/base-emitter";
 import Rotator from "../utils/rotator";
-import { ENetRole_T } from "../assets/unreal/un-aactor";
+import { ENetRole_T } from "@l2js/engine/contracts/actor";
 import type { IEmitterSpawnSoundDecodeInfo } from "@l2js/engine/contracts/emitter";
 import type { IRotatingDecodeInfo } from "@l2js/engine/contracts/mesh";
 

@@ -7,7 +7,7 @@ import type BaseActor from "../base-actor";
 import { setActorOwner, type OwnedActor_T } from "./components/actor-ownership-component";
 import { setScriptObjectProperty } from "./actor-properties";
 import { beginTouch, endTouch, releaseTouching, TouchActor_T } from "./components/transform-component";
-import { EL2EventCmd_T } from "../assets/unreal/un-aactor";
+import { EL2EventCmd_T } from "@l2js/engine/contracts/actor";
 import type { DecodeLibrary } from "@l2js/engine";
 
 export type ActorInfo_T = { uuid: string; name?: string; scriptClassId?: string; scriptProperties?: Record<string, ScriptValue_T> | null; sharedScriptProperties?: Record<string, ScriptValue_T> };

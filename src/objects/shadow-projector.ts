@@ -1,7 +1,7 @@
 import { expandBillboardBounds } from "./static-mesh-lod";
 import { Box3, Camera, Color, CubeTexture, CustomBlending, DataTexture, FramebufferTexture, FrontSide, InstancedBufferGeometry, LinearFilter, LinearMipmapLinearFilter, Material, Matrix3, Matrix4, Mesh, MeshBasicMaterial, NoBlending, Object3D, OneFactor, OneMinusSrcAlphaFactor, OrthographicCamera, PerspectiveCamera, PlaneGeometry, RGBAFormat, Scene, ShaderMaterial, SrcAlphaFactor, Texture, Uniform, Vector2, Vector3, WebGLRenderTarget, ZeroFactor } from "three";
 import GLOBAL_UNIFORMS from "../materials/global-uniforms";
-import { sinRotator } from "../assets/unreal/utils/rotator";
+import { sinRotator } from "@l2js/engine/utils/rotator";
 import type BaseActor from "../base-actor";
 import type AnimationComponent from "./components/animation-component";
 import type PawnRenderableComponent from "../rendering/components/pawn-renderable-component";

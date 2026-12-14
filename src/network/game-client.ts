@@ -9,7 +9,7 @@ import * as GamePackets from "./game-packets";
 import type { SessionKey_T } from "./login-client";
 import { CommandType_T, ActionType_T } from "./command-parser";
 import SystemMessage_T from "../nwindow/system-message";
-import { EInputKey_T, EInputAction_T } from "@l2js/engine/un-interactions";
+import { EInputKey_T, EInputAction_T } from "@l2js/engine/contracts/input";
 
 type GamePacketHandler_T = (opcode: GamePackets.GameServerPacket_T, packet: PacketReader) => void;
 type PacketLogEntry_T = { at: number, direction: "inbound" | "outbound", opcode: number, extendedOpcode: number, bytes: number };

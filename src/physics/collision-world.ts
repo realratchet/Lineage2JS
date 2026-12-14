@@ -10,7 +10,7 @@ import type PhysicsVolume from "../objects/physics-volume";
 import type MusicVolume from "../objects/music-volume";
 import type Projector from "../objects/projector";
 import { getProperty, getScriptVM, type ScriptHost_T, type ScriptValue_T, type UnScriptVM } from "../ue-script/vm";
-import { EPhysics_T } from "../assets/unreal/un-aactor";
+import { EPhysics_T } from "@l2js/engine/contracts/actor";
 import type BaseActor from "../base-actor";
 import type CollidingMesh from "../objects/colliding-mesh";
 import type StaticMeshActor from "../objects/static-mesh-actor";

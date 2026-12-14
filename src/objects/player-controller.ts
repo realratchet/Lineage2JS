@@ -1,11 +1,10 @@
 import { NativeFunctionIndex_T } from "../ue-script/native-function-index";
 import UnScriptVM, { getLatentAction, resetLatentAction, ScriptHost_T, ScriptNativeCall_T, ScriptValue_T } from "../ue-script/vm";
-import type { DecodeLibrary } from "@l2js/engine";
+import type { DecodeLibrary, Vector3Arr } from "@l2js/engine";
 import type BaseActor from "../base-actor";
 import type NpcLifecycleComponent from "./components/npc-lifecycle-component";
-import { EPhysics_T } from "../assets/unreal/un-aactor";
+import { EPhysics_T } from "@l2js/engine/contracts/actor";
 import UNativeRegistry from "../ue-script/native-registry";
-import type { Vector3Arr } from "@l2js/engine";
 import type PawnMovementComponent from "../physics/components/pawn-movement-component";
 import { GameObject, COMPONENT_EVENT_NOT_HANDLED } from "../game/components";
 import { ScriptComponent } from "../game/script-component";

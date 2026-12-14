@@ -3,7 +3,9 @@ import type * as THREE from "three";
 import type { ScriptHost_T } from "../ue-script/vm";
 import type Terrain from "./terrain";
 import type BSPCollider from "./bsp-collider";
-import type { IBSPNodeSurfaceDecodeInfo_T } from "@l2js/engine/contracts/mesh";
+import type { IBSPNodeSurfaceDecodeInfo_T, CollisionTriangleIndex_T } from "@l2js/engine/contracts/mesh";
+
+export type { CollisionTriangleIndex_T } from "@l2js/engine/contracts/mesh";
 
 export function getScriptActor(actor: ICollidable | null): ScriptHost_T | null {
     if (!actor) return null;
@@ -58,22 +60,6 @@ export type CollisionModel_T = {
     bounds: THREE.Box3;
     surfaces?: IBSPNodeSurfaceDecodeInfo_T[];
 };
-
-export type CollisionTriangleIndex_T = {
-    minX: number;
-    minY: number;
-    cellSizeX: number;
-    cellSizeY: number;
-    sizeX: number;
-    sizeY: number;
-    offsets: Uint32Array;
-    triangleIndices: Uint32Array;
-    triangleBounds?: Float32Array;
-    marks: Uint16Array | Uint32Array;
-    queryTag: number;
-};
-
-
 
 type CollisionPrimitiveUnion_T = {
     bounds: THREE.Box3;

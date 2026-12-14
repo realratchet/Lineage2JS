@@ -3,7 +3,7 @@ import L2Environment from "./l2-env";
 import { ColorByte } from "../utils/color-byte";
 import { SectorObject, ZoneObject } from "../objects/zone-object";
 import EnvInfo from "./env-info";
-import { EEnvCycle } from "@l2js/engine/env-consts";
+import { EEnvCycle } from "@l2js/engine/contracts/env-time";
 import SunFlare from "./sun-flare";
 import type PhysicsManager from "../physics/physics-manager";
 import GLOBAL_UNIFORMS from "../materials/global-uniforms";

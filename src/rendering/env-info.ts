@@ -2,7 +2,7 @@ import EnvColor from "./env-color"
 import type { EnvWind_T, PostProcessPreset_T } from "@l2js/engine/contracts/config";
 import ColorByte from "../utils/color-byte";
 import { Vector2 } from "three";
-import type { EEnvCycle } from "@l2js/engine/env-consts";
+import type { EEnvCycle } from "@l2js/engine/contracts/env-time";
 
 type EnvSetup = {
     isClock: boolean;

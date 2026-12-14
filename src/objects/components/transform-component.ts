@@ -13,7 +13,7 @@ import type CollidingMesh from "../colliding-mesh";
 import type RenderManager from "../../rendering/render-manager";
 import type { ICollidable } from "../objects";
 import type { Vector3Arr } from "@l2js/engine";
-import { ENetRole_T } from "../../assets/unreal/un-aactor";
+import { ENetRole_T } from "@l2js/engine/contracts/actor";
 import { pointPrimitive } from "../../physics/collision-primitive";
 import type { CollisionQuery_T } from "../../physics/collision-world";
 

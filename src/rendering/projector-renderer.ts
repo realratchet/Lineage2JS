@@ -1,6 +1,6 @@
 import { Box3, BufferGeometry, Color, CustomBlending, DstColorFactor, EqualDepth, FrontSide, Group, LessEqualDepth, Matrix3, Mesh, MeshBasicMaterial, OneFactor, OneMinusSrcAlphaFactor, ShaderMaterial, SrcAlphaFactor, SrcColorFactor, Uniform, Vector3, Vector4, ZeroFactor, type Camera, type Scene, type Texture, type WebGLRenderer } from "three";
-import { EProjectorBlending_T } from "../assets/unreal/un-projector";
-import type { BatchElement_T } from "../assets/unreal/static-mesh-batch";
+import { EProjectorBlending_T } from "@l2js/engine/contracts/projector";
+import type { BatchElement_T } from "@l2js/engine/contracts/mesh";
 import { appendGlobalUniforms } from "../materials/global-uniforms";
 import type MeshStaticMaterial from "../materials/mesh-static-material/mesh-static-material";
 import type MeshTerrainMaterial from "../materials/mesh-terrain-material/mesh-terrain-material";

@@ -29,7 +29,7 @@ import type MovableObject from "../objects/movable-object";
 import type { ICollidable } from "../objects/objects";
 import { getDistance } from "./network-location";
 import SystemMessage_T from "../nwindow/system-message";
-import { EInputKey_T, EInputAction_T } from "@l2js/engine/un-interactions";
+import { EInputKey_T, EInputAction_T } from "@l2js/engine/contracts/input";
 
 const TARGET_COMMAND_DELAY = Math.fround(0.001);
 const tmpPlayerLocation = new Vector3();

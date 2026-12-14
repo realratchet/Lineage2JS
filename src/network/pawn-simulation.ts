@@ -96,6 +96,7 @@ export class PawnSimulation {
                         paperdoll: this.createPaperdoll(pools),
                         privateStoreType: 0,
                         isSitting: false,
+                        isInvisible: false,
                         runSpd: 160,
                         walkSpd: 80,
                         swimRunSpd: 100,

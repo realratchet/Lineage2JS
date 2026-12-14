@@ -393,7 +393,7 @@ export class NetworkCommunity {
         user.allyId = allyId;
         user.allyCrestId = allyCrestId;
         this.updatePledgeInfo(clanId, crestId, allyId, allyCrestId, unknown);
-        this.network.ui.setPledgeStatus(objectId, clanId);
+        this.network.ui.setPledgeStatus(objectId, clanId, allyId);
     }
 
     public onPledgeShowInfoUpdate(packet: PacketReader) {

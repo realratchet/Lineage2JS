@@ -1,6 +1,6 @@
 import { Box3, Matrix4, NormalBlending, Quaternion, Vector3 } from "three";
 import TranslucentDrawList from "./translucent-draw-list";
-import { PolyFlags_T } from "../assets/unreal/un-polys";
+import { PolyFlags_T } from "@l2js/engine/contracts/zone";
 import { getBatchBounds, type SectorObject } from "../objects/zone-object";
 
 const BOUNDING_RADIUS_SCALE = Math.fround(1.001);

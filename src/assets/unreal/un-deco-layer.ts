@@ -9,6 +9,8 @@ import type { DecodeLibraryBuilder } from "./decode-library-builder";
 import type { Vector3Arr } from "./library-types";
 import type { IBaseObjectDecodeInfo } from "./decode-library";
 
+export { ESortOrder_T } from "./contracts/terrain";
+
 export type ITerrainDecorationDecodeInfo = IBaseObjectDecodeInfo & {
     type: "TerrainDecoration",
     terrainSegment: string,
@@ -21,12 +23,6 @@ export type ITerrainDecorationDecodeInfo = IBaseObjectDecodeInfo & {
     drawOrder: number,
     forceRender: boolean
 };
-
-export enum ESortOrder_T {
-    SORT_NoSort,
-    SORT_BackToFront,
-    SORT_FrontToBack
-}
 
 type DecoRandom_T = { seed: number };
 

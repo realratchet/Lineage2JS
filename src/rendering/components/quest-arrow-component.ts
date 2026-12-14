@@ -1,5 +1,5 @@
 import { Object3D, Vector3 } from "three";
-import { EPhysics_T } from "../../assets/unreal/un-aactor";
+import { EPhysics_T } from "@l2js/engine/contracts/actor";
 import type RenderManager from "../render-manager";
 
 const tmpLocation = new Vector3();

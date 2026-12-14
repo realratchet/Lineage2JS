@@ -1,4 +1,4 @@
-import type { EEnvCycle } from "../assets/unreal/env-consts";
+import type { EEnvCycle } from "@l2js/engine/contracts/env-time";
 import { ColorHSV } from "../objects/dynamic-light";
 
 type EnvColorInfo = {

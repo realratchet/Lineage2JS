@@ -1,5 +1,5 @@
 import { Plane, Vector3, type Sphere } from "three";
-import type { BSPBrushPolygonDecodeInfo_T } from "../assets/unreal/bsp/un-bsp-node";
+import type { BSPBrushPolygonDecodeInfo_T } from "@l2js/engine/contracts/zone";
 
 const arrClipVertices: Vector3[][] = [[], []];
 const tmpSide = new Vector3(), tmpPreviousSide = new Vector3(), tmpCross = new Vector3();

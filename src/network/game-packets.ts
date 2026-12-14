@@ -1,4 +1,7 @@
 import PacketReader from "./packet-reader";
+import { PartyLootType_T } from "@l2js/engine/contracts/config";
+
+export { PartyLootType_T } from "@l2js/engine/contracts/config";
 
 export const PROTOCOL_REVISION = 660;
 export const NPC_ID_OFFSET = 1000000;
@@ -15,7 +18,6 @@ export enum MacroCommandType_T { SKILL = 1, ACTION = 2, CHAT = 3, SHORTCUT = 4, 
 export enum InventoryChange_T { ADD = 1, MODIFY = 2, REMOVE = 3 }
 export enum TradeChange_T { ADD = 1, REMOVE = 2, MODIFY = 3 }
 export enum MacroListChange_T { DELETE = 0, UPDATE = 2 }
-export enum PartyLootType_T { ITEM_LOOTER = 0, ITEM_RANDOM = 1, ITEM_RANDOM_SPOIL = 2, ITEM_ORDER = 3, ITEM_ORDER_SPOIL = 4 }
 export enum PartyRoomRole_T { Closed = -1, Candidate = 0, Owner = 1, PartyMember = 2 }
 export enum RecipeMakeStatus_T { Failure = 0, Success = 1 }
 export enum PetStatusType_T { Unset = -1, None = 0, Summon = 1, Pet = 2 }
@@ -627,7 +629,7 @@ export type CreatureInfo_T = Location_T & Speeds_T & { objectId: number, heading
 
 export type UserInfo_T = CreatureInfo_T & Appearance_T & { level: number, exp: number, str: number, dex: number, con: number, int: number, wit: number, men: number, sp: number, curLoad: number, maxLoad: number, pAtk: number, atkSpd: number, pDef: number, evasion: number, accuracy: number, critical: number, mAtk: number, castSpd: number, mDef: number, maxHp: number, curHp: number, maxMp: number, curMp: number, maxCp: number, curCp: number, clanId: number, clanCrestId: number, allyId: number, allyCrestId: number, largeCrestId: number, clanRelation: ClanRelation_T, pledgePrivileges: Uint8Array, mountType: number, mountNpcId: number, privateStoreType: PrivateStoreType_T, hasDwarvenCraft: boolean, pkKills: number, pvpKills: number, recommendationsLeft: number, isNoble: boolean, isHero: boolean, gmLevel: number, isGM: boolean, paperdollObjects: number[], cubics: number[], team: number };
 
-export type CharInfo_T = CreatureInfo_T & Appearance_T & { isHero: boolean, clanId: number, clanCrestId: number, allyId: number, allyCrestId: number, clanRelation: ClanRelation_T, largeCrestId: number, isSitting: boolean, mountType: number, mountNpcId: number, privateStoreType: PrivateStoreType_T, cubics: number[], team: number };
+export type CharInfo_T = CreatureInfo_T & Appearance_T & { isHero: boolean, clanId: number, clanCrestId: number, allyId: number, allyCrestId: number, clanRelation: ClanRelation_T, largeCrestId: number, isSitting: boolean, isInvisible: boolean, mountType: number, mountNpcId: number, privateStoreType: PrivateStoreType_T, cubics: number[], team: number };
 
 export type NpcInfo_T = CreatureInfo_T & { npcId: number, isAttackable: boolean, rightHand: number, chest: number, leftHand: number, spawnType: number, isSummon: boolean };
 export type ServerObjectInfo_T = NpcInfo_T & { curHp: number, maxHp: number, objectType: number, state: number };
@@ -839,8 +841,7 @@ export function readCharInfo(packet: PacketReader): CharInfo_T {
     info.isRunning = packet.c() !== 0;
     info.isInCombat = packet.c() !== 0;
     info.isAlikeDead = packet.c() !== 0;
-
-    packet.c();
+    info.isInvisible = packet.c() !== 0;
 
     info.mountType = packet.c();
     info.privateStoreType = packet.c();

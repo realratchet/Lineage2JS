@@ -1,8 +1,7 @@
 import Terrain from "./terrain";
 import { Box3, BufferGeometry, Camera, DynamicDrawUsage, Frustum, InstancedBufferAttribute, InstancedBufferGeometry, InstancedMesh, Material, Scene, ShaderMaterial, Sphere, StaticDrawUsage, Vector3, WebGLRenderer } from "three";
-import type { ITerrainDecorationDecodeInfo } from "@l2js/engine/contracts/terrain";
+import { type ITerrainDecorationDecodeInfo, ESortOrder_T } from "@l2js/engine/contracts/terrain";
 import type { EnvWind_T } from "@l2js/engine/contracts/config";
-import { ESortOrder_T } from "../assets/unreal/un-deco-layer";
 
 export type TerrainDecorationGroup_T = THREE.GeometryGroup & { decorationNear: number, decorationFar: number };
 

@@ -7,3 +7,4 @@ export type { ILightInstanceDecodeInfo, IStaticMeshInstanceDecodeInfo } from "..
 export type { IBSPCollisionModelDecodeInfo, IBSPCollisionNodeDecodeInfo_T } from "../model/un-model";
 export type { IBSPNodeSurfaceDecodeInfo_T } from "../bsp/un-bsp-node";
 export type * from "../static-mesh-batch";
+export type { StaticMeshLodLevel_T } from "../static-mesh/static-mesh-lod";

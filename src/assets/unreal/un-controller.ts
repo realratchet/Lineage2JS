@@ -1,6 +1,6 @@
 import UAActor from "./un-aactor"
 
-export enum PMoveType_T { PMT_SLOW, PMT_FAST }
+export { PMoveType_T } from "./contracts/pawn";
 
 export abstract class UController extends UAActor { }
 export abstract class UPlayerController extends UController { }

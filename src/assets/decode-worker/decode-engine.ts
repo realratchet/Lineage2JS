@@ -28,11 +28,12 @@ import { WeaponType, PawnMeshType_T, type UPawn } from "@l2js/engine/un-pawn";
 import UConfigHair from "@l2js/engine/conf-files/un-conf-hair";
 import UConfigWarrior, { WarriorAnimations_T } from "@l2js/engine/conf-files/un-conf-warrior";
 import UConfigLocalization, { LocalizationProperty_T } from "@l2js/engine/conf-files/un-conf-localization";
+import UConfigBigHead from "@l2js/engine/conf-files/un-conf-bighead";
 import UConfigIni from "@l2js/engine/conf-files/un-conf-ini";
 import UConfigTTFontInfo from "@l2js/engine/conf-files/un-conf-ttfont-info";
 import UL2Text from "@l2js/engine/conf-files/un-l2text";
 import { consumeTuple } from "@l2js/engine/conf-files/conf-parser";
-import { getUserConfig } from "@l2js/engine/conf-files/un-conf-system";
+import UConfigSystem, { getUserConfig } from "@l2js/engine/conf-files/un-conf-system";
 import { getRotatorQuaternionElements } from "@l2js/engine/utils/rotator";
 import type { IAnimationNotifyDecodeInfo, ISkinNotifyDecodeInfo, ISkinNotifyEntryDecodeInfo, IAnimationSwimSoundSetDecodeInfo, IAnimationSwimSoundNotifyDecodeInfo } from "@l2js/engine/contracts/anim-notify";
 import type { LoadSettings_T } from "@l2js/engine/contracts/config";
@@ -579,11 +580,13 @@ export class DecodeEngine {
     }
 
     protected async buildClientConfig(): Promise<ClientConfig_T> {
+        const defaults = new UConfigSystem(`assets/${this.configFiles.get("l2.ini") ?? "system/l2.ini"}`).decode();
+        const user = new UConfigSystem(`assets/${this.configFiles.get("user.ini") ?? "system/user.ini"}`).decode();
         const [userConfig, warriorFile, scriptLocalization, scriptConfig] = await Promise.all([
-            getUserConfig(),
+            getUserConfig(defaults, user),
             new UConfigWarrior("assets/system/lineagewarrior.int").decode(),
             this.decodeLocalizationStrings(),
-            this.decodeConfigFiles()
+            this.decodeConfigFiles(new Map([["l2.ini", defaults], ["user.ini", user]]))
         ]);
         const warriorConfig = await warriorFile.load();
         const warriorAnimations: Record<string, WarriorAnimations_T> = {};
@@ -599,14 +602,28 @@ export class DecodeEngine {
         return { userConfig, warriorAnimations, scriptLocalization, scriptConfig, scriptLocalizationProperties };
     }
 
-    protected async decodeConfigFiles(): Promise<Map<string, Map<string, [string, string][]>>> {
+    protected async decodeConfigFiles(files: Map<string, Promise<UConfigIni>>): Promise<Map<string, Map<string, [string, string][]>>> {
         const entries = await Promise.all(Array.from(this.configFiles, async ([name, path]): Promise<[string, Map<string, [string, string][]>]> => {
-            const file = await new UConfigIni(`assets/${path}`).decode();
+            const file = await (files.get(name) ?? new UConfigIni(`assets/${path}`).decode());
 
             return [name, file.getSections()];
         }));
 
         return new Map(entries);
+    }
+
+    public async decodeBigHeadScales(settings: LoadSettings_T = {}): Promise<Record<string, number>> {
+        const cacheSettings = { cache: settings.cache };
+        const cached = await DecodeCache.loadCachedLibrary("big_head_scales", cacheSettings);
+
+        if (cached) return cached;
+
+        const config = await new UConfigBigHead("assets/system/bighead.int").decode();
+
+        await config.load();
+        await DecodeCache.storeCachedLibraryDurable("big_head_scales", cacheSettings, config.scales);
+
+        return config.scales;
     }
 
     public async decodeL2Text(name: string): Promise<string> {

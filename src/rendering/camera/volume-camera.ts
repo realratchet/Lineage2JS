@@ -1,5 +1,5 @@
 import { Vector3 } from "three";
-import { sinRotator } from "../../assets/unreal/utils/rotator";
+import { sinRotator } from "@l2js/engine/utils/rotator";
 import type PhysicsManager from "../../physics/physics-manager";
 import type { CollisionQuery_T } from "../../physics/collision-world";
 import type PlayerController from "../../objects/player-controller";

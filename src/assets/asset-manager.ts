@@ -3,14 +3,13 @@ import loginServer from "../network/login-server";
 import { setLoadingProgress, loadingTexts } from "../loading-progress";
 import { printLoadingProfile } from "../loading-profile";
 import decodeCursors from "./decoders/cursor-decoder";
-import UConfigBigHead from "./unreal/conf-files/un-conf-bighead";
 import fetchAssetHandle from "./unreal/asset-handle";
 import RenderManager from "../rendering/render-manager";
 import BaseActor from "../base-actor";
 import Actor from "../objects/actor";
 import type LitSkinnedMesh from "../objects/lit-skinned-mesh";
 import type { WarriorAnimations_T, LocalizationProperty_T, UserConfig_T, LoadSettings_T } from "@l2js/engine/contracts/config";
-import type { ICharacterGroup, ICharacterArmorSelection, INpcDefinition, ICharacterEquipment, INpcEquipment } from "@l2js/engine/contracts/pawn";
+import { PawnMeshType_T, WeaponType, type NpcSkillAttack_T, type ICharacterGroup, type ICharacterArmorSelection, type INpcDefinition, type ICharacterEquipment, type INpcEquipment } from "@l2js/engine/contracts/pawn";
 import type { IScriptFieldDecodeInfo, ScriptPropertyValue_T } from "@l2js/engine/contracts/script";
 import type { ITextureDecodeInfo } from "@l2js/engine/contracts/texture";
 import { PropertyFlags_T } from "@l2js/core";
@@ -41,7 +40,6 @@ import SkinNotifyComponent from "../objects/components/skin-notify-component";
 import NpcLifecycleComponent from "../objects/components/npc-lifecycle-component";
 import PawnAttackComponent from "../objects/components/pawn-attack-component";
 import PawnEquipmentComponent from "../objects/components/pawn-equipment-component";
-import { PawnMeshType_T, WeaponType, type NpcSkillAttack_T } from "./unreal/un-pawn";
 import PawnRenderableComponent from "../rendering/components/pawn-renderable-component";
 import WaterHitEffectComponent from "../physics/components/water-hit-effect-component";
 import ActorMeshComponent from "../rendering/components/actor-mesh-component";
@@ -552,10 +550,12 @@ export class AssetManager implements IEngineComponent<GameManager> {
     }
 
     protected async decodeBigHeadScales(): Promise<Record<string, number>> {
-        const config = await new UConfigBigHead("assets/system/bighead.int").decode();
-
-        await config.load();
-        return config.scales;
+        try {
+            return await this.decodeWorker.getBigHeadScales(this.loadSettings);
+        } catch (error) {
+            this.bigHeadScales = null;
+            throw error;
+        }
     }
 
     public async loadHeroEffects(): Promise<DecodeLibrary> {

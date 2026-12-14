@@ -1,7 +1,7 @@
 import { Matrix4, Object3D, Quaternion, Vector3 } from "three";
 import type { SkillActor_T, SkillCoords_T, SkillEffectHost_T, SkillProjectile_T, SkillScriptHost_T } from "@l2js/engine/skills/skill-effect-host";
-import type { QuaternionArr, Vector3Arr } from "@l2js/engine/library-types";
-import type { IScriptFunctionDecodeInfo } from "@l2js/engine/script-dump-loader";
+import type { QuaternionArr, Vector3Arr, DecodeLibrary } from "@l2js/engine";
+import type { IScriptFunctionDecodeInfo } from "@l2js/engine/contracts/script";
 import { ScriptComponent } from "../../game/script-component";
 import type { IObject } from "../../game/components";
 import type BaseActor from "../../base-actor";
@@ -13,13 +13,12 @@ import type PawnMovementComponent from "../../physics/components/pawn-movement-c
 import type SoundComponent from "../../audio/components/sound-component";
 import type EffectsComponent from "../../rendering/components/effects-component";
 import { NPawnLightComponent, type PawnLight_T } from "../../rendering/components/pawn-light-component";
-import type { DecodeLibrary } from "@l2js/engine";
 import type { NpcSkillSound_T, IPawnEquipmentDecodeInfo } from "@l2js/engine/contracts/pawn";
 import NProjectileComponent, { type ProjectileActor_T } from "../../physics/components/projectile-component";
 import NMover from "../../physics/mover";
 import type { UnScriptVM, ScriptHost_T } from "../../ue-script/vm";
 import type RibbonEmitter from "../emitters/ribbon-emitter";
-import { EPhysics_T } from "@l2js/engine/un-aactor";
+import { EPhysics_T } from "@l2js/engine/contracts/actor";
 
 const tmpPosition = new Vector3();
 const tmpDirection = new Vector3();

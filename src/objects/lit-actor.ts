@@ -10,7 +10,7 @@ import type { L2Environment } from "../rendering/l2-env";
 import { ColorByte } from "../utils/color-byte";
 import MeshStaticMaterial, { NUM_ACTOR_LIGHTS } from "../materials/mesh-static-material/mesh-static-material";
 import { GameMesh } from "../game/components";
-import type { BatchHardwareLighting_T } from "../assets/unreal/static-mesh-batch";
+import type { BatchHardwareLighting_T } from "@l2js/engine/contracts/mesh";
 
 const tmpVertex = new Vector3();
 const tmpNormal = new Vector3();

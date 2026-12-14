@@ -1,12 +1,11 @@
 import { Vector3 } from "three";
 import SkillViewerStage, { type SkillViewerSkill_T } from "./skill-viewer-npc";
-import { WeaponType } from "@l2js/engine/un-pawn";
+import { WeaponType, type INpcDefinition, type NpcSkillAttack_T } from "@l2js/engine/contracts/pawn";
 import { hasSkillEffectPhase } from "@l2js/engine/skills/skill-visual-definition";
 import getSkillAnimation from "../skills/skill-animation";
 import type AnimationComponent from "../objects/components/animation-component";
 import type PawnAttackComponent from "../objects/components/pawn-attack-component";
 import type BaseActor from "../base-actor";
-import type { INpcDefinition, NpcSkillAttack_T } from "@l2js/engine/contracts/pawn";
 import type { IAnimationNotifyDecodeInfo } from "@l2js/engine/contracts/anim-notify";
 
 // PhysicsManager uses 100 world units per metre.

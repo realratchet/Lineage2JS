@@ -11,7 +11,7 @@ import type LitSkinnedMesh from "../../objects/lit-skinned-mesh";
 import type { SectorObject } from "../../objects/zone-object";
 import { SCRIPT_NATIVE_EVENT } from "../../game/script-component";
 import type { ScriptNativeCall_T } from "../../ue-script/vm";
-import { EActorViewType_T } from "../../assets/unreal/un-aactor";
+import { EActorViewType_T } from "@l2js/engine/contracts/actor";
 import MeshStaticMaterial from "../../materials/mesh-static-material/mesh-static-material";
 
 const HALF_PI = Math.PI / 2;

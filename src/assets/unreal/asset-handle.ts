@@ -306,9 +306,8 @@ export async function fetchAssetHandle(path: string): Promise<ILazyAssetHandle> 
     const file = getAssetFile(path) || await openAssetFile(path);
 
     if (file) return new ReadFileHandle(file);
-    if (getAssetFiles()) return uncachedFetch(path) as unknown as ILazyAssetHandle;
 
-    if (globalThis.isSecureContext && navigator.storage?.getDirectory && navigator.locks)
+    if (globalThis.isSecureContext && navigator.storage?.getDirectory && navigator.locks && (!getAssetFiles() || /\.int$/i.test(path)))
         return fetchCached(path);
 
     return uncachedFetch(path) as unknown as ILazyAssetHandle;

@@ -16,6 +16,30 @@ import CloakSimulation from "../cloak-simulation";
 
 const basePawnSize = Math.fround(Math.sqrt(207));
 
+// C4 GetPcMeshName 0x10468834 and SetMeshes 0x105ddc74 use different ordinals from the header.
+export enum EPawnSubMeshStyle_T {
+    PMS_Boots = 0,
+    PMS_LowBody = 1,
+    PMS_UpBody = 2,
+    PMS_Glove = 3,
+    PMS_Hair2 = 4,
+    PMS_Hair1 = 5,
+    PMS_Helm = 6,
+    PMS_Face = 7,
+    PMS_RightHand = 8,
+    PMS_LeftHand = 9,
+    PMS_RightArm = 10,
+    PMS_LeftArm = 11,
+    PMS_Cloak = 12
+}
+
+const weaponBones: Record<number, string> = {
+    [EPawnSubMeshStyle_T.PMS_RightHand]: "RightHandBone",
+    [EPawnSubMeshStyle_T.PMS_LeftHand]: "LeftHandBone",
+    [EPawnSubMeshStyle_T.PMS_RightArm]: "RightArmBone",
+    [EPawnSubMeshStyle_T.PMS_LeftArm]: "LeftArmBone"
+};
+
 class EquippedItem extends GameObject {
     public readonly scriptProperties = new Map<string, any>();
 }
@@ -197,7 +221,7 @@ export class PawnEquipmentComponent extends ObjectComponent<BaseActor> {
     }
 
     protected getWeaponItem(kind: number) {
-        const bone = ["RightHandBone", "LeftHandBone", "RightArmBone", "LeftArmBone"][kind - 8];
+        const bone = weaponBones[kind];
         return this.items.find(item => item.bone === bone && item.mesh);
     }
 

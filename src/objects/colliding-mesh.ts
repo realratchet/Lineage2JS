@@ -4,7 +4,7 @@ import type { ActorCollisionProfile_T, CollisionPrimitive_T, CollisionTriangleIn
 import LitActorMesh, { MeshLight_T } from "./lit-actor";
 import { Box3, BufferGeometry, Mesh, Object3D, Quaternion, ShaderMaterial, Vector3 } from "three";
 import MeshStaticMaterial from "../materials/mesh-static-material/mesh-static-material";
-import { EActorViewType_T } from "../assets/unreal/un-aactor";
+import { EActorViewType_T } from "@l2js/engine/contracts/actor";
 import buildTriangleIndex, { prepareTriangleIndex } from "../physics/triangle-index";
 import { ColliderComponent } from "../physics/components/physics-component";
 import type { IStaticMeshActorDecodeInfo, IStaticMeshCollisionDecodeInfo, StaticMeshBatchInfo_T } from "@l2js/engine/contracts/mesh";

@@ -2,13 +2,12 @@ import { NativeFunctionIndex_T } from "./native-function-index";
 import UNativeRegistry from "./native-registry";
 import ConfigCache from "./config-cache";
 import { CastToken_T, ExprToken_T, EStateFlags_T, ObjectFlags_T, PropertyFlags_T } from "@l2js/core";
-import { EClassFlags_T } from "@l2js/core/unreal/un-class";
-import { ENetRole_T } from "../assets/unreal/un-aactor";
+import { ENetRole_T } from "@l2js/engine/contracts/actor";
 import DecodeLibrary, { hasScriptStateCode } from "@l2js/engine/decode-library";
 import type GameManager from "../game/game-manager";
 import type { IEngineComponent } from "../game/components";
 import type { Vector3Arr } from "@l2js/engine";
-import type { ScriptPropertyValue_T, IScriptBytecodeOffsetDecodeInfo, IScriptFunctionDecodeInfo, ScriptBytecodeValue_T, IScriptBytecodeEntryDecodeInfo, IScriptClassDecodeInfo, IScriptStateDecodeInfo } from "@l2js/engine/contracts/script";
+import { EClassFlags_T, type ScriptPropertyValue_T, type IScriptBytecodeOffsetDecodeInfo, type IScriptFunctionDecodeInfo, type ScriptBytecodeValue_T, type IScriptBytecodeEntryDecodeInfo, type IScriptClassDecodeInfo, type IScriptStateDecodeInfo } from "@l2js/engine/contracts/script";
 
 export type ScriptValue_T = ScriptPropertyValue_T | IScriptBytecodeOffsetDecodeInfo | ScriptHost_T | ScriptValue_T[] | { [key: string]: ScriptValue_T } | undefined;
 export type ScriptProperties_T = Map<string, ScriptValue_T> | Record<string, ScriptValue_T>;

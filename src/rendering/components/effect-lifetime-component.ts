@@ -1,6 +1,6 @@
 import { Quaternion, Vector3 } from "three";
 import { PhysicsComponent } from "../../physics/components/physics-component";
-import { EPhysics_T } from "../../assets/unreal/un-aactor";
+import { EPhysics_T } from "@l2js/engine/contracts/actor";
 import Rotator from "../../utils/rotator";
 import type { IObject } from "../../game/components";
 import type BaseActor from "../../base-actor";

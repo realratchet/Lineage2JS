@@ -1,6 +1,5 @@
 import { Plane, Vector3 } from "three";
-import { PolyFlags_T } from "../assets/unreal/un-polys";
-import type { BSPBrushPolygonDecodeInfo_T } from "../assets/unreal/bsp/un-bsp-node";
+import { PolyFlags_T, type BSPBrushPolygonDecodeInfo_T } from "@l2js/engine/contracts/zone";
 import type { AntiPortalActor, ActorAntiPortalVolume_T } from "../objects/anti-portal-actor";
 import type { SectorObject } from "../objects/zone-object";
 import { BSPAntiPortalVolume, getPolygonArea, planesContainBounds } from "./anti-portal-volume";

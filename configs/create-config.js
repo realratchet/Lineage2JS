@@ -21,7 +21,7 @@ function* walkSync(dir) {
 const SUPPORTED_EXTENSIONS = ["UNR", "UTX", "USX", "UAX", "U", "UKX", "USK", "U", "OGG"];
 
 function createModuleConfig({ name, resolve, entry: _entry, library, isWorker }) {
-    return function ({ bundleAnalyzer, mode, devtool, minimize, dirOutput, stats, httpAssets, defaultLoginServer, preloadSectors = [], characterCreationRaces = [0, 1, 2, 3, 4], loginExitUrl = "", clientDownloadUrl = "" }) {
+    return function ({ bundleAnalyzer, mode, devtool, minimize, dirOutput, stats, httpAssets, copyServedAssets = false, defaultLoginServer, preloadSectors = [], characterCreationRaces = [0, 1, 2, 3, 4], loginExitUrl = "", clientDownloadUrl = "" }) {
         if (!characterCreationRaces.length || characterCreationRaces.some(race => !Number.isInteger(race) || race < 0 || race > 4) ||
             new Set(characterCreationRaces).size !== characterCreationRaces.length)
             throw new Error(`Invalid character creation races: ${characterCreationRaces}`);
@@ -117,6 +117,7 @@ function createModuleConfig({ name, resolve, entry: _entry, library, isWorker })
                     { from: "../html", to: "" },
                     { from: path.join(path.dirname(require.resolve("zlib-streams/package.json")), "LICENSE"), to: "zlib-streams.LICENSE" },
                     ...(httpAssets ? [{ from: "../asset-list.json", to: "asset-list.json" }] : []),
+                    ...(copyServedAssets ? Object.values(servedAssets.files).map(file => ({ from: path.join(dirAssets, file), to: `assets/${file}`, toType: "file" })) : []),
                     // ...copyFiles
                 ],
             }));

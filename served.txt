@@ -1,2 +1,3 @@
 ^system/[^/]+\.dat$
-^system/window\.dll$
+^system/n?window\.dll$
+^system/(l2|user|ttfontinfo|localization)\.ini$

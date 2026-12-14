@@ -5,7 +5,7 @@ import type { SectorObject } from "../objects/zone-object";
 import type CollidingMesh from "../objects/colliding-mesh";
 import type Terrain from "../objects/terrain";
 import type TerrainDecoration from "../objects/terrain-decoration";
-import { ESortOrder_T } from "../assets/unreal/un-deco-layer";
+import { ESortOrder_T } from "@l2js/engine/contracts/terrain";
 import type LitSkinnedMesh from "../objects/lit-skinned-mesh";
 import type PawnMesh from "../objects/pawn-mesh";
 import type BaseActor from "../base-actor";

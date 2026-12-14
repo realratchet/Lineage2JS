@@ -1,6 +1,6 @@
 import { Box3, Plane, Vector3, type Frustum } from "three";
-import { EDrawType_T } from "../assets/unreal/un-aactor";
-import type { AntiPortalDecodeInfo_T } from "../assets/unreal/un-anti-portal-actor";
+import { EDrawType_T } from "@l2js/engine/contracts/actor";
+import type { AntiPortalDecodeInfo_T } from "@l2js/engine/contracts/zone";
 import type { ScriptNativeCall_T, ScriptValue_T } from "../ue-script/vm";
 import { planesContainBounds } from "../rendering/anti-portal-volume";
 import Actor, { type ActorInfo_T } from "./actor";

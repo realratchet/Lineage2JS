@@ -5,7 +5,7 @@ import { randInt } from "three/src/math/MathUtils";
 import type AmbientSoundComponent from "./components/ambient-sound-component";
 import fetchAsset from "../assets/asset-source";
 import MusicSource from "./music-source";
-import type { ALAudioConfig_T, BackgroundAudio_T } from "../assets/unreal/conf-files/un-conf-system";
+import type { ALAudioConfig_T, BackgroundAudio_T } from "@l2js/engine/contracts/config";
 
 const replaceBytes = new Uint8Array("OggS".split("").map(x => x.charCodeAt(0)));
 const AL_SOURCE_RADIUS_FALLBACK = 10; // ALAudioSubsystem::PlaySound uses 10 when Radius is zero.

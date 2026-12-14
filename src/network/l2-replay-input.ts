@@ -1,4 +1,4 @@
-import { EInputKey_T, EInputAction_T } from "@l2js/engine/un-interactions";
+import { EInputKey_T, EInputAction_T } from "@l2js/engine/contracts/input";
 
 // FL2ReplayManager::MakeUseCameraActionTable 0x756000.
 const arrCameraKeys = new Set([
