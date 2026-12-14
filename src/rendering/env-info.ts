@@ -1,5 +1,5 @@
 import EnvColor from "./env-color"
-import type { PostProcessPreset_T } from "../assets/unreal/conf-files/un-conf-env";
+import type { EnvWind_T, PostProcessPreset_T } from "@l2js/engine/contracts/config";
 import ColorByte from "../utils/color-byte";
 import { Vector2 } from "three";
 import type { EEnvCycle } from "@l2js/engine/env-consts";
@@ -35,12 +35,14 @@ export class EnvInfo {
     public readonly fog: EnvFog;
     public readonly waterVolume: EnvWaterVolume;
     public readonly postProcess: PostProcessPreset_T[];
+    public readonly wind: EnvWind_T | null;
 
-    public constructor(setup: EnvSetup, fog: EnvFog, waterVolume: EnvWaterVolume, postProcess: PostProcessPreset_T[]) {
+    public constructor(setup: EnvSetup, fog: EnvFog, waterVolume: EnvWaterVolume, postProcess: PostProcessPreset_T[], wind: EnvWind_T | null = null) {
         this.setup = setup;
         this.fog = fog;
         this.waterVolume = waterVolume;
         this.postProcess = postProcess;
+        this.wind = wind;
     }
 }
 

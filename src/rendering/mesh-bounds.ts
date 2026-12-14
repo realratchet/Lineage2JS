@@ -131,7 +131,7 @@ export class MeshBounds {
 
     public getBounds(item: any, target: Box3, whole = false): boolean {
         const object = item.object, geometry = item.geometry;
-        if (object.isTerrainDecoration && geometry.hasAttribute("sway")) {
+        if (object.isTerrainDecoration && object.windPlacements) {
             target.copy(object.bounds).applyMatrix4(object.matrixWorld);
             return true;
         }

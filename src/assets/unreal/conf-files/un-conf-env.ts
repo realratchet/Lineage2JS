@@ -24,6 +24,7 @@ export type ILNEnvSetupDecodeInfo = {
 export type IL2NEnvDecodeInfo = {
     envSetup: ILNEnvSetupDecodeInfo,
     postProcess: PostProcessPreset_T[],
+    wind: EnvWind_T | null,
     fog: {
         ranges: Vector2Arr[];
         fogSpeed: number;
@@ -35,6 +36,8 @@ export type IL2NEnvDecodeInfo = {
         cellophaneColor: ColorArr;
     }
 };
+
+export type EnvWind_T = { direction: Vector2Arr; speed: number; accel: number };
 
 class EnvSetup {
     public isClock: boolean;
@@ -94,6 +97,7 @@ export class UConfigEnv extends BaseConfigFile {
     declare protected fog: EnvFog;
     declare protected waterVolume: EnvWaterVolume;
     declare protected postProcess: PostProcessPreset_T[];
+    declare protected wind: EnvWind_T | null;
 
     public async load(pkgNative: ANativePackage, pkgEngine: EnginePackage_T, pkgL2Skies: APackage): Promise<this> {
         const fileContents = this.decodeConfig();
@@ -107,7 +111,9 @@ export class UConfigEnv extends BaseConfigFile {
         // Parse [WaterVolume]
         this.loadWaterVolume(fileContents);
 
-        this.loadPostProcessPresets(fileContents);
+        const sections = parseConfigFile(fileContents);
+        this.loadPostProcessPresets(sections);
+        this.loadWind(sections.get("wind") ?? []);
 
         // Parse TimeEnvFileName and load them
         await this.loadTimeEnvs(fileContents, pkgNative, pkgEngine);
@@ -133,8 +139,20 @@ export class UConfigEnv extends BaseConfigFile {
             envSetup: this.envSetup.getDecodeInfo(),
             fog: this.fog,
             waterVolume: this.waterVolume,
-            postProcess: this.postProcess
+            postProcess: this.postProcess,
+            wind: this.wind
         };
+    }
+
+    protected loadWind(entries: [string, string][]): void {
+        const values = new Map(entries.map(([key, value]) => [key.toLowerCase(), value]));
+        if (values.get("defaultwind")?.toLowerCase() === "false") {
+            this.wind = null;
+            return;
+        }
+
+        const direction = consumeTuple(values.get("direction") ?? "");
+        this.wind = { direction: [Number(direction.x ?? 0), Number(direction.y ?? 1)], speed: Number(values.get("speed") ?? 48), accel: Number(values.get("accel") ?? 4) };
     }
 
     private loadEnvSetup(fileContents: string): void {
@@ -256,8 +274,7 @@ export class UConfigEnv extends BaseConfigFile {
         this.waterVolume = water as EnvWaterVolume;
     }
 
-    protected loadPostProcessPresets(fileContents: string): void {
-        const sections = parseConfigFile(fileContents);
+    protected loadPostProcessPresets(sections: Map<string, [string, string][]>): void {
         this.postProcess = [null];
 
         for (let i = 1; i <= 5; i++) {

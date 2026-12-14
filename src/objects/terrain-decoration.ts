@@ -1,11 +1,14 @@
 import Terrain from "./terrain";
-import { Box3, BufferGeometry, Camera, DynamicDrawUsage, InstancedBufferAttribute, InstancedBufferGeometry, InstancedMesh, Material, Scene, ShaderMaterial, Sphere, StaticDrawUsage, Vector3, WebGLRenderer } from "three";
+import { Box3, BufferGeometry, Camera, DynamicDrawUsage, Frustum, InstancedBufferAttribute, InstancedBufferGeometry, InstancedMesh, Material, Scene, ShaderMaterial, Sphere, StaticDrawUsage, Vector3, WebGLRenderer } from "three";
 import type { ITerrainDecorationDecodeInfo } from "@l2js/engine/contracts/terrain";
+import type { EnvWind_T } from "@l2js/engine/contracts/config";
 import { ESortOrder_T } from "../assets/unreal/un-deco-layer";
 
 export type TerrainDecorationGroup_T = THREE.GeometryGroup & { decorationNear: number, decorationFar: number };
 
 const tmpVec = new Vector3();
+const tmpWindSphere = new Sphere();
+const rotatorRadians = Math.PI / 8192;
 let tmpSortKeys = new Float64Array(0);
 let tmpSortSource = new Float32Array(0);
 let sortCandidate: TerrainDecoration = null;
@@ -40,6 +43,22 @@ function makeGeometry(source: BufferGeometry) {
     return geometry;
 }
 
+function setWindRotation(matrices: Float32Array, offset: number, placements: Float32Array, placementOffset: number, pitch: number, roll: number) {
+    const pr = (pitch >> 2) * rotatorRadians, yr = (placements[placementOffset + 1] >> 2) * rotatorRadians, rr = (roll >> 2) * rotatorRadians;
+    const sp = Math.sin(pr), cp = Math.cos(pr), sy = Math.sin(yr), cy = Math.cos(yr), sr = Math.sin(rr), cr = Math.cos(rr);
+    const scaleX = placements[placementOffset + 2], scaleY = placements[placementOffset + 3], scaleZ = placements[placementOffset + 4];
+
+    matrices[offset] = cp * cy * scaleX;
+    matrices[offset + 1] = cp * sy * scaleX;
+    matrices[offset + 2] = sp * scaleX;
+    matrices[offset + 4] = (sr * sp * cy - cr * sy) * scaleY;
+    matrices[offset + 5] = (sr * sp * sy + cr * cy) * scaleY;
+    matrices[offset + 6] = -sr * cp * scaleY;
+    matrices[offset + 8] = -(cr * sp * cy + sr * sy) * scaleZ;
+    matrices[offset + 9] = (sr * cy - cr * sp * sy) * scaleZ;
+    matrices[offset + 10] = cr * cp * scaleZ;
+}
+
 export class TerrainDecoration extends InstancedMesh {
     public readonly isTerrainDecoration = true;
     public readonly terrainSegment: string;
@@ -47,7 +66,10 @@ export class TerrainDecoration extends InstancedMesh {
     public readonly forceRender: boolean;
     public readonly drawOrder: ESortOrder_T;
     public readonly bounds = new Box3();
+    public readonly windPlacements?: Float32Array;
 
+    protected readonly windState?: Float32Array;
+    protected readonly windRadius: number;
     protected readonly colorMultipliers: Uint8Array;
     protected readonly colorAttribute: InstancedBufferAttribute;
     protected readonly terrainVertexIndices?: Uint16Array;
@@ -77,8 +99,14 @@ export class TerrainDecoration extends InstancedMesh {
         this.terrainVertexIndices = info.terrainVertexIndices;
         this.visible = false;
 
+        this.windPlacements = info.windPlacements;
+        if (this.windPlacements) {
+            this.windState = new Float32Array(instanceCount * 4);
+            for (let i = 0; i < instanceCount; i++) this.windState[i * 4 + 2] = this.windPlacements[i * 5];
+        }
+
         (this.instanceMatrix.array as Float32Array).set(info.matrices);
-        this.instanceMatrix.setUsage(this.drawOrder === ESortOrder_T.SORT_NoSort ? StaticDrawUsage : DynamicDrawUsage);
+        this.instanceMatrix.setUsage(this.drawOrder === ESortOrder_T.SORT_NoSort && !this.windState ? StaticDrawUsage : DynamicDrawUsage);
         this.instanceMatrix.needsUpdate = true;
 
         this.colorAttribute = new InstancedBufferAttribute(info.colors.slice(), 3, true);
@@ -96,8 +124,9 @@ export class TerrainDecoration extends InstancedMesh {
         }
 
         this.bounds.expandByScalar(boundsPadding);
+        this.windRadius = boundsPadding;
 
-        if (geometry.hasAttribute("sway")) {
+        if (this.windState) {
             this.boundingBox = this.bounds.clone();
             this.boundingSphere = this.bounds.getBoundingSphere(new Sphere());
         }
@@ -106,6 +135,46 @@ export class TerrainDecoration extends InstancedMesh {
             this.instanceOrder = new Uint32Array(instanceCount);
             for (let i = 0; i < instanceCount; i++) this.instanceOrder[i] = i;
         }
+    }
+
+    public updateWind(wind: EnvWind_T, deltaTime: number, cameraPosition: Vector3, frustum: Frustum) {
+        if (!this.visible || !this.windState || !frustum.intersectsBox(this.bounds)) return;
+
+        const matrices = this.instanceMatrix.array as Float32Array, state = this.windState;
+        const radiusSq = this.fadeoutRadius[1] ** 2, step = deltaTime * 20;
+        let changed = false;
+        tmpWindSphere.radius = this.windRadius;
+
+        for (let i = 0; i < this.count; i++) {
+            const offset = i * 16;
+            tmpWindSphere.center.fromArray(matrices, offset + 12);
+            if (tmpWindSphere.center.distanceToSquared(cameraPosition) > radiusSq || !frustum.intersectsSphere(tmpWindSphere)) continue;
+
+            const instance = this.instanceOrder ? this.instanceOrder[i] : i;
+            const stateOffset = instance * 4;
+            // Engine.dll 0x824EF0 advances the instance's wind accumulator and reverses its acceleration.
+            let accel = state[stateOffset + 1] || wind.accel;
+            let amount = state[stateOffset] + step * accel;
+            if (Math.abs(amount) > wind.speed) {
+                amount = Math.sign(amount) * wind.speed;
+                accel = -accel;
+            } else if (Math.abs(amount + (Math.random() - 0.5) * wind.speed) > wind.speed) accel = -accel;
+
+            state[stateOffset] = amount;
+            state[stateOffset + 1] = accel;
+
+            // ATerrainInfo::RenderDecorations at 0x9B8D9F passes the updated accumulator to 0x8250C0.
+            const pitch = state[stateOffset + 2], roll = state[stateOffset + 3], increment = step * amount;
+            const nextPitch = pitch + increment * wind.direction[0], nextRoll = roll + increment * wind.direction[1];
+            state[stateOffset + 2] = Math.abs(nextPitch) < 5461 ? nextPitch : pitch;
+            state[stateOffset + 3] = Math.abs(nextRoll) < 5461 ? nextRoll : roll;
+            if ((pitch >> 2) === (state[stateOffset + 2] >> 2) && (roll >> 2) === (state[stateOffset + 3] >> 2)) continue;
+
+            setWindRotation(matrices, offset, this.windPlacements, instance * 5, state[stateOffset + 2], state[stateOffset + 3]);
+            changed = true;
+        }
+
+        if (changed) this.instanceMatrix.needsUpdate = true;
     }
 
     public sortInstances(cameraPosition: Vector3) {

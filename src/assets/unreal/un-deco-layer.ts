@@ -14,6 +14,7 @@ export type ITerrainDecorationDecodeInfo = IBaseObjectDecodeInfo & {
     terrainSegment: string,
     mesh: IStaticMeshObjectDecodeInfo,
     matrices: Float32Array,
+    windPlacements?: Float32Array,
     colors: Uint8Array,
     terrainVertexIndices?: Uint16Array,
     fadeoutRadius: [number, number],
@@ -37,6 +38,7 @@ const tmpWhite: Vector3Arr = [1, 1, 1];
 let tmpMatrices = new Float32Array(0);
 let tmpColors = new Uint8Array(0);
 let tmpTerrainVertexIndices = new Uint16Array(0);
+let tmpWindPlacements = new Float32Array(0);
 
 function getSRand(random: DecoRandom_T) {
     random.seed = (Math.imul(random.seed, 196314165) + 907633515) | 0;
@@ -48,12 +50,22 @@ function getRangeSRand(range: FRange, random: DecoRandom_T) {
     return range.max + (range.min - range.max) * getSRand(random);
 }
 
-function setDecorationMatrix(matrices: number[] | Float32Array, offset: number, location: Vector3Arr, normal: Vector3Arr, scale: Vector3Arr, randomYaw: boolean, random: DecoRandom_T) {
+function setDecorationMatrix(matrices: Float32Array, instance: number, location: Vector3Arr, normal: Vector3Arr, scale: Vector3Arr, randomYaw: number | undefined, windPlacements: Float32Array | null) {
     const pitch = Math.atan2(normal[2], Math.sqrt(normal[0] * normal[0] + normal[1] * normal[1])) / rotatorRadians - 16384;
-    const yaw = randomYaw ? Math.floor(65535 * getSRand(random)) : Math.atan2(normal[1], normal[0]) / rotatorRadians;
+    const yaw = randomYaw ?? Math.atan2(normal[1], normal[0]) / rotatorRadians;
     const sp = Math.sin(pitch * rotatorRadians), cp = Math.cos(pitch * rotatorRadians);
     const sy = Math.sin(yaw * rotatorRadians), cy = Math.cos(yaw * rotatorRadians);
 
+    if (windPlacements) {
+        const placementOffset = instance * 5;
+        windPlacements[placementOffset] = Math.trunc(pitch);
+        windPlacements[placementOffset + 1] = Math.trunc(yaw);
+        windPlacements[placementOffset + 2] = scale[0];
+        windPlacements[placementOffset + 3] = scale[1];
+        windPlacements[placementOffset + 4] = scale[2];
+    }
+
+    const offset = instance * 16;
     matrices[offset + 0] = cp * cy * scale[0];
     matrices[offset + 1] = cp * sy * scale[0];
     matrices[offset + 2] = sp * scale[0];
@@ -138,7 +150,7 @@ export abstract class UDecoLayer extends UObject {
 
                     if (!this.isShowOnInvisibleTerrain && !info.getQuadVisibilityBitmap(globalX, globalY)) continue;
 
-                    const density = info.getLayerAlpha(globalX, globalY, 0, this.densityMap) / 255;
+                    const density = info.getDecorationDensity(globalX, globalY, this.densityMap) / 255;
 
                     for (let i = 0; i < this.maxPerQuad; i++) {
                         if (getSRand(random) >= density * getRangeSRand(this.densityMultiplier, random)) continue;
@@ -163,9 +175,11 @@ export abstract class UDecoLayer extends UObject {
                         FVector.setElements(tmpLocation, tmpLocation[0] + tmpNormal[0] * decoLayerOffset, tmpLocation[1] + tmpNormal[1] * decoLayerOffset, tmpLocation[2] + tmpNormal[2] * decoLayerOffset);
 
                         const scale = tmpScale;
+                        const yaw = this.randomYaw ? Math.floor(65535 * getSRand(random)) : undefined;
 
-                        scale[0] = scaleRange.max[0] + (scaleRange.min[0] - scaleRange.max[0]) * getSRand(random);
+                        // Core.dll FRangeVector::GetSRand draws Y, X, Z.
                         scale[1] = scaleRange.max[1] + (scaleRange.min[1] - scaleRange.max[1]) * getSRand(random);
+                        scale[0] = scaleRange.max[0] + (scaleRange.min[0] - scaleRange.max[0]) * getSRand(random);
                         scale[2] = scaleRange.max[2] + (scaleRange.min[2] - scaleRange.max[2]) * getSRand(random);
 
                         if (this.scaleMap) {
@@ -187,7 +201,13 @@ export abstract class UDecoLayer extends UObject {
                             tmpTerrainVertexIndices = indices;
                         }
 
-                        setDecorationMatrix(tmpMatrices, count * 16, tmpLocation, tmpNormal, scale, !!this.randomYaw, random);
+                        if (mesh.sway && tmpWindPlacements.length < tmpTerrainVertexIndices.length * 5) {
+                            const placements = new Float32Array(tmpTerrainVertexIndices.length * 5);
+                            placements.set(tmpWindPlacements);
+                            tmpWindPlacements = placements;
+                        }
+
+                        setDecorationMatrix(tmpMatrices, count, tmpLocation, tmpNormal, scale, yaw, mesh.sway ? tmpWindPlacements : null);
 
                         const color = this.colorMap ? info.getTextureColor(globalX, globalY, this.colorMap) : tmpWhite;
                         const baseColor = this.disregardTerrainLighting ? 127 : 255;
@@ -210,6 +230,7 @@ export abstract class UDecoLayer extends UObject {
                 terrainSegment: sector.uuid,
                 mesh,
                 matrices: tmpMatrices.slice(0, count * 16),
+                windPlacements: mesh.sway ? tmpWindPlacements.slice(0, count * 5) : undefined,
                 colors: tmpColors.slice(0, count * 3),
                 terrainVertexIndices: this.disregardTerrainLighting ? undefined : tmpTerrainVertexIndices.slice(0, count),
                 fadeoutRadius,
