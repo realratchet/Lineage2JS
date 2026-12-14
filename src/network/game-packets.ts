@@ -1,4 +1,7 @@
 import PacketReader from "./packet-reader";
+import { PartyLootType_T } from "@l2js/engine/contracts/config";
+
+export { PartyLootType_T } from "@l2js/engine/contracts/config";
 
 export const PROTOCOL_REVISION = 660;
 export const NPC_ID_OFFSET = 1000000;
@@ -15,7 +18,6 @@ export enum MacroCommandType_T { SKILL = 1, ACTION = 2, CHAT = 3, SHORTCUT = 4, 
 export enum InventoryChange_T { ADD = 1, MODIFY = 2, REMOVE = 3 }
 export enum TradeChange_T { ADD = 1, REMOVE = 2, MODIFY = 3 }
 export enum MacroListChange_T { DELETE = 0, UPDATE = 2 }
-export enum PartyLootType_T { ITEM_LOOTER = 0, ITEM_RANDOM = 1, ITEM_RANDOM_SPOIL = 2, ITEM_ORDER = 3, ITEM_ORDER_SPOIL = 4 }
 export enum PartyRoomRole_T { Closed = -1, Candidate = 0, Owner = 1, PartyMember = 2 }
 export enum RecipeMakeStatus_T { Failure = 0, Success = 1 }
 export enum PetStatusType_T { Unset = -1, None = 0, Summon = 1, Pet = 2 }

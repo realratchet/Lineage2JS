@@ -1,4 +1,4 @@
-import type { BatchLightEntry_T } from "../unreal/static-mesh-batch";
+import type { BatchLightEntry_T } from "@l2js/engine/contracts/mesh";
 
 function visitVertices(light: BatchLightEntry_T, count: number, visit: (vertex: number) => void): void {
     const start = light.vertexRangeStart ?? 0, end = light.vertexRangeEnd ?? count, offset = light.flagsOffset || 0;

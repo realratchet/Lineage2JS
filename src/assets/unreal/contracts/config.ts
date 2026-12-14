@@ -1,6 +1,3 @@
-import type { PartyLootType_T } from "../../../network/game-packets";
-import type { WindowKeyBindings_T } from "../../../game/window-key-bindings";
-
 export type { LoadSettings_T } from "../decode-library-builder";
 export type { IDynamicHairCollisionPlaneDecodeInfo, IDynamicHairCollisionSphereDecodeInfo, IDynamicHairActionDecodeInfo, IDynamicHairConfigDecodeInfo } from "../conf-files/un-conf-hair";
 export type { EnvWind_T, ILNEnvSetupDecodeInfo, IL2NEnvDecodeInfo, PostProcessPreset_T } from "../conf-files/un-conf-env";
@@ -33,9 +30,9 @@ export function getAmbientOcclusionMode(value: unknown): AmbientOcclusionMode_T 
     throw new Error(`Invalid game option 'ambientOcclusion'.`);
 }
 
+export enum PartyLootType_T { ITEM_LOOTER = 0, ITEM_RANDOM = 1, ITEM_RANDOM_SPOIL = 2, ITEM_ORDER = 3, ITEM_ORDER_SPOIL = 4 }
+
 export type GameConfig_T = { renderActorLimitOpt: number; antiAliasing: number; postProcessType: number; textureDetail: number; useTrilinear: boolean; renderDeco: boolean; pawnShadow: boolean; sortTransparent: boolean; staticMeshLod: boolean; ambientOcclusion: AmbientOcclusionMode_T; lightShafts: boolean; skillEffectLighting: SkillEffectLighting_T; useColorCursor: boolean; autoTrackingPawn: boolean; arrowMode: boolean; showZoneTitle: boolean; systemMsgWnd: boolean; systemMsgWndDamage: boolean; systemMsgWndExpendableItem: boolean; transparencyMode: boolean; partyLooting: PartyLootType_T; enterChatting: boolean; oldChatting: boolean; myName: boolean; npcName: boolean; groupName: boolean; pledgeMemberName: boolean; partyMemberName: boolean; otherPCName: boolean; };
-export type ModifierKey_T = "ctrl" | "alt" | "shift";
-export type GameOptions_T = GameConfig_T & { extendedShadows: boolean; invertMouseWheel: boolean; forceAttackKey: ModifierKey_T; fixedAttackKey: ModifierKey_T; corpseSelectKey: ModifierKey_T; windowKeyBindings: WindowKeyBindings_T; titleStatus: boolean; titleStatusCp: boolean; titleStatusHp: boolean; titleStatusMp: boolean; };
 export type BackgroundAudio_T = "all" | "combat" | "notices" | "none";
 export type AudioVolumeConfig_T = { soundVolume: number; musicVolume: number; wavVoiceVolume: number; oggVoiceVolume: number; };
 export type AudioConfig_T = AudioVolumeConfig_T & { backgroundAudio: BackgroundAudio_T; };

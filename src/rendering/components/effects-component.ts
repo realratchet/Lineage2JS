@@ -12,7 +12,7 @@ import type { IAnimationNotifyDecodeInfo, IAnimationEffectNotifyDecodeInfo } fro
 import type { INpcEnterEvent } from "@l2js/engine/contracts/pawn";
 import type AnimationComponent from "../../objects/components/animation-component";
 import type PawnMovementComponent from "../../physics/components/pawn-movement-component";
-import { EClassFlags_T } from "@l2js/core/unreal/un-class";
+import { EClassFlags_T } from "@l2js/engine/contracts/script";
 import { EDetailMode_T, ENetMode_T } from "@l2js/engine/contracts/actor";
 
 const NEGATIVE_HALF_PI = -Math.PI / 2;

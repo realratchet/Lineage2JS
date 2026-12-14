@@ -5,7 +5,7 @@ import { EPhysics_T } from "../contracts/actor";
 import { getNativeEffectBinding } from "./native-effect-bindings";
 import type { SkillActor_T, SkillEffectHost_T, SkillScriptHost_T } from "./skill-effect-host";
 import type { NativeSkillEffect_T } from "./native-effects";
-import type { NpcSkillAttack_T, NpcSkillEffectAction_T, NpcSkillEffectPhase_T, NpcSkillSound_T } from "../un-pawn";
+import type { NpcSkillAttack_T, NpcSkillEffectAction_T, NpcSkillEffectPhase_T, NpcSkillSound_T } from "../contracts/pawn";
 import type { Vector3Arr, QuaternionArr } from "../library-types";
 
 const tmpPosition: Vector3Arr = [0, 0, 0];

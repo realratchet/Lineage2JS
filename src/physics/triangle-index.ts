@@ -1,4 +1,4 @@
-import type { CollisionTriangleIndex_T } from "../objects/objects";
+import type { CollisionTriangleIndex_T } from "@l2js/engine/contracts/mesh";
 
 export function buildTriangleIndex(vertices: Float32Array, indices: Uint32Array, buildBounds: boolean = false): CollisionTriangleIndex_T {
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;

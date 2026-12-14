@@ -1,7 +1,20 @@
 
 import type { IStaticMeshActorDecodeInfo } from "./static-mesh/un-static-mesh-actor";
-import type { CollisionTriangleIndex_T } from "../../objects/objects";
 import type { IStaticMeshCollisionDecodeInfo } from "./static-mesh/un-static-mesh";
+
+export type CollisionTriangleIndex_T = {
+    minX: number;
+    minY: number;
+    cellSizeX: number;
+    cellSizeY: number;
+    sizeX: number;
+    sizeY: number;
+    offsets: Uint32Array;
+    triangleIndices: Uint32Array;
+    triangleBounds?: Float32Array;
+    marks: Uint16Array | Uint32Array;
+    queryTag: number;
+};
 
 export type BatchElementGroup_T = {
     start: number;

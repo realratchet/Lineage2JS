@@ -1,11 +1,9 @@
-import { PartyLootType_T } from "../../../network/game-packets";
-
 import BaseConfigFile from "./un-base-config";
 import { consumeNextValue, skipToNextToken } from "./conf-parser";
-import type { ClippingRangeConfig_T, DisplayConfig_T, GameConfig_T, AudioVolumeConfig_T, ALAudioConfig_T, CharacterDisplayConfig_T, UserConfig_T } from "../contracts/config";
+import { PartyLootType_T, type ClippingRangeConfig_T, type DisplayConfig_T, type GameConfig_T, type AudioVolumeConfig_T, type ALAudioConfig_T, type CharacterDisplayConfig_T, type UserConfig_T } from "../contracts/config";
 
 export { SHADER_OPTIONS, AMBIENT_OCCLUSION_OPTIONS, getAmbientOcclusionMode } from "../contracts/config";
-export type { ClippingRangeConfig_T, DisplayConfig_T, SkillEffectLighting_T, AmbientOcclusionMode_T, GameConfig_T, ModifierKey_T, GameOptions_T, BackgroundAudio_T, AudioVolumeConfig_T, AudioConfig_T, ALAudioConfig_T, CharacterDisplayConfig_T, UserConfig_T } from "../contracts/config";
+export type { ClippingRangeConfig_T, DisplayConfig_T, SkillEffectLighting_T, AmbientOcclusionMode_T, GameConfig_T, BackgroundAudio_T, AudioVolumeConfig_T, AudioConfig_T, ALAudioConfig_T, CharacterDisplayConfig_T, UserConfig_T } from "../contracts/config";
 
 export class UConfigSystem extends BaseConfigFile {
     public clippingRange: ClippingRangeConfig_T = {

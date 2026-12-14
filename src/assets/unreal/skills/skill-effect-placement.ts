@@ -2,7 +2,7 @@ import { getRotatorQuaternionElements, getRotationQuaternionElements, getOrthoRo
 import { applyQuaternionElements, multiplyElements, removeEulerY } from "../utils/quaternion";
 import * as vector from "../utils/vector";
 import { EPhysics_T } from "../contracts/actor";
-import type { NpcSkillAttack_T, NpcSkillEffectAction_T } from "../un-pawn";
+import type { NpcSkillAttack_T, NpcSkillEffectAction_T } from "../contracts/pawn";
 import type { NativeSkillEffect_T } from "./native-effects";
 import type { SkillActor_T, SkillCoords_T, SkillEffectHost_T } from "./skill-effect-host";
 import type { QuaternionArr, Vector3Arr } from "../library-types";
