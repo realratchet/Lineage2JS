@@ -476,7 +476,10 @@ export default class MeshStaticMaterial extends ShaderMaterial {
 
     public setTerrainDecoration() {
         this.defines["USE_TERRAIN_DECORATION_FADE"] = "";
+        (this.defaultAttributeValues as any).decorationWind = [0, 0, 0, 0];
         this.uniforms.terrainDecorationDistanceRange = new Uniform(new Vector2(0, Infinity));
+        this.uniforms.decorationWindState = new Uniform(null);
+        this.uniforms.decorationWindOnGpu = new Uniform(false);
         this.transparent = true;
         this.depthWrite = false;
 

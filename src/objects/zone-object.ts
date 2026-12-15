@@ -7,6 +7,7 @@ import type { L2Environment } from "../rendering/l2-env";
 import { Box3, Color, Fog, InstancedBufferAttribute, Object3D, Sphere, Vector3, Vector4, Mesh, Quaternion, BufferGeometry, Material } from "three";
 import type { TerrainDecoration } from "./terrain-decoration";
 import type { EnvWind_T } from "@l2js/engine/contracts/config";
+import type TerrainWind from "../rendering/terrain-wind";
 import { encompassesVolume } from "../physics/volume-bsp";
 import { GameObject } from "../game/components";
 import PhysicsVolume from "./physics-volume";
@@ -735,6 +736,7 @@ export class SectorObject extends GameObject {
     public outdoorZoneMask: bigint = 1n << 1n; // sun-affected zones, visible from outside the sector
 
     protected renderDeco = true;
+    protected extendedGroundDetail = false;
     protected sortTransparent = true;
     protected staticMeshLod = false;
     public lodTransitioning = false;
@@ -2167,10 +2169,11 @@ export class SectorObject extends GameObject {
         this.visibilityCacheInitialized = false;
     }
 
-    public setRenderDeco(enabled: boolean) {
-        if (this.renderDeco === enabled) return;
+    public setRenderDeco(enabled: boolean, extended = false) {
+        if (this.renderDeco === enabled && this.extendedGroundDetail === extended) return;
 
         this.renderDeco = enabled;
+        this.extendedGroundDetail = extended;
         this.visibilityCacheInitialized = false;
     }
 
@@ -2691,7 +2694,7 @@ export class SectorObject extends GameObject {
         }
 
         const terrainZoneVisible = !frustumCullingEnabled || (finalZoneMask & this.outdoorZoneMask) !== 0n;
-        this.updateTerrainSectors(environment, cameraPosition, cameraFrustum, frustumCullingEnabled, terrainZoneVisible);
+        this.updateTerrainSectors(environment, cameraPosition, cameraFrustum, frustumCullingEnabled, terrainZoneVisible, finalZoneMask & this.outdoorZoneMask);
     }
 
     protected updateStaticVisibleLeaves(visibleLeaves: Set<number>): void {
@@ -2792,14 +2795,14 @@ export class SectorObject extends GameObject {
             for (let i = 0; i < decorations.length; i++) decorations[i].offerSort(cameraPosition);
     }
 
-    public updateDecorationWind(wind: EnvWind_T, deltaTime: number, cameraPosition: THREE.Vector3, cameraFrustum: THREE.Frustum) {
+    public updateDecorationWind(wind: EnvWind_T, deltaTime: number, cameraPosition: THREE.Vector3, cameraFrustum: THREE.Frustum, simulation: TerrainWind) {
         if (!this.terrainRenderables) return;
 
         for (const decorations of this.terrainRenderables.decorations.values())
-            for (let i = 0; i < decorations.length; i++) decorations[i].updateWind(wind, deltaTime, cameraPosition, cameraFrustum);
+            for (let i = 0; i < decorations.length; i++) decorations[i].updateWind(wind, deltaTime, cameraPosition, cameraFrustum, simulation);
     }
 
-    protected updateTerrainSectors(environment: L2Environment, cameraPosition: THREE.Vector3, cameraFrustum: THREE.Frustum, frustumCullingEnabled: boolean, zoneVisible: boolean = true) {
+    protected updateTerrainSectors(environment: L2Environment, cameraPosition: THREE.Vector3, cameraFrustum: THREE.Frustum, frustumCullingEnabled: boolean, zoneVisible: boolean = true, outdoorMask = 0n) {
         if (!this.terrainRenderables) {
             const batches: Mesh[] = [];
             const standalone: any[] = [];
@@ -2817,6 +2820,21 @@ export class SectorObject extends GameObject {
 
             this.terrainRenderables = { batches, standalone, stitched: [], decorations };
         }
+
+        const renderDeco = this.renderDeco, extended = renderDeco && this.extendedGroundDetail;
+        const updateDecorations = (uuid: string, terrainVisible: boolean) => {
+            const decorations = this.terrainRenderables.decorations.get(uuid);
+            if (!decorations) return;
+
+            for (const decoration of decorations) {
+                const extend = extended && !decoration.forceRender;
+                decoration.fadeoutScale = extend ? 4 : 1;
+                const visible = extend && frustumCullingEnabled
+                    ? zoneVisible && cameraFrustum.intersectsBox(decoration.bounds) && (!outdoorMask || this.zoneVisibility.intersectsBox(outdoorMask, decoration.bounds))
+                    : terrainVisible;
+                decoration.updateVisibility(cameraPosition, visible, renderDeco);
+            }
+        };
 
         this.terrainRenderables.stitched.length = 0;
 
@@ -2844,8 +2862,7 @@ export class SectorObject extends GameObject {
                     if (sector.offsetX === 240 || sector.offsetY === 240) this.terrainRenderables.stitched.push(sector);
                 }
 
-                const decorations = this.terrainRenderables.decorations.get(sector.terrainSegmentUuid);
-                if (decorations) for (let j = 0; j < decorations.length; j++) decorations[j].updateVisibility(cameraPosition, isVisible, this.renderDeco);
+                updateDecorations(sector.terrainSegmentUuid, isVisible);
             }
 
             if (cached.visible.length !== visibleCount) { changed = true; cached.visible.length = visibleCount; }
@@ -2889,8 +2906,7 @@ export class SectorObject extends GameObject {
                 if (terrain.offsetX === 240 || terrain.offsetY === 240) this.terrainRenderables.stitched.push(terrain);
             }
 
-            const decorations = this.terrainRenderables.decorations.get(terrain.terrainSegmentUuid);
-            if (decorations) decorations.forEach(decoration => decoration.updateVisibility(cameraPosition, isVisible, this.renderDeco));
+            updateDecorations(terrain.terrainSegmentUuid, isVisible);
         }
     }
 

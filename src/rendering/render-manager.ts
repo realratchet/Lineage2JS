@@ -7,6 +7,7 @@ import NameplateDepth from "./nameplate-depth";
 import TranslucentRenderList from "./translucent-render-list";
 import TerrainDecorationRenderList from "./terrain-decoration-render-list";
 import TerrainDecorationBatcher from "./terrain-decoration-batcher";
+import TerrainWind from "./terrain-wind";
 import WorldVisibilityComponent from "./components/world-visibility-component";
 import SectorWarmupComponent, { collectMaterialTextures, setLightingGate, setReversedDepth } from "./components/sector-warmup-component";
 import { ENetMode_T } from "@l2js/engine/contracts/actor";
@@ -252,12 +253,15 @@ export class RenderManager implements IEngineComponent<GameManager> {
     protected readonly meshBounds = this.projectors.meshBounds;
     protected readonly terrainDecorationRenderList = new TerrainDecorationRenderList(this.meshBounds);
     protected readonly terrainDecorationBatcher = new TerrainDecorationBatcher(this.projectors);
+    protected terrainDecorationInspect: { decoration: TerrainDecoration, draw: (peers: Set<TerrainDecoration>, transparent: RenderItem[]) => void } = null;
+    protected readonly terrainWind: TerrainWind;
     protected readonly translucentRenderList = new TranslucentRenderList();
     protected readonly arrAlphaCores: any[] = [];
     protected alphaCoreCount = 0;
     protected sortTransparent = true;
     protected staticMeshLod = false;
     protected renderDeco = true;
+    protected extendedGroundDetail = false;
 
     protected readonly localPlayer = new LocalPlayerComponent(this, this.scene, () => this.manGame.getComponent("asset").playerController);
     protected readonly crowd: PawnCrowdComponent;
@@ -334,6 +338,8 @@ export class RenderManager implements IEngineComponent<GameManager> {
             throw error;
         }
 
+        this.terrainWind = new TerrainWind(this.renderer);
+
         (this.camera as any)._reversedDepth = this.renderer.capabilities.reversedDepthBuffer;
         this.camera.updateProjectionMatrix();
         const render = this.renderer.render;
@@ -381,6 +387,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
             this.particleBatcher.onContextLost();
         });
         this.renderer.domElement.addEventListener("webglcontextrestored", () => {
+            this.terrainWind.reset();
             this.projectors.onContextRestored();
             this.postProcessing.onContextRestored();
             this.sectorWarmup.onContextRestored();
@@ -416,6 +423,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
             this.skillLightProbe.dispose();
             this.particleBatcher.dispose();
             this.terrainDecorationBatcher.dispose();
+            this.terrainWind.dispose();
             this.crowd.dispose();
             this.projectors.dispose();
             disposeStaticLighting(this.renderer);
@@ -710,6 +718,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
                 const camera = this.worldCamera === this.camera && this.bspHelperCamera && this.bspHelperActive ? this.bspHelperCamera : this.worldCamera;
                 this.worldVisibility.filter(worldList, camera, this.getSector(camera.position));
             }
+            this.worldVisibility.prepareDecorations(worldList);
             this.terrainDecorationRenderList.sort(worldList.transparent, this.sortTransparent ? this.worldCamera as PerspectiveCamera : null);
             if (this.sortTransparent)
                 this.particleBatcher.merge(worldList.transparent, this.renderer, this.worldCamera);
@@ -718,6 +727,10 @@ export class RenderManager implements IEngineComponent<GameManager> {
                 this.postProcessing.insertWorldPasses(worldList.opaque, this.camera);
             if (this.sortTransparent)
                 this.terrainDecorationBatcher.merge(worldList.opaque, worldList.transparent, this.renderer, this.worldCamera);
+            if (this.terrainDecorationInspect && this.worldCamera === this.camera) {
+                const { decoration, draw } = this.terrainDecorationInspect;
+                draw(this.terrainDecorationBatcher.getPeers(decoration, worldList.opaque, worldList.transparent), worldList.transparent);
+            }
         };
     }
 
@@ -1434,9 +1447,18 @@ export class RenderManager implements IEngineComponent<GameManager> {
         this.needsUpdate = true;
     }
 
-    public setRenderDeco(enabled: boolean) {
+    public setRenderDeco(enabled: boolean, extended = false) {
+        if (this.renderDeco === enabled && this.extendedGroundDetail === extended) return;
+
         this.renderDeco = enabled;
-        this.arrSceneSectors.forEach(sector => sector.setRenderDeco(enabled));
+        this.extendedGroundDetail = extended;
+        this.arrSceneSectors.forEach(sector => sector.setRenderDeco(enabled, extended));
+        this.worldVisibility.invalidateTerrainDecorations();
+        this.needsUpdate = true;
+    }
+
+    public setTerrainDecorationInspect(decoration: TerrainDecoration, draw?: (peers: Set<TerrainDecoration>, transparent: RenderItem[]) => void): void {
+        this.terrainDecorationInspect = decoration ? { decoration, draw } : null;
     }
 
     public invalidatePawnLighting(actor: THREE.Object3D): void {
@@ -1765,7 +1787,8 @@ export class RenderManager implements IEngineComponent<GameManager> {
         if (wind && deltaTime > 0) {
             const seconds = deltaTime / 1000;
             for (const sector of this.arrSceneSectors)
-                if (sector.visible) sector.updateDecorationWind(wind, seconds, bspCullingCamera.position, this.frustum);
+                if (sector.visible) sector.updateDecorationWind(wind, seconds, bspCullingCamera.position, this.frustum, this.terrainWind);
+            this.terrainWind.update(wind, seconds, bspCullingCamera.position, this.frustum);
         }
 
         const sunLight = activeSector?.getSunLight();
@@ -2197,7 +2220,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
         this.nameplateDepth.begin();
         try {
             const camera = this.bspHelperCamera && this.bspHelperActive ? this.bspHelperCamera : this.camera;
-            this.worldVisibility.begin(this.camera, camera, this.getSector(camera.position));
+            this.worldVisibility.begin(this.camera, camera, this.getSector(camera.position), this.extendedGroundDetail && this.renderDeco && this.frustumCullingEnabled);
             this.renderer.render(this.scene, this.camera);
             this.nameplateDepth.finishWorld();
         } catch (error) {
@@ -2213,7 +2236,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
         if (!this.isRenderingFrame) return;
 
         this.manUI.endFrame();
-        if (!document.hidden) this.needsUpdate = this.postProcessPending || this.postProcessing.hasPendingWorldPasses() || this.viewShake.isActive() || this.screenFade.isActive() || this.staticMeshLod && this.arrSceneSectors.some(sector => sector.visible && sector.lodTransitioning);
+        if (!document.hidden) this.needsUpdate = this.worldVisibility.terrainDecorationsPending || this.postProcessPending || this.postProcessing.hasPendingWorldPasses() || this.viewShake.isActive() || this.screenFade.isActive() || this.staticMeshLod && this.arrSceneSectors.some(sector => sector.visible && sector.lodTransitioning);
         this.isRenderingFrame = false;
     }
 
@@ -2290,7 +2313,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
 
     public *addSectorSteps(sector: SectorObject): Generator<void, void> {
         sector.setStaticMeshLod(this.staticMeshLod);
-        sector.setRenderDeco(this.renderDeco);
+        sector.setRenderDeco(this.renderDeco, this.extendedGroundDetail);
         sector.setSortTransparent(this.sortTransparent);
         if (this.level) {
             sector.levelInfoActor.setUnrealScriptProperty("TimeSeconds", Math.fround(this.levelTimeSeconds));
@@ -2429,6 +2452,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
         sector.releaseMusicVolumeActors();
         sector.releaseZoneInfoActors();
         sector.traverse(object => {
+            if ((object as TerrainDecoration).isTerrainDecoration) (object as TerrainDecoration).releaseWind();
             const actor = object as CollidingMesh;
 
             if ((actor as any).scriptActor) (actor as any).scriptActor.release();

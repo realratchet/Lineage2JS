@@ -1,4 +1,5 @@
-import { AdditiveBlending, BackSide, BufferGeometry, CustomBlending, DoubleSide, DstAlphaFactor, DstColorFactor, Float32BufferAttribute, FloatType, FrontSide, Matrix4, Mesh, MeshBasicMaterial, MultiplyBlending, NoBlending, NormalBlending, OneFactor, OneMinusDstAlphaFactor, OneMinusDstColorFactor, OneMinusSrcAlphaFactor, OneMinusSrcColorFactor, OrthographicCamera, PlaneGeometry, Ray, Raycaster, RedFormat, RepeatWrapping, RGBAFormat, RGBA_S3TC_DXT1_Format, RGBA_S3TC_DXT3_Format, RGBA_S3TC_DXT5_Format, RGB_S3TC_DXT1_Format, RGFormat, ShaderMaterial, Sphere, SrcAlphaFactor, SrcColorFactor, SubtractiveBlending, Uint32BufferAttribute, Vector2, Vector3, WebGLRenderTarget, ZeroFactor } from "three";
+import { AdditiveBlending, BackSide, BufferGeometry, CustomBlending, DoubleSide, DstAlphaFactor, DstColorFactor, DynamicDrawUsage, Float32BufferAttribute, FloatType, FrontSide, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MultiplyBlending, NoBlending, NormalBlending, OneFactor, OneMinusDstAlphaFactor, OneMinusDstColorFactor, OneMinusSrcAlphaFactor, OneMinusSrcColorFactor, OrthographicCamera, PlaneGeometry, Ray, Raycaster, RedFormat, RepeatWrapping, RGBAFormat, RGBA_S3TC_DXT1_Format, RGBA_S3TC_DXT3_Format, RGBA_S3TC_DXT5_Format, RGB_S3TC_DXT1_Format, RGFormat, ShaderMaterial, Sphere, SrcAlphaFactor, SrcColorFactor, SubtractiveBlending, Uint32BufferAttribute, Vector2, Vector3, WebGLRenderTarget, ZeroFactor } from "three";
+import type { RenderItem } from "three/src/renderers/webgl/WebGLRenderLists.js";
 import { getLocalUniforms } from "../materials/global-uniforms";
 import type RenderManager from "./render-manager";
 import type { SectorObject } from "../objects/zone-object";
@@ -27,7 +28,8 @@ type InspectHighlight_T = {
     batch?: { start: number, count: number }[]
 };
 type InspectPart_T = { title: string, isHit: boolean, lines: string[], materials: InspectMaterial_T[], groups: HighlightGroup_T[] };
-type InspectSelection_T = { title: string, lines: string[], materials: InspectMaterial_T[], highlights: InspectHighlight_T[], parts?: InspectPart_T[] };
+type DecorationSelection_T = { object: TerrainDecoration, instanceId: number };
+type InspectSelection_T = { title: string, lines: string[], materials: InspectMaterial_T[], highlights: InspectHighlight_T[], parts?: InspectPart_T[], decoration?: DecorationSelection_T };
 type InspectPanel_T = { root: HTMLElement, title: HTMLElement, body: HTMLElement, button: HTMLButtonElement, groups: HighlightGroup_T[] };
 type SkinnedTarget_T = { pawn: BaseActor, mesh: LitSkinnedMesh };
 type PawnHit_T = SkinnedTarget_T & { distance: number, materialIndex: number, point: Vector3 };
@@ -450,6 +452,10 @@ export class GeometryInspector {
         new MeshBasicMaterial({ color: 0xff33cc, opacity: 0.25, transparent: true, side: DoubleSide, depthWrite: false, fog: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 })
     ];
     protected readonly highlights: THREE.Mesh[] = [];
+    protected readonly decorationHighlights: InstancedMesh<BufferGeometry, MeshBasicMaterial>[] = [];
+    protected decorationGeometry: BufferGeometry = null;
+    protected readonly decorationMatrix = new Matrix4();
+    protected readonly decorationPosition = new Vector3();
     protected readonly previewTarget = new WebGLRenderTarget(1, 1, { depthBuffer: false });
     protected readonly previewCamera = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
     protected readonly previewQuad = new Mesh(new PlaneGeometry(2, 2));
@@ -537,6 +543,8 @@ export class GeometryInspector {
                 return;
             }
         }
+
+        if (this.current.decoration) return;
 
         this.current.highlights.forEach((highlight, index) => {
             const mesh = this.highlights[index];
@@ -734,7 +742,7 @@ export class GeometryInspector {
     }
 
     protected describeDecoration(sector: SectorObject, object: TerrainDecoration, hit: THREE.Intersection): InspectSelection_T {
-        if (!object.forceRender && hit.point.distanceTo(this.render.camera.position) > object.fadeoutRadius[1]) return null;
+        if (!object.forceRender && hit.point.distanceTo(this.render.camera.position) > object.fadeoutRadius[1] * object.fadeoutScale) return null;
 
         const library = (sector as any).decodeLibrary as DecodeLibrary, materials = Array.isArray(object.material) ? object.material : [object.material];
         const lines = [
@@ -753,7 +761,7 @@ export class GeometryInspector {
         lines.push(row("Triangles", countTriangles(highlight)), row("Vertices", object.geometry.getAttribute("position").count));
 
         return {
-            title: `${object.name} #${hit.instanceId}`, lines, highlights: [highlight],
+            title: `${object.name} #${hit.instanceId}`, lines, highlights: [highlight], decoration: { object, instanceId: object.getInstanceId(hit.instanceId) },
             materials: materials.map((material, index) => {
                 const slot = findMaterialSlot(library, material);
 
@@ -868,7 +876,9 @@ export class GeometryInspector {
     }
 
     protected select(selection: InspectSelection_T): void {
-        const title = document.createElement(selection ? "strong" : "p"), count = selection ? selection.highlights.length : 0;
+        const title = document.createElement(selection ? "strong" : "p"), count = selection && !selection.decoration ? selection.highlights.length : 0;
+
+        this.setDecorationHighlight(selection);
 
         this.closePanels(0);
         this.current = selection;
@@ -905,6 +915,8 @@ export class GeometryInspector {
     }
 
     protected updateGroups(): void {
+        if (this.current.decoration) return;
+
         let active: HighlightGroup_T[] = [];
 
         for (const panel of this.panels)
@@ -921,6 +933,70 @@ export class GeometryInspector {
         });
 
         this.render.needsUpdate = true;
+    }
+
+    protected setDecorationHighlight(selection: InspectSelection_T): void {
+        for (const mesh of this.decorationHighlights) if (mesh) mesh.dispose();
+        this.decorationHighlights.length = 0;
+        if (this.decorationGeometry) this.decorationGeometry.dispose();
+        this.decorationGeometry = null;
+
+        const decoration = selection?.decoration;
+        if (!decoration) {
+            this.render.setTerrainDecorationInspect(null);
+            return;
+        }
+
+        const { position, index, local } = selection.highlights[0];
+        this.decorationGeometry = new BufferGeometry();
+        this.decorationGeometry.setAttribute("position", position.clone());
+        if (index) this.decorationGeometry.setIndex(index.clone());
+        this.render.setTerrainDecorationInspect(decoration.object, (peers, transparent) => this.drawDecorationHighlight(decoration, local, peers, transparent));
+    }
+
+    protected drawDecorationHighlight(selection: DecorationSelection_T, local: Matrix4, peers: Set<TerrainDecoration>, transparent: RenderItem[]): void {
+        if (!peers.size) return;
+
+        const selected = selection.object, matrix = this.decorationMatrix, point = this.decorationPosition;
+        let peerCount = 0;
+        for (const peer of peers) if (peer !== selected) peerCount += peer.count;
+
+        const capacities = [selected.count - 1, 1, peerCount];
+        for (let i = 0; i < capacities.length; i++) {
+            const capacity = capacities[i], mesh = this.decorationHighlights[i];
+            if (capacity > 0 && (!mesh || mesh.instanceMatrix.count < capacity)) {
+                if (mesh) mesh.dispose();
+                const replacement = new InstancedMesh(this.decorationGeometry, this.highlightMaterials[i], Math.pow(2, Math.ceil(Math.log2(capacity))));
+                replacement.instanceMatrix.setUsage(DynamicDrawUsage);
+                replacement.name = "InspectHighlight";
+                replacement.renderOrder = 999;
+                replacement.matrixWorld.copy(selected.matrixWorld);
+                this.decorationHighlights[i] = replacement;
+            }
+        }
+        for (const mesh of this.decorationHighlights) if (mesh) mesh.count = 0;
+
+        for (const peer of peers) {
+            const radius = peer.fadeoutRadius[1] * peer.fadeoutScale;
+            for (let i = 0; i < peer.count; i++) {
+                const active = peer === selected && peer.getInstanceId(i) === selection.instanceId;
+                if (active && peer.windRotation) matrix.copy(local);
+                else matrix.fromArray(peer.instanceMatrix.array, i * 16);
+                point.setFromMatrixPosition(matrix).applyMatrix4(peer.matrixWorld);
+                if (!active && !peer.forceRender && point.distanceToSquared(this.render.camera.position) > radius * radius) continue;
+
+                const mesh = this.decorationHighlights[active ? 1 : peer === selected ? 0 : 2];
+                mesh.setMatrixAt(mesh.count++, matrix);
+            }
+        }
+
+        for (const mesh of this.decorationHighlights) {
+            if (!mesh?.count) continue;
+            mesh.matrixWorld.copy(selected.matrixWorld);
+            mesh.instanceMatrix.needsUpdate = true;
+            (this.render.renderer as any).uploadGeometry(mesh);
+            transparent.push({ id: mesh.id, object: mesh, geometry: mesh.geometry, material: mesh.material, materialVariant: 2, groupOrder: 0, renderOrder: mesh.renderOrder, z: 0, group: null });
+        }
     }
 
     protected makeHighlight(): THREE.Mesh {

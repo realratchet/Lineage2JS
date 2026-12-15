@@ -4,6 +4,7 @@ import type { WindowKeyBindings_T } from "./window-key-bindings";
 export type ModifierKey_T = "ctrl" | "alt" | "shift";
 export type GameOptions_T = GameConfig_T & {
     extendedShadows: boolean;
+    extendedGroundDetail: boolean;
     invertMouseWheel: boolean;
     forceAttackKey: ModifierKey_T;
     fixedAttackKey: ModifierKey_T;
