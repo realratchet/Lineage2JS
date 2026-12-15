@@ -36,11 +36,16 @@ async function openCabinet(files: AssetFiles_T, header: [string, File]) {
     }));
 }
 
-function indexInstall(files: AssetFiles_T) {
+export function findInstallCore(files: AssetFiles_T) {
     const marker = files.find(([path]) => /(^|\/)system\/core\.u$/i.test(path));
 
     if (!marker) throw new Error(`Selected folder has neither a System/Core.u nor an InstallShield data1.hdr.`);
 
+    return marker;
+}
+
+function indexInstall(files: AssetFiles_T) {
+    const marker = findInstallCore(files);
     const root = marker[0].length - "system/core.u".length;
 
     return files
@@ -48,8 +53,12 @@ function indexInstall(files: AssetFiles_T) {
         .map(([path, file]) => ({ path: path.slice(root), file, read: async () => file }));
 }
 
+export function findCabinetHeader(files: AssetFiles_T) {
+    return files.find(([path]) => /(^|\/)data1\.hdr$/i.test(path));
+}
+
 async function buildIndex(files: AssetFiles_T) {
-    const header = files.find(([path]) => /(^|\/)data1\.hdr$/i.test(path));
+    const header = findCabinetHeader(files);
     const entries = header ? await openCabinet(files, header) : indexInstall(files);
 
     return new Map(entries.map(entry => [entry.path.toLowerCase(), entry]));

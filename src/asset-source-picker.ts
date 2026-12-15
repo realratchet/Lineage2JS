@@ -1,8 +1,12 @@
 import { clientDownloadUrl } from "./build-settings";
-import fetchAsset, { selectAssetFiles, setServedAssets, type AssetFiles_T } from "./assets/asset-source";
+import fetchAsset, { findCabinetHeader, findInstallCore, getServedAssets, selectAssetFiles, setServedAssets, type AssetFiles_T } from "./assets/asset-source";
 import DecodeWorkerClient from "./assets/decode-worker/decode-worker-client";
 import decodeIcon from "./assets/decoders/icon-decoder";
 import type { HTMLViewportElement_T } from "./rendering/render-manager";
+
+type SystemImport_T = { handle: FileSystemDirectoryHandle; files: AssetFiles_T; path: string; core: File; missing: string[]; };
+
+const systemFiles = ["l2.ini", "user.ini", "ttfontinfo.ini", "localization.ini", "Window.dll", "NWindow.dll"];
 
 function openHandleStore(mode: IDBTransactionMode) {
     return new Promise<IDBObjectStore>((resolve, reject) => {
@@ -34,9 +38,60 @@ async function readDirectory(handle: any, path: string, files: AssetFiles_T): Pr
     return files;
 }
 
-async function selectDirectory(handle: any) {
-    await validateAssetFiles(await readDirectory(handle, `${handle.name}/`, []));
-    await awaitRequest((await openHandleStore("readwrite")).put(handle, "directory"));
+async function saveDirectory(handle: FileSystemDirectoryHandle, system: AssetFiles_T) {
+    const store = await openHandleStore("readwrite");
+
+    await new Promise<void>((resolve, reject) => {
+        store.transaction.oncomplete = () => resolve();
+        store.transaction.onabort = () => reject(store.transaction.error);
+        store.put(handle, "directory");
+        store.put(system, "system");
+    });
+}
+
+async function selectDirectory(handle: FileSystemDirectoryHandle, cached?: AssetFiles_T): Promise<SystemImport_T> {
+    const files = await readDirectory(handle, `${handle.name}/`, []);
+
+    if (!findCabinetHeader(files)) {
+        const [marker, core] = findInstallCore(files);
+        const path = marker.slice(0, -core.name.length);
+        const paths = new Set(files.map(([key]) => key.toLowerCase()));
+        const served = getServedAssets().files;
+        const missing = systemFiles.filter(name => !paths.has((path + name).toLowerCase()) && !served["system/" + name.toLowerCase()]);
+        const system: AssetFiles_T = [];
+
+        for (const name of missing) {
+            const entry = cached?.find(([key]) => key.startsWith(path) && key.slice(path.length).toLowerCase() === name.toLowerCase());
+            if (!entry) return { handle, files, path, core, missing };
+            system.push(entry);
+        }
+
+        files.push(...system);
+    }
+
+    await validateAssetFiles(files);
+    if (!cached) await saveDirectory(handle, []);
+    return null;
+}
+
+async function importSystem({ handle, files, path, core, missing }: SystemImport_T, selected: FileList) {
+    const entries = new Map(Array.from(selected, file => [file.webkitRelativePath.toLowerCase(), file]));
+    const marker = entries.get("system/core.u");
+
+    if (!marker || marker.size !== core.size || marker.lastModified !== core.lastModified)
+        throw new Error(`Choose the '${path}' folder from the same installation.`);
+
+    const system: AssetFiles_T = [];
+
+    for (const name of missing) {
+        const file = entries.get("system/" + name.toLowerCase());
+        if (!file || !file.size) throw new Error(`Missing or empty file '${path}${name}'.`);
+
+        system.push([path + file.name, new File([await file.arrayBuffer()], file.name, { lastModified: file.lastModified })]);
+    }
+
+    await validateAssetFiles(files.concat(system));
+    await saveDirectory(handle, system);
 }
 
 async function validateAssetFiles(files: AssetFiles_T): Promise<void> {
@@ -64,14 +119,16 @@ export async function pickAssetSource(): Promise<void> {
     }
 
     const hasDirectoryPicker = "showDirectoryPicker" in window;
-    const stored = hasDirectoryPicker ? await awaitRequest((await openHandleStore("readonly")).get("directory")) : undefined;
+    const store = hasDirectoryPicker ? await openHandleStore("readonly") : null;
+    const [stored, cached] = store ? await Promise.all([awaitRequest(store.get("directory")), awaitRequest(store.get("system"))]) : [];
 
     let storedError = "";
+    let pending: SystemImport_T = null;
 
     if (stored && await stored.queryPermission({ mode: "read" }) === "granted") {
         try {
-            await selectDirectory(stored);
-            return;
+            pending = await selectDirectory(stored, cached ?? []);
+            if (!pending) return;
         } catch (e) {
             storedError = `Could not load game files from '${stored.name}': ${(e as Error).message}\nChoose another Lineage II client or installer folder.`;
         }
@@ -89,23 +146,42 @@ export async function pickAssetSource(): Promise<void> {
     errors.textContent = storedError;
 
     await new Promise<void>(resolve => {
-        const controls = viewport.querySelectorAll("button");
         const choose = viewport.querySelector<HTMLButtonElement>("button.choose");
+        const input = document.createElement("input");
+        const system = document.createElement("button");
+        const notice = document.createElement("p");
         let selecting = false;
 
-        async function select(selectFiles: () => Promise<void>) {
+        input.type = "file";
+        input.webkitdirectory = true;
+        system.className = "choose";
+        system.textContent = "Choose System folder";
+        notice.className = "browser-notice";
+
+        function showSystemPicker() {
+            notice.textContent = `Your browser couldn't read ${pending.missing.join(", ")}. Select '${pending.path}' once to save these files in this browser.`;
+            choose.parentElement.before(notice);
+            choose.parentElement.prepend(system);
+            system.focus();
+        }
+
+        async function select(selectFiles: () => Promise<void | SystemImport_T>) {
             if (selecting) return;
 
+            const controls = viewport.querySelectorAll("button");
             selecting = true;
             controls.forEach(control => control.disabled = true);
             errors.textContent = "";
 
             try {
-                await selectFiles();
-                resolve();
+                const result = await selectFiles();
+                if (result) {
+                    pending = result;
+                    showSystemPicker();
+                } else resolve();
             } catch (e) {
                 if ((e as Error).name !== "AbortError")
-                    errors.textContent = `Could not load the selected game files: ${(e as Error).message}\nChoose another Lineage II client or installer folder.`;
+                    errors.textContent = `Could not load the selected game files: ${(e as Error).message}`;
             } finally {
                 selecting = false;
                 controls.forEach(control => control.disabled = false);
@@ -115,21 +191,17 @@ export async function pickAssetSource(): Promise<void> {
         if (stored) viewport.querySelector<HTMLButtonElement>("button.continue").onclick = () => select(async () => {
             if (await stored.requestPermission({ mode: "read" }) !== "granted") throw new Error(`Read access to '${stored.name}' was denied.`);
 
-            await selectDirectory(stored);
+            return await selectDirectory(stored, cached ?? []);
         });
 
         if (hasDirectoryPicker) choose.onclick = () => select(async () => selectDirectory(await (window as any).showDirectoryPicker({ id: "lineage2", mode: "read" })));
-        else {
-            const input = document.createElement("input");
+        if (pending) showSystemPicker();
 
-            input.type = "file";
-            input.webkitdirectory = true;
-            input.onchange = () => select(() => validateAssetFiles(Array.from(input.files, file => [file.webkitRelativePath, file])));
-            choose.onclick = () => {
-                input.value = "";
-                input.click();
-            };
-        }
+        input.onchange = () => select(() => pending ? importSystem(pending, input.files) : validateAssetFiles(Array.from(input.files, file => [file.webkitRelativePath, file])));
+        (hasDirectoryPicker ? system : choose).onclick = () => {
+            input.value = "";
+            input.click();
+        };
     });
 
     viewport.classList.remove("asset-source");
