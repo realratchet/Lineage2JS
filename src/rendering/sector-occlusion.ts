@@ -1,4 +1,6 @@
 import { Box3, BoxGeometry, DoubleSide, Frustum, Matrix4, Mesh, MeshBasicMaterial, Object3D, Scene, WebGLRenderer, WebGLCoordinateSystem } from "three";
+import type { RenderItem, WebGLRenderList } from "three/src/renderers/webgl/WebGLRenderLists.js";
+import TerrainDecorationOcclusion from "./terrain-decoration-occlusion";
 import MeshBounds from "./mesh-bounds";
 import { SectorObject } from "../objects/zone-object";
 
@@ -41,6 +43,7 @@ function isStaticMesh(object: any): boolean {
 export class SectorOcclusion {
     public enabled = true;
     public rejected = 0;
+    public readonly terrainDecoration: TerrainDecorationOcclusion;
     protected readonly gl: WebGL2RenderingContext;
     protected readonly scene = new Scene();
     protected readonly geometry = new BoxGeometry(1, 1, 1);
@@ -60,6 +63,8 @@ export class SectorOcclusion {
     protected lastItem: any = null;
     protected active = false;
     protected issueQueries = false;
+    protected sectorQueries = false;
+    protected readonly isDecorationOccluder = (item: RenderItem) => !this.activeSector || this.isOccluder(item);
     protected width = 0;
     protected height = 0;
     protected samples = 0;
@@ -71,11 +76,16 @@ export class SectorOcclusion {
 
     public constructor(protected readonly renderer: WebGLRenderer, protected readonly bounds: MeshBounds) {
         this.gl = renderer.getContext() as WebGL2RenderingContext;
+        this.terrainDecoration = new TerrainDecorationOcclusion(renderer, this.scene, this.geometry, this.material);
         renderer.domElement.addEventListener("webglcontextrestored", this.contextRestored);
     }
 
     public invalidate(): void {
         this.occluderCount = 0;
+        this.invalidateResults();
+    }
+
+    protected invalidateResults(): void {
         for (const record of this.sectors.values()) {
             if (record.query) this.gl.deleteQuery(record.query);
             record.query = null;
@@ -108,11 +118,22 @@ export class SectorOcclusion {
         record.bounds.getSize(record.proxy.scale);
         record.proxy.updateMatrixWorld(true);
         record.proxy.frustumCulled = false;
+        record.proxy.visible = false;
+        let drawCount: number;
         record.proxy.onBeforeRender = () => {
             record.query = this.gl.createQuery();
+            if (!record.query) return;
+            drawCount = this.renderer.info.render.calls;
             this.gl.beginQuery(this.gl.ANY_SAMPLES_PASSED_CONSERVATIVE, record.query);
         };
-        record.proxy.onAfterRender = () => this.gl.endQuery(this.gl.ANY_SAMPLES_PASSED_CONSERVATIVE);
+        record.proxy.onAfterRender = () => {
+            if (!record.query) return;
+            this.gl.endQuery(this.gl.ANY_SAMPLES_PASSED_CONSERVATIVE);
+            if (drawCount === this.renderer.info.render.calls) {
+                this.gl.deleteQuery(record.query);
+                record.query = null;
+            }
+        };
         this.scene.add(record.proxy);
         this.sectors.set(sector, record);
     }
@@ -136,7 +157,12 @@ export class SectorOcclusion {
     protected validOccluders(): boolean {
         for (let i = 0; i < this.occluderCount; i++) {
             const state = this.occluders[i], object = state.object, geometry = object.geometry;
-            for (let parent: Object3D = object; parent; parent = parent.parent) if (!parent.visible) return false;
+            let owned = false;
+            for (let parent: Object3D = object; parent; parent = parent.parent) {
+                if (!parent.visible) return false;
+                if (parent === this.activeSector) owned = true;
+            }
+            if (!owned) return false;
             if (geometry !== state.geometry || !object.matrixWorld.equals(state.matrix) || !this.isOccluder(state) || state.material.version !== state.version) return false;
             if (object.layers.mask !== state.layers || state.material.side !== state.side || state.material.depthFunc !== state.depthFunc) return false;
             if (geometry.attributes.position !== state.position || version(state.position) !== state.positionVersion || geometry.index !== state.index || version(state.index) !== state.indexVersion) return false;
@@ -148,11 +174,16 @@ export class SectorOcclusion {
         return true;
     }
 
-    public begin(camera: THREE.Camera, cullingCamera: THREE.Camera, sector: SectorObject): void {
+    public begin(camera: THREE.Camera, cullingCamera: THREE.Camera, sector: SectorObject, decorationEnabled: boolean): void {
         this.rejected = 0;
+        this.sectorQueries = false;
+        this.terrainDecoration.begin(camera, decorationEnabled && camera === cullingCamera);
         this.active = this.enabled && !!sector && !this.renderer.getContext().isContextLost() && this.renderer.clippingPlanes.length === 0;
         if (!this.active) {
             this.invalidate();
+            this.activeSector = sector;
+            this.camera = camera;
+            for (const record of this.sectors.values()) record.proxy.visible = false;
             return;
         }
         const target = this.renderer.getRenderTarget();
@@ -186,6 +217,7 @@ export class SectorOcclusion {
             if (record.sector === sector || !record.sector.visible || !this.frustum.intersectsBox(record.bounds)) continue;
             if (record.bounds.containsPoint(cullingCamera.position) || record.bounds.intersectsPlane(this.frustum.planes[5])) continue;
             record.proxy.visible = this.issueQueries && !record.query;
+            if (record.proxy.visible) this.sectorQueries = true;
             if (!record.hidden) continue;
             this.rejected++;
             for (const object of record.objects) if (object.visible) {
@@ -196,8 +228,12 @@ export class SectorOcclusion {
         }
     }
 
-    public sort(items: any[]): void {
-        if (!this.active || !this.issueQueries) return;
+    public prepareDecorations(list: WebGLRenderList): void {
+        this.lastItem = this.terrainDecoration.prepare(list, this.isDecorationOccluder);
+    }
+
+    public sort(items: RenderItem[]): void {
+        if (this.lastItem || !this.sectorQueries) return;
         this.opaque.length = 0;
         let count = 0;
         for (const item of items) {
@@ -213,11 +249,25 @@ export class SectorOcclusion {
         if (!last || camera !== this.camera || object !== last.object || material !== last.material || group !== last.group || scene === this.scene) return;
         this.lastItem = null;
         const items = this.renderer.renderLists.get(scene, 0).opaque;
-        this.occluderCount = 0;
+        if (this.sectorQueries) this.captureOccluders(items, last);
+
+        const autoReset = this.renderer.info.autoReset;
+        this.renderer.info.autoReset = false;
+        try {
+            this.renderer.render(this.scene, camera);
+        } finally {
+            this.renderer.info.autoReset = autoReset;
+        }
+    }
+
+    protected captureOccluders(items: RenderItem[], last: RenderItem): void {
+        let count = 0, changed = false;
         for (const item of items) {
             if (!this.isOccluder(item)) break;
-            const index = this.occluderCount++, geometry = item.geometry, group = item.group as unknown as THREE.GeometryGroup;
+            const index = count++, geometry = item.geometry, group = item.group as unknown as THREE.GeometryGroup;
             const state = this.occluders[index] || (this.occluders[index] = { matrix: new Matrix4() } as Occluder_T);
+            if (state.object !== item.object || state.material !== item.material || state.geometry !== geometry || state.group !== group)
+                changed = true;
             state.object = item.object as THREE.Mesh; state.geometry = geometry; state.material = item.material;
             state.matrix.copy(item.object.matrixWorld);
             state.position = geometry.attributes.position; state.positionVersion = version(state.position);
@@ -226,11 +276,15 @@ export class SectorOcclusion {
             state.start = group ? group.start : 0; state.count = group ? group.count : 0; state.materialIndex = group ? group.materialIndex : 0;
             state.version = item.material.version; state.drawStart = geometry.drawRange.start; state.drawCount = geometry.drawRange.count;
             state.side = item.material.side; state.depthFunc = item.material.depthFunc; state.layers = item.object.layers.mask;
+            if (item === last) break;
         }
-        this.renderer.render(this.scene, camera);
+        // Pending and cached results still depend on the previously captured depth.
+        if (changed || count !== this.occluderCount) this.invalidateResults();
+        this.occluderCount = count;
     }
 
     public end(): void {
+        this.terrainDecoration.end();
         for (let i = 0; i < this.hiddenObjects.length; i++) this.hiddenObjects[i].layers.mask = this.hiddenLayers[i];
         this.hiddenObjects.length = this.hiddenLayers.length = 0;
         this.lastItem = null;
@@ -242,6 +296,7 @@ export class SectorOcclusion {
         this.invalidate();
         this.renderer.domElement.removeEventListener("webglcontextrestored", this.contextRestored);
         this.sectors.clear();
+        this.terrainDecoration.dispose();
         this.scene.clear();
         this.occluders.length = this.opaque.length = 0;
         this.geometry.dispose();

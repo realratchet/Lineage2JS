@@ -717,6 +717,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
                 const camera = this.worldCamera === this.camera && this.bspHelperCamera && this.bspHelperActive ? this.bspHelperCamera : this.worldCamera;
                 this.worldVisibility.filter(worldList, camera, this.getSector(camera.position));
             }
+            this.worldVisibility.prepareDecorations(worldList);
             this.terrainDecorationRenderList.sort(worldList.transparent, this.sortTransparent ? this.worldCamera as PerspectiveCamera : null);
             if (this.sortTransparent)
                 this.particleBatcher.merge(worldList.transparent, this.renderer, this.worldCamera);
@@ -1447,6 +1448,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
         this.renderDeco = enabled;
         this.extendedGroundDetail = extended;
         this.arrSceneSectors.forEach(sector => sector.setRenderDeco(enabled, extended));
+        this.worldVisibility.invalidateTerrainDecorations();
         this.needsUpdate = true;
     }
 
@@ -2209,7 +2211,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
         this.nameplateDepth.begin();
         try {
             const camera = this.bspHelperCamera && this.bspHelperActive ? this.bspHelperCamera : this.camera;
-            this.worldVisibility.begin(this.camera, camera, this.getSector(camera.position));
+            this.worldVisibility.begin(this.camera, camera, this.getSector(camera.position), this.extendedGroundDetail && this.renderDeco && this.frustumCullingEnabled);
             this.renderer.render(this.scene, this.camera);
             this.nameplateDepth.finishWorld();
         } catch (error) {
@@ -2225,7 +2227,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
         if (!this.isRenderingFrame) return;
 
         this.manUI.endFrame();
-        if (!document.hidden) this.needsUpdate = this.postProcessPending || this.postProcessing.hasPendingWorldPasses() || this.viewShake.isActive() || this.screenFade.isActive() || this.staticMeshLod && this.arrSceneSectors.some(sector => sector.visible && sector.lodTransitioning);
+        if (!document.hidden) this.needsUpdate = this.worldVisibility.terrainDecorationsPending || this.postProcessPending || this.postProcessing.hasPendingWorldPasses() || this.viewShake.isActive() || this.screenFade.isActive() || this.staticMeshLod && this.arrSceneSectors.some(sector => sector.visible && sector.lodTransitioning);
         this.isRenderingFrame = false;
     }
 

@@ -251,22 +251,24 @@ export class TerrainDecoration extends InstancedMesh {
         if (changed) (this.windRotation || this.instanceMatrix).needsUpdate = true;
     }
 
-    public getMatrixAt(index: number, matrix: Matrix4) {
+    public getMatrixAt(index: number, matrix: Matrix4): Matrix4 {
         super.getMatrixAt(index, matrix);
 
-        if (!this.windRotation) return;
+        if (!this.windRotation) return matrix;
         const rotations = this.windRotation.array, offset = index * 4;
-        if (!rotations[offset + 3]) return;
+        if (!rotations[offset + 3]) return matrix;
 
         const instance = this.instanceOrder ? this.instanceOrder[index] : index, placement = instance * 5;
         if (rotations[offset + 3] < 0) {
             const pixels = this.windAllocation?.read();
-            if (!pixels) return;
+            if (!pixels) return matrix;
 
             const pitch = pixels[instance * 4 + 2], roll = pixels[instance * 4 + 3];
-            if ((pitch >> 2) === (this.windPlacements[placement] >> 2) && (roll >> 2) === 0) return;
+            if ((pitch >> 2) === (this.windPlacements[placement] >> 2) && (roll >> 2) === 0) return matrix;
             setWindRotation(matrix.elements, 0, this.windPlacements, placement, pitch, roll);
         } else setWindRotation(matrix.elements, 0, this.windPlacements, placement, rotations[offset] * 4, rotations[offset + 2] * 4);
+
+        return matrix;
     }
 
     public sortInstances(cameraPosition: Vector3) {

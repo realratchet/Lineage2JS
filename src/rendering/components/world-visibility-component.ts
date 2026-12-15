@@ -18,14 +18,22 @@ export class WorldVisibilityComponent {
         this.sectorOcclusion = new SectorOcclusion(renderer, meshBounds);
     }
 
-    public setPortalCulling(enabled: boolean): void { this.portalVisibility.enabled = enabled; }
+    public setPortalCulling(enabled: boolean): void {
+        if (this.portalVisibility.enabled === enabled) return;
+        this.portalVisibility.enabled = enabled;
+        this.sectorOcclusion.invalidate();
+    }
 
     public setSectorOcclusionCulling(enabled: boolean): void {
         this.sectorOcclusion.enabled = enabled;
         this.sectorOcclusion.invalidate();
     }
 
-    public setBatchAngleCulling(degrees: number): void { this.batchAngleVisibility.setAngle(degrees); }
+    public setBatchAngleCulling(degrees: number): void {
+        if (this.batchAngleVisibility.angle === degrees) return;
+        this.batchAngleVisibility.setAngle(degrees);
+        this.sectorOcclusion.invalidate();
+    }
 
     public hasExteriorView(camera: Camera, sector: SectorObject): boolean {
         return !this.portalVisibility.prepare(camera, sector) || this.portalVisibility.hasExteriorView();
@@ -50,9 +58,13 @@ export class WorldVisibilityComponent {
     public addSector(sector: SectorObject): void { this.sectorOcclusion.add(sector); }
     public removeSector(sector: SectorObject): void { this.sectorOcclusion.remove(sector); }
 
-    public begin(camera: Camera, cullingCamera: Camera, sector: SectorObject): void {
-        this.sectorOcclusion.begin(camera, cullingCamera, sector);
+    public begin(camera: Camera, cullingCamera: Camera, sector: SectorObject, decorationEnabled: boolean): void {
+        this.sectorOcclusion.begin(camera, cullingCamera, sector, decorationEnabled);
     }
+
+    public invalidateTerrainDecorations(): void { this.sectorOcclusion.terrainDecoration.invalidate(); }
+    public get terrainDecorationsPending(): boolean { return this.sectorOcclusion.terrainDecoration.pending; }
+    public prepareDecorations(list: WebGLRenderList): void { this.sectorOcclusion.prepareDecorations(list); }
 
     public sort(items: RenderItem[]): void { this.sectorOcclusion.sort(items); }
 
