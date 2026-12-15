@@ -7,6 +7,7 @@ import NameplateDepth from "./nameplate-depth";
 import TranslucentRenderList from "./translucent-render-list";
 import TerrainDecorationRenderList from "./terrain-decoration-render-list";
 import TerrainDecorationBatcher from "./terrain-decoration-batcher";
+import TerrainWind from "./terrain-wind";
 import WorldVisibilityComponent from "./components/world-visibility-component";
 import SectorWarmupComponent, { collectMaterialTextures, setLightingGate, setReversedDepth } from "./components/sector-warmup-component";
 import { ENetMode_T } from "@l2js/engine/contracts/actor";
@@ -252,6 +253,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
     protected readonly meshBounds = this.projectors.meshBounds;
     protected readonly terrainDecorationRenderList = new TerrainDecorationRenderList(this.meshBounds);
     protected readonly terrainDecorationBatcher = new TerrainDecorationBatcher(this.projectors);
+    protected readonly terrainWind: TerrainWind;
     protected readonly translucentRenderList = new TranslucentRenderList();
     protected readonly arrAlphaCores: any[] = [];
     protected alphaCoreCount = 0;
@@ -334,6 +336,8 @@ export class RenderManager implements IEngineComponent<GameManager> {
             throw error;
         }
 
+        this.terrainWind = new TerrainWind(this.renderer);
+
         (this.camera as any)._reversedDepth = this.renderer.capabilities.reversedDepthBuffer;
         this.camera.updateProjectionMatrix();
         const render = this.renderer.render;
@@ -381,6 +385,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
             this.particleBatcher.onContextLost();
         });
         this.renderer.domElement.addEventListener("webglcontextrestored", () => {
+            this.terrainWind.reset();
             this.projectors.onContextRestored();
             this.postProcessing.onContextRestored();
             this.sectorWarmup.onContextRestored();
@@ -416,6 +421,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
             this.skillLightProbe.dispose();
             this.particleBatcher.dispose();
             this.terrainDecorationBatcher.dispose();
+            this.terrainWind.dispose();
             this.crowd.dispose();
             this.projectors.dispose();
             disposeStaticLighting(this.renderer);
@@ -1765,7 +1771,8 @@ export class RenderManager implements IEngineComponent<GameManager> {
         if (wind && deltaTime > 0) {
             const seconds = deltaTime / 1000;
             for (const sector of this.arrSceneSectors)
-                if (sector.visible) sector.updateDecorationWind(wind, seconds, bspCullingCamera.position, this.frustum);
+                if (sector.visible) sector.updateDecorationWind(wind, seconds, bspCullingCamera.position, this.frustum, this.terrainWind);
+            this.terrainWind.update(wind, seconds, bspCullingCamera.position, this.frustum);
         }
 
         const sunLight = activeSector?.getSunLight();
@@ -2429,6 +2436,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
         sector.releaseMusicVolumeActors();
         sector.releaseZoneInfoActors();
         sector.traverse(object => {
+            if ((object as TerrainDecoration).isTerrainDecoration) (object as TerrainDecoration).releaseWind();
             const actor = object as CollidingMesh;
 
             if ((actor as any).scriptActor) (actor as any).scriptActor.release();

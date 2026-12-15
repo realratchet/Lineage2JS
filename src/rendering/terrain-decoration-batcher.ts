@@ -7,7 +7,7 @@ import type ProjectorComponent from "./components/projector-component";
 function compatible(first: RenderItem, item: RenderItem): boolean {
     const a = first.object as TerrainDecoration, b = item.object as TerrainDecoration;
     if (!b.isTerrainDecoration || !b.count || first.material !== item.material || a.sourceGeometry !== b.sourceGeometry ||
-        !a.matrixWorld.equals(b.matrixWorld) || a.forceRender !== b.forceRender) return false;
+        !a.matrixWorld.equals(b.matrixWorld) || a.forceRender !== b.forceRender || !!a.windRotation !== !!b.windRotation || a.getWindPage() !== b.getWindPage()) return false;
 
     if (!a.forceRender && (a.fadeoutRadius[0] !== b.fadeoutRadius[0] || a.fadeoutRadius[1] !== b.fadeoutRadius[1])) return false;
 
@@ -22,22 +22,24 @@ function compatible(first: RenderItem, item: RenderItem): boolean {
 class TerrainDecorationBatch extends InstancedMesh<InstancedBufferGeometry, MeshBasicMaterial> {
     public readonly sources: TerrainDecoration[] = [];
     protected readonly versions: number[] = [];
-    protected readonly colors: InstancedBufferAttribute;
+    protected readonly arrAttributes: InstancedBufferAttribute[];
     protected readonly arrItems: RenderItem[] = [];
     protected itemCount = 0;
     public frame = 0;
 
-    public constructor(public readonly sourceGeometry: BufferGeometry, public readonly capacity: number, material: MeshBasicMaterial) {
+    public constructor(public readonly sourceGeometry: BufferGeometry, public readonly capacity: number, public readonly hasWind: boolean, material: MeshBasicMaterial) {
         const geometry = new InstancedBufferGeometry();
         geometry.setIndex(sourceGeometry.index && sourceGeometry.index.clone());
         for (const name of Object.keys(sourceGeometry.attributes))
             if (name !== "colorInstance") geometry.setAttribute(name, sourceGeometry.getAttribute(name).clone());
         const colors = new InstancedBufferAttribute(new Uint8Array(capacity * 3), 3, true).setUsage(StreamDrawUsage);
         geometry.setAttribute("colorInstance", colors);
+        const wind = hasWind ? new InstancedBufferAttribute(new Int16Array(capacity * 4), 4).setUsage(StreamDrawUsage) : null;
+        if (wind) geometry.setAttribute("decorationWind", wind);
         super(geometry, material, capacity);
 
-        this.colors = colors;
         this.instanceMatrix.setUsage(StreamDrawUsage);
+        this.arrAttributes = wind ? [this.instanceMatrix, colors, wind] : [this.instanceMatrix, colors];
         this.frustumCulled = false;
         this.matrixAutoUpdate = this.matrixWorldAutoUpdate = false;
     }
@@ -53,37 +55,43 @@ class TerrainDecorationBatch extends InstancedMesh<InstancedBufferGeometry, Mesh
     }
 
     protected updateInstances(items: RenderItem[], start: number, end: number, renderer: WebGLRenderer): void {
-        let offset = 0, dirtyStart = Infinity, dirtyEnd = 0;
-        for (let i = start; i < end; i++) {
-            const item = items[i], decoration = item.object as TerrainDecoration, count = decoration.count;
-            const matrix = decoration.instanceMatrix, color = item.geometry.getAttribute("colorInstance") as InstancedBufferAttribute;
-            const slot = i - start, v = slot * 4;
-            if (this.sources[slot] !== decoration || this.versions[v] !== matrix.version || this.versions[v + 1] !== color.version ||
-                this.versions[v + 2] !== count || this.versions[v + 3] !== offset) {
-                const matrixCount = count * 16, colorCount = count * 3;
-                this.instanceMatrix.array.set(matrixCount === matrix.array.length ? matrix.array : matrix.array.subarray(0, matrixCount), offset * 16);
-                this.colors.array.set(colorCount === color.array.length ? color.array : color.array.subarray(0, colorCount), offset * 3);
-                this.sources[slot] = decoration;
-                this.versions[v] = matrix.version;
-                this.versions[v + 1] = color.version;
-                this.versions[v + 2] = count;
-                this.versions[v + 3] = offset;
-                dirtyStart = Math.min(dirtyStart, offset);
-                dirtyEnd = offset + count;
+        let count = 0, dirty = false;
+        for (let a = 0; a < this.arrAttributes.length; a++) {
+            const target = this.arrAttributes[a], size = target.itemSize;
+            let offset = 0, dirtyStart = Infinity, dirtyEnd = 0;
+            for (let i = start; i < end; i++) {
+                const item = items[i], decoration = item.object as TerrainDecoration, count = decoration.count;
+                const source = a === 0 ? decoration.instanceMatrix : a === 1 ? item.geometry.getAttribute("colorInstance") as InstancedBufferAttribute : decoration.windRotation;
+                const slot = i - start, v = slot * 5;
+
+                if (this.sources[slot] !== decoration || this.versions[v + a] !== source.version ||
+                    this.versions[v + 3] !== count || this.versions[v + 4] !== offset) {
+                    const length = count * size;
+                    target.array.set(length === source.array.length ? source.array : source.array.subarray(0, length), offset * size);
+                    this.versions[v + a] = source.version;
+                    dirtyStart = Math.min(dirtyStart, offset);
+                    dirtyEnd = offset + count;
+                }
+                if (a === this.arrAttributes.length - 1) {
+                    this.sources[slot] = decoration;
+                    this.versions[v + 3] = count;
+                    this.versions[v + 4] = offset;
+                }
+                offset += count;
             }
-            offset += count;
+
+            count = offset;
+            if (dirtyEnd) {
+                target.clearUpdateRanges();
+                target.addUpdateRange(dirtyStart * size, (dirtyEnd - dirtyStart) * size);
+                target.needsUpdate = true;
+                dirty = true;
+            }
         }
+
         this.sources.length = end - start;
-        this.count = offset;
-        if (dirtyEnd) {
-            this.instanceMatrix.clearUpdateRanges();
-            this.instanceMatrix.addUpdateRange(dirtyStart * 16, (dirtyEnd - dirtyStart) * 16);
-            this.instanceMatrix.needsUpdate = true;
-            this.colors.clearUpdateRanges();
-            this.colors.addUpdateRange(dirtyStart * 3, (dirtyEnd - dirtyStart) * 3);
-            this.colors.needsUpdate = true;
-            (renderer as any).uploadGeometry(this);
-        }
+        this.count = count;
+        if (dirty) (renderer as any).uploadGeometry(this);
     }
 
     public write(items: RenderItem[], start: number, end: number, camera: Camera, frame: number, renderer: WebGLRenderer): RenderItem {
@@ -142,7 +150,7 @@ export class TerrainDecorationBatcher {
 
             let batch: TerrainDecorationBatch = null, unused: TerrainDecorationBatch = null;
             for (const candidate of this.batches) {
-                if (candidate.sourceGeometry !== object.sourceGeometry || candidate.capacity < count) continue;
+                if (candidate.sourceGeometry !== object.sourceGeometry || candidate.capacity < count || candidate.hasWind !== !!object.windRotation) continue;
 
                 if (candidate.frame !== this.frame && (!unused || candidate.sources[0] === object)) unused = candidate;
                 if (!candidate.matches(items, start, read)) continue;
@@ -154,7 +162,7 @@ export class TerrainDecorationBatcher {
             }
             if (!batch) batch = unused;
             if (!batch) {
-                batch = new TerrainDecorationBatch(object.sourceGeometry, Math.pow(2, Math.ceil(Math.log2(count))), this.material);
+                batch = new TerrainDecorationBatch(object.sourceGeometry, Math.pow(2, Math.ceil(Math.log2(count))), !!object.windRotation, this.material);
                 this.batches.push(batch);
             }
             items[write++] = batch.write(items, start, read, camera, this.frame, renderer);

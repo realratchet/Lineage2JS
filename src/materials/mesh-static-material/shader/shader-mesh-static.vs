@@ -83,6 +83,11 @@ varying vec3 vSkillLightNormal;
     uniform vec2 terrainDecorationFadeRange;
     varying float vTerrainDecorationFade;
     varying float vTerrainDecorationDistance;
+    #ifdef USE_INSTANCING
+        attribute vec4 decorationWind;
+        uniform sampler2D decorationWindState;
+        uniform bool decorationWindOnGpu;
+    #endif
 #endif
 
 #if defined(USE_GLOBAL_TIME_SECONDS) || defined(USE_SWAY)
@@ -547,6 +552,34 @@ float oscillateAxis(float val, float rate, float phase, float amplitude, float o
 #endif
 
 void main() {
+    #if defined(USE_TERRAIN_DECORATION_FADE) && defined(USE_INSTANCING)
+        mat4 decorationMatrix = instanceMatrix;
+        vec4 rotation = decorationWind;
+        if (rotation.w < 0.0) {
+            rotation.w = 0.0;
+            if (decorationWindOnGpu) {
+                int width = textureSize(decorationWindState, 0).x, slot = int(decorationWind.x);
+                vec2 angles = texelFetch(decorationWindState, ivec2(slot % width, slot / width), 0).zw;
+                ivec2 quantized = ivec2(angles) >> 2;
+                if (quantized.x != (int(decorationWind.z) >> 2) || quantized.y != 0)
+                    rotation = vec4(float(quantized.x), decorationWind.y, float(quantized.y), -decorationWind.w);
+            }
+        }
+        if (rotation.w != 0.0) {
+            vec3 angles = rotation.xyz * (PI / 8192.0);
+            vec3 s = sin(angles), c = cos(angles);
+            float sp = s.x, sy = s.y, sr = s.z;
+            float cp = c.x, cy = c.y, cr = c.z;
+            int signs = int(rotation.w);
+            vec3 scale = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
+            scale *= vec3((signs & 1) == 0 ? 1.0 : -1.0, (signs & 2) == 0 ? 1.0 : -1.0, (signs & 4) == 0 ? 1.0 : -1.0);
+
+            decorationMatrix[0].xyz = vec3(cp * cy, cp * sy, sp) * scale.x;
+            decorationMatrix[1].xyz = vec3(sr * sp * cy - cr * sy, sr * sp * sy + cr * cy, -sr * cp) * scale.y;
+            decorationMatrix[2].xyz = vec3(-(cr * sp * cy + sr * sy), -(cr * sp * sy - sr * cy), cr * cp) * scale.z;
+        }
+        #define instanceMatrix decorationMatrix
+    #endif
     #ifdef USE_VERTEX_ALPHA_MASK
         vVertexAlpha = vertexAlpha;
     #endif

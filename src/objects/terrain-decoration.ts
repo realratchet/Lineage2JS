@@ -1,7 +1,8 @@
 import Terrain from "./terrain";
-import { Box3, BufferGeometry, Camera, DynamicDrawUsage, Frustum, InstancedBufferAttribute, InstancedBufferGeometry, InstancedMesh, Material, Scene, ShaderMaterial, Sphere, StaticDrawUsage, Vector3, WebGLRenderer } from "three";
+import { Box3, BufferGeometry, Camera, DynamicDrawUsage, Frustum, InstancedBufferAttribute, InstancedBufferGeometry, InstancedMesh, Material, Matrix4, Scene, ShaderMaterial, Sphere, StaticDrawUsage, Vector3, WebGLRenderer } from "three";
 import { type ITerrainDecorationDecodeInfo, ESortOrder_T } from "@l2js/engine/contracts/terrain";
 import type { EnvWind_T } from "@l2js/engine/contracts/config";
+import type { default as TerrainWind, TerrainWindAllocation } from "../rendering/terrain-wind";
 
 export type TerrainDecorationGroup_T = THREE.GeometryGroup & { decorationNear: number, decorationFar: number };
 
@@ -13,7 +14,7 @@ let tmpSortSource = new Float32Array(0);
 let sortCandidate: TerrainDecoration = null;
 let sortCandidateScore = 0;
 
-function reorderInstances(array: Float32Array | Uint8Array | Uint32Array, itemSize: number, count: number) {
+function reorderInstances(array: Float32Array | Uint8Array | Uint32Array | Int16Array, itemSize: number, count: number) {
     for (let i = 0, len = count * itemSize; i < len; i++) tmpSortSource[i] = array[i];
 
     for (let i = 0; i < count; i++) {
@@ -42,7 +43,22 @@ function makeGeometry(source: BufferGeometry) {
     return geometry;
 }
 
-function setWindRotation(matrices: Float32Array, offset: number, placements: Float32Array, placementOffset: number, pitch: number, roll: number) {
+function containsWindBounds(bounds: Box3, position: Vector3, radiusSq: number, frustum: Frustum) {
+    const min = bounds.min, max = bounds.max;
+    const dx = Math.max(Math.abs(min.x - position.x), Math.abs(max.x - position.x));
+    const dy = Math.max(Math.abs(min.y - position.y), Math.abs(max.y - position.y));
+    const dz = Math.max(Math.abs(min.z - position.z), Math.abs(max.z - position.z));
+    if (dx * dx + dy * dy + dz * dz > radiusSq) return false;
+
+    for (const plane of frustum.planes) {
+        const n = plane.normal;
+        if (n.x * (n.x > 0 ? min.x : max.x) + n.y * (n.y > 0 ? min.y : max.y) + n.z * (n.z > 0 ? min.z : max.z) + plane.constant < 0) return false;
+    }
+
+    return true;
+}
+
+function setWindRotation(matrices: Float32Array | Matrix4["elements"], offset: number, placements: Float32Array, placementOffset: number, pitch: number, roll: number) {
     const pr = (pitch >> 2) * rotatorRadians, yr = (placements[placementOffset + 1] >> 2) * rotatorRadians, rr = (roll >> 2) * rotatorRadians;
     const sp = Math.sin(pr), cp = Math.cos(pr), sy = Math.sin(yr), cy = Math.cos(yr), sr = Math.sin(rr), cr = Math.cos(rr);
     const scaleX = placements[placementOffset + 2], scaleY = placements[placementOffset + 3], scaleZ = placements[placementOffset + 4];
@@ -66,8 +82,10 @@ export class TerrainDecoration extends InstancedMesh {
     public readonly drawOrder: ESortOrder_T;
     public readonly bounds = new Box3();
     public readonly windPlacements?: Float32Array;
+    public readonly windRotation?: InstancedBufferAttribute;
 
-    protected readonly windState?: Float32Array;
+    protected windState?: Float32Array;
+    protected windAllocation?: TerrainWindAllocation;
     protected readonly windRadius: number;
     protected readonly colorMultipliers: Uint8Array;
     protected readonly colorAttribute: InstancedBufferAttribute;
@@ -100,12 +118,15 @@ export class TerrainDecoration extends InstancedMesh {
 
         this.windPlacements = info.windPlacements;
         if (this.windPlacements) {
-            this.windState = new Float32Array(instanceCount * 4);
-            for (let i = 0; i < instanceCount; i++) this.windState[i * 4 + 2] = this.windPlacements[i * 5];
+            const materials = Array.isArray(material) ? material : [material];
+            if (materials.every(entry => (entry as ShaderMaterial)?.defines?.USE_TERRAIN_DECORATION_FADE !== undefined)) {
+                this.windRotation = new InstancedBufferAttribute(new Int16Array(instanceCount * 4), 4).setUsage(DynamicDrawUsage);
+                instanceGeometry.setAttribute("decorationWind", this.windRotation);
+            }
         }
 
         (this.instanceMatrix.array as Float32Array).set(info.matrices);
-        this.instanceMatrix.setUsage(this.drawOrder === ESortOrder_T.SORT_NoSort && !this.windState ? StaticDrawUsage : DynamicDrawUsage);
+        this.instanceMatrix.setUsage(this.drawOrder === ESortOrder_T.SORT_NoSort && (!this.windPlacements || this.windRotation) ? StaticDrawUsage : DynamicDrawUsage);
         this.instanceMatrix.needsUpdate = true;
 
         this.colorAttribute = new InstancedBufferAttribute(info.colors.slice(), 3, true);
@@ -125,7 +146,7 @@ export class TerrainDecoration extends InstancedMesh {
         this.bounds.expandByScalar(boundsPadding);
         this.windRadius = boundsPadding;
 
-        if (this.windState) {
+        if (this.windPlacements) {
             this.boundingBox = this.bounds.clone();
             this.boundingSphere = this.bounds.getBoundingSphere(new Sphere());
         }
@@ -136,18 +157,62 @@ export class TerrainDecoration extends InstancedMesh {
         }
     }
 
-    public updateWind(wind: EnvWind_T, deltaTime: number, cameraPosition: Vector3, frustum: Frustum) {
-        if (!this.visible || !this.windState || !frustum.intersectsBox(this.bounds)) return;
+    public getWindPage() { return this.windAllocation?.page; }
+
+    public releaseWind() {
+        this.windAllocation?.dispose();
+        this.windAllocation = undefined;
+    }
+
+    protected allocateWind(simulation: TerrainWind) {
+        const allocation = simulation.allocate(this);
+        if (!allocation) return;
+
+        this.windAllocation = allocation;
+        const rotations = this.windRotation.array, matrices = this.instanceMatrix.array;
+        for (let i = 0; i < this.count; i++) {
+            const instance = this.instanceOrder ? this.instanceOrder[i] : i;
+            const placement = instance * 5, slot = allocation.offset + instance, offset = i * 16;
+            allocation.page.setPlacement(slot, matrices[offset + 12], matrices[offset + 13], matrices[offset + 14], this.windPlacements[placement]);
+
+            const rotation = i * 4;
+            rotations[rotation] = slot;
+            rotations[rotation + 1] = this.windPlacements[placement + 1] >> 2;
+            rotations[rotation + 2] = this.windPlacements[placement];
+            rotations[rotation + 3] = -(8 | (this.windPlacements[placement + 2] < 0 ? 1 : 0) | (this.windPlacements[placement + 3] < 0 ? 2 : 0) | (this.windPlacements[placement + 4] < 0 ? 4 : 0));
+        }
+
+        this.windRotation.needsUpdate = true;
+    }
+
+    public updateWind(wind: EnvWind_T, deltaTime: number, cameraPosition: Vector3, frustum: Frustum, simulation?: TerrainWind) {
+        if (!this.visible || !this.windPlacements || !frustum.intersectsBox(this.bounds)) return;
+        const radiusSq = this.fadeoutRadius[1] ** 2, step = deltaTime * 20;
+        const fullyVisible = containsWindBounds(this.bounds, cameraPosition, radiusSq, frustum);
+        if (simulation && this.windRotation) {
+            if (!this.windAllocation) this.allocateWind(simulation);
+            if (this.windAllocation) {
+                this.windAllocation.page.enqueue(this.windAllocation, this.count, fullyVisible ? -1 : radiusSq, this.windRadius);
+                return;
+            }
+        }
+
+        if (!this.windState) {
+            this.windState = new Float32Array(this.windPlacements.length / 5 * 4);
+            for (let i = 0; i < this.windState.length / 4; i++) this.windState[i * 4 + 2] = this.windPlacements[i * 5];
+        }
 
         const matrices = this.instanceMatrix.array as Float32Array, state = this.windState;
-        const radiusSq = this.fadeoutRadius[1] ** 2, step = deltaTime * 20;
+        const rotations = this.windRotation?.array as Int16Array;
         let changed = false;
         tmpWindSphere.radius = this.windRadius;
 
         for (let i = 0; i < this.count; i++) {
             const offset = i * 16;
-            tmpWindSphere.center.fromArray(matrices, offset + 12);
-            if (tmpWindSphere.center.distanceToSquared(cameraPosition) > radiusSq || !frustum.intersectsSphere(tmpWindSphere)) continue;
+            if (!fullyVisible) {
+                tmpWindSphere.center.fromArray(matrices, offset + 12);
+                if (tmpWindSphere.center.distanceToSquared(cameraPosition) > radiusSq || !frustum.intersectsSphere(tmpWindSphere)) continue;
+            }
 
             const instance = this.instanceOrder ? this.instanceOrder[i] : i;
             const stateOffset = instance * 4;
@@ -169,11 +234,38 @@ export class TerrainDecoration extends InstancedMesh {
             state[stateOffset + 3] = Math.abs(nextRoll) < 5461 ? nextRoll : roll;
             if ((pitch >> 2) === (state[stateOffset + 2] >> 2) && (roll >> 2) === (state[stateOffset + 3] >> 2)) continue;
 
-            setWindRotation(matrices, offset, this.windPlacements, instance * 5, state[stateOffset + 2], state[stateOffset + 3]);
+            if (rotations) {
+                const rotation = i * 4;
+                rotations[rotation] = state[stateOffset + 2] >> 2;
+                rotations[rotation + 2] = state[stateOffset + 3] >> 2;
+                if (!rotations[rotation + 3]) {
+                    const placement = instance * 5;
+                    rotations[rotation + 1] = this.windPlacements[placement + 1] >> 2;
+                    rotations[rotation + 3] = 8 | (this.windPlacements[placement + 2] < 0 ? 1 : 0) | (this.windPlacements[placement + 3] < 0 ? 2 : 0) | (this.windPlacements[placement + 4] < 0 ? 4 : 0);
+                }
+            } else setWindRotation(matrices, offset, this.windPlacements, instance * 5, state[stateOffset + 2], state[stateOffset + 3]);
             changed = true;
         }
 
-        if (changed) this.instanceMatrix.needsUpdate = true;
+        if (changed) (this.windRotation || this.instanceMatrix).needsUpdate = true;
+    }
+
+    public getMatrixAt(index: number, matrix: Matrix4) {
+        super.getMatrixAt(index, matrix);
+
+        if (!this.windRotation) return;
+        const rotations = this.windRotation.array, offset = index * 4;
+        if (!rotations[offset + 3]) return;
+
+        const instance = this.instanceOrder ? this.instanceOrder[index] : index, placement = instance * 5;
+        if (rotations[offset + 3] < 0) {
+            const pixels = this.windAllocation?.read();
+            if (!pixels) return;
+
+            const pitch = pixels[instance * 4 + 2], roll = pixels[instance * 4 + 3];
+            if ((pitch >> 2) === (this.windPlacements[placement] >> 2) && (roll >> 2) === 0) return;
+            setWindRotation(matrix.elements, 0, this.windPlacements, placement, pitch, roll);
+        } else setWindRotation(matrix.elements, 0, this.windPlacements, placement, rotations[offset] * 4, rotations[offset + 2] * 4);
     }
 
     public sortInstances(cameraPosition: Vector3) {
@@ -206,6 +298,10 @@ export class TerrainDecoration extends InstancedMesh {
         reorderInstances(matrices, 16, count);
         reorderInstances(this.colorAttribute.array as Uint8Array, 3, count);
         reorderInstances(this.instanceOrder, 1, count);
+        if (this.windRotation) {
+            reorderInstances(this.windRotation.array as Int16Array, 4, count);
+            this.windRotation.needsUpdate = true;
+        }
 
         this.instanceMatrix.needsUpdate = true;
         this.colorAttribute.needsUpdate = true;
@@ -279,6 +375,13 @@ export class TerrainDecoration extends InstancedMesh {
     public onBeforeRender = (_renderer: WebGLRenderer, _scene: Scene, _camera: Camera, _geometry: BufferGeometry, material: Material, group: unknown) => {
         const shader = material as ShaderMaterial, uniforms = shader.uniforms;
         if (!uniforms?.terrainDecorationDistanceRange) return;
+
+        const windTexture = this.windAllocation?.initialized ? this.windAllocation.page.getTexture() : null;
+        if (uniforms.decorationWindState.value !== windTexture) {
+            uniforms.decorationWindState.value = windTexture;
+            uniforms.decorationWindOnGpu.value = !!windTexture;
+            shader.uniformsNeedUpdate = true;
+        }
 
         const fade = uniforms.terrainDecorationFadeRange.value, depth = uniforms.terrainDecorationDistanceRange.value;
         const start = this.forceRender ? 1e20 : this.fadeoutRadius[0], end = this.forceRender ? 1e20 : this.fadeoutRadius[1];
