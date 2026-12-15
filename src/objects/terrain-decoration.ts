@@ -251,6 +251,8 @@ export class TerrainDecoration extends InstancedMesh {
         if (changed) (this.windRotation || this.instanceMatrix).needsUpdate = true;
     }
 
+    public getInstanceId(index: number): number { return this.instanceOrder ? this.instanceOrder[index] : index; }
+
     public getMatrixAt(index: number, matrix: Matrix4): Matrix4 {
         super.getMatrixAt(index, matrix);
 

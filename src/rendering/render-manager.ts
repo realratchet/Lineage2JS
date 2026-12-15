@@ -253,6 +253,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
     protected readonly meshBounds = this.projectors.meshBounds;
     protected readonly terrainDecorationRenderList = new TerrainDecorationRenderList(this.meshBounds);
     protected readonly terrainDecorationBatcher = new TerrainDecorationBatcher(this.projectors);
+    protected terrainDecorationInspect: { decoration: TerrainDecoration, draw: (peers: Set<TerrainDecoration>, transparent: RenderItem[]) => void } = null;
     protected readonly terrainWind: TerrainWind;
     protected readonly translucentRenderList = new TranslucentRenderList();
     protected readonly arrAlphaCores: any[] = [];
@@ -726,6 +727,10 @@ export class RenderManager implements IEngineComponent<GameManager> {
                 this.postProcessing.insertWorldPasses(worldList.opaque, this.camera);
             if (this.sortTransparent)
                 this.terrainDecorationBatcher.merge(worldList.opaque, worldList.transparent, this.renderer, this.worldCamera);
+            if (this.terrainDecorationInspect && this.worldCamera === this.camera) {
+                const { decoration, draw } = this.terrainDecorationInspect;
+                draw(this.terrainDecorationBatcher.getPeers(decoration, worldList.opaque, worldList.transparent), worldList.transparent);
+            }
         };
     }
 
@@ -1450,6 +1455,10 @@ export class RenderManager implements IEngineComponent<GameManager> {
         this.arrSceneSectors.forEach(sector => sector.setRenderDeco(enabled, extended));
         this.worldVisibility.invalidateTerrainDecorations();
         this.needsUpdate = true;
+    }
+
+    public setTerrainDecorationInspect(decoration: TerrainDecoration, draw?: (peers: Set<TerrainDecoration>, transparent: RenderItem[]) => void): void {
+        this.terrainDecorationInspect = decoration ? { decoration, draw } : null;
     }
 
     public invalidatePawnLighting(actor: THREE.Object3D): void {

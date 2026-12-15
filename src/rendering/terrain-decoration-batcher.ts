@@ -184,6 +184,16 @@ export class TerrainDecorationBatcher {
         }
     }
 
+    public getPeers(selected: TerrainDecoration, opaque: RenderItem[], transparent: RenderItem[]): Set<TerrainDecoration> {
+        const peers = new Set<TerrainDecoration>();
+        for (const items of [opaque, transparent]) for (const { object } of items) {
+            if (object === selected) peers.add(selected);
+            else if (object instanceof TerrainDecorationBatch && object.sources.includes(selected))
+                for (const source of object.sources) peers.add(source);
+        }
+        return peers;
+    }
+
     public clear(): void {
         for (const batch of this.batches) batch.dispose();
         this.batches.length = 0;
