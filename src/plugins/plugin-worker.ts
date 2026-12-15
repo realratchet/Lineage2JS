@@ -82,8 +82,8 @@ export class PluginWorker {
 
 export function probePlugin(source: string) {
     return new Promise<any>((resolve, reject) => {
-        const timeout = window.setTimeout(() => finish(new Error("Plugin startup timed out.")), 5000);
         const worker = new PluginWorker(source, message => finish(typeof message?.error === "string" ? new Error(message.error) : null, message?.manifest));
+        const timeout = window.setTimeout(() => finish(new Error("Plugin startup timed out.")), 5000);
 
         function finish(error: Error, manifest?: unknown) {
             window.clearTimeout(timeout);

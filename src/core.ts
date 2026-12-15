@@ -402,6 +402,7 @@ export async function startCore(interactive: boolean = true): Promise<RenderMana
     if (login) {
         await login;
         if (interactive) await uiManager.addCharacterControls();
+        void engine.getComponent("gui").initializePlugins();
     }
     return renderManager;
 }

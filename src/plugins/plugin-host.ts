@@ -217,8 +217,15 @@ export class PluginHost {
     }
 
     protected start(plugin: ScriptPlugin_T) {
-        const running: RunningPlugin_T = { plugin, worker: new PluginWorker(plugin.source, message => this.receive(running, message)), ready: false, sequence: 0, activation: 0, timeout: 0, timer: 0 };
+        let worker: PluginWorker;
+        try {
+            worker = new PluginWorker(plugin.source, message => this.receive(running, message));
+        } catch (error) {
+            this.onError?.(`${plugin.name}: ${error instanceof Error ? error.message : String(error)}`);
+            return;
+        }
 
+        const running: RunningPlugin_T = { plugin, worker, ready: false, sequence: 0, activation: 0, timeout: 0, timer: 0 };
         this.running.set(plugin.id, running);
         running.timeout = window.setTimeout(() => this.fail(running, "Plugin startup timed out"), SKILL_TIMEOUT);
     }

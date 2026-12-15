@@ -1,5 +1,5 @@
 import NCPluginsWnd from "./nc-plugins-wnd";
-import type { InstalledPlugin_T } from "../plugins/plugin-file";
+import { loadBuiltInPlugins, loadPlugins, type InstalledPlugin_T } from "../plugins/plugin-file";
 import { PledgePowerMode_T } from "./nc-pledge-power-wnd";
 import { TradePane_T } from "./nc-trade-wnd";
 import { loginExitUrl } from "../build-settings";
@@ -252,7 +252,11 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
 
     protected manRender: RenderManager;
 
-    public constructor(protected readonly skin: Skin = new Skin(), protected readonly plugins: InstalledPlugin_T[] = [], protected readonly pluginErrors: string[] = []) {
+    protected skin = new Skin();
+    protected pluginErrors: string[] = [];
+    protected pluginsInitialized = false;
+
+    public constructor() {
         for (const type of ["keydown", "keyup"])
             window.addEventListener(type, (event: KeyboardEvent) => {
                 if (!this.optionWnd || !this.optionWnd.captureKeyEvent(event)) return;
@@ -303,6 +307,29 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
     public setParent(parent: GameManager): this { this.manGame = parent; return this; }
     public getParent(): GameManager { return this.manGame; }
     public isCreated() { return this.nwindow !== null; }
+
+    public configureSkin(skin: Skin, pluginErrors: string[]) {
+        this.skin = skin;
+        this.pluginErrors = pluginErrors;
+    }
+
+    public async initializePlugins() {
+        if (this.pluginsInitialized) return;
+
+        this.pluginsInitialized = true;
+        await loadBuiltInPlugins(text => this.reportPluginError(text));
+
+        let plugins: InstalledPlugin_T[] = [];
+        try {
+            plugins = loadPlugins();
+        } catch (error) {
+            const text = error instanceof Error ? error.message : String(error);
+            if (!this.pluginErrors.includes(text)) this.reportPluginError(text);
+        }
+
+        this.manNetwork.plugins.initialize(plugins);
+        this.pluginsWnd.refresh();
+    }
 
     public onEngineTick(_currentTime: number, deltaTime: number): void { if (this.nwindow) this.tick(deltaTime); }
     public onAfterEngineTick(_currentTime: number, _deltaTime: number): void {
@@ -1441,7 +1468,6 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         network.plugins.onShortcutsChange = () => {
             for (const shortcut of network.items.shortcuts.values()) network.items.setShortCut(shortcut);
         };
-        network.plugins.initialize(this.plugins);
         this.systemMenuWnd = this.skin.createSystemMenuWnd(this.layer);
         this.systemMenuWnd.onSelect = item => {
             switch (item) {

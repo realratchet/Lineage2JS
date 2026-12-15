@@ -49,6 +49,7 @@ export class PawnSimulation {
                 network.ui = game.getComponent("gui");
                 network.ui.create();
                 await network.ui.setStrings(strings);
+                void network.ui.initializePlugins();
             }
             if (generation !== this.generation) return;
 

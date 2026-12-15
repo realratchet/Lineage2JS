@@ -64,21 +64,50 @@ export async function importPlugin(text: string) {
 
 export const builtInPlugins: InstalledPlugin_T["plugin"][] = [];
 
-export async function loadBuiltInPlugins() {
-    if (!builtInPlugins.length) builtInPlugins.push(...await Promise.all([autoFishingSource].map(importPlugin)));
+export async function loadBuiltInPlugins(reportError: (text: string) => void) {
+    const results = await Promise.allSettled([autoFishingSource].map(importPlugin));
+
+    for (const result of results) {
+        if (result.status === "fulfilled") builtInPlugins.push(result.value);
+        else reportError(result.reason instanceof Error ? result.reason.message : String(result.reason));
+    }
 }
 
 export function getBuiltInPlugin(id: string) { return builtInPlugins.find(plugin => plugin.id === id); }
 
-export function loadPlugins(): InstalledPlugin_T[] {
+function readStoredPlugins(): { plugin: any, enabled: boolean }[] {
     const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "[]");
 
     if (!Array.isArray(stored)) throw new Error("Invalid stored plugin list.");
 
-    return stored.map(({ plugin, enabled }) => ({ plugin: getBuiltInPlugin(plugin?.id) ?? parsePlugin(plugin), enabled: enabled === true }));
+    return stored;
+}
+
+function isBuiltInReference(plugin: any) {
+    return typeof plugin?.id === "string" && Object.keys(plugin).length === 1;
+}
+
+export function loadPlugins(kind?: "skin"): InstalledPlugin_T[] {
+    const plugins: InstalledPlugin_T[] = [];
+
+    for (const { plugin, enabled } of readStoredPlugins()) {
+        if (kind && plugin?.kind !== kind) continue;
+
+        const builtIn = getBuiltInPlugin(plugin?.id);
+        if (!builtIn && isBuiltInReference(plugin)) continue;
+
+        plugins.push({ plugin: builtIn ?? parsePlugin(plugin), enabled: enabled === true });
+    }
+
+    return plugins;
 }
 
 export function savePlugins(plugins: readonly InstalledPlugin_T[]) {
     const stored = plugins.map(({ plugin, enabled }) => ({ plugin: getBuiltInPlugin(plugin.id) ? { id: plugin.id } : plugin, enabled }));
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(stored));
+    let previous: ReturnType<typeof readStoredPlugins> = [];
+    try { previous = readStoredPlugins(); } catch {}
+
+    const unresolved = previous.filter(entry => isBuiltInReference(entry?.plugin) && !getBuiltInPlugin(entry.plugin.id) && !plugins.some(({ plugin }) => plugin.id === entry.plugin.id));
+
+    localStorage.setItem(STORAGE_KEY, JSON.stringify([...stored, ...unresolved]));
 }

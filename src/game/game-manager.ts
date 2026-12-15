@@ -10,7 +10,7 @@ import NetworkManager from "../network/network-manager";
 import NConsoleWnd, { type GameGUI_T } from "../nwindow/nconsole-wnd";
 import Skin from "../nwindow/skin";
 import SkinTextures from "../nwindow/skin-textures";
-import { loadBuiltInPlugins, loadPlugins, type InstalledPlugin_T } from "../plugins/plugin-file";
+import { loadPlugins, type InstalledPlugin_T } from "../plugins/plugin-file";
 import type { LoadSettings_T } from "@l2js/engine/contracts/config";
 
 export class GameManager implements IEngineComponent<GameManager> {
@@ -50,7 +50,7 @@ export class GameManager implements IEngineComponent<GameManager> {
         game.manUI = new UIManager();
         game.manInput = new InputManager();
         game.manNetwork = new NetworkManager();
-        game.manGUI = await game.createGUI();
+        game.manGUI = new NConsoleWnd();
         game.scriptVM = new UnScriptVM();
         game.manAudio = new AudioManager();
 
@@ -64,7 +64,10 @@ export class GameManager implements IEngineComponent<GameManager> {
         game.attach(game.manGUI);
         game.attach(game.manNetwork);
 
-        return await game.onInit();
+        await game.onInit();
+        await game.configureGUI();
+
+        return game;
     }
 
     public async onInit(): Promise<this> {
@@ -88,13 +91,12 @@ export class GameManager implements IEngineComponent<GameManager> {
         this.onVisibilityChange();
     }
 
-    protected async createGUI(): Promise<GameGUI_T> {
+    protected async configureGUI(): Promise<void> {
         let plugins: InstalledPlugin_T[] = [];
         const pluginErrors: string[] = [];
 
-        await loadBuiltInPlugins();
         try {
-            plugins = loadPlugins();
+            plugins = loadPlugins("skin");
         } catch (error) {
             pluginErrors.push(error instanceof Error ? error.message : String(error));
         }
@@ -123,7 +125,7 @@ export class GameManager implements IEngineComponent<GameManager> {
 
         if (url) Object.assign(skin, (await import(/* webpackIgnore: true */ url)).default); // user skins duck-type their factory overrides onto the retail skin
 
-        return new NConsoleWnd(skin, plugins, pluginErrors);
+        this.manGUI.configureSkin(skin, pluginErrors);
     }
 
     protected attach<T extends IEngineComponent<any>>(comp: T): T {
