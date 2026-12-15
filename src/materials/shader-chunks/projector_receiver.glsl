@@ -15,6 +15,15 @@ float getShadowAlpha(vec2 uv) {
 }
 #endif
 
+#ifdef USE_EXTENDED_SHADOWS
+#ifdef NUM_PROJECTOR_INSTANCES
+uniform float shadowOpacities[NUM_PROJECTOR_INSTANCES];
+#define shadowOpacity shadowOpacities[vShadowInstance]
+#else
+uniform float shadowOpacity;
+#endif
+#endif
+
 vec4 getProjectorShadow() {
     float depth = vShadowCoord.z;
     if (depth < shadowDepthRange.x || depth > shadowDepthRange.y) discard;
@@ -27,5 +36,8 @@ vec4 getProjectorShadow() {
     #endif
     alpha *= textureCube(shadowAttenuation, shadowNormalMatrix * normalize(vProjectorNormal)).a;
     alpha *= min(1.0, (shadowDepthRange.y - depth) * 8.0 / shadowDepthRange.y); // retail bGradient is off: hard cut at the far plane
+    #ifdef USE_EXTENDED_SHADOWS
+    alpha *= shadowOpacity;
+    #endif
     return vec4(0.0, 0.0, 0.0, alpha * shadowDarkness);
 }
