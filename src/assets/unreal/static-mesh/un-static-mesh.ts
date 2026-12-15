@@ -21,7 +21,7 @@ import type { DecodeLibraryBuilder } from "../decode-library-builder";
 import type { IGeometryDecodeInfo, IBaseObjectDecodeInfo, IBaseMeshObjectDecodeInfo } from "../decode-library";
 import type { StaticMeshLodLevel_T } from "./static-mesh-lod";
 
-export type IStaticMeshObjectDecodeInfo = IBaseMeshObjectDecodeInfo & { type: "StaticMesh", sway?: IStaticMeshSwayDecodeInfo, lods?: StaticMeshLodLevel_T[] };
+export type IStaticMeshObjectDecodeInfo = IBaseMeshObjectDecodeInfo & { type: "StaticMesh", sway?: IStaticMeshSwayDecodeInfo, lods?: StaticMeshLodLevel_T[], hasStaticMeshLod?: boolean };
 export type IStaticMeshSwayDecodeInfo = { pivotZ: number, frequency: number, maxAngle: number };
 export type IMaterialInstancedDecodeInfo = IBaseMaterialDecodeInfo & { materialType: "instance", baseMaterial: string, modifiers: string[] };
 export type StaticMeshDecodeResult_T = { object: IStaticMeshObjectDecodeInfo, geometry: IGeometryDecodeInfo, materials: [string, IBaseMaterialDecodeInfo][], colorMaterials: string[] };
@@ -327,6 +327,7 @@ export abstract class UStaticMesh extends UPrimitive {
             name: this.objectName,
             geometry: this.uuid,
             materials: materialUuid,
+            hasStaticMeshLod: this.hasStaticMeshLod,
             sway
         } as IStaticMeshObjectDecodeInfo;
 

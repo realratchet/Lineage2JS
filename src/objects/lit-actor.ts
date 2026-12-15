@@ -53,6 +53,7 @@ export class LitActorMesh extends GameMesh {
     protected readonly arrHardwareMaterials: MeshStaticMaterial[] = [];
 
     public lod?: StaticMeshLod;
+    public hasStaticMeshLod = false;
     public batchLods?: StaticMeshLod[];
     public isBatch?: boolean;
     public batchActorUuids?: string[];

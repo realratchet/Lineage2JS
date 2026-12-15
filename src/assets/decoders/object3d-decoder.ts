@@ -307,6 +307,7 @@ function decodeStaticMeshActor(library: DecodeLibrary, info: IStaticMeshActorDec
                 : new CollidingMesh(props);
 
     object.actorUuid = info.uuid;
+    object.hasStaticMeshLod = !!instanceInfo.mesh.hasStaticMeshLod;
     if (instanceInfo.mesh.lods) object.lod = new StaticMeshLod(geometry, info, 0, library.geometries[instanceInfo.mesh.geometry].attributes.positions);
     object.material = canonicalizeStaticMeshMaterials(object.material);
 

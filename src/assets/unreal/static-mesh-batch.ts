@@ -1,6 +1,7 @@
 
 import type { IStaticMeshActorDecodeInfo } from "./static-mesh/un-static-mesh-actor";
 import type { IStaticMeshCollisionDecodeInfo } from "./static-mesh/un-static-mesh";
+import type { Vector3Arr } from "./library-types";
 
 export type CollisionTriangleIndex_T = {
     minX: number;
@@ -25,6 +26,8 @@ export type BatchElementGroup_T = {
 
 export type BatchElement_T = {
     uuid: string;
+    position?: Vector3Arr;
+    hasStaticMeshLod?: boolean;
     boundsMin: number[];
     boundsMax: number[];
     groups: BatchElementGroup_T[];

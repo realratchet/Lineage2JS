@@ -2586,6 +2586,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
             }
         }
 
+        sector.disposeStaticMeshActorViews();
         releaseSectorResources(sector);
         sector.releaseLevelActors();
     }

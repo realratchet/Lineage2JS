@@ -642,6 +642,8 @@ export function buildStaticMeshBatchData(library: DecodeLibrary): StaticMeshBatc
             const batchUuid = generateUUID();
             const batchElements: BatchElement_T[] = actors.map(a => ({
                 uuid: a.uuid,
+                position: a.position,
+                hasStaticMeshLod: a.instance.mesh.hasStaticMeshLod,
                 boundsMin: a.bounds?.min || [0, 0, 0],
                 boundsMax: a.bounds?.max || [0, 0, 0],
                 groups: [] as BatchElementGroup_T[],
