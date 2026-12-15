@@ -397,7 +397,10 @@ function decodeBSPSection(library: DecodeLibrary, sectionInfo: IBSPSectionDecode
             if (!sectionInfo.isOutdoor) material.defines.USE_INDOOR_RANGE_IGNORED = "";
             material.needsUpdate = true;
         }
-        if (!sectionInfo.isUnlit && sectionInfo.isOutdoor && material.uniforms?.ambient?.value?.color && material.defines) {
+        // L2.water.trace 8015890: D3DTOP_MODULATE2X against the baked lightmap, D3DRS_LIGHTING=0.
+        if (sectionInfo.isWaterSheet && material.defines?.USE_LIGHTMAP !== undefined) {
+            material.uniforms.lightMapIntensity.value = 2;
+        } else if (!sectionInfo.isUnlit && sectionInfo.isOutdoor && material.uniforms?.ambient?.value?.color && material.defines) {
             if (material.defines.USE_LIGHTMAP !== undefined) {
                 if (!sectionInfo.isUnlit && material.defines.USE_BSP_AMBIENT === undefined) {
                     material.defines.USE_BSP_AMBIENT = "";

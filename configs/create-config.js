@@ -4,19 +4,9 @@ const crypto = require("crypto");
 const webpack = require("webpack");
 const CopyWebpackPlugin = require("copy-webpack-plugin");
 const { initChunkerMiddleware } = require("./chunker-middleware");
+const { walkSync, readServedAssetRules, findServedAssets } = require("./served-assets");
 const prebuiltClasses = process.env.PREBUILT_CLASSES !== "0" && (process.env.PREBUILT_CLASSES === "1" || process.env.CLASS_CABINET_SOURCE || fs.existsSync(path.resolve(__dirname, "../assets-c4"))) ? require("./prebuild-classes") : null;
 // const { SourceMapDevToolPlugin } = require("webpack");
-
-function* walkSync(dir) {
-    const files = fs.readdirSync(dir, { withFileTypes: true });
-    for (const file of files) {
-        if (file.isDirectory()) {
-            yield* walkSync(path.join(dir, file.name));
-        } else {
-            yield path.join(dir, file.name);
-        }
-    }
-}
 
 const SUPPORTED_EXTENSIONS = ["UNR", "UTX", "USX", "UAX", "U", "UKX", "USK", "U", "OGG"];
 
@@ -51,23 +41,24 @@ function createModuleConfig({ name, resolve, entry: _entry, library, isWorker })
 
         if (!isWorker) {
             const servedPath = path.resolve(__dirname, "../served.txt");
-            const patterns = fs.existsSync(servedPath) ? fs.readFileSync(servedPath, "utf8").split(/\r?\n/).map(line => line.trim()).filter(Boolean).map(line => new RegExp(line, "i")) : [];
+            const rules = readServedAssetRules(servedPath);
+            const hash = crypto.createHash("sha256");
+            const fallbacks = [];
 
-            if (patterns.length && fs.existsSync(dirAssets)) {
-                const hash = crypto.createHash("sha256");
-
-                for (const fname of Array.from(walkSync(dirAssets)).sort()) {
-                    const relPath = path.relative(dirAssets, fname).split(path.sep).join("/");
-
-                    if (!patterns.some(pattern => pattern.test(relPath))) continue;
-
-                    servedAssets.files[relPath.toLowerCase()] = relPath;
-                    hash.update(JSON.stringify(relPath));
-                    hash.update(fs.readFileSync(fname));
-                }
-
-                if (Object.keys(servedAssets.files).length) servedAssets.version = hash.digest("hex");
+            for (const { file, source, fallback } of findServedAssets(dirAssets, rules)) {
+                const key = file.toLowerCase();
+                servedAssets.files[key] = file;
+                if (fallback) fallbacks.push(key);
+                hash.update(JSON.stringify(file));
+                hash.update(fs.readFileSync(source));
             }
+
+            if (fallbacks.length) {
+                servedAssets.fallbacks = fallbacks;
+                hash.update(JSON.stringify(fallbacks));
+            }
+
+            if (Object.keys(servedAssets.files).length) servedAssets.version = hash.digest("hex");
 
             plugins.push({ apply(compiler) {
                 compiler.hooks.thisCompilation.tap("served-assets", compilation => {

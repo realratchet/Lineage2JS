@@ -2360,7 +2360,7 @@ export class SectorObject extends GameObject {
                         const applyAmbient = (m: any) => {
                             if (m.updateLightmap) m.updateLightmap(isOutdoor && environment ? environment.getTimeOfDay() : 0);
                             if (m?.uniforms?.ambient?.value?.color) {
-                                if (isOutdoor && bspLightmapColor && hasLightmap(m) && !sectionInfo.isUnlit) {
+                                if (isOutdoor && bspLightmapColor && hasLightmap(m) && !sectionInfo.isUnlit && !sectionInfo.isWaterSheet) {
                                     bspLightmapColor.toFloats(m.uniforms.ambient.value.color);
                                     if (m.defines.USE_BSP_AMBIENT === undefined) {
                                         m.defines.USE_BSP_AMBIENT = "";

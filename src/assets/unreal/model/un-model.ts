@@ -34,6 +34,7 @@ export type IBSPSectionDecodeInfo_T = {
     nodeIndices: number[],  // nodes in this section
     isUnlit?: boolean,
     isOutdoor?: boolean,
+    isWaterSheet?: boolean,
     skyZone?: string,
     depthTest?: boolean,
     depthWrite?: boolean,
@@ -521,7 +522,7 @@ export abstract class UModel extends UPrimitive {
             // debugger;
 
             // PolyFlags used: PF_Unlit | PF_Selected | PF_TwoSided (from UnModel.cpp line 1000)
-            const sectionPolyFlags = surf.flags & (PF_Unlit | PolyFlags_T.PF_Selected | PolyFlags_T.PF_TwoSided);
+            const sectionPolyFlags = surf.flags & (PF_Unlit | PolyFlags_T.PF_Selected | PolyFlags_T.PF_TwoSided | PF_WaterSheet);
 
             const sectionKey = `${materialUuid}/${sectionPolyFlags}/${lightmapTextureIndex}`;
 
@@ -542,7 +543,7 @@ export abstract class UModel extends UPrimitive {
                     nodes: [],
                     isOutdoor,
                     skyZone,
-                    isWaterSheet: !!(surf.flags & PF_WaterSheet)
+                    isWaterSheet: !!(sectionPolyFlags & PF_WaterSheet)
                 });
             }
 
@@ -675,6 +676,7 @@ export abstract class UModel extends UPrimitive {
                 isOutdoor: sectionData.isOutdoor,
                 skyZone: sectionData.skyZone,
                 isUnlit: !!(sectionData.polyFlags & PF_Unlit),
+                isWaterSheet: sectionData.isWaterSheet,
                 sectionName: library.isSkyLevel ? `${nodes[0].surf.material.name}/${sectionData.polyFlags}/${sectionData.lightmapTextureIndex}` : sectionKey,
                 depthWrite: this.isSky ? false : undefined,
                 depthTest: this.isSky ? false : undefined,
