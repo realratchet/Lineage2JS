@@ -260,6 +260,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
     protected sortTransparent = true;
     protected staticMeshLod = false;
     protected renderDeco = true;
+    protected extendedGroundDetail = false;
 
     protected readonly localPlayer = new LocalPlayerComponent(this, this.scene, () => this.manGame.getComponent("asset").playerController);
     protected readonly crowd: PawnCrowdComponent;
@@ -1440,9 +1441,13 @@ export class RenderManager implements IEngineComponent<GameManager> {
         this.needsUpdate = true;
     }
 
-    public setRenderDeco(enabled: boolean) {
+    public setRenderDeco(enabled: boolean, extended = false) {
+        if (this.renderDeco === enabled && this.extendedGroundDetail === extended) return;
+
         this.renderDeco = enabled;
-        this.arrSceneSectors.forEach(sector => sector.setRenderDeco(enabled));
+        this.extendedGroundDetail = extended;
+        this.arrSceneSectors.forEach(sector => sector.setRenderDeco(enabled, extended));
+        this.needsUpdate = true;
     }
 
     public invalidatePawnLighting(actor: THREE.Object3D): void {
@@ -2297,7 +2302,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
 
     public *addSectorSteps(sector: SectorObject): Generator<void, void> {
         sector.setStaticMeshLod(this.staticMeshLod);
-        sector.setRenderDeco(this.renderDeco);
+        sector.setRenderDeco(this.renderDeco, this.extendedGroundDetail);
         sector.setSortTransparent(this.sortTransparent);
         if (this.level) {
             sector.levelInfoActor.setUnrealScriptProperty("TimeSeconds", Math.fround(this.levelTimeSeconds));

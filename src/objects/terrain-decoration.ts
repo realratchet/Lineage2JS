@@ -83,6 +83,7 @@ export class TerrainDecoration extends InstancedMesh {
     public readonly bounds = new Box3();
     public readonly windPlacements?: Float32Array;
     public readonly windRotation?: InstancedBufferAttribute;
+    public fadeoutScale = 1;
 
     protected windState?: Float32Array;
     protected windAllocation?: TerrainWindAllocation;
@@ -187,7 +188,7 @@ export class TerrainDecoration extends InstancedMesh {
 
     public updateWind(wind: EnvWind_T, deltaTime: number, cameraPosition: Vector3, frustum: Frustum, simulation?: TerrainWind) {
         if (!this.visible || !this.windPlacements || !frustum.intersectsBox(this.bounds)) return;
-        const radiusSq = this.fadeoutRadius[1] ** 2, step = deltaTime * 20;
+        const radiusSq = (this.fadeoutRadius[1] * this.fadeoutScale + (this.fadeoutScale > 1 ? this.windRadius : 0)) ** 2, step = deltaTime * 20;
         const fullyVisible = containsWindBounds(this.bounds, cameraPosition, radiusSq, frustum);
         if (simulation && this.windRotation) {
             if (!this.windAllocation) this.allocateWind(simulation);
@@ -352,7 +353,7 @@ export class TerrainDecoration extends InstancedMesh {
     }
 
     public updateVisibility(cameraPosition: Vector3, terrainVisible: boolean, renderDeco: boolean = true) {
-        const visible = terrainVisible && (this.forceRender || renderDeco && this.bounds.distanceToPoint(cameraPosition) <= this.fadeoutRadius[1]);
+        const visible = terrainVisible && (this.forceRender || renderDeco && this.bounds.distanceToPoint(cameraPosition) <= this.fadeoutRadius[1] * this.fadeoutScale);
 
         this.visible = visible;
         if (this.visible) this.updateLighting();
@@ -384,7 +385,7 @@ export class TerrainDecoration extends InstancedMesh {
         }
 
         const fade = uniforms.terrainDecorationFadeRange.value, depth = uniforms.terrainDecorationDistanceRange.value;
-        const start = this.forceRender ? 1e20 : this.fadeoutRadius[0], end = this.forceRender ? 1e20 : this.fadeoutRadius[1];
+        const start = this.forceRender ? 1e20 : this.fadeoutRadius[0] * this.fadeoutScale, end = this.forceRender ? 1e20 : this.fadeoutRadius[1] * this.fadeoutScale;
         const range = group as TerrainDecorationGroup_T;
         const near = range?.decorationNear ?? 0, far = range?.decorationFar ?? Infinity;
         if (fade.x === start && fade.y === end && depth.x === near && depth.y === far) return;

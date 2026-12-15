@@ -9,7 +9,7 @@ function compatible(first: RenderItem, item: RenderItem): boolean {
     if (!b.isTerrainDecoration || !b.count || first.material !== item.material || a.sourceGeometry !== b.sourceGeometry ||
         !a.matrixWorld.equals(b.matrixWorld) || a.forceRender !== b.forceRender || !!a.windRotation !== !!b.windRotation || a.getWindPage() !== b.getWindPage()) return false;
 
-    if (!a.forceRender && (a.fadeoutRadius[0] !== b.fadeoutRadius[0] || a.fadeoutRadius[1] !== b.fadeoutRadius[1])) return false;
+    if (!a.forceRender && (a.fadeoutScale !== b.fadeoutScale || a.fadeoutRadius[0] !== b.fadeoutRadius[0] || a.fadeoutRadius[1] !== b.fadeoutRadius[1])) return false;
 
     const ga = first.geometry, gb = item.geometry;
     if (ga.drawRange.start !== gb.drawRange.start || ga.drawRange.count !== gb.drawRange.count) return false;
