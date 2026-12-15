@@ -1,1 +1,1 @@
-export const DECODE_CACHE_VERSION = 31;
+export const DECODE_CACHE_VERSION = 32;

@@ -330,6 +330,8 @@ export class SectorWarmupComponent {
 
         if (job.materialQueue.length > 0) return;
 
+        job.sector.prepareLights(environment); // a sector outside the view has not updated its lights yet
+
         for (let i = job.lightingQueue.length - 1; i >= 0; i--) {
             const object = job.lightingQueue[i];
 

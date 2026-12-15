@@ -29,6 +29,7 @@ import { VisualizerMode, type LeafVisualizerDetail, type EmitterDebugInfo_T, typ
 import RenderDebugComponent from "./components/render-debug-component";
 import L2Environment, { CLIPPING_RANGE_SCALE } from "@chronicle/rendering/l2-env";
 import EnvironmentPresentationComponent from "./components/environment-presentation-component";
+import CoronaRenderer from "./corona-renderer";
 import SkyRenderer from "@chronicle/rendering/sky-renderer";
 import Terrain from "../objects/terrain";
 import { ColorByte } from "../utils/color-byte";
@@ -198,6 +199,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
     public readonly objectGroup = new Object3D();
     public readonly mixer = new SkeletalAnimationMixer(this.scene);
     public readonly skyRenderer = new SkyRenderer();
+    protected readonly coronas = new CoronaRenderer();
     public get globalSky() { return this.skyRenderer.globalSky; }
     public readonly skillLightProbe = new SkillLightProbe();
 
@@ -461,6 +463,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
             this.nameplateDepth.dispose();
             this.postProcessing.dispose();
             this.skyRenderer.dispose();
+            this.coronas.dispose();
             this.hud.dispose();
             this.mainRenderTarget.dispose();
             this.particleRefraction.dispose();
@@ -2288,6 +2291,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
         this.drawWorld();
         GLOBAL_UNIFORMS.terrainHaze.value = 0;
         GLOBAL_UNIFORMS.fogInfoTexel.value.x = 0;
+        if (this.coronas.render(this.renderer, this.camera, this.frustum, this.arrSceneSectors, physics)) this.postProcessPending = true;
         if (this.skyRenderer.renderSunFlare(this.renderer, currentSector, physics, sunFlareDistance)) this.postProcessPending = true;
         this.questArrow.draw();
 
@@ -2755,6 +2759,7 @@ function retainSectorResources(sector: SectorObject, root: THREE.Object3D, resou
     if (root === sector) {
         collectCelestialResources(sector, resources);
         for (const flare of sector.lensFlares) resources.add(flare.texture);
+        for (const light of sector.coronaLights) resources.add(light.corona.texture);
         for (const projector of sector.projectors) resources.add(projector.texture);
     }
 
