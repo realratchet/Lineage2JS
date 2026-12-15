@@ -658,7 +658,14 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
             } else remainingTime = 0;
 
             const floorMovement = tmpMovement.set(0, 0, -FLOOR_CHECK_DISTANCE);
-            const floorHit = this.castShape(position, floorMovement);
+            let floorHit = this.castShape(position, floorMovement);
+
+            if (floorHit && floorHit.normal.z < MIN_FLOOR_Z && this.getBaseActor() && floorHit.actor !== this.getBaseActor()) {
+                const support = this.traceExtent(position, floorMovement, 0, this.collisionHeight);
+
+                if (support && support.actor === this.getBaseActor() && support.normal.z >= MIN_FLOOR_Z && support.time * FLOOR_CHECK_DISTANCE <= MAX_FLOOR_DISTANCE)
+                    floorHit = support;
+            }
 
             if (floorHit) {
                 this.getHitNormal(floorHit, tmpNormal);
@@ -1023,14 +1030,7 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
         this.getHitNormal(hit, tmpNormal);
 
         if (tmpNormal.z >= MIN_FLOOR_Z) {
-            this.velocity.z = 0;
-            this.isGrounded = true;
-            this.physicsMode = "walking";
-            this.setBase(hit.actor, tmpNormal);
-
-            const remainingTime = deltaTime * (1 - hit.time);
-
-            if (remainingTime >= 0.0003) this.physWalking(position, remainingTime, iterations);
+            this.processLanded(position, hit, deltaTime * (1 - hit.time), iterations);
             return;
         }
 
@@ -1041,14 +1041,33 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
 
         if (secondHit) {
             this.getHitNormal(secondHit, tmpNormal);
+            if (tmpNormal.z >= MIN_FLOOR_Z) { // APawn::physFalling 0x106095a1 -> 0x106096ed
+                this.processLanded(position, secondHit, 0, iterations);
+                return;
+            }
+
             twoWallAdjust(tmpMovement, tmpRemaining, tmpNormal, tmpStepNormal, secondHit.time);
-            this.moveSwept(position, tmpRemaining);
+            const thirdHit = this.moveSwept(position, tmpRemaining);
+
+            if (thirdHit && thirdHit.normal.z >= MIN_FLOOR_Z) {
+                this.processLanded(position, thirdHit, 0, iterations);
+                return;
+            }
         }
 
         if (this.checkStartSwimming("HeadVolume", position, start, deltaTime, 0, iterations + 1)) return;
 
         this.velocity.copy(position).sub(start).multiplyScalar(1 / deltaTime);
 
+    }
+
+    protected processLanded(position: Vector3, hit: CheckResult_T, remainingTime: number, iterations: number) {
+        this.velocity.z = 0;
+        this.isGrounded = true;
+        this.physicsMode = "walking";
+        this.setBase(hit.actor, hit.normal);
+
+        if (remainingTime >= 0.0003) this.physWalking(position, remainingTime, iterations);
     }
 
     protected physSwimming(position: Vector3, deltaTime: number, iterations: number = 0) { // APawn::physSwimming 0x8d6a20
