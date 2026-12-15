@@ -44,11 +44,16 @@ export class BlobShadows extends Mesh<InstancedBufferGeometry, ShaderMaterial> {
         this.renderOrder = -1;
     }
 
-    public addPawn(component: PawnRenderableComponent, position: Vector3) {
+    public canAddPawn(component: PawnRenderableComponent): boolean {
         const pawn = component.getParent(), movement = pawn.getComponent<PawnMovementComponent>("pawnMovement");
         const mode = movement.getPhysicsMode(), radius = movement.getCollisionRadius();
-        if (mode !== "walking" && mode !== "none" || radius <= 0) return;
-        if (pawn.getUnrealScriptProperty("bHidden") || pawn.getUnrealScriptProperty("bHideShadow") || !pawn.getComponent<AnimationComponent>("animation").getMeshes().length) return;
+        if (mode !== "walking" && mode !== "none" || radius <= 0) return false;
+        return !pawn.getUnrealScriptProperty("bHidden") && !pawn.getUnrealScriptProperty("bHideShadow") && pawn.getComponent<AnimationComponent>("animation").getMeshes().length > 0;
+    }
+
+    public addPawn(component: PawnRenderableComponent, position: Vector3, alpha: number) {
+        const movement = component.getParent().getComponent<PawnMovementComponent>("pawnMovement");
+        const radius = movement.getCollisionRadius();
 
         const index = this.geometry.instanceCount;
         if (index === this.geometry.attributes.centerRadius.count) {
@@ -61,7 +66,7 @@ export class BlobShadows extends Mesh<InstancedBufferGeometry, ShaderMaterial> {
 
         const floor = movement.getFloorNormal(), slope = floor.z > 0.5 ? -1 / floor.z : 0;
         this.geometry.attributes.centerRadius.setXYZW(index, position.x, position.y, position.z, radius * 2);
-        this.geometry.attributes.slopeAlpha.setXYZ(index, floor.x * slope, floor.y * slope, component.getViewAlpha());
+        this.geometry.attributes.slopeAlpha.setXYZ(index, floor.x * slope, floor.y * slope, component.getViewAlpha() * alpha);
         this.geometry.instanceCount = index + 1;
     }
 

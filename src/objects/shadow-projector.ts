@@ -48,7 +48,7 @@ void main() {
 }`;
 
 
-type PawnProjector_T = { actor: BaseActor, origin: Vector3, matrix: Matrix4, view: Matrix4, projection: Matrix4, normals: Matrix3, bounds: Box3, depth: Vector2, fov: number, slot: number, revision: number, frame: number };
+type PawnProjector_T = { actor: BaseActor, origin: Vector3, matrix: Matrix4, view: Matrix4, projection: Matrix4, normals: Matrix3, bounds: Box3, depth: Vector2, opacity: number, fov: number, slot: number, revision: number, frame: number };
 type ShadowTarget_T = { target: WebGLRenderTarget, revision: number };
 type ShadowTexture_T = { texture: FramebufferTexture, frame: number };
 type ReceiverMaterial_T = { material: ShaderMaterial, version: number, instanced?: ShaderMaterial };
@@ -88,6 +88,7 @@ export class ShadowProjector {
     protected readonly projectors: PawnProjector_T[] = [];
     protected readonly cacheProjectors = new WeakMap<BaseActor, PawnProjector_T>();
     protected readonly cacheReceivers = new WeakMap<ShaderMaterial, ReceiverMaterial_T>();
+    protected readonly cacheExtendedReceivers = new WeakMap<ShaderMaterial, ReceiverMaterial_T>();
     protected readonly cacheReceiverBounds = new WeakMap<THREE.BufferGeometry["groups"][number], ReceiverBounds_T>();
     protected readonly receiverMaterials = new Set<ShaderMaterial>();
     protected readonly receiverMeshes = new WeakSet<Mesh>();
@@ -98,6 +99,7 @@ export class ShadowProjector {
     protected nextTarget = 0;
     protected frame = 0;
     protected renderingShadow = false;
+    protected extendedShadows = false;
 
     public constructor() {
         this.targets.push({ target: this.target, revision: 0 });
@@ -146,7 +148,9 @@ export class ShadowProjector {
         return programs;
     }
 
-    public update(_renderer: THREE.WebGLRenderer, focus: Object3D, casters: Iterable<Object3D>, lightDirection: Vector3, largeCasters?: ReadonlySet<Object3D>, target?: Object3D, extended = false): void {
+    public setExtendedShadows(extended: boolean): void { this.extendedShadows = extended; }
+
+    public update(_renderer: THREE.WebGLRenderer, focus: Object3D, casters: Iterable<Object3D>, lightDirection: Vector3, largeCasters?: ReadonlySet<Object3D>, target?: Object3D, extended = false, opacities?: ReadonlyMap<BaseActor, number>): void {
         this.frame++;
         focus.getWorldPosition(tmpFocusPos);
         this.lastFocusPosition.copy(tmpFocusPos);
@@ -165,10 +169,11 @@ export class ShadowProjector {
 
             let projector = this.cacheProjectors.get(actor);
             if (!projector) {
-                projector = { actor, origin: new Vector3(), matrix: new Matrix4(), view: new Matrix4(), projection: new Matrix4(), normals: new Matrix3(), bounds: new Box3(), depth: new Vector2(), fov: 0, slot: -1, revision: -1, frame: -1 };
+                projector = { actor, origin: new Vector3(), matrix: new Matrix4(), view: new Matrix4(), projection: new Matrix4(), normals: new Matrix3(), bounds: new Box3(), depth: new Vector2(), opacity: 1, fov: 0, slot: -1, revision: -1, frame: -1 };
                 this.cacheProjectors.set(actor, projector);
             }
 
+            projector.opacity = opacities?.get(actor) ?? 1;
             this.updateProjection(projector, lightDirection);
             this.lastCasters.push(actor);
             this.projectors.push(projector);
@@ -325,12 +330,14 @@ export class ShadowProjector {
                 tmpNormalMatrix.setFromMatrix4(camera.matrixWorld);
                 tmpNormalMatrix.multiplyMatrices(projector.normals, tmpNormalMatrix).toArray(uniforms.shadowNormalMatrices.value, count * 9);
                 projector.depth.toArray(uniforms.shadowDepthRanges.value, count * 2);
+                if (this.extendedShadows) uniforms.shadowOpacities.value[count] = projector.opacity;
                 if (++count === 4) { this.drawInstances(renderer, scene, camera, mesh, material, group, count); count = 0; }
                 continue;
             }
             material.uniforms.shadowMap.value = texture;
             material.uniforms.shadowMatrix.value = projector.matrix;
             material.uniforms.shadowDepthRange.value = projector.depth;
+            if (this.extendedShadows) material.uniforms.shadowOpacity.value = projector.opacity;
             tmpNormalMatrix.setFromMatrix4(camera.matrixWorld);
             (material.uniforms.shadowNormalMatrix.value as Matrix3).multiplyMatrices(projector.normals, tmpNormalMatrix);
             material.uniformsNeedUpdate = true;
@@ -373,7 +380,8 @@ export class ShadowProjector {
     }
 
     protected getReceiverMaterial(source: ShaderMaterial, renderer: THREE.WebGLRenderer = null): ShaderMaterial {
-        const cached = this.cacheReceivers.get(source);
+        const cache = this.extendedShadows ? this.cacheExtendedReceivers : this.cacheReceivers;
+        const cached = cache.get(source);
         if (cached && cached.version === source.version) {
             if (!renderer) return cached.material;
             if (cached.instanced === undefined) cached.instanced = this.createInstancedReceiver(cached.material, renderer.capabilities.maxTextures);
@@ -382,6 +390,10 @@ export class ShadowProjector {
         if (cached) cached.material.dispose();
         // Trace7334112 presents X8R8G8B8; preserve canvas coverage while blending shadow RGB.
         const material = new ShaderMaterial({ vertexShader: source.vertexShader, fragmentShader: source.fragmentShader, defines: { ...source.defines, USE_PROJECTOR_RECEIVER: "" }, uniforms: { ...source.uniforms, shadowMatrix: new Uniform(new Matrix4()), shadowMap: new Uniform(null), shadowNormalMatrix: new Uniform(new Matrix3()), shadowDepthRange: new Uniform(new Vector2()), shadowAttenuation: new Uniform(this.attenuation) }, side: FrontSide, transparent: true, depthWrite: false, blending: CustomBlending, blendSrc: SrcAlphaFactor, blendSrcAlpha: ZeroFactor, blendDst: OneMinusSrcAlphaFactor, blendDstAlpha: OneFactor });
+        if (this.extendedShadows) {
+            material.defines.USE_EXTENDED_SHADOWS = "";
+            material.uniforms.shadowOpacity = new Uniform(1);
+        }
         if ((source as any).isTerrainMaterial) {
             delete material.defines.TERRAIN_OVERLAY;
             delete material.defines.USE_UV_TEXTURE;
@@ -394,11 +406,11 @@ export class ShadowProjector {
         material.addEventListener("dispose", () => {
             source.removeEventListener("dispose", dispose);
             this.receiverMaterials.delete(material);
-            this.cacheReceivers.delete(source);
+            cache.delete(source);
             if (entry.instanced) entry.instanced.dispose();
         });
         this.receiverMaterials.add(material);
-        this.cacheReceivers.set(source, entry);
+        cache.set(source, entry);
         return this.getReceiverMaterial(source, renderer);
     }
 
@@ -414,6 +426,10 @@ export class ShadowProjector {
         Material.prototype.copy.call(material, source);
         material.uniforms = { ...source.uniforms, shadowMatrices: new Uniform(new Float32Array(64)), shadowNormalMatrices: new Uniform(new Float32Array(36)), shadowDepthRanges: new Uniform(new Float32Array(8)), shadowMaps: new Uniform(new Array(4)) };
         delete material.uniforms.shadowMatrix; delete material.uniforms.shadowNormalMatrix; delete material.uniforms.shadowDepthRange; delete material.uniforms.shadowMap;
+        if ("USE_EXTENDED_SHADOWS" in material.defines) {
+            delete material.uniforms.shadowOpacity;
+            material.uniforms.shadowOpacities = new Uniform(new Float32Array(4));
+        }
         return material;
     }
 

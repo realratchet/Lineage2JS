@@ -14,6 +14,9 @@ const tmpPawnPosition = new Vector3();
 const tmpFocusPosition = new Vector3();
 const tmpShadowDirection = new Vector3(0, 0, -1);
 const arrShadowCasters: Object3D[] = [];
+const SHADOW_TRANSITION_TIME = 250;
+
+type ShadowTransition_T = { frame: number, time: number, projected: boolean, blend: number };
 
 export class ProjectorComponent {
     protected readonly blobs = new BlobShadows();
@@ -29,6 +32,9 @@ export class ProjectorComponent {
     protected pawnShadowLowFrameRateTime = 0;
     protected pawnShadowRecoveryTime = 0;
     protected pawnShadowLastTickTime = 0;
+    protected shadowFrame = 0;
+    protected readonly shadowTransitions = new WeakMap<BaseActor, ShadowTransition_T>();
+    protected readonly shadowOpacities = new Map<BaseActor, number>();
 
     public constructor(protected readonly scene: Scene, protected readonly getSector: (position: Vector3) => SectorObject, protected readonly getGui: () => GameGUI_T) {
         scene.add(this.blobs);
@@ -37,6 +43,7 @@ export class ProjectorComponent {
     public setPawnShadow(enabled: boolean, extended = false): void {
         this.pawnShadow = enabled;
         this.extendedShadows = extended;
+        this.shadowProjector.setExtendedShadows(enabled && extended);
     }
 
     public isPawnShadowLimited(): boolean { return this.pawnShadowLimited; }
@@ -97,6 +104,8 @@ export class ProjectorComponent {
             tmpShadowDirection.z = tmpShadowDirection.z < 0 ? -minVertical : minVertical;
 
         arrShadowCasters.length = 0;
+        this.shadowOpacities.clear();
+        this.shadowFrame++;
         if (this.pawnShadow) arrShadowCasters.push(player);
 
         this.blobs.geometry.instanceCount = 0;
@@ -107,15 +116,43 @@ export class ProjectorComponent {
                 const pawn = component.getParent();
                 if (pawn === player) continue;
 
-                if (!this.pawnShadowLimited && (pawn === target || gui.hasNameplate(pawn) || !extended && (gui.getScreen() !== "world" || this.largeShadowCasters.has(pawn))))
+                const projected = !this.pawnShadowLimited && (pawn === target || gui.hasNameplate(pawn) || !extended && (gui.getScreen() !== "world" || this.largeShadowCasters.has(pawn)));
+                if (!extended || !pawn.visible || !this.blobs.canAddPawn(component)) {
+                    if (projected) arrShadowCasters.push(pawn);
+                    continue;
+                }
+
+                const alpha = this.updateShadowTransition(pawn, projected);
+                if (alpha > 0) {
                     arrShadowCasters.push(pawn);
-                else if (extended && pawn.visible)
-                    this.blobs.addPawn(component, pawn.getWorldPosition(tmpPawnPosition));
+                    if (alpha < 1) this.shadowOpacities.set(pawn, alpha);
+                }
+                if (alpha < 1) this.blobs.addPawn(component, pawn.getWorldPosition(tmpPawnPosition), 1 - alpha);
             }
         }
 
-        this.shadowProjector.update(renderer, focus, arrShadowCasters, tmpShadowDirection, this.largeShadowCasters, target, extended);
+        this.shadowProjector.update(renderer, focus, arrShadowCasters, tmpShadowDirection, this.largeShadowCasters, target, extended, this.shadowOpacities);
         this.blobs.finish();
+    }
+
+    protected updateShadowTransition(pawn: BaseActor, projected: boolean): number {
+        const frame = this.shadowFrame, time = this.pawnShadowLastTickTime;
+        let transition = this.shadowTransitions.get(pawn);
+        if (!transition || transition.frame !== frame - 1) {
+            transition = { frame, time, projected, blend: projected ? 1 : 0 };
+            this.shadowTransitions.set(pawn, transition);
+        } else {
+            if (projected === transition.projected) {
+                const step = (time - transition.time) / SHADOW_TRANSITION_TIME;
+                transition.blend = projected ? Math.min(1, transition.blend + step) : Math.max(0, transition.blend - step);
+            }
+            transition.frame = frame;
+            transition.time = time;
+            transition.projected = projected;
+        }
+
+        const blend = transition.blend;
+        return blend * blend * (3 - 2 * blend);
     }
 
     public attachSector(sector: SectorObject): void {
@@ -145,6 +182,7 @@ export class ProjectorComponent {
         this.projectorRenderer.dispose();
         this.blobs.dispose();
         this.shadowProjector.dispose();
+        this.shadowOpacities.clear();
         this.largeShadowCasters.clear();
         arrShadowCasters.length = 0;
     }

@@ -623,6 +623,8 @@ export class NetworkCommunity {
         const message = this.readSystemMessage(packet);
 
         this.showSystemMessage(message.id, message.text);
+        if (message.id === SystemMessage_T.SkillEnchantSucceeded || message.id === SystemMessage_T.SkillEnchantFailed)
+            this.network.requestSkillList();
         this.network.combat.onSystemMessage(message.id);
         this.network.plugins.onSystemMessage(message);
     }

@@ -136,6 +136,8 @@ export enum SystemMessage_T {
     DualLoginNotAllowed = 1407,
     UseOfS1WillBeAuto = 1433,
     AutoUseOfS1Cancelled = 1434,
+    SkillEnchantSucceeded = 1440,
+    SkillEnchantFailed = 1441,
     FishingPoleNotEquipped = 1453,
     BaitOnHookBeforeFishing = 1454,
     CannotFishUnderWater = 1455,

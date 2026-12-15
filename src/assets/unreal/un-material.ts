@@ -772,7 +772,7 @@ export abstract class UTexOscillator extends UBaseModifier {
             materialType: "modifier",
             modifierType: "oscillateTexture",
             transform: {
-                matrix: this.matrix.getElements3x3(),
+                matrix: [1, 0, 0, 0, 1, 0, 0, 0, 1], // L2.water.trace 13091578 / 21700342: Water02 oscillates around zero despite the serialized M.
                 map: builder.pullMaterial(this.material),
                 rateU: this.rateU,
                 rateV: this.rateV,

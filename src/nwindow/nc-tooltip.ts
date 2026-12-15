@@ -27,8 +27,15 @@ export class NCTooltip { // Tooltip helper owned by every NCWnd ([wnd+0x8c], NCW
         }
 
         const name = info ? info.name : strings.skillNames[id], label = ` ${strings.sysStrings[SysString_T.Level]} `;
+        const enchantName = info && info.isEnchanted ? info.enchantName : ""; // NWindow 0x100706e0, 0x1002fe44.
+        const shownLevel = enchantName ? info.enchantSkillLevel : level;
+        const titleRuns: TooltipInfo_T["titleRuns"] = [{ text: name, color: TEXT_COLOR }];
+        const titleName = enchantName ? `${name} ${enchantName}` : name;
 
-        return { title: `${name}${label}${level}`, titleRuns: [{ text: name, color: TEXT_COLOR }, { text: label, color: NWindowStyle.MUTED_LABEL_COLOR }, { text: String(level), color: NWindowStyle.VALUE_COLOR }], lines, description: info ? info.description : "", minimumWidth: 144 };
+        if (enchantName) titleRuns.push({ text: enchantName, color: NWindowStyle.ITEM_ADD_NAME_COLOR, gap: 5 });
+        titleRuns.push({ text: label, color: NWindowStyle.MUTED_LABEL_COLOR }, { text: String(shownLevel), color: NWindowStyle.VALUE_COLOR });
+
+        return { title: `${titleName}${label}${shownLevel}`, extentTitle: enchantName ? `${titleName}${label}${level}` : undefined, titleRuns, lines, description: info ? info.description : "", minimumWidth: 144 };
     }
 
     public static shortcutSkill(strings: GameStrings_T, id: number, level: number): TooltipInfo_T { // NWindow 0x1002fbb8: shortcut type 2 adds level and MP to the title.
@@ -37,6 +44,7 @@ export class NCTooltip { // Tooltip helper owned by every NCWnd ([wnd+0x8c], NCW
         info.lines = [];
         info.description = "";
         info.minimumWidth = 0;
+        info.extentTitle = undefined;
         if (skill && skill.mpConsume > 0) {
             const text = ` (${strings.sysStrings[SysString_T.MP]}:${skill.mpConsume})`;
 
