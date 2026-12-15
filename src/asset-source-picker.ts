@@ -5,8 +5,12 @@ import decodeIcon from "./assets/decoders/icon-decoder";
 import type { HTMLViewportElement_T } from "./rendering/render-manager";
 
 type SystemImport_T = { handle: FileSystemDirectoryHandle; files: AssetFiles_T; path: string; core: File; missing: string[]; };
+type SystemCache_T = { coreSize: number; coreModified: number; files: AssetFiles_T; };
 
 const systemFiles = ["l2.ini", "user.ini", "ttfontinfo.ini", "localization.ini", "Window.dll", "NWindow.dll"];
+let usingSystemCache = false;
+
+export function isUsingSystemCache() { return usingSystemCache; }
 
 function openHandleStore(mode: IDBTransactionMode) {
     return new Promise<IDBObjectStore>((resolve, reject) => {
@@ -38,18 +42,19 @@ async function readDirectory(handle: any, path: string, files: AssetFiles_T): Pr
     return files;
 }
 
-async function saveDirectory(handle: FileSystemDirectoryHandle, system: AssetFiles_T) {
+async function saveDirectory(handle: FileSystemDirectoryHandle, system?: SystemCache_T) {
     const store = await openHandleStore("readwrite");
 
     await new Promise<void>((resolve, reject) => {
         store.transaction.oncomplete = () => resolve();
         store.transaction.onabort = () => reject(store.transaction.error);
         store.put(handle, "directory");
-        store.put(system, "system");
+        if (system) store.put(system, "system");
+        else store.delete("system");
     });
 }
 
-async function selectDirectory(handle: FileSystemDirectoryHandle, cached?: AssetFiles_T): Promise<SystemImport_T> {
+async function selectDirectory(handle: FileSystemDirectoryHandle, cached?: SystemCache_T): Promise<SystemImport_T> {
     const files = await readDirectory(handle, `${handle.name}/`, []);
 
     if (!findCabinetHeader(files)) {
@@ -58,19 +63,22 @@ async function selectDirectory(handle: FileSystemDirectoryHandle, cached?: Asset
         const paths = new Set(files.map(([key]) => key.toLowerCase()));
         const served = getServedAssets().files;
         const missing = systemFiles.filter(name => !paths.has((path + name).toLowerCase()) && !served["system/" + name.toLowerCase()]);
-        const system: AssetFiles_T = [];
 
-        for (const name of missing) {
-            const entry = cached?.find(([key]) => key.startsWith(path) && key.slice(path.length).toLowerCase() === name.toLowerCase());
-            if (!entry) return { handle, files, path, core, missing };
-            system.push(entry);
+        if (missing.length) {
+            const pending = { handle, files, path, core, missing };
+            if (cached?.coreSize !== core.size || cached.coreModified !== core.lastModified) return pending;
+
+            const system = missing.map(name => cached.files.find(([key]) => key.startsWith(path) && key.slice(path.length).toLowerCase() === name.toLowerCase()));
+            if (system.some(entry => !entry)) return pending;
+
+            await validateAssetFiles(files.concat(system));
+            usingSystemCache = true;
+            return null;
         }
-
-        files.push(...system);
     }
 
     await validateAssetFiles(files);
-    if (!cached) await saveDirectory(handle, []);
+    await saveDirectory(handle);
     return null;
 }
 
@@ -91,7 +99,8 @@ async function importSystem({ handle, files, path, core, missing }: SystemImport
     }
 
     await validateAssetFiles(files.concat(system));
-    await saveDirectory(handle, system);
+    await saveDirectory(handle, { coreSize: core.size, coreModified: core.lastModified, files: system });
+    usingSystemCache = true;
 }
 
 async function validateAssetFiles(files: AssetFiles_T): Promise<void> {
@@ -113,21 +122,29 @@ export async function pickAssetSource(): Promise<void> {
     if (servedResponse.ok) setServedAssets(await servedResponse.json());
     else if (servedResponse.status !== 404) throw new Error(`served-assets.json: ${servedResponse.statusText}`);
 
-    if (!new URLSearchParams(location.search).has("diskAssets") && (await fetch("asset-list.json", { method: "HEAD" })).ok) {
+    const url = new URL(location.href);
+    if (!url.searchParams.has("diskAssets") && (await fetch("asset-list.json", { method: "HEAD" })).ok) {
         await updateAssetIcon();
         return;
     }
 
     const hasDirectoryPicker = "showDirectoryPicker" in window;
     const store = hasDirectoryPicker ? await openHandleStore("readonly") : null;
-    const [stored, cached] = store ? await Promise.all([awaitRequest(store.get("directory")), awaitRequest(store.get("system"))]) : [];
+    const [stored, systemCache] = store ? await Promise.all([awaitRequest(store.get("directory")), awaitRequest(store.get("system"))]) : [];
+    const refresh = url.searchParams.has("refreshSystem");
+    const cached = refresh ? null : systemCache;
+
+    if (refresh) {
+        url.searchParams.delete("refreshSystem");
+        history.replaceState(history.state, "", url);
+    }
 
     let storedError = "";
     let pending: SystemImport_T = null;
 
     if (stored && await stored.queryPermission({ mode: "read" }) === "granted") {
         try {
-            pending = await selectDirectory(stored, cached ?? []);
+            pending = await selectDirectory(stored, cached);
             if (!pending) return;
         } catch (e) {
             storedError = `Could not load game files from '${stored.name}': ${(e as Error).message}\nChoose another Lineage II client or installer folder.`;
@@ -154,7 +171,7 @@ export async function pickAssetSource(): Promise<void> {
 
         input.type = "file";
         input.webkitdirectory = true;
-        system.className = "choose";
+        system.className = "choose-system";
         system.textContent = "Choose System folder";
         notice.className = "browser-notice";
 
@@ -191,7 +208,7 @@ export async function pickAssetSource(): Promise<void> {
         if (stored) viewport.querySelector<HTMLButtonElement>("button.continue").onclick = () => select(async () => {
             if (await stored.requestPermission({ mode: "read" }) !== "granted") throw new Error(`Read access to '${stored.name}' was denied.`);
 
-            return await selectDirectory(stored, cached ?? []);
+            return await selectDirectory(stored, cached);
         });
 
         if (hasDirectoryPicker) choose.onclick = () => select(async () => selectDirectory(await (window as any).showDirectoryPicker({ id: "lineage2", mode: "read" })));

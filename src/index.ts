@@ -1,5 +1,6 @@
 import "../style/style.scss";
 import startCore from "./core";
+import { isUsingSystemCache } from "./asset-source-picker";
 import runSkillViewer from "./skill-viewer/skill-viewer";
 import { setLoadingProgress, showLoadingError, loadingTexts } from "./loading-progress";
 
@@ -24,7 +25,21 @@ async function start(): Promise<void> {
 }
 
 function onLoadingError(error: any) {
-    if (isStarting || !document.querySelector<HTMLElement>(".loading-progress").hidden) showLoadingError(error);
+    if (!isStarting && document.querySelector<HTMLElement>(".loading-progress").hidden) return;
+
+    const errors = document.querySelector(".loading-error");
+    errors.querySelector("a")?.remove();
+    showLoadingError(error);
+
+    if (isStarting && isUsingSystemCache()) {
+        const url = new URL(location.href);
+        url.searchParams.set("refreshSystem", "1");
+        const refresh = document.createElement("a");
+        refresh.href = url.href;
+        refresh.textContent = "\nChoose System folder again";
+        refresh.style.color = "inherit";
+        errors.append(refresh);
+    }
 }
 
 window.addEventListener("error", event => onLoadingError(event.error ?? event.message));
