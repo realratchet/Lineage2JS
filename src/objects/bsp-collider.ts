@@ -1,5 +1,5 @@
 import RAPIER, { ColliderDesc, RigidBodyDesc } from "@dimforge/rapier3d";
-import { Quaternion, Vector3 } from "three";
+import { Box3, Quaternion, Vector3 } from "three";
 import type { ActorCollisionProfile_T, CollisionHull_T, CollisionPrimitive_T, ICollidable } from "./objects";
 import { GameObject } from "../game/components";
 import { ColliderComponent } from "../physics/components/physics-component";
@@ -38,7 +38,7 @@ export class BSPCollider extends GameObject implements ICollidable {
     protected scriptVM: UnScriptVM = null;
     protected scriptObjectFactory: ScriptObjectFactory_T = null;
 
-    public constructor(nodes: IBSPCollisionNodeDecodeInfo_T[], rootOutside: boolean, collisionRadius: number, collisionProfile: ActorCollisionProfile_T = null) {
+    public constructor(nodes: IBSPCollisionNodeDecodeInfo_T[], rootOutside: boolean, collisionRadius: number, collisionProfile: ActorCollisionProfile_T = null, bounds: Box3 = null) {
         super();
 
         if (!Number.isFinite(collisionRadius)) throw new Error(`BSP collision has invalid LevelInfo radius '${collisionRadius}'.`);
@@ -65,7 +65,7 @@ export class BSPCollider extends GameObject implements ICollidable {
             this.colliderDescs.push({ desc: colliderDesc, nodeIndex: i });
         }
 
-        this.analyticalPrimitive = { kind: "bsp", model, bounds: model.bounds, supportsZeroExtent: true, supportsNonZeroExtent: true, supportsPointCheck: true };
+        this.analyticalPrimitive = { kind: "bsp", model, bounds: bounds || model.bounds, supportsZeroExtent: true, supportsNonZeroExtent: true, supportsPointCheck: true };
         this.addComponent(new ColliderComponent());
     }
 

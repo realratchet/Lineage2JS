@@ -523,7 +523,12 @@ export function* decodeSectorCoreSteps(library: DecodeLibrary, vm: UnScriptVM = 
     if (library.bspNodes.some(node => !!node.collision)) sector.add(new BSPCollider(library.bspNodes, library.bspRootOutside, library.levelInfoCollisionRadius));
 
     for (const info of library.blockingVolumes) {
-        const volume = new BSPCollider(info.nodes, info.rootOutside, info.collision.collisionRadius, info.collision);
+        const bounds = new Box3();
+
+        bounds.min.fromArray(info.bounds.min);
+        bounds.max.fromArray(info.bounds.max);
+
+        const volume = new BSPCollider(info.nodes, info.rootOutside, info.collision.collisionRadius, info.collision, bounds);
 
         (volume as any).isVolume = true;
         volume.actorUuid = info.uuid;
