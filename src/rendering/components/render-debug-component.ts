@@ -1,6 +1,7 @@
 import { Frustum, Matrix4, WebGLCoordinateSystem } from "three";
 import type { PerspectiveCamera, Scene, Vector2, Vector3 } from "three";
 import type AudioManager from "../../audio/audio-manager";
+import type { SoundZone_T } from "../../audio/reverb-environment";
 import type { SectorObject } from "../../objects/zone-object";
 import { ColorByte } from "../../utils/color-byte";
 import { interpolateFogInfoColor, interpolateFogInfoSkyColor, interpolateFogInfoCloudColor, interpolateFogInfoHazeColor } from "../l2-env";
@@ -13,6 +14,7 @@ type RenderDebugHandlers_T = {
     setAmbientSoundMuted(id: string, muted: boolean): void;
     setAllAmbientSoundsMuted(muted: boolean): void;
     attach(visualizer: Visualizer): void;
+    getSoundZone(): SoundZone_T;
     collectEmitters(): EmitterDebugInfo_T[];
 };
 
@@ -152,7 +154,7 @@ export class RenderDebugComponent {
         } else if (mode === VisualizerMode.Audio) {
             const musicState = audioManager.getMusicState();
             const ambientSounds = audioManager.getAmbientSounds();
-            this.visualizer.updateAudioHUD(musicState, ambientSounds, currentTime, lastListenerPos);
+            this.visualizer.updateAudioHUD(musicState, ambientSounds, currentTime, lastListenerPos, this.handlers.getSoundZone());
         } else if (mode === VisualizerMode.Emitters) {
             this.visualizer.updateEmitters(this.handlers.collectEmitters());
         }

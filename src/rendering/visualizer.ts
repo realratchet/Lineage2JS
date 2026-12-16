@@ -1,4 +1,5 @@
 import { Object3D, Group, Box3Helper, Box3, Vector3, ArrowHelper, Color, Mesh, BoxGeometry, MeshBasicMaterial, Frustum, Line, LineBasicMaterial, BufferGeometry, SphereGeometry, Sprite, SpriteMaterial, CanvasTexture } from "three";
+import { arrReflectionDelays, echoDelay, firstEchoTap, type SoundZone_T } from "../audio/reverb-environment";
 import { ColorByte } from "../utils/color-byte";
 
 type SectorObject = import("../objects/zone-object").SectorObject;
@@ -102,6 +103,7 @@ class Visualizer {
     private onEmitterToggle?: (uuid: string, visible: boolean) => void;
     private onEmitterToggleAll?: (visible: boolean) => void;
     private musicInfoElement: HTMLElement | null = null;
+    protected soundZoneInfoElement: HTMLElement;
     private ambientListElement: HTMLElement | null = null;
     private emitterListElement: HTMLElement | null = null;
     private enabled: boolean = false;
@@ -238,7 +240,7 @@ class Visualizer {
         hud.id = "audio-hud-container";
         Object.assign(hud.style, {
             display: "none",
-            flexDirection: "column",
+            gridTemplateColumns: "max-content auto",
             gap: "10px",
             pointerEvents: "none"
         });
@@ -250,7 +252,15 @@ class Visualizer {
         musicPanel.appendChild(this.musicInfoElement);
         hud.appendChild(musicPanel);
 
+        const zonePanel = createPanel("SOUND ZONE");
+        zonePanel.style.minWidth = "300px";
+        this.soundZoneInfoElement = document.createElement("div");
+        this.soundZoneInfoElement.style.whiteSpace = "pre";
+        zonePanel.appendChild(this.soundZoneInfoElement);
+        hud.appendChild(zonePanel);
+
         const ambientPanel = createPanel("AMBIENT SOUNDS");
+        ambientPanel.style.gridColumn = "1 / -1";
         ambientPanel.style.minWidth = "300px";
         ambientPanel.style.pointerEvents = "auto";
         const masterRow = document.createElement("label");
@@ -523,7 +533,38 @@ class Visualizer {
         return parts.length >= 3 ? parts[1] : fullName;
     }
 
-    public updateAudioHUD(musicData: any, ambientSounds: any[], currentTime: number, listenerPosition: Vector3): void {
+    protected updateSoundZone(zone: SoundZone_T, position: Vector3): void {
+        const lines = [
+            `Enhanced Audio: ${zone.enabled ? "ON" : "OFF"}`,
+            `Listener:       ${Math.round(position.x)}, ${Math.round(position.y)}, ${Math.round(position.z)}`
+        ];
+
+        if (zone.enabled && zone.sector) {
+            lines.push(
+                `Sector:         ${zone.sector}   Zone: ${zone.zone}   Leaf: ${zone.leaf < 0 ? "---" : zone.leaf}`,
+                `Environment:    ${zone.indoors ? "Indoor" : "Outdoor"}${zone.underwater ? " / Underwater" : ""}`
+            );
+            const mix = zone.reverb;
+            if (mix) {
+                const delays: number[] = [], echoes: number[] = [];
+                mix.reflections.forEach((reflection, i) => {
+                    if (reflection) (i < firstEchoTap ? delays : echoes).push(Math.round(arrReflectionDelays[i] * 1000));
+                });
+                const echo = mix.echo ? (mix.echo * 100).toFixed(1) + "% at " + echoDelay * 1000 + " ms" : echoes.length ? echoes.join(", ") + " ms" : "Off";
+                lines.push(
+                    `Last lookup:    ${zone.cached ? "Cached" : "Sampled"}${zone.cell ? "   Cell: " + zone.cell : ""}`,
+                    `Reverb target:  ${(mix.short * 100).toFixed(1)}% short, ${(mix.long * 100).toFixed(1)}% long`,
+                    `Echo target:    ${echo}`,
+                    `Reflections:    ${delays.length ? delays.join(", ") + " ms" : "None"}`
+                );
+            } else lines.push("No BSP leaf at listener");
+        } else if (zone.enabled) lines.push("No loaded sector at listener");
+
+        const text = lines.join("\n");
+        if (this.soundZoneInfoElement.textContent !== text) this.soundZoneInfoElement.textContent = text;
+    }
+
+    public updateAudioHUD(musicData: any, ambientSounds: any[], currentTime: number, listenerPosition: Vector3, zone: SoundZone_T): void {
         if (!this.enabled || this.mode !== VisualizerMode.Audio) return;
 
         if (this.musicInfoElement) {
@@ -537,6 +578,8 @@ class Visualizer {
             ];
             this.musicInfoElement.innerText = lines.join("\n");
         }
+
+        this.updateSoundZone(zone, listenerPosition);
 
         if (this.ambientListElement) {
             const sorted = [...ambientSounds].map(s => {
@@ -701,7 +744,7 @@ class Visualizer {
             this.hudElement.style.display = isFogMode ? "flex" : "none";
         }
         if (this.audioHudElement) {
-            this.audioHudElement.style.display = isAudioMode ? "flex" : "none";
+            this.audioHudElement.style.display = isAudioMode ? "grid" : "none";
         }
         if (this.emittersHudElement) {
             this.emittersHudElement.style.display = isEmittersMode ? "flex" : "none";

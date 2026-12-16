@@ -32,6 +32,7 @@ import type { DecodeLibrary, Vector3Arr, ColorArr, IAmbientSoundObjectDecodeInfo
 import type { LightType_T, LightEffect_T } from "@l2js/engine/contracts/light";
 import type { IMusicVolumeDecodeInfo, IWaterVolumeDecodeInfo, PhysicsVolumeDecodeInfo_T } from "@l2js/engine/contracts/volume";
 import type PhysicsManager from "../physics/physics-manager";
+import type { Reverb_T } from "../audio/reverb-environment";
 import type { CollisionQuery_T, CheckResult_T } from "../physics/collision-world";
 import { getScriptActor, type ICollidable } from "./objects";
 
@@ -758,6 +759,7 @@ export class SectorObject extends GameObject {
     protected topLevelBSPResult?: BSPVisibility_T;
     protected visibilityCacheInitialized = false;
     protected doorPortalsDirty = true;
+    public doorPortalVersion = 0;
     protected readonly blockedDoorPortals = new Set<number>();
     protected readonly visibilityCachePosition = new Vector3();
     protected readonly visibilityCachePlanes = new Float64Array(24);
@@ -1474,6 +1476,7 @@ export class SectorObject extends GameObject {
     }
 
     public invalidateDoorPortals(): void {
+        this.doorPortalVersion++;
         this.doorPortalsDirty = true;
         this.visibilityCacheInitialized = false;
     }
@@ -3041,6 +3044,8 @@ class BSPZoneData {
 }
 
 class BSPLeafData {
+    public reverb?: Reverb_T
+    public cacheReverb?: Map<string, Reverb_T>
     public zone: number
     public permiating: number
     public permeatingLights: string[]

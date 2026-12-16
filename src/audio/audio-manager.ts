@@ -5,6 +5,10 @@ import { randInt } from "three/src/math/MathUtils";
 import type AmbientSoundComponent from "./components/ambient-sound-component";
 import fetchAsset from "../assets/asset-source";
 import MusicSource from "./music-source";
+import SoundOcclusion, { SoundRegion } from "./sound-occlusion";
+import type RenderManager from "../rendering/render-manager";
+import type { SectorObject } from "../objects/zone-object";
+import { arrReflectionDelays, echoDelay, firstEchoTap, type Reflection_T } from "./reverb-environment";
 import type { ALAudioConfig_T, BackgroundAudio_T } from "@l2js/engine/contracts/config";
 
 const replaceBytes = new Uint8Array("OggS".split("").map(x => x.charCodeAt(0)));
@@ -19,6 +23,36 @@ function getActorGain(volume: number, distance: number, range: number): number {
     return Math.min(Math.max(volume * (1 - distance / range), 0), 1);
 }
 
+function createReverb(input: GainNode, output: GainNode, delay: number, decay: number): AudioParam {
+    const context = input.context, rate = context.sampleRate;
+    const buffer = context.createBuffer(2, Math.ceil((delay + decay) * rate), rate);
+    const start = Math.round(delay * rate), falloff = Math.pow(0.001, 1 / (decay * rate));
+
+    for (let channel = 0; channel < 2; channel++) {
+        const samples = buffer.getChannelData(channel);
+        let energy = 0, envelope = 1, filtered = 0;
+
+        for (let i = start; i < samples.length; i++) {
+            filtered += (Math.random() * 2 - 1 - filtered) * (0.25 + 0.5 * envelope);
+            samples[i] = filtered * envelope;
+            energy += samples[i] * samples[i];
+            envelope *= falloff;
+        }
+
+        const scale = 1 / Math.sqrt(energy);
+        for (let i = start; i < samples.length; i++) samples[i] *= scale;
+    }
+
+    const send = context.createGain(), reverb = context.createConvolver();
+    send.gain.value = 0;
+    reverb.normalize = false;
+    reverb.buffer = buffer;
+    input.connect(send);
+    send.connect(reverb);
+    reverb.connect(output);
+    return send.gain;
+}
+
 type AmbientInfo_T = {
     dataUri: string | Uint8Array | Blob,
     soundName: string,
@@ -31,7 +65,8 @@ type AmbientInfo_T = {
 };
 
 type StereoNodes_T = { splitter: ChannelSplitterNode, left: GainNode, right: GainNode, merger: ChannelMergerNode };
-type ChannelNodes_T = { gain: GainNode, stereo: StereoNodes_T, position: Vector3, refDistance: number, maxDistance: number, owner: Object3D, offset: Vector3, volume: number, actorRange: number };
+type ReflectionNodes_T = { send: GainNode, pan: StereoPannerNode };
+type ChannelNodes_T = { region: SoundRegion, filter?: BiquadFilterNode, cutoff: number, blocked: boolean, gain: GainNode, stereo: StereoNodes_T, position: Vector3, refDistance: number, maxDistance: number, owner: Object3D, offset: Vector3, volume: number, actorRange: number };
 
 type AmbientChannel_T = {
     source?: AudioBufferSourceNode,
@@ -60,6 +95,22 @@ export class AudioManager implements IEngineComponent<GameManager> {
     protected musicGainNode: GainNode;
     protected ambientGainNode: GainNode;
     protected effectsGainNode: GainNode;
+    protected enhancedAudio = false;
+    protected readonly occlusion = new SoundOcclusion();
+    protected readonly arrOcclusionChannels: ChannelNodes_T[] = [];
+    protected nextOcclusionChannel = 0;
+    protected worldInput: GainNode;
+    protected backgroundWorldGainNode: GainNode;
+    protected compressor: DynamicsCompressorNode;
+    protected compressorGain: GainNode;
+    protected underwaterFilter: BiquadFilterNode;
+    protected readonly arrReflectionNodes: ReflectionNodes_T[] = [];
+    protected reflections: Reflection_T[] = [];
+    protected reverbInput: GainNode;
+    protected reverbOutput: GainNode;
+    protected shortReverb: AudioParam;
+    protected longReverb: AudioParam;
+    protected echo: AudioParam;
     protected wavVoiceGainNode: GainNode;
     protected oggVoiceGainNode: GainNode;
     protected unlocked = false;
@@ -109,8 +160,11 @@ export class AudioManager implements IEngineComponent<GameManager> {
         this.backgroundMusicGainNode.connect(this.masterGain);
         this.backgroundSoundGainNode = this.audioContext.createGain();
         this.backgroundSoundGainNode.connect(this.masterGain);
+        this.worldInput = this.audioContext.createGain();
+        this.backgroundWorldGainNode = this.audioContext.createGain();
+        this.backgroundWorldGainNode.connect(this.worldInput);
         this.combatGainNode = this.audioContext.createGain();
-        this.combatGainNode.connect(this.masterGain);
+        this.combatGainNode.connect(this.worldInput);
         this.combatGainNode.gain.value = 0.3;
 
         this.soundscapeGainNode = this.audioContext.createGain();
@@ -122,12 +176,28 @@ export class AudioManager implements IEngineComponent<GameManager> {
         this.musicGainNode.gain.value = 0.1;
 
         this.ambientGainNode = this.audioContext.createGain();
-        this.ambientGainNode.connect(this.backgroundSoundGainNode);
+        this.ambientGainNode.connect(this.backgroundWorldGainNode);
         this.ambientGainNode.gain.value = 0.3;
 
         this.effectsGainNode = this.audioContext.createGain();
         this.effectsGainNode.connect(this.backgroundSoundGainNode);
         this.effectsGainNode.gain.value = 0.3;
+
+        this.compressor = this.audioContext.createDynamicsCompressor();
+        this.compressor.threshold.value = -10;
+        this.compressor.knee.value = 8;
+        this.compressor.ratio.value = 3;
+        this.compressor.attack.value = 0.004;
+        this.compressor.release.value = 0.005; // Chromium starts the compressor with gain reduction even on silence.
+        this.compressor.release.setValueAtTime(0.18, this.audioContext.currentTime + 0.05);
+        this.compressorGain = this.audioContext.createGain();
+        this.compressorGain.gain.value = 1 / 1.337; // Compensate for Web Audio makeup gain at this threshold and ratio.
+        this.compressor.connect(this.compressorGain);
+        this.updateWorldMix();
+
+        this.reverbInput = this.audioContext.createGain();
+        this.reverbInput.channelCount = 1;
+        this.reverbInput.channelCountMode = "explicit";
 
         this.wavVoiceGainNode = this.audioContext.createGain();
         this.wavVoiceGainNode.connect(this.backgroundSoundGainNode);
@@ -160,12 +230,142 @@ export class AudioManager implements IEngineComponent<GameManager> {
         this.masterGain.gain.value = active || this.backgroundAudio !== "none" ? 1 : 0;
         this.backgroundMusicGainNode.gain.value = active || this.backgroundAudio === "all" ? 1 : 0;
         this.backgroundSoundGainNode.gain.value = active || this.backgroundAudio === "all" || this.backgroundAudio === "notices" ? 1 : 0;
+        this.backgroundWorldGainNode.gain.value = this.backgroundSoundGainNode.gain.value;
     }
 
     public markCombatSounds(object: Object3D): void { object.traverse(child => this.combatSoundObjects.add(child)); }
     public hasCombatSounds(object: Object3D): boolean { return this.combatSoundObjects.has(object); }
 
     public setSubsystemConfig(config: ALAudioConfig_T) { this.alAudio = config; }
+
+    public getEnhancedAudio(): boolean { return this.enhancedAudio; }
+    public setEnhancedAudio(enabled: boolean): void {
+        if (this.enhancedAudio === enabled) return;
+        this.enhancedAudio = enabled;
+
+        this.updateWorldMix();
+        if (this.reverbOutput) {
+            if (enabled) this.reverbOutput.connect(this.ambientGainNode);
+            else this.reverbOutput.disconnect();
+        }
+
+        for (const nodes of this.positionalSounds) this.updateChannel(nodes, this.listenerPosition);
+        for (const entry of this.activeAmbientSounds.values()) if (entry.nodes) this.updateChannel(entry.nodes, this.ambientPosition);
+    }
+
+    protected updateWorldMix(): void {
+        this.worldInput.disconnect();
+        this.compressorGain.disconnect();
+        if (this.underwaterFilter) this.underwaterFilter.disconnect();
+
+        if (!this.enhancedAudio) {
+            this.worldInput.connect(this.masterGain);
+            return;
+        }
+
+        if (this.isUnderwater) {
+            if (!this.underwaterFilter) {
+                this.underwaterFilter = this.audioContext.createBiquadFilter();
+                this.underwaterFilter.frequency.value = 850;
+                this.underwaterFilter.Q.value = -3;
+            }
+            this.worldInput.connect(this.underwaterFilter);
+            this.underwaterFilter.connect(this.compressor);
+        } else this.worldInput.connect(this.compressor);
+        this.compressorGain.connect(this.masterGain);
+    }
+
+    protected updateChannel(nodes: ChannelNodes_T, listener: Vector3): void {
+        if (this.enhancedAudio) nodes.stereo.merger.connect(this.reverbInput);
+        else nodes.stereo.merger.disconnect(this.reverbInput);
+        nodes.blocked = this.enhancedAudio && !!this.occlusion.test(nodes.position, nodes.region);
+        this.updateSoundPan(nodes, listener);
+    }
+
+    public updateOcclusion(currentTime: number, position: Vector3, sector: SectorObject, render: RenderManager): void {
+        if (!this.occlusion.update(currentTime, position, sector, render)) return;
+
+        const channels = this.arrOcclusionChannels;
+        for (const nodes of this.positionalSounds) channels.push(nodes);
+        for (const entry of this.activeAmbientSounds.values()) if (entry.nodes) channels.push(entry.nodes);
+
+        const start = Math.max(0, this.nextOcclusionChannel);
+        this.nextOcclusionChannel = -1;
+        for (let i = 0; i < channels.length; i++) {
+            const index = (start + i) % channels.length, nodes = channels[index];
+            const blocked = this.occlusion.test(nodes.position, nodes.region);
+            if (blocked === undefined) {
+                if (this.nextOcclusionChannel < 0) this.nextOcclusionChannel = index;
+                continue;
+            }
+            if (blocked === nodes.blocked) continue;
+            nodes.blocked = blocked;
+            this.updateSoundPan(nodes, position);
+        }
+        channels.length = 0;
+    }
+
+    public setReverb(short: number, long: number, echo: number = 0, reflections: Reflection_T[] = []): void {
+        if (!this.shortReverb) {
+            if (!short && !long && !echo && !reflections.length) return;
+
+            this.reverbOutput = this.audioContext.createGain();
+            this.reverbOutput.connect(this.ambientGainNode);
+            this.shortReverb = createReverb(this.reverbInput, this.reverbOutput, 0.009, 0.55);
+            this.longReverb = createReverb(this.reverbInput, this.reverbOutput, 0.032, 2.4);
+        }
+
+        if (echo && !this.echo) {
+            const send = this.audioContext.createGain(), filter = this.audioContext.createBiquadFilter(), delay = this.audioContext.createDelay();
+            this.echo = send.gain;
+            this.echo.value = 0;
+            filter.type = "lowpass";
+            filter.frequency.value = 3200;
+            delay.delayTime.value = echoDelay;
+            this.reverbInput.connect(send);
+            send.connect(filter);
+            filter.connect(delay);
+            delay.connect(this.reverbOutput);
+        }
+
+        const now = this.audioContext.currentTime;
+        this.shortReverb.setTargetAtTime(short, now, 0.12);
+        this.longReverb.setTargetAtTime(long, now, 0.12);
+        if (this.echo) this.echo.setTargetAtTime(echo, now, 0.12);
+
+        this.reflections = reflections;
+        for (let i = 0; i < reflections.length; i++) {
+            if (!reflections[i] || this.arrReflectionNodes[i]) continue;
+
+            const send = this.audioContext.createGain(), delay = this.audioContext.createDelay(arrReflectionDelays[i]), pan = this.audioContext.createStereoPanner();
+            send.gain.value = 0;
+            delay.delayTime.value = arrReflectionDelays[i];
+            this.reverbInput.connect(send);
+            if (i >= firstEchoTap) {
+                const filter = this.audioContext.createBiquadFilter();
+                filter.type = "lowpass";
+                filter.frequency.value = 1000 / arrReflectionDelays[i];
+                send.connect(filter);
+                filter.connect(delay);
+            } else send.connect(delay);
+            delay.connect(pan);
+            pan.connect(this.reverbOutput);
+            this.arrReflectionNodes[i] = { send, pan };
+        }
+        for (let i = 0; i < this.arrReflectionNodes.length; i++) {
+            const nodes = this.arrReflectionNodes[i];
+            if (nodes) nodes.send.gain.setTargetAtTime(reflections[i] ? reflections[i].gain : 0, now, 0.06);
+        }
+        this.updateReflectionPan();
+    }
+
+    protected updateReflectionPan(): void {
+        const axis = this.ambientPanAxis;
+        for (let i = 0; i < this.reflections.length; i++) {
+            const reflection = this.reflections[i];
+            if (reflection) this.arrReflectionNodes[i].pan.pan.setTargetAtTime(0.85 * (reflection.x * axis.x + reflection.y * axis.y), this.audioContext.currentTime, 0.025);
+        }
+    }
 
     public getMusicVolume(): number { return this.musicGainNode.gain.value; }
     public setMusicVolume(v: number) { this.musicGainNode.gain.value = v; }
@@ -198,10 +398,12 @@ export class AudioManager implements IEngineComponent<GameManager> {
         if (this.isUnderwater) this.startUnderwaterLoop(++this.underwaterPlayId);
     }
 
+    public getUnderwater(): boolean { return this.isUnderwater; }
     public setUnderwater(isUnderwater: boolean): void {
         if (this.isUnderwater === isUnderwater) return;
 
         this.isUnderwater = isUnderwater;
+        if (this.enhancedAudio) this.updateWorldMix();
 
         const now = this.audioContext.currentTime;
         const gain = this.soundscapeGainNode.gain;
@@ -967,7 +1169,7 @@ export class AudioManager implements IEngineComponent<GameManager> {
             left.connect(merger, 0, 0);
             right.connect(merger, 0, 1);
             const stereo = { splitter, left, right, merger };
-            nodes = { gain: this.audioContext.createGain(), stereo, position: new Vector3(), refDistance, maxDistance, owner: null, offset: new Vector3(), volume, actorRange: 0 };
+            nodes = { region: new SoundRegion(), cutoff: 0, blocked: false, gain: this.audioContext.createGain(), stereo, position: new Vector3(), refDistance, maxDistance, owner: null, offset: new Vector3(), volume, actorRange: 0 };
             nodes.gain.connect(splitter);
         }
 
@@ -985,6 +1187,9 @@ export class AudioManager implements IEngineComponent<GameManager> {
     }
 
     protected releaseChannelNodes(nodes: ChannelNodes_T): void {
+        if (nodes.cutoff) this.setCutoff(nodes, 0);
+        nodes.blocked = false;
+        nodes.region.key = "";
         nodes.stereo.splitter.disconnect();
         nodes.stereo.merger.disconnect();
         this.positionalSounds.delete(nodes);
@@ -1018,6 +1223,26 @@ export class AudioManager implements IEngineComponent<GameManager> {
         this.updateSoundPan(entry.nodes, this.ambientPosition);
     }
 
+    protected setCutoff(nodes: ChannelNodes_T, cutoff: number): void {
+        const { gain, stereo } = nodes;
+        if (!cutoff) {
+            nodes.filter.frequency.cancelScheduledValues(0);
+            gain.disconnect();
+            nodes.filter.disconnect();
+            gain.connect(stereo.splitter);
+        } else if (!nodes.cutoff) {
+            if (!nodes.filter) {
+                nodes.filter = this.audioContext.createBiquadFilter();
+                nodes.filter.Q.value = -3;
+            }
+            nodes.filter.frequency.value = cutoff;
+            gain.disconnect();
+            gain.connect(nodes.filter);
+            nodes.filter.connect(stereo.splitter);
+        } else nodes.filter.frequency.setTargetAtTime(cutoff, this.audioContext.currentTime, 0.04);
+        nodes.cutoff = cutoff;
+    }
+
     protected updateSoundPan(nodes: ChannelNodes_T, listener = this.listenerPosition): void {
         const { stereo, position } = nodes;
         const dx = position.x - listener.x;
@@ -1033,15 +1258,26 @@ export class AudioManager implements IEngineComponent<GameManager> {
         if (nodes.actorRange)
             nodes.gain.gain.value = getActorGain(nodes.volume, distance, nodes.actorRange);
 
-        stereo.left.gain.value = distanceGain * Math.sqrt(leftShare);
-        stereo.right.gain.value = distanceGain * Math.sqrt(1 - leftShare);
+        let cutoff = 0;
+        if (this.enhancedAudio) {
+            if (nodes.blocked) cutoff = 1450;
+            else if (distance > 320) cutoff = Math.min(this.audioContext.sampleRate / 2, Math.max(2800, 6400000 / distance));
+        }
+        if (cutoff !== nodes.cutoff && (!cutoff || !nodes.cutoff || Math.abs(cutoff - nodes.cutoff) > nodes.cutoff * 0.03))
+            this.setCutoff(nodes, cutoff);
+
+        const direct = nodes.blocked ? distanceGain * 0.55 : distanceGain;
+        stereo.left.gain.value = direct * Math.sqrt(leftShare);
+        stereo.right.gain.value = direct * Math.sqrt(1 - leftShare);
     }
 
     protected startAmbientSource(id: string, buffer: AudioBuffer, entry: AmbientChannel_T) {
         const info = entry.info;
         const nodes = this.acquireChannelNodes(this.ambientGainNode, this.getAmbientGain(id, info), buffer.numberOfChannels, info.refDistance, info.maxDistance);
         entry.nodes = nodes;
-        this.updateNativeAmbientPan(entry);
+        nodes.position.fromArray(info.position);
+        if (this.enhancedAudio) this.updateChannel(nodes, this.ambientPosition);
+        else this.updateSoundPan(nodes, this.ambientPosition);
 
         const source = this.audioContext.createBufferSource();
         source.buffer = buffer;
@@ -1106,12 +1342,13 @@ export class AudioManager implements IEngineComponent<GameManager> {
             z = tmpPosition.z + dz;
         }
 
-        const nodes = this.acquireChannelNodes(isCombat ? this.combatGainNode : this.effectsGainNode, volume, buffer.numberOfChannels, sourceRadius, sourceMaxDistance);
+        const nodes = this.acquireChannelNodes(isCombat ? this.combatGainNode : attenuate ? this.ambientGainNode : this.effectsGainNode, volume, buffer.numberOfChannels, sourceRadius, sourceMaxDistance);
         if (attenuate) {
             nodes.position.set(x, y, z);
             nodes.actorRange = owner ? sourceRadius * AL_MAX_RADIUS_MULTIPLIER : 0;
             this.positionalSounds.add(nodes);
-            this.updateSoundPan(nodes);
+            if (this.enhancedAudio) this.updateChannel(nodes, this.listenerPosition);
+            else this.updateSoundPan(nodes);
         } else {
             nodes.stereo.left.gain.value = Math.SQRT1_2;
             nodes.stereo.right.gain.value = Math.SQRT1_2;
@@ -1124,6 +1361,7 @@ export class AudioManager implements IEngineComponent<GameManager> {
         source.connect(nodes.gain);
 
         source.onended = () => {
+            source.onended = null; // Chromium can dispatch ended twice after stop().
             source.disconnect();
             this.releaseChannelNodes(nodes);
             if (owner) {
@@ -1190,7 +1428,10 @@ export class AudioManager implements IEngineComponent<GameManager> {
         const rightLength = Math.hypot(rightX, rightY, rightZ);
         if (forwardLength > 1e-6 && upLength > 1e-6 && rightLength > 1e-6) {
             // The Chronicle IV software mixer's transposed listener basis makes pitch affect ambient panning.
-            this.ambientPanAxis.set(rightX / rightLength, fx / forwardLength, -ux / upLength);
+            const axis = this.ambientPanAxis;
+            const rotated = axis.x !== rightX / rightLength || axis.y !== fx / forwardLength;
+            axis.set(rightX / rightLength, fx / forwardLength, -ux / upLength);
+            if (rotated && this.enhancedAudio) this.updateReflectionPan();
             for (const entry of this.activeAmbientSounds.values()) this.updateNativeAmbientPan(entry);
             for (const nodes of this.positionalSounds) this.updateSoundPan(nodes);
         }

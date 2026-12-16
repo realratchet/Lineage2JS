@@ -3,7 +3,7 @@ import { type default as NDomLayer, NDOM_SCROLL_TEXTURES, type NDomButton_T, typ
 import NCFrameCtrl from "./nc-frame-ctrl";
 import NCComboBox from "./nc-combo-box";
 import { FontType_T } from "./nwindow-canvas";
-import { AMBIENT_OCCLUSION_OPTIONS, type AudioConfig_T, type BackgroundAudio_T, type GameConfig_T, type SkillEffectLighting_T } from "@l2js/engine/contracts/config";
+import { AMBIENT_OCCLUSION_OPTIONS, type AudioConfig_T, type AudioVolumeConfig_T, type BackgroundAudio_T, type GameConfig_T, type SkillEffectLighting_T } from "@l2js/engine/contracts/config";
 import type { GameOptions_T, ModifierKey_T } from "../game/game-options";
 import { SKIN_SLOTS } from "./skin-textures";
 import { GAMMA_STEPS } from "../rendering/display-gamma";
@@ -81,8 +81,9 @@ export class NCOptionWnd {
     protected readonly tabs: NDomButton_T[] = [];
     protected readonly audioCombos: NCComboBox[] = [];
     protected readonly backgroundAudio: NCComboBox;
+    protected readonly enhancedAudio: NDomCheckBox_T;
     protected readonly backgroundAudioModes: BackgroundAudio_T[] = ["all", "notices", "combat", "none"];
-    protected readonly audioKeys: (keyof Omit<AudioConfig_T, "backgroundAudio">)[] = ["soundVolume", "musicVolume", "wavVoiceVolume", "oggVoiceVolume"];
+    protected readonly audioKeys: (keyof AudioVolumeConfig_T)[] = ["soundVolume", "musicVolume", "wavVoiceVolume", "oggVoiceVolume"];
     protected readonly audioGains = [1, 0.8, 0.6, 0.4, 0.2, 0];
     protected selectedTab = 2;
     protected readonly nameKeys: (keyof GameConfig_T)[] = ["myName", "npcName", "groupName", "pledgeMemberName", "partyMemberName", "otherPCName"];
@@ -361,6 +362,9 @@ export class NCOptionWnd {
         });
         audioRows.push([layer.text(this.audio, "Background Audio", NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 98 - layer.measureText("Background Audio"), 90), this.backgroundAudio.element]);
 
+        this.enhancedAudio = layer.checkbox(this.audio, 25, 106, 125, 17, "Enhanced Audio");
+        audioRows.push([this.enhancedAudio]);
+
         [SysString_T.Player, SysString_T.Monsters, SysString_T.OtherPCs, SysString_T.Clan, SysString_T.PartyNames, SysString_T.GeneralNames].forEach((id, index) => {
             const x = index < 3 ? 84 : 95, y = index < 3 ? [85, 99, 116][index] : 133 + (index - 3) * 17;
             const checkbox = layer.checkbox(game, x, y, 100, 12, manager.getSysString(id), index === 2 ? () => this.updateNameControls() : null);
@@ -382,7 +386,7 @@ export class NCOptionWnd {
         this.titleStatusHp = layer.checkbox(game, 84, 378, 40, 12, "HP");
         this.titleStatusMp = layer.checkbox(game, 132, 378, 40, 12, "MP");
         this.invertMouseWheel = layer.checkbox(this.controls, 25, 0, 150, 12, "Invert mouse scroll");
-        [...this.nameChecks, this.autoTrackingPawn, this.useColorCursor, this.arrowMode, this.showZoneTitle, this.enterChatting, this.oldChatting, this.transparencyMode, this.systemMsgWnd, this.systemMsgWndDamage, this.systemMsgWndExpendableItem, this.titleStatus, this.titleStatusCp, this.titleStatusHp, this.titleStatusMp, this.invertMouseWheel].forEach(checkbox => {
+        [this.enhancedAudio, ...this.nameChecks, this.autoTrackingPawn, this.useColorCursor, this.arrowMode, this.showZoneTitle, this.enterChatting, this.oldChatting, this.transparencyMode, this.systemMsgWnd, this.systemMsgWndDamage, this.systemMsgWndExpendableItem, this.titleStatus, this.titleStatusCp, this.titleStatusHp, this.titleStatusMp, this.invertMouseWheel].forEach(checkbox => {
             checkbox.tabIndex = 0;
             checkbox.addEventListener("keydown", event => {
                 if (checkbox.getAttribute("aria-disabled") === "true" || event.repeat || event.key !== " " && event.key !== "Enter") return;
@@ -610,6 +614,7 @@ export class NCOptionWnd {
             const audio = this.getAudioOptions();
 
             this.backgroundAudio.setSelected(this.backgroundAudioModes.indexOf(audio.backgroundAudio));
+            this.enhancedAudio.setChecked(audio.enhancedAudio);
             this.updatePartyLootControl();
             this.audioCombos.forEach((combo, index) => {
                 const value = audio[this.audioKeys[index]];
@@ -828,7 +833,7 @@ export class NCOptionWnd {
             this.lootType = this.getOptions().partyLooting;
             this.partyLooting.setSelected(this.lootType);
         }
-        this.onApplyAudio({ ...Object.fromEntries(this.audioKeys.map((key, index) => [key, this.audioGains[this.audioCombos[index].getSelected()]])), backgroundAudio: this.backgroundAudioModes[this.backgroundAudio.getSelected()] } as AudioConfig_T);
+        this.onApplyAudio({ ...Object.fromEntries(this.audioKeys.map((key, index) => [key, this.audioGains[this.audioCombos[index].getSelected()]])), backgroundAudio: this.backgroundAudioModes[this.backgroundAudio.getSelected()], enhancedAudio: this.enhancedAudio.getChecked() } as AudioConfig_T);
         this.onApply({ renderActorLimitOpt: 6 - this.pawnLimit.getSelected(), antiAliasing: this.antiAliasingLevels[this.antiAliasing.getSelected()], postProcessType: this.shader.getSelected(), textureDetail: this.textureDetail.getSelected(), useTrilinear: this.useTrilinear.getChecked(), renderDeco: this.groundDetail.getSelected() > 0, extendedGroundDetail: this.groundDetail.getSelected() === 2, pawnShadow: this.shadowDistance.getSelected() > 0, extendedShadows: this.shadowDistance.getSelected() === 2, sortTransparent: this.sortTransparent.getChecked(), staticMeshLod: this.staticMeshLod.getChecked(), ambientOcclusion: AMBIENT_OCCLUSION_MODES[this.ambientOcclusion.getSelected()], lightShafts: this.lightShafts.getChecked(), skillEffectLighting: this.skillEffectLightingModes[this.skillEffectLighting.getSelected()], ...Object.fromEntries(this.nameKeys.map((key, index) => [key, this.nameChecks[index].getChecked()])), autoTrackingPawn: this.autoTrackingPawn.getChecked(), useColorCursor: this.useColorCursor.getChecked(), arrowMode: this.arrowMode.getChecked(), showZoneTitle: this.showZoneTitle.getChecked(), enterChatting: this.enterChatting.getChecked(), oldChatting: this.oldChatting.getChecked(), transparencyMode: this.transparencyMode.getChecked(), systemMsgWnd: this.systemMsgWnd.getChecked(), systemMsgWndDamage: this.systemMsgWndDamage.getChecked(), systemMsgWndExpendableItem: this.systemMsgWndExpendableItem.getChecked(), partyLooting: this.lootType, invertMouseWheel: this.invertMouseWheel.getChecked(), forceAttackKey: this.modifierKeys[this.forceAttackKey.getSelected()], fixedAttackKey: this.modifierKeys[this.fixedAttackKey.getSelected()], corpseSelectKey: this.modifierKeys[this.corpseSelectKey.getSelected()], windowKeyBindings: { ...this.windowKeyBindings }, titleStatus: this.titleStatus.getChecked(), titleStatusCp: this.titleStatusCp.getChecked(), titleStatusHp: this.titleStatusHp.getChecked(), titleStatusMp: this.titleStatusMp.getChecked() } as GameOptions_T);
     }
 }

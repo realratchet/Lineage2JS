@@ -32,6 +32,7 @@ import Terrain from "../objects/terrain";
 import { ColorByte } from "../utils/color-byte";
 import EnvInfo from "./env-info";
 import type AudioManager from "../audio/audio-manager";
+import ReverbEnvironment from "../audio/reverb-environment";
 import { getMintedSoundUri } from "../assets/sound-uris";
 import { retainSharedTextureBuffer } from "../assets/decoders/texture-decoder";
 import { setUseTrilinear, setTextureDetail } from "../materials/texture-settings";
@@ -243,6 +244,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
 
     protected environment: L2Environment;
     protected readonly environmentPresentation: EnvironmentPresentationComponent;
+    protected readonly reverbEnvironment = new ReverbEnvironment();
 
     protected readonly sectorWarmup: SectorWarmupComponent;
     protected readonly postProcessing: PostProcessingComponent;
@@ -497,6 +499,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
             setAmbientSoundMuted: (id, muted) => this.audioManager.setAmbientSoundMuted(id, muted),
             setAllAmbientSoundsMuted: muted => this.audioManager.setAllAmbientSoundsMuted(muted),
             attach: visualizer => this.getParent().getComponent("ui").attachVisualizerDebugElements(visualizer),
+            getSoundZone: () => this.reverbEnvironment.getSoundZone(this.audioManager),
             collectEmitters: () => this.collectEmitterDebugInfo()
         });
 
@@ -2020,6 +2023,9 @@ export class RenderManager implements IEngineComponent<GameManager> {
             listenerTarget.getWorldPosition(tmpAudioListenerOrigin);
             if ((listenerTarget as BaseActor).isActor) tmpAudioListenerOrigin.z += (listenerTarget as BaseActor).getCollisionHeight();
 
+            const listenerSector = !this.audioManager.getEnhancedAudio() || this.manGame.isWorldLoading() ? null : this.getSector(tmpAudioListenerOrigin);
+            this.reverbEnvironment.update(currentTime, tmpAudioListenerOrigin, listenerSector, this.getPhysicsManager(), this.audioManager);
+            this.audioManager.updateOcclusion(currentTime, tmpAudioListenerOrigin, listenerSector, this);
             this.audioManager.updateAmbientSounds(currentTime, tmpAudioListenerOrigin.x, tmpAudioListenerOrigin.y, tmpAudioListenerOrigin.z, tmpAudioViewOrigin.x, tmpAudioViewOrigin.y, tmpAudioViewOrigin.z, isSoundDay, isSoundNight, isSubmerged);
 
             if (!this.lastListenerPos.equals(tmpAudioListenerOrigin) || !this.lastListenerQuat.equals(this.camera.quaternion)) {

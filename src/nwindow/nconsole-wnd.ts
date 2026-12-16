@@ -343,7 +343,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         const render = this.manGame.getComponent("render");
 
         this.manNetwork = network;
-        this.options = { ...asset.userConfig, game: { ...asset.userConfig.game, extendedShadows: false, extendedGroundDetail: false, invertMouseWheel: false, forceAttackKey: "ctrl", fixedAttackKey: "shift", corpseSelectKey: "shift", windowKeyBindings: getDefaultWindowKeyBindings(), titleStatus: true, titleStatusCp: false, titleStatusHp: true, titleStatusMp: true }, audio: { ...asset.userConfig.audio, backgroundAudio: "notices" }, display: { ...asset.userConfig.display } };
+        this.options = { ...asset.userConfig, game: { ...asset.userConfig.game, extendedShadows: false, extendedGroundDetail: false, invertMouseWheel: false, forceAttackKey: "ctrl", fixedAttackKey: "shift", corpseSelectKey: "shift", windowKeyBindings: getDefaultWindowKeyBindings(), titleStatus: true, titleStatusCp: false, titleStatusHp: true, titleStatusMp: true }, audio: { ...asset.userConfig.audio, backgroundAudio: "notices", enhancedAudio: false }, display: { ...asset.userConfig.display } };
         this.manRender = render;
         this.nwindow = new NWindowManager(asset, this.skin.textures);
         this.nwindow.canvas.onSkinImageError = text => this.reportPluginError(text);
@@ -2990,6 +2990,11 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         if (!options || typeof options !== "object" || Array.isArray(options)) throw new Error(`Invalid audio options.`);
 
         for (const [key, value] of Object.entries(options)) {
+            if (key === "enhancedAudio") {
+                if (typeof value !== "boolean") throw new Error(`Invalid enhanced audio '${value}'.`);
+                continue;
+            }
+
             if (key === "backgroundAudio") {
                 if (!["all", "combat", "notices", "none"].includes(value as string)) throw new Error(`Invalid background audio '${value}'.`);
                 continue;
@@ -3002,12 +3007,13 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
                 throw new Error(`Invalid audio option '${key}'.`);
         }
 
-        this.options.audio = { ...this.manNetwork.getParent().getComponent("asset").userConfig.audio, backgroundAudio: "notices", ...options };
+        this.options.audio = { ...this.manNetwork.getParent().getComponent("asset").userConfig.audio, backgroundAudio: "notices", enhancedAudio: false, ...options };
         const audio = this.manNetwork.getParent().getComponent("audio");
 
         const wasMusicOff = audio.getMusicVolume() === 0;
 
         audio.setBackgroundAudio(this.options.audio.backgroundAudio);
+        audio.setEnhancedAudio(this.options.audio.enhancedAudio);
         audio.setSoundVolume(this.options.audio.soundVolume);
         audio.setMusicVolume(this.options.audio.musicVolume);
         audio.setWavVoiceVolume(this.options.audio.wavVoiceVolume);
@@ -3028,7 +3034,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
     public getAudioOptions() {
         const audio = this.manNetwork.getParent().getComponent("audio");
 
-        return { backgroundAudio: audio.getBackgroundAudio(), soundVolume: audio.getSoundVolume(), musicVolume: audio.getMusicVolume(), wavVoiceVolume: audio.getWavVoiceVolume(), oggVoiceVolume: audio.getOggVoiceVolume() };
+        return { backgroundAudio: audio.getBackgroundAudio(), enhancedAudio: audio.getEnhancedAudio(), soundVolume: audio.getSoundVolume(), musicVolume: audio.getMusicVolume(), wavVoiceVolume: audio.getWavVoiceVolume(), oggVoiceVolume: audio.getOggVoiceVolume() };
     }
 
     public saveInventoryOrder() { this.inventoryWnd.saveOrder(); }
