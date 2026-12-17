@@ -607,6 +607,10 @@ export abstract class UModel extends UPrimitive {
                     const vOffset = dstVertices * 3, uOffset = dstVertices * 2;
 
                     position.toArray(positions, vOffset);
+                    // Engine.dll 0x8F7E50..0x8F7E94 adjusts the water sheet vertex stream only.
+                    if (sectionData.isWaterSheet && position.z > -3870 && position.z < -3670)
+                        positions[vOffset + 2] = -3780;
+
                     tangentZ.toArray(normals, vOffset);
 
                     uvs[uOffset + 0] = texU;
