@@ -46,6 +46,7 @@ export class ProjectorComponent {
         this.shadowProjector.setExtendedShadows(enabled && extended);
     }
 
+    public getFrameRate(): number { return 1000 / this.pawnShadowFrameTime; }
     public isPawnShadowLimited(): boolean { return this.pawnShadowLimited; }
 
     public isLargeShadowCaster(radius: number, position: Vector3, playerPosition: Vector3): boolean {
@@ -88,7 +89,7 @@ export class ProjectorComponent {
         const sector = this.getSector(tmpFocusPosition);
         let sun: DynamicLight = null;
 
-        if (sector && timeOfDay >= 7 && timeOfDay < 23)
+        if (sector && timeOfDay >= 6) // UL2NEnvManager::IsDay 0x105120c0: 6..24
             for (const light of sector.lightList)
                 if (light.isSunlight) {
                     sun = light;
@@ -174,8 +175,17 @@ export class ProjectorComponent {
         return this.shadowProjector.hasReceiver(item.object as Mesh, item.material as ShaderMaterial, item.group as unknown as THREE.GeometryGroup);
     }
 
+    public insertBatch(items: (RenderItem | ShadowProjector["batchItem"])[], next: object): void {
+        const index = items.indexOf(next as RenderItem);
+        items.splice(index < 0 ? items.length : index, 0, this.shadowProjector.batchItem);
+    }
+
     public prepare(sectors: readonly SectorObject[]): void { this.projectorRenderer.prepare(sectors, this.scene); }
-    public finish(): void { this.projectorRenderer.finish(); }
+    public finish(): void {
+        this.projectorRenderer.finish();
+        this.shadowProjector.finish();
+    }
+
     public onContextRestored(): void { this.projectorRenderer.resetUploads(); }
 
     public dispose(): void {

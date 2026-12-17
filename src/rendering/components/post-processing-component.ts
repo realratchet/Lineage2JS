@@ -55,7 +55,8 @@ export class PostProcessingComponent {
 
     public prepareFrame(renderer: WebGLRenderer, environment: L2Environment, skyRenderer: SkyRenderer, camera: PerspectiveCamera, fog: Fog): boolean {
         this.worldPassPending = false;
-        const postProcess = this.preset = this.postProcessType ? environment.getEnv().postProcess[this.postProcessType] : null;
+        const postProcess = this.postProcessType ? environment.getEnv().postProcess[this.postProcessType] : null;
+        this.preset = postProcess;
         this.displayGammaPass.setPostProcess(renderer, !!postProcess?.hdr, !!postProcess?.glow);
         if (!postProcess?.hdr) this.uGlowPass?.resetExposure();
         this.lightShaftStrength = this.lightShaftsEnabled ? skyRenderer.getLightShaftSource(environment.getTimeOfDay(), camera, tmpLightShaftSource) : 0;
@@ -72,6 +73,11 @@ export class PostProcessingComponent {
     public hasWorldPasses() { return this.ambientOcclusionMode !== "off" || this.lightShaftStrength !== 0; }
 
     public hasPendingWorldPasses() { return this.worldPassPending; }
+
+    public getLightShaftItem(): WorldRenderItem_T {
+        if (!this.lightShaftStrength) return null;
+        return this.lightShaftsShareAmbientOcclusionDepth ? this.ambientOcclusion.item : this.lightShafts.item;
+    }
 
     public hasPreset() { return !!this.preset; }
 

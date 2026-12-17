@@ -269,7 +269,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
     protected postProcessPending = false;
     protected mainRenderTarget: WebGLRenderTarget;
 
-    protected readonly projectors = new ProjectorComponent(this.scene, position => this.getSector(position), () => this.manGame.getComponent("gui"));
+    protected readonly projectors: ProjectorComponent = new ProjectorComponent(this.scene, position => this.getSector(position), () => this.manGame.getComponent("gui"));
     protected readonly meshBounds = this.projectors.meshBounds;
     protected readonly terrainDecorationRenderList = new TerrainDecorationRenderList(this.meshBounds);
     protected readonly terrainDecorationBatcher = new TerrainDecorationBatcher(this.projectors);
@@ -727,7 +727,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
         worldList.sort = (opaque, transparent) => {
             (sortWorldList as (a: typeof opaque, b: typeof transparent) => void)(opaque, transparent);
             // Engine 0x1065238d draws opaque actors before the translucent world list.
-            let count = 0, coreCount = 0;
+            let count = 0, coreCount = 0, promotedCount = 0;
             for (const item of worldList.transparent) {
                 const material = item.material as MeshStaticMaterial;
                 if (!material.isStaticMeshMaterial) continue;
@@ -751,8 +751,13 @@ export class RenderManager implements IEngineComponent<GameManager> {
             }
             this.alphaCoreCount = coreCount;
             for (const item of worldList.transparent) {
+                if ((item.material as SwitchedMaterial_T).isTerrainMaterial) {
+                    worldList.opaque.push(item);
+                    continue;
+                }
                 const actor = (item.object as LitSkinnedMesh).actorRenderable;
                 if (actor && actor.isOpaque() && item.material.blending === NormalBlending && item.material.depthWrite) {
+                    promotedCount++;
                     if ((item.object as LitSkinnedMesh).isHair) arrPawnHair.push(item);
                     else worldList.opaque.push(item);
                 } else worldList.transparent[count++] = item;
@@ -760,7 +765,6 @@ export class RenderManager implements IEngineComponent<GameManager> {
             // L2.elf_hair.trace 7000757–7000797 draws the clothing before the depth-writing hair.
             for (const item of arrPawnHair) worldList.opaque.push(item);
             arrPawnHair.length = 0;
-            const promotedCount = worldList.transparent.length - count;
             worldList.transparent.length = count;
             if (this.sortTransparent) this.translucentRenderList.sort(worldList.transparent, this.worldCamera, this.arrSceneSectors);
             if (this.worldVisibility.needsFiltering()) {
@@ -779,6 +783,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
                 this.terrainDecorationBatcher.merge(worldList.opaque, worldList.transparent, this.renderer, this.worldCamera);
             if (promotedCount >= 2 && this.worldCamera === this.camera && !this.scene.overrideMaterial && !worldList.transmissive.length)
                 this.crowd.orderBlended(worldList.opaque, this.worldCamera);
+            this.projectors.insertBatch(worldList.opaque, this.postProcessing.getLightShaftItem()); // the shafts add light in front of the shadows
             if (this.terrainDecorationInspect && this.worldCamera === this.camera) {
                 const { decoration, draw } = this.terrainDecorationInspect;
                 draw(this.terrainDecorationBatcher.getPeers(decoration, worldList.opaque, worldList.transparent), worldList.transparent);
