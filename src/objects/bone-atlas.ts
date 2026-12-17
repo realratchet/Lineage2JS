@@ -259,6 +259,8 @@ export class BoneAtlas {
         if (last > this.dirtyEnd) this.dirtyEnd = last;
     }
 
+    public hasCurrentTexture(): boolean { return this.dirtyEnd < 0 && this.clipDirtyEnd < 0; }
+
     protected uploadRows(renderer: WebGLRenderer, texture: DataTexture, data: Float32Array, width: number, start: number, end: number): boolean {
         const properties = renderer.properties.get(texture) as { __webglTexture: WebGLTexture };
 

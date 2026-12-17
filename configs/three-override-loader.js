@@ -74,6 +74,10 @@ module.exports = function(source) {
                         const geometry = objects.update( object );`);
             source = replaceOnce(source, name, "\t\t\tconst program = setProgram( camera, scene, geometry, material, object );\n", "\t\t\tconst program = setProgram( camera, scene, geometry, material, object );\n\n\t\t\tif ( program === null ) return;\n");
             source = replaceOnce(source, name, "\t\t\tlet refreshProgram = false;\n", "\t\t\tif ( program.isReady() === false ) return null;\n\n\t\t\tlet refreshProgram = false;\n");
+            source = replaceOnce(source, name, "\t\t\t\t\tp_uniforms.setValue( _gl, 'boneTexture', skeleton.boneTexture, textures );\n", `\t\t\t\t\tp_uniforms.setValue( _gl, 'boneTexture', skeleton.boneTexture, textures );
+\t\t\t\t\tconst atlasOffset = m_uniforms.pawnSkinAtlasOffset;
+\t\t\t\t\tif ( atlasOffset !== undefined ) p_uniforms.setValue( _gl, 'pawnSkinAtlasOffset', atlasOffset.value );
+`);
             return replaceOnce(source, name, "\t\t\tinfo.programs = programCache.programs;\n", `\t\t\tinfo.programs = programCache.programs;
 \t\t\t_this.programCache = programCache;
 \t\t\t_this.uploadGeometry = function ( object ) {

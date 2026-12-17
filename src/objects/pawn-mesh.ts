@@ -7,7 +7,9 @@ import boneAtlas from "./bone-atlas";
 import type { PawnCrowdEntry_T } from "./pawn-crowd";
 
 const cacheGeometry = new WeakMap<BufferGeometry, Map<string, WeakRef<BufferGeometry>>>();
-const supportedDefines = new Set(["MAX_TRANSFORM_STAGES", "USE_TEX_MODIFIER", "USE_FOG", "USE_WORLD_SKILL_LIGHTS", "USE_STATIC_LIGHTING_2X", "USE_DIFFUSE", "USE_UV", "USE_MAP_DIFFUSE", "USE_ACTOR_LIGHTS", "NUM_ACTOR_LIGHTS", "USE_MASKING", "USE_ALPHATEST", "NO_SHADOW_RECEIVE", "USE_EXTENDED_BONE_INFLUENCES", "USE_SPECULAR", "USE_ENVMAP", "ENVMAP_MODE_REFLECTION", "USE_ENVMAP_CAMERA", "USE_MAP_SPECULAR", "PAN", "ROTATE", "OSCILLATE", "ENVMAP", "ENVMAPWORLD", "USE_MAP_SPECULAR_TRANSFORM", "USE_SPECULAR_MASK", "USE_MAP_SPECULAR_MASK", "USE_OPACITY", "USE_MAP_OPACITY", "USE_SELF_ILLUMINATION", "USE_MODULATE_SPECULAR_2X"]);
+const supportedDefines = new Set(["MAX_TRANSFORM_STAGES", "USE_TEX_MODIFIER", "USE_FOG", "USE_WORLD_SKILL_LIGHTS", "USE_STATIC_LIGHTING_2X", "USE_DIFFUSE", "USE_UV", "USE_MAP_DIFFUSE", "USE_ACTOR_LIGHTS", "NUM_ACTOR_LIGHTS", "USE_MASKING", "USE_ALPHATEST", "NO_SHADOW_RECEIVE", "USE_EXTENDED_BONE_INFLUENCES", "USE_PAWN_SKIN_ATLAS", "USE_SPECULAR", "USE_ENVMAP", "ENVMAP_MODE_REFLECTION", "USE_ENVMAP_CAMERA", "USE_MAP_SPECULAR", "PAN", "ROTATE", "OSCILLATE", "ENVMAP", "ENVMAPWORLD", "USE_MAP_SPECULAR_TRANSFORM", "USE_SPECULAR_MASK", "USE_MAP_SPECULAR_MASK", "USE_OPACITY", "USE_MAP_OPACITY", "USE_SELF_ILLUMINATION", "USE_MODULATE_SPECULAR_2X"]);
+
+const arrPawnTextureSlots = ["shDiffuse", "shSpecular", "shSpecularMask", "shOpacity"];
 
 export type PawnPart_T = { mesh: LitSkinnedMesh, materialIndex: number, start: number, count: number };
 
@@ -15,8 +17,12 @@ function getMaterial(mesh: LitSkinnedMesh, index: number = 0): MeshStaticMateria
     return (Array.isArray(mesh.material) ? mesh.material[index] : mesh.material) as MeshStaticMaterial;
 }
 
+export function getPawnTexture(material: MeshStaticMaterial, slot: number): Texture {
+    return material.uniforms[arrPawnTextureSlots[slot]].value?.map?.texture || null;
+}
+
 export function getPawnTextures(material: MeshStaticMaterial): Texture[] {
-    return ["shDiffuse", "shSpecular", "shSpecularMask", "shOpacity"].map(name => material.uniforms[name].value?.map?.texture || null);
+    return arrPawnTextureSlots.map((_, slot) => getPawnTexture(material, slot));
 }
 
 function isVisibleUnder(object: Object3D, root: Object3D): boolean {
@@ -24,11 +30,12 @@ function isVisibleUnder(object: Object3D, root: Object3D): boolean {
     return true;
 }
 
-export function canBatchPawnMaterial(material: MeshStaticMaterial): boolean {
+export function canBatchPawnMaterial(material: MeshStaticMaterial, blended = false): boolean {
     if (!material.isStaticMeshMaterial || !material.depthTest || !material.depthWrite || material.blending !== NormalBlending || material.isUpdatable) return false;
-    if (material.transparent || material.shadowOpacity || material.side === BackSide) return false;
+    if (material.transparent !== blended || !blended && material.shadowOpacity || material.side === BackSide) return false;
+    if (blended && "USE_SPECULAR" in material.defines) return false;
     if (!("USE_MAP_DIFFUSE" in material.defines)) return false;
-    if (Object.keys(material.defines).some(name => !supportedDefines.has(name))) return false;
+    if (Object.keys(material.defines).some(name => !supportedDefines.has(name) && !(blended && name === "USE_PAWN_ALPHA_BLEND"))) return false;
     if ("USE_SPECULAR" in material.defines && !["ENVMAP", "ENVMAPWORLD"].includes(material.defines.USE_MAP_SPECULAR_TRANSFORM as string)) return false;
     const textures = getPawnTextures(material);
     if (!textures[0] || "USE_SPECULAR" in material.defines && !textures[1]) return false;

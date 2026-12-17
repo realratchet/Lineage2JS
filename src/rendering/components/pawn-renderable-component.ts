@@ -57,6 +57,7 @@ export class PawnRenderableComponent extends ObjectComponent<BaseActor> {
     protected static sunlightIndex = 0;
     public readonly componentName = "pawnRenderable";
     public isRendered: boolean = false;
+    protected readonly meshRenderCallbacks = new WeakMap<Mesh, { before: Mesh["onBeforeRender"], after: Mesh["onAfterRender"] }>();
     public readonly texModifierColor = new Vector3(1, 1, 1);
     protected readonly renderManager: RenderManager;
     protected readonly worldSphere = new Sphere();
@@ -212,6 +213,12 @@ export class PawnRenderableComponent extends ObjectComponent<BaseActor> {
 
     public getViewAlpha() { return this.texModifierAlpha < 0 ? 1 : this.texModifierAlpha; }
 
+    public hasStandardMeshRender(mesh: Mesh): boolean {
+        const callbacks = this.meshRenderCallbacks.get(mesh);
+
+        return !!callbacks && callbacks.before === mesh.onBeforeRender && callbacks.after === mesh.onAfterRender;
+    }
+
     public getSourceMaterial(mesh: Mesh): Material | Material[] {
         const entry = this.fadeMeshes.get(mesh);
 
@@ -359,7 +366,13 @@ export class PawnRenderableComponent extends ObjectComponent<BaseActor> {
             const skins = (mesh as any).skinMaterials as Record<number, Material>;
             for (const material of skins ? materials.concat(Object.values(skins)) : materials) {
                 const mat = material as MeshStaticMaterial;
-                if (!mat?.isStaticMeshMaterial || "USE_TEX_MODIFIER" in mat.defines) continue;
+                if (!mat?.isStaticMeshMaterial) continue;
+                if ((mesh as LitSkinnedMesh).isLitSkinnedMesh && !(mesh as PawnMesh).isPawnMesh && !mat.uniforms.pawnSkinAtlasOffset) {
+                    mat.defines.USE_PAWN_SKIN_ATLAS = "";
+                    mat.uniforms.pawnSkinAtlasOffset = { value: -1 };
+                    mat.needsUpdate = true;
+                }
+                if ("USE_TEX_MODIFIER" in mat.defines) continue;
 
                 mat.defines.USE_TEX_MODIFIER = "";
                 if (mat.transparent) {
@@ -402,6 +415,7 @@ export class PawnRenderableComponent extends ObjectComponent<BaseActor> {
                     (material as any).uniformsNeedUpdate = true;
                 }
             };
+            this.meshRenderCallbacks.set(mesh, { before: mesh.onBeforeRender, after: mesh.onAfterRender });
         }
 
         this.invalidateBounds();

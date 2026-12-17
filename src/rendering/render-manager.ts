@@ -1,3 +1,4 @@
+import type { PawnCrowdMesh } from "../objects/pawn-crowd";
 import ScreenFadeComponent from "./components/screen-fade-component";
 import ViewShakeComponent from "./components/view-shake-component";
 import SkillLightProbe from "./skill-light-probe";
@@ -42,6 +43,7 @@ import type AgitStaticMeshActor from "../objects/agit-static-mesh-actor";
 import ColliderOverlay from "./collider-overlay";
 import type PhysicsManager from "../physics/physics-manager";
 import LitSkinnedMesh from "../objects/lit-skinned-mesh";
+import boneAtlas from "../objects/bone-atlas";
 import SkeletalAnimationMixer from "../objects/skeletal-animation-mixer";
 import { isInShadowRange } from "../objects/shadow-projector";
 import type GroundPickup from "../objects/ground-pickup";
@@ -403,22 +405,39 @@ export class RenderManager implements IEngineComponent<GameManager> {
         const renderBufferDirect = this.renderer.renderBufferDirect;
         this.renderer.renderBufferDirect = (camera, scene, geometry, material, object, group) => {
             if (group && group.count === 0) return;
+            const crowdMesh = object as PawnCrowdMesh;
+            if (crowdMesh.isPawnCrowdMesh && crowdMesh.ordered) {
+                this.skillLightProbe.applyWorldShaderSwitch(material);
+                this.crowd.drawOrdered(scene, camera, group, renderBufferDirect, !!this.nameplateDepth.getTexture());
+                return;
+            }
             if (!this.crowd.prepareDraw(scene, object, material, group)) return;
 
             this.skillLightProbe.applyWorldShaderSwitch(material);
             if (scene === this.scene || scene === this.nameplateScene) this.nameplateDepth.beforeRender(material, object); // a fading pawn in the shadow pass made it copy the 256x256 shadow depth
-            if ((material as RefractionMaterial_T).refractionMask && scene === this.scene) {
-                if ((geometry as InstancedBufferGeometry).instanceCount === 0) return;
-                const refract = material as RefractionMaterial_T;
-                this.particleRefraction.prepare(this.renderer, scene, camera, refract);
-                try {
-                    renderBufferDirect.call(this.renderer, camera, scene, geometry, material, object, group);
-                } finally {
-                    refract.uniforms.refractionScene.value = null;
+            const mesh = object as LitSkinnedMesh, skinAtlasOffset = mesh.isLitSkinnedMesh && (material as MeshStaticMaterial).uniforms?.pawnSkinAtlasOffset;
+            const atlasSkeleton = skinAtlasOffset && skinAtlasOffset.value >= 0 ? mesh.skeleton : null;
+            const previousBoneTexture = atlasSkeleton?.boneTexture;
+            if (atlasSkeleton) atlasSkeleton.boneTexture = boneAtlas.getTexture() as THREE.DataTexture;
+            try {
+                if ((material as RefractionMaterial_T).refractionMask && scene === this.scene) {
+                    if ((geometry as InstancedBufferGeometry).instanceCount === 0) return;
+                    const refract = material as RefractionMaterial_T;
+                    this.particleRefraction.prepare(this.renderer, scene, camera, refract);
+                    try {
+                        renderBufferDirect.call(this.renderer, camera, scene, geometry, material, object, group);
+                    } finally {
+                        refract.uniforms.refractionScene.value = null;
+                    }
+                } else renderBufferDirect.call(this.renderer, camera, scene, geometry, material, object, group);
+                if (scene === this.scene && material.transparent && mesh.isLitSkinnedMesh)
+                    this.nameplateDepth.drawHairDepth(renderBufferDirect, camera, this.scene, geometry, material, mesh, group);
+            } finally {
+                if (atlasSkeleton) {
+                    atlasSkeleton.boneTexture = previousBoneTexture;
+                    (skinAtlasOffset as THREE.IUniform).value = -1;
                 }
-            } else renderBufferDirect.call(this.renderer, camera, scene, geometry, material, object, group);
-            if (scene === this.scene && material.transparent && (object as LitSkinnedMesh).isLitSkinnedMesh)
-                this.nameplateDepth.drawHairDepth(renderBufferDirect, camera, this.scene, geometry, material, object as LitSkinnedMesh, group);
+            }
             this.worldVisibility.afterRender(camera, scene, geometry, material, object, group);
         };
 
@@ -710,13 +729,14 @@ export class RenderManager implements IEngineComponent<GameManager> {
             for (const item of worldList.transparent) {
                 const actor = (item.object as LitSkinnedMesh).actorRenderable;
                 if (actor && actor.isOpaque() && item.material.blending === NormalBlending && item.material.depthWrite) {
-                    if (/_(?:ah|bh)$/i.test(item.object.name)) arrPawnHair.push(item);
+                    if ((item.object as LitSkinnedMesh).isHair) arrPawnHair.push(item);
                     else worldList.opaque.push(item);
                 } else worldList.transparent[count++] = item;
             }
             // L2.elf_hair.trace 7000757–7000797 draws the clothing before the depth-writing hair.
             for (const item of arrPawnHair) worldList.opaque.push(item);
             arrPawnHair.length = 0;
+            const promotedCount = worldList.transparent.length - count;
             worldList.transparent.length = count;
             if (this.sortTransparent) this.translucentRenderList.sort(worldList.transparent, this.worldCamera, this.arrSceneSectors);
             if (this.worldVisibility.needsFiltering()) {
@@ -732,6 +752,8 @@ export class RenderManager implements IEngineComponent<GameManager> {
                 this.postProcessing.insertWorldPasses(worldList.opaque, this.camera);
             if (this.sortTransparent)
                 this.terrainDecorationBatcher.merge(worldList.opaque, worldList.transparent, this.renderer, this.worldCamera);
+            if (promotedCount >= 2 && this.worldCamera === this.camera && !this.scene.overrideMaterial && !worldList.transmissive.length)
+                this.crowd.orderBlended(worldList.opaque, this.worldCamera);
             if (this.terrainDecorationInspect && this.worldCamera === this.camera) {
                 const { decoration, draw } = this.terrainDecorationInspect;
                 draw(this.terrainDecorationBatcher.getPeers(decoration, worldList.opaque, worldList.transparent), worldList.transparent);
