@@ -5,6 +5,7 @@ import { Box3, Euler, LoopOnce, Object3D, Quaternion, Vector3 } from "three";
 import { COMPONENT_EVENT_NOT_HANDLED, ComponentEventResult_T } from "../../game/components";
 import { SCRIPT_NATIVE_EVENT, type ScriptComponent } from "../../game/script-component";
 import { PhysicsComponent } from "./physics-component";
+import { findVolumeTransition } from "../volume-bsp";
 import L2NMover from "../l2-nmover";
 import { PMoveType_T, RideType_T } from "@l2js/engine/contracts/pawn";
 import { sinRotator } from "@l2js/engine/utils/rotator";
@@ -1017,15 +1018,25 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
         this.velocity.z = Math.max(-terminalVelocity, this.velocity.z + gravityZ * deltaTime);
         tmpMovement.addVectors(tmpOldVelocity, this.velocity).multiplyScalar(0.5 * deltaTime);
 
+        if (tmpMovement.z < 0 && volume.getUnrealScriptProperty("bL2WaterVolume") && !this.isWaterVolume("HeadVolume")) {
+            tmpWaterPosition.copy(position).addScaledVector(tmpUp, this.collisionHeight + WATERLINE_DEPTH);
+            tmpWaterEnd.addVectors(tmpWaterPosition, tmpMovement);
+
+            const time = findVolumeTransition(tmpWaterPosition, tmpWaterEnd, volume.bsp, false);
+
+            if (time < 1) {
+                const fraction = Math.min(1, time + 0.01 / -tmpMovement.z);
+                tmpMovement.multiplyScalar(fraction);
+                deltaTime *= fraction;
+            }
+        }
+
         const start = tmpSwimStart.copy(position);
         const hit = this.moveActor(position, tmpMovement);
 
-        if (this.checkStartSwimming("PhysicsVolume", position, start, deltaTime, hit ? deltaTime * (1 - hit.time) : 0, iterations + 1)) return; // APawn::physFalling 0x8d91ec
-
-        if (!hit) {
-            this.checkStartSwimming("HeadVolume", position, start, deltaTime, 0, iterations + 1); // APawn::physFalling 0x8d9797
-            return;
-        }
+        // APawn::physFalling 0x8d91ec tests the body, but startSwimming 0x8d7b44 sends a dry head back to walking.
+        if (this.checkStartSwimming(position, start, deltaTime, hit ? deltaTime * (1 - hit.time) : 0, iterations + 1)) return;
+        if (!hit) return;
 
         this.getHitNormal(hit, tmpNormal);
 
@@ -1055,7 +1066,7 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
             }
         }
 
-        if (this.checkStartSwimming("HeadVolume", position, start, deltaTime, 0, iterations + 1)) return;
+        if (this.checkStartSwimming(position, start, deltaTime, 0, iterations + 1)) return;
 
         this.velocity.copy(position).sub(start).multiplyScalar(1 / deltaTime);
 
@@ -1253,10 +1264,10 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
         if (remainingTime > 0.01 && iterations < 8) this.physSwimming(position, remainingTime, iterations);
     }
 
-    protected checkStartSwimming(volume: string, position: Vector3, oldLocation: Vector3, timeTick: number, remainingTime: number, iterations: number): boolean {
+    protected checkStartSwimming(position: Vector3, oldLocation: Vector3, timeTick: number, remainingTime: number, iterations: number): boolean {
         const parent = this.getParent(), ridePawn = parent.getUnrealScriptProperty("RidePawn") as ScriptHost_T;
 
-        if (!this.isWaterVolume(volume) || parent.getUnrealScriptProperty("bRide")) return false;
+        if (!this.isWaterVolume("HeadVolume") || parent.getUnrealScriptProperty("bRide")) return false;
         if (ridePawn && getProperty(ridePawn, "bRide") && getProperty(ridePawn, "CurRideType") === RideType_T.RD_WYVERN) return false;
 
         this.physicsMode = "swimming";
