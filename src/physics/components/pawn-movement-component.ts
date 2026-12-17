@@ -25,6 +25,7 @@ import type LandmarkComponent from "../../rendering/components/landmark-componen
 import type { Vector3Arr } from "@l2js/engine";
 import type { IWaterVolumeDecodeInfo } from "@l2js/engine/contracts/volume";
 import { isInShadowRange } from "../../objects/shadow-projector";
+import { minChronicle } from "../../chronicle-range";
 
 const tmpPosition = new Vector3();
 const tmpFloorPosition = new Vector3();
@@ -1167,6 +1168,7 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
         if ((this.physicsMode as PhysicsMode_T) !== "swimming") this.startNewPhysics(position, remainingTime, iterations);
     }
 
+    @minChronicle("C2")
     protected updateBubbles(deltaTime: number) { // APawn::UpdateBubbles 0x8c2a00
         const parent = this.getParent(), mesh = this.getComponent<AnimationComponent>("animation").getMeshes().find(mesh => (mesh as any).isLitSkinnedMesh) as LitSkinnedMesh;
 
@@ -1177,9 +1179,13 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
         this.renderManager.addTransientEffect(bubble, parent);
         parent.attachObjectToBone(bubble, bone);
 
-        const controller = parent.getUnrealScriptProperty("Controller") as ScriptHost_T, alias = mesh.tagAliases.findIndex(name => name.toLowerCase() === "e_bone");
+        const controller = parent.getUnrealScriptProperty("Controller") as ScriptHost_T;
 
-        if (bone % 3 || parent.getUnrealScriptProperty("bNpc") || !controller || getProperty(controller, "bDead") || alias < 0) return;
+        if (bone % 3 || parent.getUnrealScriptProperty("bNpc") || !controller || getProperty(controller, "bDead")) return;
+
+        const alias = mesh.tagAliases.findIndex(name => name.toLowerCase() === "e_bone");
+
+        if (alias < 0 || mesh.tagNames[alias].toLowerCase() === "none") return;
 
         const breath = asset.createEffect("LineageEffect.e_u061_breath");
 
@@ -1267,6 +1273,7 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
         const parent = this.getParent(), ridePawn = parent.getUnrealScriptProperty("RidePawn") as ScriptHost_T;
 
         if (!this.isWaterVolume("HeadVolume") || parent.getUnrealScriptProperty("bRide")) return false;
+        if (parent.ridePawn && parent.rideType === RideType_T.RD_WYVERN) return false;
         if (ridePawn && getProperty(ridePawn, "bRide") && getProperty(ridePawn, "CurRideType") === RideType_T.RD_WYVERN) return false;
 
         this.physicsMode = "swimming";

@@ -515,6 +515,7 @@ export class AssetManager implements IEngineComponent<GameManager> {
         printLoadingProfile(true);
         if (isLogin) setLoadingProgress(null, loadingTexts.gameSky(), true);
 
+        await manRender.waterReflection.init(clientConfig.scriptConfig.get("l2.ini")?.get("l2watereffect"));
         if (gameStrings) this.gameStrings = gameStrings;
         UnScriptVM.setLocalization(clientConfig.scriptLocalization);
         this.playerController = playerController;

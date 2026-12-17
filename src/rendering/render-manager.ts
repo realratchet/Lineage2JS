@@ -31,6 +31,7 @@ import L2Environment, { CLIPPING_RANGE_SCALE } from "@chronicle/rendering/l2-env
 import EnvironmentPresentationComponent from "./components/environment-presentation-component";
 import CoronaRenderer from "./corona-renderer";
 import SkyRenderer from "@chronicle/rendering/sky-renderer";
+import WaterReflection from "@chronicle/rendering/water-reflection";
 import Terrain from "../objects/terrain";
 import { ColorByte } from "../utils/color-byte";
 import EnvInfo from "./env-info";
@@ -199,6 +200,12 @@ export class RenderManager implements IEngineComponent<GameManager> {
     public readonly objectGroup = new Object3D();
     public readonly mixer = new SkeletalAnimationMixer(this.scene);
     public readonly skyRenderer = new SkyRenderer();
+    public readonly waterReflection = new WaterReflection();
+    public hasWaterReflection() { return this.waterReflection.available; }
+    public setWaterReflection(mode: number) {
+        this.waterReflection.setMode(mode);
+        this.needsUpdate = true;
+    }
     protected readonly coronas = new CoronaRenderer();
     public get globalSky() { return this.skyRenderer.globalSky; }
     public readonly skillLightProbe = new SkillLightProbe();
@@ -414,6 +421,11 @@ export class RenderManager implements IEngineComponent<GameManager> {
         const renderBufferDirect = this.renderer.renderBufferDirect;
         this.renderer.renderBufferDirect = (camera, scene, geometry, material, object, group) => {
             if (group && group.count === 0) return;
+            if (this.waterReflection.active && (object as any).isBSPSection) {
+                const sheet = this.waterReflection.getSheet(object);
+                if (sheet && camera === this.waterReflection.camera) return;
+                if (sheet?.material && camera === this.camera && scene === this.scene) material = sheet.material;
+            }
             const crowdMesh = object as PawnCrowdMesh;
             if (crowdMesh.isPawnCrowdMesh && crowdMesh.ordered) {
                 this.applyShaderSwitches(material);
@@ -463,6 +475,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
             this.nameplateDepth.dispose();
             this.postProcessing.dispose();
             this.skyRenderer.dispose();
+            this.waterReflection.dispose();
             this.coronas.dispose();
             this.hud.dispose();
             this.mainRenderTarget.dispose();
@@ -2265,6 +2278,8 @@ export class RenderManager implements IEngineComponent<GameManager> {
             this.updateViewBillboards(this.camera);
             this.particleBatcher.update(this.visibleWorldBatchEmitters, this.camera);
         }
+
+        this.waterReflection.render(this.renderer, this.scene, this.skyRenderer, this.camera, this.frustum, this.arrSceneSectors, this.keepMinFrameRate, this.levelTimeSeconds);
 
         const worldRenderTarget = this.postProcessing.getWorldTarget();
         const postProcessNeedsTarget = this.postProcessing.prepareFrame(this.renderer, this.environment, this.skyRenderer, this.camera, this.scene.fog as Fog);
