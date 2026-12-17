@@ -1738,6 +1738,8 @@ export class RenderManager implements IEngineComponent<GameManager> {
         (GLOBAL_UNIFORMS.cameraBillboardUp.value as Vector3).copy(projUp);
     }
 
+    protected hasSkyView(camera: PerspectiveCamera): boolean { return !this.frustumCullingEnabled || this.worldVisibility.hasSkyView(camera, this.getSector(camera.position)); }
+
     protected updateViewVisibility(camera: PerspectiveCamera, frustum: Frustum, auxiliary = false) {
         const bspCullingPosition = camera.position;
 
@@ -2206,7 +2208,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
             renderer.autoClear = false;
             setReversedDepth(renderer, viewport.camera.reversedDepth);
             renderer.clear(true, true, true);
-            this.skyRenderer.render(renderer);
+            if (this.hasSkyView(viewport.camera)) this.skyRenderer.render(renderer);
             renderer.clearDepth();
             this.arrViewportBatchEmitters.length = 0;
             this.scene.traverseVisible(object => {
@@ -2271,9 +2273,12 @@ export class RenderManager implements IEngineComponent<GameManager> {
         this.renderer.setRenderTarget(renderToTarget ? worldRenderTarget : null);
 
         // Render Sky (Background)
+        const hasSkyView = this.hasSkyView(this.camera);
+
+        if (!hasSkyView) this.renderer.setClearColor(0, 1); // C4 UGameEngine::Draw 0x1055bbb1 clears to 0xff000000
         this.renderer.clear();
 
-        this.skyRenderer.render(this.renderer);
+        if (hasSkyView) this.skyRenderer.render(this.renderer);
         if (this.fogInfoVolumes && this.environmentPresentation.outdoorFog)
             this.fogInfoVolumes.draw(this.renderer, this.camera, this.frustum, this.arrSceneSectors, this.environment.getTimeOfDay(), this.manUI.fogPreset);
 

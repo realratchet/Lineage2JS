@@ -16,6 +16,7 @@ type EnvSetup = {
     skybox: string;
     hazering: string;
     clouds: string[];
+    skyMaterials: { skybox: string, hazering: string, clouds: string[] };
 }
 
 type EnvFog = Readonly<{

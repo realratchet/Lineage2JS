@@ -19,6 +19,7 @@ export type ILNEnvSetupDecodeInfo = {
     skybox: string,
     hazering: string,
     clouds: string[],
+    skyMaterials: { skybox: string, hazering: string, clouds: string[] }
 };
 
 export type IL2NEnvDecodeInfo = {
@@ -71,7 +72,8 @@ class EnvSetup {
             timeEnv: Object.fromEntries(Object.entries(this.timeEnv).map(([k, v]) => [k, v.getDecodeInfo()])) as any,
             skybox: this.skybox?.name,
             hazering: this.hazering?.name,
-            clouds: this.clouds.map(c => c.name)
+            clouds: this.clouds.map(c => c.name),
+            skyMaterials: { skybox: this.skybox?.uuid, hazering: this.hazering?.uuid, clouds: this.clouds.map(c => c.uuid) }
         };
     }
 };

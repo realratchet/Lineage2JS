@@ -495,7 +495,7 @@ export class DecodeLibraryBuilder {
         this.library.batching.terrain = batching.terrain !== false;
         this.library.batching.staticMeshes = batching.staticMeshes !== false;
 
-        if (sectorMatch)
+        if (sectorMatch && !this.library.isSkyLevel)
             this.library.sector = [parseInt(sectorMatch[1], 10), parseInt(sectorMatch[2], 10)];
 
         const model = level.getModel().setLevelInfo(levelInfo).loadSelf();

@@ -1,12 +1,14 @@
 import { Scene, PerspectiveCamera, Vector3, WebGLRenderer, Mesh, MeshBasicMaterial, DoubleSide, CustomBlending, OneFactor, SrcAlphaFactor, PlaneGeometry, Group, BufferAttribute, Fog, Color, MathUtils, type Vector2 } from "three";
+import type { WebGLRenderList } from "three/src/renderers/webgl/WebGLRenderLists.js";
 import L2Environment from "./l2-env";
 import { ColorByte } from "../utils/color-byte";
-import { SectorObject, ZoneObject } from "../objects/zone-object";
+import type { SectorObject, ZoneObject } from "../objects/zone-object";
 import EnvInfo from "./env-info";
 import { EEnvCycle } from "@l2js/engine/contracts/env-time";
 import SunFlare from "./sun-flare";
 import type PhysicsManager from "../physics/physics-manager";
 import GLOBAL_UNIFORMS from "../materials/global-uniforms";
+import SkyDrawList from "./sky-draw-list";
 
 const DEG2RAD = Math.PI / 180;
 const HALF_PI = Math.PI / 2;
@@ -78,12 +80,35 @@ export class SkyRenderer {
     protected readonly sunFlare = new SunFlare();
     protected readonly sunFlareDirection = new Vector3();
     public sun: Celestial = new Celestial();
+    protected readonly lobbySun = new Celestial();
     protected camera: PerspectiveCamera | null = null;
     protected skyZone: ZoneObject = null;
+    public readonly hasLobbyClouds: boolean = true; // L2.cruma.trace 88216.
     protected skyZoneCloudsVisible = false;
     protected skyVisibility = 0;
     protected sunFlareVisible = false;
     protected readonly skyCamera = new PerspectiveCamera();
+    protected skyDrawList: SkyDrawList = null;
+    protected skyRenderList: WebGLRenderList = null;
+    protected sortSkyRenderList: WebGLRenderList["sort"] = null;
+    protected readonly sortSky: WebGLRenderList["sort"] = (opaque, transparent, reversedDepth) => {
+        const list = this.skyRenderList;
+
+        this.sortSkyRenderList.call(list, opaque, transparent, reversedDepth);
+        if (this.lobbySun.visible) {
+            const index = list.transparent.findIndex(item => item.object === this.lobbySun);
+
+            if (index >= 0) {
+                let offset = 0;
+                for (let i = 0; i < list.opaque.length; i++)
+                    if (this.skyZoneLayers.skybox.includes(list.opaque[i].object as Mesh)) offset = i + 1;
+
+                list.opaque.splice(offset, 0, list.transparent[index]); // L2.cruma.trace 88089, 88110, 88126.
+                list.transparent.splice(index, 1);
+            }
+        }
+        this.skyDrawList.sort(list.transparent, this.skyCamera);
+    };
 
     protected sunData: any = null;
     public config = {
@@ -105,8 +130,11 @@ export class SkyRenderer {
         this.celestialScene.add(this.sun);
 
         this.sun.renderOrder = -9000;
-    }
 
+        this.lobbySun.name = "Sun";
+        this.lobbySun.layers.set(1);
+        (this.lobbySun.material as MeshBasicMaterial).depthTest = true; // L2.cruma.trace 122, 182, 88110.
+    }
 
     public initSkyLevel(envInfo: EnvInfo, skyLevel: SectorObject) {
         this.envInfo = envInfo;
@@ -359,8 +387,8 @@ export class SkyRenderer {
     protected getCelestialLatitude(timeOfDay: number, celestialType: "sun" | "moon"): number {
         let latitude: number;
         if (celestialType === "sun") {
-            const t = (timeOfDay < 6.0) ? (timeOfDay + 24.0) : timeOfDay;
-            latitude = (t - 6.0) * (10 * DEG2RAD) - HALF_PI;
+            if (timeOfDay >= 1 && timeOfDay < 5) return NEG_PI; // UL2NEnvManager::GetSunModifierInfo C4 0x104e74bc..0x104e7537.
+            latitude = (timeOfDay < 1 ? timeOfDay + 18 : timeOfDay - 6) * (10 * DEG2RAD) - HALF_PI;
         } else {
             if (timeOfDay < 7.0 || timeOfDay >= 23.0) {
                 let moonTime = timeOfDay >= 23.0 ? timeOfDay - 24.0 : timeOfDay;
@@ -476,8 +504,11 @@ export class SkyRenderer {
         return (night ? -1 : 1) * this.skyVisibility * fade * MathUtils.smoothstep(elevation, 0, 0.12) * MathUtils.smoothstep(phase, 0, 0.5);
     }
 
-    public render(renderer: WebGLRenderer) {
+    public render(renderer: WebGLRenderer, camera = this.camera) {
         if (!this.camera) return;
+
+        const previous = this.camera;
+        this.camera = camera;
 
         // bProjectActor=False - the sky pass shares the global projector uniforms, mute it for the pass
         const shadowActive = GLOBAL_UNIFORMS.shadowActive.value;
@@ -486,6 +517,7 @@ export class SkyRenderer {
             this.drawSky(renderer);
         } finally {
             GLOBAL_UNIFORMS.shadowActive.value = shadowActive;
+            this.camera = previous;
         }
     }
 
@@ -497,11 +529,39 @@ export class SkyRenderer {
             // FSkySceneNode::FSkySceneNode (Engine.dll 0x8ea050): recenter the view at SkyZoneInfo.
             this.skyCamera.position.copy(this.skyZone.skyOrigin);
             this.skyCamera.updateMatrixWorld(true);
+            this.updateLobbySun();
+            if (this.skyDrawList) {
+                const list = renderer.renderLists.get(this.skyZone as unknown as Scene, 0);
+
+                if (list !== this.skyRenderList) {
+                    this.releaseSkyRenderList();
+                    this.skyRenderList = list;
+                    this.sortSkyRenderList = list.sort;
+                    list.sort = this.sortSky;
+                }
+            }
             renderer.render(this.skyZone, this.skyCamera);
             return;
         }
 
         renderer.render(this.celestialScene, this.camera);
+    }
+
+    protected updateLobbySun(): void {
+        const source = this.sun.material as MeshBasicMaterial, material = this.lobbySun.material as MeshBasicMaterial;
+
+        this.lobbySun.visible = this.sun.visible && !!source.map;
+        if (!this.lobbySun.visible) return;
+
+        if (material.map !== source.map) {
+            material.map = source.map;
+            material.needsUpdate = true;
+        }
+
+        material.color.copy(source.color);
+        this.lobbySun.position.copy(this.sun.position).sub(this.camera.position).add(this.skyCamera.position);
+        this.lobbySun.quaternion.copy(this.sun.quaternion);
+        this.lobbySun.scale.copy(this.sun.scale);
     }
 
     public renderSunFlare(renderer: WebGLRenderer, sector: SectorObject | null, physics: PhysicsManager, distance: number): boolean {
@@ -512,6 +572,9 @@ export class SkyRenderer {
     }
 
     public dispose(): void {
+        this.releaseSkyRenderList();
+        this.lobbySun.removeFromParent();
+        (this.lobbySun.material as MeshBasicMaterial).dispose();
         this.sunFlare.dispose();
         (this.sun.material as MeshBasicMaterial).dispose();
     }
@@ -524,11 +587,22 @@ export class SkyRenderer {
 
     public setSkyZoneCloudsVisible(visible: boolean) { this.skyZoneCloudsVisible = visible; }
 
-    public setSkyZone(zone: ZoneObject) {
+    protected releaseSkyRenderList(): void {
+        if (this.skyRenderList) this.skyRenderList.sort = this.sortSkyRenderList;
+        this.skyRenderList = null;
+        this.sortSkyRenderList = null;
+    }
+
+    public setSkyZone(zone: ZoneObject, sector: SectorObject = null) {
+        this.releaseSkyRenderList();
+        this.lobbySun.removeFromParent();
         this.skyZone = zone;
+        this.skyDrawList = null;
         this.skyZoneLayers = { skybox: [], haze: [], clouds: [] };
 
         if (!zone) return;
+
+        const { skyMaterials } = this.envInfo.setup;
 
         zone.traverse(object => {
             const mesh = object as Mesh;
@@ -536,26 +610,33 @@ export class SkyRenderer {
 
             const material = mesh.material as any;
             const flags = parseInt(mesh.name.split("/")[1]);
-            const cloud = this.skyLayers.clouds.find(layer => (layer.mesh.material as any).name === material.name);
+            const cloudIndex = skyMaterials.clouds.indexOf(material.name);
+            const skybox = skyMaterials.skybox === material.name;
 
-            if (this.skyLayers.skybox.some(layer => (layer.material as any).name === material.name)) {
+            if (skybox) {
                 mesh.renderOrder = -9500;
                 this.skyZoneLayers.skybox.push(mesh);
-            } else if (this.skyLayers.haze.some(layer => (layer.material as any).name === material.name)) {
+            } else if (skyMaterials.hazering === material.name) {
                 mesh.renderOrder = flags & PF_TwoSided ? -7000 : -8500;
                 this.skyZoneLayers.haze.push(mesh);
-            } else if (cloud) {
-                mesh.renderOrder = -8000 + cloud.index * 100;
-                this.skyZoneLayers.clouds.push({ mesh, index: cloud.index });
+            } else if (cloudIndex >= 0) {
+                mesh.renderOrder = -8000 + cloudIndex * 100;
+                this.skyZoneLayers.clouds.push({ mesh, index: cloudIndex });
             } else return;
 
             mesh.frustumCulled = false;
             delete material.defines.USE_RANGE_FADE;
             material.side = DoubleSide;
-            material.depthWrite = false;
-            material.depthTest = false;
+            material.depthWrite = skybox;
             material.needsUpdate = true;
         });
+
+        const owner = sector || zone.parent?.parent as SectorObject;
+
+        if (owner?.isSectorObject && owner.bspNodes.length) {
+            this.skyDrawList = new SkyDrawList(zone, owner);
+            zone.add(this.lobbySun);
+        }
     }
 }
 

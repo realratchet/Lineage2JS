@@ -39,6 +39,10 @@ export class WorldVisibilityComponent {
         return !this.portalVisibility.prepare(camera, sector) || this.portalVisibility.hasExteriorView();
     }
 
+    public hasSkyView(camera: Camera, sector: SectorObject): boolean { // C4 0x1064bd72: only a PF_FakeBackdrop surface in view queues the sky scene
+        return !this.portalVisibility.prepare(camera, sector) || this.portalVisibility.hasSkyView();
+    }
+
     public needsFiltering(): boolean { return this.portalVisibility.enabled || this.batchAngleVisibility.angle > 0; }
 
     public filter(list: WebGLRenderList, camera: Camera, sector: SectorObject): void {

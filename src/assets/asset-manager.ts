@@ -465,6 +465,19 @@ export class AssetManager implements IEngineComponent<GameManager> {
         manRender.audioManager.setUnderwaterLoopSound(underwaterSound.uri);
     }
 
+    protected loadSkyLevel(): Promise<DecodeLibrary> {
+        return this.decodeWorker.decodeSector("skylevel", {
+            ...this.loadSettings, isSkyLevel: true,
+            loadTerrain: true,
+            loadBaseModel: true,
+            loadStaticModels: false,
+            loadEmitters: false,
+            loadStaticModelList: undefined,
+            loadAudio: false,
+            batching: { staticMeshes: false, terrain: false }
+        });
+    }
+
     public async onInit(): Promise<this> {
         const manRender = this.getParent().getComponent("render");
 
@@ -488,16 +501,7 @@ export class AssetManager implements IEngineComponent<GameManager> {
             isLogin ? null : loadStartup(progress, "player model", this.decodeWorker.decodeCharacter(this.loadSettings)),
             loadStartup(progress, "player scripts", playerControllerLoad),
             isLogin ? null : loadStartup(progress, "effects", this.decodeGameplayEffects(playerControllerLoad)),
-            loadStartup(progress, "sky", this.decodeWorker.decodeSector("skylevel", {
-                ...this.loadSettings, isSkyLevel: true,
-                loadTerrain: true,
-                loadBaseModel: true,
-                loadStaticModels: false,
-                loadEmitters: false,
-                loadStaticModelList: undefined,
-                loadAudio: false,
-                batching: { staticMeshes: false, terrain: false }
-            })),
+            loadStartup(progress, "sky", this.loadSkyLevel()),
             isLogin ? loadStartup(progress, "game text", this.decodeWorker.getGameStrings(this.loadSettings)) : null
         ]);
         updateProgress(progress);
