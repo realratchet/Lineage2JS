@@ -166,7 +166,6 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
     protected walkSpeed = WALK_SPEED;
     protected waterSpeed = WATER_SPEED;
     protected airSpeed = AIR_SPEED;
-    protected waterVolume: IWaterVolumeDecodeInfo = null;
     protected readonly ignoredActors = new Set<ICollidable>();
     protected readonly collisionQuery: CollisionQuery_T = { location: null, delta: null, extent: null, sourceIsPlayer: false };
     protected readonly adjustmentQuery: CollisionQuery_T = { location: tmpBodyPosition, delta: tmpMovement, extent: tmpStepPosition, sourceIsPlayer: false, traceWorld: true, ignorePawns: false, ignoreBases: false };
@@ -383,10 +382,8 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
             position.copy(this.getPosition());
         }
 
-        const waterVolume = this.getWaterVolume(position);
-
         if (!this.hasStartedPhysics) {
-            if (waterVolume) {
+            if (this.getWaterVolume(position)) {
                 this.hasStartedPhysics = true;
                 this.physicsMode = "swimming";
             } else {
@@ -430,18 +427,19 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
         const distanceY = desired.position.y - position.y;
         const isThreeDimensional = this.physicsMode === "flying" || this.physicsMode === "swimming";
         const distanceZ = isThreeDimensional ? desired.position.z - position.z : 0;
-        const distance = Math.sqrt(distanceX * distanceX + distanceY * distanceY + distanceZ * distanceZ);
-        const maxSpeed = this.getMovementSpeed();
 
         if (this.actorState.locomotion && isThreeDimensional && !desired.actor && this.reachedDestination(position, distanceX, distanceY, distanceZ)) { // APawn::moveToward 0x8b80b2
             this.actorState.locomotion = false;
             this.vehicleId = 0;
         }
 
-        const willReachDestination = this.actorState.locomotion && Math.max(0, distance - desired.offset) <= maxSpeed * deltaTime;
+        const maxSpeed = this.getMovementSpeed();
+        let willReachDestination = false;
 
         if (this.actorState.locomotion) {
-            this.acceleration.set(distanceX, distanceY, distanceZ).normalize().multiplyScalar(ACCEL_RATE);
+            const distance = this.acceleration.set(distanceX, distanceY, distanceZ).length();
+            willReachDestination = Math.max(0, distance - desired.offset) <= maxSpeed * deltaTime;
+            this.acceleration.divideScalar(distance || 1).multiplyScalar(ACCEL_RATE);
         } else {
             this.acceleration.set(0, 0, 0);
         }
@@ -453,7 +451,7 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
 
         switch (this.physicsMode) {
             case "none": this.velocity.set(0, 0, 0); break;
-            case "walking": this.physWalking(position, deltaTime); break;
+            case "walking": this.physWalking(position, deltaTime, 0, maxSpeed); break;
             case "falling": this.physFalling(position, deltaTime); break;
             case "swimming": this.physSwimming(position, deltaTime); break;
             case "flying": this.physFlying(position, deltaTime); break;
@@ -474,10 +472,11 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
 
         this.physicsRotation(deltaTime);
 
-        this.getPosition().copy(position);
-        this.renderManager.getPhysicsManager().updatePawnCollision(this.getParent());
+        if (!this.collideActors || this.getParent().isPendingKill() || !position.equals(this.getPosition()) || !position.equals(this.analyticalOrigin)) {
+            this.getPosition().copy(position);
+            this.renderManager.getPhysicsManager().updatePawnCollision(this.getParent());
+        }
         this.updateBaseRelativePosition();
-        this.waterVolume = this.getWaterVolume(position);
     }
 
     protected reachedDestination(position: Vector3, x: number, y: number, z: number): boolean { // APawn::ReachedDestination 0x8b08f0, no goal actor
@@ -620,7 +619,7 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
 
     protected updateBaseRelativePosition(): void { this.getTransformComponent().updateBaseRelativePosition(); }
 
-    protected physWalking(position: Vector3, deltaTime: number, iterations: number = 0) {
+    protected physWalking(position: Vector3, deltaTime: number, iterations: number = 0, maxSpeed = this.getMovementSpeed()) {
         this.velocity.z = 0;
         this.acceleration.z = 0;
 
@@ -628,7 +627,7 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
 
         if (tmpAccelDir.lengthSq() > 0) tmpAccelDir.normalize();
 
-        this.calcVelocity(position, tmpAccelDir, deltaTime, this.getMovementSpeed());
+        this.calcVelocity(position, tmpAccelDir, deltaTime, maxSpeed);
         if (this.isPhysicInit && this.velocity.x === 0 && this.velocity.y === 0 && this.velocity.z === 0) return; // bPhysicInit, APawn::physWalking 0x8d49eb
 
         tmpDesiredMove.copy(this.velocity);
@@ -2183,13 +2182,16 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
         if (this.isInteractive() && this.renderManager.isSectorCollisionReady(destination)) this.startNMover();
     }
 
-    public getCurSpeed(environment = -1): number {
-        const parent = this.getParent(), controller = parent.getUnrealScriptProperty("Controller") as ScriptHost_T;
-        if (parent.getUnrealScriptProperty("bNotRotationMoving")) return (parent.getUnrealScriptProperty("GroundMinSpeed") as number) * GROUND_MIN_SPEED_SCALE;
+    protected isMovingFast(controller = this.getParent().getUnrealScriptProperty("Controller") as ScriptHost_T): boolean {
+        return !!controller && getProperty(controller, "MoveType") === PMoveType_T.PMT_FAST;
+    }
+
+    public getCurSpeed(environment = -1, notRotationMoving = !!this.getParent().getUnrealScriptProperty("bNotRotationMoving"), isFast = !notRotationMoving && this.isMovingFast()): number {
+        const parent = this.getParent();
+        if (notRotationMoving) return (parent.getUnrealScriptProperty("GroundMinSpeed") as number) * GROUND_MIN_SPEED_SCALE;
         if (environment === -1) environment = parent.getUnrealScriptProperty("Environment") as number;
 
-        let isFast = !!controller && getProperty(controller, "MoveType") === PMoveType_T.PMT_FAST;
-        if (isFast && !parent.getUnrealScriptProperty("bNpc") && environment !== 1 && environment !== 2) {
+        if (isFast && environment !== 1 && environment !== 2 && !parent.getUnrealScriptProperty("bNpc")) {
             const animation = (parent.getUnrealScriptProperty("WalkAnimName") as string[])[parent.getUnrealScriptProperty("CurWeaponType") as number];
             if (this.getComponent<AnimationComponent>("animation").getAnimationClip(animation))
                 isFast = (parent.getUnrealScriptProperty("MoveTimer") as number) > (parent.getUnrealScriptProperty("WalkAnimFrameInMove") as number) * WALK_ANIMATION_FRAME_TIME;
@@ -2257,19 +2259,20 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
         const parent = this.getParent();
         if (!parent.scriptClassId) return;
 
-        const time = parent.getUnrealScriptProperty("ValidateLocationMoveTime") as number;
+        const time = parent.getUnrealScriptProperty("ValidateLocationMoveTime") as number, controller = parent.getUnrealScriptProperty("Controller") as ScriptHost_T;
 
-        if (time && parent.getUnrealScriptProperty("Controller") && this.renderManager.getParent().getComponent("network").isInWorld()) {
+        if (time && controller && this.renderManager.getParent().getComponent("network").isInWorld()) {
             const remaining = Math.fround(time - Math.fround(deltaTime));
             parent.setUnrealScriptProperty("ValidateLocationMoveTime", remaining > 0 ? remaining : 0);
             if (remaining <= 0) parent.setUnrealScriptProperty("ValidateLocationSpeed", 0);
         }
 
         const rate = parent.getUnrealScriptProperty("NonAttackSpeedRate") as number, delta = parent.getUnrealScriptProperty("ValidateLocationSpeed") as number;
+        const notRotationMoving = !!parent.getUnrealScriptProperty("bNotRotationMoving"), isFast = !notRotationMoving && this.isMovingFast(controller);
 
         for (let environment = 0; environment < 3; environment++) {
             const name = environment === 0 ? "GroundSpeed" : environment === 1 ? "WaterSpeed" : "AirSpeed";
-            const speed = Math.fround(this.getCurSpeed(environment) * rate + delta);
+            const speed = Math.fround(this.getCurSpeed(environment, notRotationMoving, isFast) * rate + delta);
 
             if (parent.getUnrealScriptProperty(name) !== speed) parent.setUnrealScriptProperty(name, speed);
         }

@@ -1111,6 +1111,43 @@ export class CollisionWorld {
         return [...entries].sort((a, b) => a.order - b.order);
     }
 
+    protected checkRayCells(start: Vector3, end: Vector3, distance: number): void {
+        const steps = Math.ceil(distance / CELL_SIZE);
+        let x = Math.floor(start.x / CELL_SIZE), y = Math.floor(start.y / CELL_SIZE), z = Math.floor(start.z / CELL_SIZE);
+
+        // Each segment spans at most eight cells, including both sides of corner crossings.
+        for (let i = 1; i <= steps; i++) {
+            const t = i / steps;
+            const nextX = Math.floor((i === steps ? end.x : start.x + (end.x - start.x) * t) / CELL_SIZE);
+            const nextY = Math.floor((i === steps ? end.y : start.y + (end.y - start.y) * t) / CELL_SIZE);
+            const nextZ = Math.floor((i === steps ? end.z : start.z + (end.z - start.z) * t) / CELL_SIZE);
+
+            this.checkCells(this.cells, Math.min(x, nextX), Math.min(y, nextY), Math.min(z, nextZ), Math.max(x, nextX), Math.max(y, nextY), Math.max(z, nextZ));
+            x = nextX;
+            y = nextY;
+            z = nextZ;
+        }
+    }
+
+    protected checkCells(grid: CollisionCells_T, minX: number, minY: number, minZ: number, maxX: number, maxY: number, maxZ: number): void {
+        for (let x = minX; x <= maxX; x++) {
+            const cellsY = grid.get(x);
+            if (!cellsY) continue;
+
+            for (let y = minY; y <= maxY; y++) {
+                const cellsZ = cellsY.get(y);
+                if (!cellsZ) continue;
+
+                for (let z = minZ; z <= maxZ; z++) {
+                    const cell = cellsZ.get(z);
+                    if (!cell) continue;
+
+                    for (const entry of cell) this.testAnalyticalEntry(entry);
+                }
+            }
+        }
+    }
+
     protected analyticalLineCheck(query: CollisionQuery_T, testDelta: Vector3, testDistance: number, requestedDistance: number, zeroExtent: boolean): CheckResult_T | null {
         const end = tmpEnd.copy(query.location).add(testDelta);
         const extent = zeroExtent ? zeroExtentVector : query.extent;
@@ -1123,26 +1160,12 @@ export class CollisionWorld {
             const maxX = Math.floor(bounds.max.x / cellSize), maxY = Math.floor(bounds.max.y / cellSize), maxZ = Math.floor(bounds.max.z / cellSize);
             const cellCount = (maxX - minX + 1) * (maxY - minY + 1) * (maxZ - minZ + 1);
 
-            if (cellCount > MAX_QUERY_CELLS) {
+            if (cellCount <= MAX_QUERY_CELLS) this.checkCells(grid, minX, minY, minZ, maxX, maxY, maxZ);
+            else if (zeroExtent && query.traceShadowCast && grid === this.cells && testDistance <= CELL_SIZE * MAX_QUERY_CELLS)
+                this.checkRayCells(query.location, end, testDistance);
+            else {
                 for (const entry of this.analyticalEntries)
                     if (entry.grid === grid) this.testAnalyticalEntry(entry);
-            } else {
-                for (let x = minX; x <= maxX; x++) {
-                    const cellsY = grid.get(x);
-                    if (!cellsY) continue;
-
-                    for (let y = minY; y <= maxY; y++) {
-                        const cellsZ = cellsY.get(y);
-                        if (!cellsZ) continue;
-
-                        for (let z = minZ; z <= maxZ; z++) {
-                            const cell = cellsZ.get(z);
-                            if (!cell) continue;
-
-                            for (const entry of cell) this.testAnalyticalEntry(entry);
-                        }
-                    }
-                }
             }
         }
         for (const entry of this.largeEntries) this.testAnalyticalEntry(entry);
@@ -1242,7 +1265,8 @@ export class CollisionWorld {
             entry.bounds = entry.primitive.bounds;
         }
 
-        if (!sweptIntersectsBox(this.analyticalStart, this.analyticalEnd, this.analyticalExtent, entry.bounds)) return;
+        const clipped = this.analyticalZeroExtent && this.analyticalQuery.traceShadowCast ? tmpRecordBounds : null;
+        if (!sweptIntersectsBox(this.analyticalStart, this.analyticalEnd, this.analyticalExtent, entry.bounds, clipped)) return;
         if (this.shouldIgnoreActor(entry.actor, this.analyticalQuery)) return;
         const records = (entry.actor as any).collisionActors;
         const individual = records && records.length && (this.analyticalMoveHits || this.analyticalQuery.traceShadowCast || this.hasIgnoredCollisionActors(entry.actor));
@@ -1259,7 +1283,7 @@ export class CollisionWorld {
         }
 
         if (individual) {
-            const candidates = (entry.actor as CollidingMesh).getCollisionActorCandidates(sweptBounds(this.analyticalStart, this.analyticalEnd, this.analyticalExtent, tmpRecordBounds));
+            const candidates = (entry.actor as CollidingMesh).getCollisionActorCandidates(clipped || sweptBounds(this.analyticalStart, this.analyticalEnd, this.analyticalExtent, tmpRecordBounds));
 
             for (let i = 0, len = candidates.length; i < len; i++) {
                 const record = records[candidates[i]];

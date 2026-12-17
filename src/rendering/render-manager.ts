@@ -109,6 +109,7 @@ const DEFAULT_CLEAR_COLOR = 0x0c0c0c;
 const DEFAULT_HORIZONTAL_FOV = 60; // Matches user.ini DefaultFOV/DesiredFOV (was 90 from l2.ini)
 
 const PAWN_LIGHTING_MOVE_DISTANCE_SQ = 144;
+const MAX_MOVING_PAWN_RELIGHTS = 20;
 
 type PawnLightingState_T = {
     position: Vector3,
@@ -272,6 +273,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
     protected readonly pickups = new Set<GroundPickup>();
     protected pawnRelightDistanceSq = 0; // retail relights on any root bone movement
     protected pawnLightingStates = new WeakMap<THREE.Object3D, PawnLightingState_T>();
+    protected readonly pendingPawnLighting = new Set<PawnRenderableComponent>();
 
     protected isUpdatingMixer = false;
     protected readonly deferredMixerOperations: (() => void)[] = [];
@@ -1356,7 +1358,10 @@ export class RenderManager implements IEngineComponent<GameManager> {
         this.crowd.setPawnLimit(limit);
         this.needsUpdate = true;
     }
-    public unregisterPawnRenderable(component: PawnRenderableComponent): void { this.pawnRenderables.delete(component); }
+    public unregisterPawnRenderable(component: PawnRenderableComponent): void {
+        this.pendingPawnLighting.delete(component);
+        this.pawnRenderables.delete(component);
+    }
     public registerPawnFishing(component: PawnFishingComponent): void { this.pawnFishing.add(component); }
     public unregisterPawnFishing(component: PawnFishingComponent): void { this.pawnFishing.delete(component); }
     public registerActorMesh(component: ActorMeshComponent): void {
@@ -1390,14 +1395,38 @@ export class RenderManager implements IEngineComponent<GameManager> {
                 for (const pawn of sector.pawns.children)
                     if (pawn.visible) this.updateActorLighting(pawn, sunAmbient, viewTarget);
 
+        let limitLighting = false;
         if (updateShadow) {
             const network = this.manGame.getComponent("network"), inWorld = network.isInWorld();
             const target = inWorld ? network.actors.objects.get(network.getTargetId())?.actor : null;
             this.projectors.updatePawnShadow(this.renderer, this.camera, this.player, this.pawnRenderables, this.environment.getTimeOfDay(), inWorld, target);
+            limitLighting = inWorld && this.pawnRenderables.size > MAX_MOVING_PAWN_RELIGHTS;
         }
 
-        for (const component of this.pawnRenderables)
-            if (component.getParent().visible) this.updateActorLighting(component.getParent(), sunAmbient, viewTarget);
+        const pending = this.pendingPawnLighting;
+        if (updateShadow && !limitLighting) pending.clear();
+
+        for (const component of this.pawnRenderables) {
+            const pawn = component.getParent();
+            if (limitLighting) {
+                const state = this.pawnLightingStates.get(pawn);
+                if (pawn.visible && pawn !== this.player && pawn !== viewTarget && state?.lightingSector && state.lightingSector === state.sector && (component.updateLightingMovement() || pending.has(component))) {
+                    pending.add(component);
+                    continue;
+                }
+                pending.delete(component);
+            }
+            if (pawn.visible) this.updateActorLighting(pawn, sunAmbient, viewTarget);
+        }
+
+        if (limitLighting) {
+            let remaining = MAX_MOVING_PAWN_RELIGHTS;
+            for (const component of pending) {
+                pending.delete(component);
+                this.updateActorLighting(component.getParent(), sunAmbient, viewTarget);
+                if (--remaining === 0) break;
+            }
+        }
 
         for (const component of this.actorMeshes) {
             let parent = component.getParent().parent;
