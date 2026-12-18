@@ -1,4 +1,5 @@
 import type { WebGLRenderer } from "three";
+import { reportStorageError } from "../assets/storage-error";
 
 type Variant_T = { parameters: Record<string, unknown>, vertex: string, fragment: string, time: number };
 type Store_T = { sources: Record<string, string>, variants: Record<string, Variant_T> };
@@ -54,11 +55,10 @@ export class ProgramVariants {
         const store: Store_T = { sources: {}, variants: {} };
 
         if (globalThis.isSecureContext && navigator.storage?.getDirectory) {
-            const root = await navigator.storage.getDirectory();
             let text = "";
 
-            try { text = await (await (await root.getFileHandle(FILE_NAME)).getFile()).text(); }
-            catch (e) { if (e.name !== "NotFoundError") throw e; }
+            try { text = await (await (await (await navigator.storage.getDirectory()).getFileHandle(FILE_NAME)).getFile()).text(); }
+            catch (e) { if (e.name !== "NotFoundError") reportStorageError("[program-variants] failed to read", e); }
 
             if (text) Object.assign(store, JSON.parse(text));
         }
@@ -90,6 +90,8 @@ export class ProgramVariants {
 
             await writable.write(JSON.stringify(this.store));
             await writable.close();
+        } catch (error) {
+            reportStorageError("[program-variants] failed to save", error);
         } finally {
             this.isSaving = false;
         }
