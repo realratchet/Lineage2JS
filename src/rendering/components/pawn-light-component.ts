@@ -1,11 +1,14 @@
-import { Color, Object3D, Sphere, Vector2, Vector3 } from "three";
+import { Color, Object3D, Quaternion, Sphere, Vector2, Vector3 } from "three";
 import { ObjectComponent } from "../../game/components";
 import type BaseActor from "../../base-actor";
 import { sinRotator } from "@l2js/engine/utils/rotator";
+import { getPawnRotation } from "../../utils/rotator";
 
 const lightCone = Math.cos(Math.fround(Math.PI / 2) / 2);
 const pulseBase = Math.fround(0.6);
 const pulseAmplitude = Math.fround(0.39);
+const tmpOwnerRotation = new Quaternion();
+const tmpOwnerOffset = new Vector3();
 
 export type PawnLight_T = {
     owner: Object3D,
@@ -17,7 +20,10 @@ export type PawnLight_T = {
     radius: number,
     lifeTime: number,
     attenuation: Vector2,
-    pulse: { color: Color, period: number, phase: number, time: number } | null
+    offset: Vector3 | null,
+    ownerDirection: Vector3 | null,
+    pulse: { color: Color, period: number, phase: number, time: number } | null,
+    blink: { color: Color, period: number, phase: number, time: number } | null
 };
 
 export class NPawnLightComponent extends ObjectComponent<BaseActor> {
@@ -25,7 +31,7 @@ export class NPawnLightComponent extends ObjectComponent<BaseActor> {
     public version = 0;
     protected readonly lights: PawnLight_T[] = [];
 
-    public add(owner: Object3D, color: readonly number[], radius: number, lifeTime: number, position: Vector3 = null, direction: Vector3 = null, targetPosition: Vector3 = null): PawnLight_T {
+    public add(owner: Object3D, color: readonly number[], radius: number, lifeTime: number, position: Vector3 = null, direction: Vector3 = null, targetPosition: Vector3 = null, offset: Vector3 = null): PawnLight_T {
         // Engine.dll 0x79583f / 0x79ed26: steady, owner-relative pawn lights.
         const light: PawnLight_T = {
             owner,
@@ -37,7 +43,10 @@ export class NPawnLightComponent extends ObjectComponent<BaseActor> {
             radius: (radius + 1) * 25,
             lifeTime,
             attenuation: new Vector2(),
-            pulse: null
+            offset: offset ? offset.clone() : null,
+            ownerDirection: null,
+            pulse: null,
+            blink: null
         };
 
         this.lights.unshift(light);
@@ -48,6 +57,19 @@ export class NPawnLightComponent extends ObjectComponent<BaseActor> {
     public setPulse(light: PawnLight_T, period: number, phase: number): void {
         light.pulse = { color: light.color.clone(), period, phase, time: 0 };
         light.color.multiplyScalar(pulseBase);
+        this.version++;
+    }
+
+    public setBlink(light: PawnLight_T, period: number, phase: number): void {
+        // FNPawnLight::Init leaves period and phase uninitialized for type 7.
+        light.blink = { color: light.color.clone(), period, phase, time: 0 };
+        this.version++;
+    }
+
+    public setOwnerPlacement(light: PawnLight_T, offset: Vector3, direction: Vector3): void {
+        light.offset = offset.clone();
+        light.ownerDirection = direction.clone().normalize();
+        light.cone = lightCone;
         this.version++;
     }
 
@@ -85,13 +107,30 @@ export class NPawnLightComponent extends ObjectComponent<BaseActor> {
                 const angle = Math.trunc(pulse.time * 2293760 / Math.max(1, pulse.period) + (pulse.phase << 8));
 
                 light.color.copy(pulse.color).multiplyScalar(Math.fround(pulseAmplitude * sinRotator(angle) + pulseBase));
+            } else if (light.blink) {
+                const blink = light.blink;
+
+                blink.time = Math.fround(blink.time + deltaTime);
+                // FNPawnLight::GetIntensity C4 0x104c5653.
+                const angle = Math.trunc(blink.time * 2293760 / (blink.period + 1) + (blink.phase << 8));
+
+                light.color.copy(blink.color).multiplyScalar(angle & 1 ? 0 : 1);
             }
         }
     }
 
+    protected updatePosition(light: PawnLight_T): void {
+        light.owner.getWorldPosition(light.position);
+        if (!light.offset) return;
+
+        getPawnRotation(light.owner, tmpOwnerRotation); // FNPawnLight::GetPosition 0x104c52c1, GetDirection 0x104c54cb: mode 1 turns with the owner
+        light.position.add(tmpOwnerOffset.copy(light.offset).applyQuaternion(tmpOwnerRotation));
+        if (light.ownerDirection) light.direction.copy(light.ownerDirection).applyQuaternion(tmpOwnerRotation);
+    }
+
     public updateLighting(sphere: Sphere): void {
         for (const light of this.lights) {
-            if (light.owner) light.owner.getWorldPosition(light.position);
+            if (light.owner) this.updatePosition(light);
             if (light.targetPosition) {
                 // Engine.dll GetDirection 0x795431..0x79547e: mode 3 aims at the stored target position.
                 light.direction.subVectors(light.targetPosition, light.position).normalize();
