@@ -673,6 +673,16 @@ export class DecodeWorkerClient {
         return this.dispatch(workerIndex, { type: "decodeCharacterEquipment", settings, charIndex, hairVariant, equipment });
     }
 
+    public async decodeReducedModels(settings: LoadSettings_T, path: string): Promise<DecodeLibrary> {
+        if (this.mainThreadEngine) return Object.setPrototypeOf(await this.mainThreadEngine.decodeReducedModels(settings, path), DecodeLibrary.prototype) as DecodeLibrary;
+
+        const workerIndex = this.pickCharacterWorker();
+
+        if (workerIndex < 0) throw new Error("Decode worker is dead");
+
+        return this.dispatch(workerIndex, { type: "decodeReducedModels", settings, path });
+    }
+
     public async decodeSkeletalMesh(settings: LoadSettings_T, packageName: string, meshName: string, scriptClassPath: string = null, texturePaths: string[] = [], npcId: number = null, equipment: INpcEquipment | null = null): Promise<DecodeLibrary> {
         const bundleName = npcId === null || !packageName ? null : getNpcBundleName(packageName);
         const animationSet = `${packageName}.${meshName}`.toLowerCase();

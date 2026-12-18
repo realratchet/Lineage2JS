@@ -8,7 +8,13 @@ const tmpBoneMatrix = new Matrix4();
 const tmpBoneLocal = new Matrix4();
 const tmpBoneRotation = new Matrix4();
 const tmpBoneOffset = new Vector3();
+const tmpBonePivot = new Vector3();
+const tmpDirectionMatrix = new Matrix4();
+const tmpDirectionOffset = new Vector3();
+const arrBonePivots = [new Vector3(), new Vector3()];
+const arrBoneDirections: BoneDirection_T[] = [null, null];
 const tmpIdentity = new Matrix4();
+const tmpAttachmentMatrix = new Matrix4();
 const tmpAttachmentOffset = new Vector3();
 const cacheGeometryBones = new WeakMap<BufferGeometry, number[]>();
 
@@ -41,6 +47,33 @@ function writeBoneMatrix(a: Matrix4, b: Matrix4, target: Float32Array, offset: n
     target[offset + 15] = a41 * b14 + a42 * b24 + a43 * b34 + a44 * b44;
 }
 
+function rotateAroundPivot(matrix: Matrix4, pivot: Vector3, roll: number): void { // Engine.dll PoseFrame 0x10687459..0x10687511: (UnitCoords / Rotator) * SpaceBases
+    const elements = matrix.elements, s = Math.sin(roll), c = Math.cos(roll);
+
+    for (let i = 0; i < 16; i += 4) {
+        const y = elements[i + 1] - (i === 12 ? pivot.y : 0), z = elements[i + 2] - (i === 12 ? pivot.z : 0);
+
+        elements[i + 1] = c * y - s * z + (i === 12 ? pivot.y : 0);
+        elements[i + 2] = s * y + c * z + (i === 12 ? pivot.z : 0);
+    }
+}
+
+type BoneDirection_T = { index: number, roll: number, yaw: number };
+
+function applyBoneDirection(matrix: Matrix4, pivot: Vector3, direction: BoneDirection_T, innerPivot: Vector3 = null): void {
+    if (direction.yaw === 0 && !innerPivot) {
+        rotateAroundPivot(matrix, pivot, direction.roll);
+        return;
+    }
+
+    const s = Math.sin(direction.roll), c = Math.cos(direction.roll), ys = Math.sin(direction.yaw), yc = Math.cos(direction.yaw);
+    const transform = tmpDirectionMatrix.set(yc, -ys, 0, 0, c * ys, c * yc, -s, 0, s * ys, s * yc, c, 0, 0, 0, 0, 1);
+
+    transform.setPosition(tmpDirectionOffset.copy(pivot).applyMatrix4(transform).sub(pivot).negate());
+    matrix.premultiply(transform);
+    if (innerPivot) innerPivot.applyMatrix4(transform);
+}
+
 function frozenUpdateMatrixWorld(): void { }
 
 function getBoneMesh(bone: Object3D): Object3D {
@@ -54,7 +87,7 @@ export function requireBonePose(bone: Bone): void {
     if (index >= 0) skeleton.requireBone(index); // a loose chain hangs off another skeleton's bone and is always posed whole
 }
 
-type BoneAttachment_T = { object: Object3D, bone: number, usesBindMatrix: boolean, absolute?: Object3D };
+type BoneAttachment_T = { object: Object3D, bone: number, usesBindMatrix: boolean, name?: string, absolute?: Object3D };
 
 // three skins through world space, where float32 quantizes a vertex to ~0.03 units at level coordinates - a whole frame of idle motion
 export class LocalSpaceSkeleton extends Skeleton {
@@ -64,6 +97,7 @@ export class LocalSpaceSkeleton extends Skeleton {
     public mesh: SkinnedMesh = null;
     public posePaused: boolean = false;
     public rootBoneSource: Bone = null;
+    declare public unlinkedTracks?: { key: string, names: Set<string> };
     public isAtlasPacked: boolean = false;
     public atlasOffset: number = -1;
     protected atlasReferences: number = 0;
@@ -83,6 +117,8 @@ export class LocalSpaceSkeleton extends Skeleton {
     protected evaluatedBones: number[] = null;
     protected boneIndices: Map<Object3D, number> = null;
     protected clipPose: ClipPose_T = null;
+    protected boneDirections: Map<Bone, BoneDirection_T> = null;
+    protected cacheDirectionBones: Map<string, number> = null;
     protected readonly cacheTrackAddresses = new Map<KeyframeTrack, number>();
 
     public addGeometry(geometry: BufferGeometry): void {
@@ -119,7 +155,10 @@ export class LocalSpaceSkeleton extends Skeleton {
         this.atlasOffset = boneAtlas.allocate(this.bones.length);
         this.isAtlasPacked = true;
         boneAtlas.setBind(this.atlasOffset, this.boneInverses, this.parents);
+        boneAtlas.getPose().fill(0, this.atlasOffset * 16, (this.atlasOffset + this.bones.length) * 16);
         this.writeAtlasPose();
+        if (this.boneDirections)
+            for (const { index, roll, yaw } of this.boneDirections.values()) this.writeBoneDirection(index, roll, yaw);
     }
 
     public releaseAtlas(isDisposed: boolean = false): void {
@@ -139,6 +178,54 @@ export class LocalSpaceSkeleton extends Skeleton {
         for (const track of this.cacheTrackAddresses.keys()) boneAtlas.releaseClip(track);
         this.cacheTrackAddresses.clear();
         if (!isDisposed) this.resolveMatrices();
+    }
+
+    public setBoneDirection(name: string, roll: number, yaw: number = 0): void {
+        const clear = roll === 0 && yaw === 0;
+        if (clear && !this.boneDirections) return;
+
+        let index = this.cacheDirectionBones?.get(name);
+
+        if (index === undefined) {
+            index = this.matchRefBone(name);
+            if (index < 1) return;
+
+            if (!this.cacheDirectionBones) this.cacheDirectionBones = new Map();
+            this.cacheDirectionBones.set(name, index);
+        }
+
+        const bone = this.bones[index], direction = this.boneDirections?.get(bone);
+
+        if (clear) {
+            if (!direction) return;
+
+            this.boneDirections.delete(bone);
+            if (!this.boneDirections.size) this.boneDirections = null;
+        } else if (direction) {
+            if (direction.roll === roll && direction.yaw === yaw) return;
+
+            direction.roll = roll;
+            direction.yaw = yaw;
+        } else {
+            if (!this.boneDirections) this.boneDirections = new Map();
+            if (this.boneDirections.size === arrBonePivots.length) throw new Error(`Bone '${name}' exceeds ${arrBonePivots.length} directed bones.`);
+
+            this.boneDirections.set(bone, { index, roll, yaw });
+        }
+
+        this.writeBoneDirection(index, roll, yaw);
+    }
+
+    protected writeBoneDirection(index: number, roll: number, yaw: number): void {
+        if (!this.isAtlasPacked) return;
+
+        const pose = boneAtlas.getPose(), offset = (this.atlasOffset + index) * 16 + 14;
+
+        pose[offset] = roll;
+        pose[offset + 1] = yaw;
+        this.isMatrixStale = true;
+        this.atlasAttachmentsResolved = false;
+        boneAtlas.markDirty(this.atlasOffset, this.bones.length);
     }
 
     public dispose(): void {
@@ -198,6 +285,8 @@ export class LocalSpaceSkeleton extends Skeleton {
             if (this.rootBoneSource) requireBonePose(this.rootBoneSource);
         }
 
+        let count = 0;
+
         target.identity();
 
         for (let bone = this.bones[index]; bone.isBone; bone = bone.parent as Bone) {
@@ -205,6 +294,19 @@ export class LocalSpaceSkeleton extends Skeleton {
 
             tmpBoneLocal.compose(bone.position, bone.quaternion, bone.scale);
             target.premultiply(tmpBoneLocal);
+            for (let j = 0; j < count; j++) arrBonePivots[j].applyMatrix4(tmpBoneLocal);
+
+            const direction = (bone.parent as Bone).isBone && this.boneDirections?.get(bone);
+
+            if (direction) {
+                arrBonePivots[count].copy(bone.position);
+                arrBoneDirections[count++] = direction;
+            }
+        }
+
+        while (count-- > 0) {
+            applyBoneDirection(target, arrBonePivots[count], arrBoneDirections[count], count > 0 ? arrBonePivots[0] : null);
+            arrBoneDirections[count] = null;
         }
     }
 
@@ -236,6 +338,7 @@ export class LocalSpaceSkeleton extends Skeleton {
         if (index < 0 || index >= this.bones.length) return false;
 
         const bone = this.bones[index];
+        const name = typeof boneNameOrIndex === "string" ? boneNameOrIndex : bone.name;
         this.activeBones = null;
         const attachment = this.attachments.find(attachment => attachment.object === object);
         const oldBone = attachment?.bone;
@@ -257,35 +360,47 @@ export class LocalSpaceSkeleton extends Skeleton {
         if (attachment) {
             attachment.bone = index;
             attachment.usesBindMatrix = true;
+            attachment.name = name;
             attachment.absolute = anchor;
 
             if (oldBone !== index && !this.attachments.some(entry => entry !== attachment && entry.bone === oldBone))
                 this.bones[oldBone].updateWorldMatrix = Object3D.prototype.updateWorldMatrix;
         }
         else {
-            this.attachments.push({ object, bone: index, usesBindMatrix: true, absolute: anchor });
+            this.attachments.push({ object, bone: index, usesBindMatrix: true, name, absolute: anchor });
         }
         this.updateAttachmentVisibility();
 
         return true;
     }
 
-    public transferAttachments(skeletons: readonly LocalSpaceSkeleton[]): void {
+    public transferAttachments(skeletons: readonly LocalSpaceSkeleton[], retainUnbound: (object: Object3D, name: string, absolute: boolean) => Object3D = null): void {
         if (this.parents === null) this.claimBones();
 
         for (const attachment of this.attachments.slice()) {
             if (!attachment.usesBindMatrix) continue;
 
-            const name = this.bones[attachment.bone].name;
+            const name = attachment.name || this.bones[attachment.bone].name; // AActor::AttachToBone C4 0x104fd984 stores the requested FName.
             const skeleton = skeletons.find(skeleton => {
                 if (skeleton.parents === null) skeleton.claimBones();
                 return skeleton.ownsBones && skeleton.matchRefBone(name) >= 0;
             });
 
-            if (!skeleton) throw new Error(`Replacement mesh has no attachment bone '${name}'.`);
+            if (skeleton) {
+                this.detachObject(attachment.object);
+                skeleton.attachObject(attachment.object, name, !!attachment.absolute);
+            } else {
+                if (!retainUnbound) throw new Error(`Replacement mesh has no attachment bone '${name}'.`);
 
-            this.detachObject(attachment.object);
-            skeleton.attachObject(attachment.object, name, !!attachment.absolute);
+                const child = attachment.object, parent = retainUnbound(child, name, !!attachment.absolute);
+
+                child.updateWorldMatrix(true, false);
+                parent.updateWorldMatrix(true, false);
+                tmpAttachmentMatrix.copy(parent.matrixWorld).invert().multiply(child.matrixWorld);
+                this.detachObject(child);
+                parent.add(child);
+                tmpAttachmentMatrix.decompose(child.position, child.quaternion, child.scale);
+            }
         }
     }
 
@@ -497,6 +612,11 @@ export class LocalSpaceSkeleton extends Skeleton {
         else local.compose(bone.position, bone.quaternion, bone.scale);
 
         if (parent >= 0) local.premultiply(this.locals[parent]);
+        if (parent >= 0 && this.boneDirections) {
+            const direction = this.boneDirections.get(bone);
+
+            if (direction) applyBoneDirection(local, tmpBonePivot.setFromMatrixPosition(local), direction);
+        }
 
         return local;
     }

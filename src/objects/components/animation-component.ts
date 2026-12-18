@@ -132,6 +132,7 @@ export class AnimationComponent extends ObjectComponent<BaseActor> {
     protected animationTweenEndTime = 0;
     protected simulationSuspendedAt: number = null;
     protected isFrozen = false;
+    protected heldPoseTime = 0;
     protected readonly boneScalers = new Map<string | number, BoneScaler_T>();
     protected readonly tweenTimeScales = new Map<AnimationAction, number>();
     protected isAnimationsInit = false;
@@ -225,6 +226,19 @@ export class AnimationComponent extends ObjectComponent<BaseActor> {
         } else this.simulationSuspendedAt = this.mixer.time;
         this.updateTweenRegistration();
         if (enabled && this.animBlends.size) this.updateAnimOverlay();
+    }
+
+    public holdPose(deltaTime: number, interval: number): void {
+        const action = this.animationNotifyAction;
+
+        if (!action || action.time <= deltaTime) return;
+
+        this.heldPoseTime += deltaTime;
+        if (this.heldPoseTime >= interval) {
+            this.heldPoseTime -= interval;
+            return;
+        }
+        for (const mesh of this.meshes) this.mixer.holdPose(mesh);
     }
 
     public onEvent(type: string, data: unknown): ComponentEventResult_T<ScriptValue_T | void> {

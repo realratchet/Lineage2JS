@@ -10,6 +10,7 @@ import PawnMesh, { createPawnMeshes } from "../../objects/pawn-mesh";
 import type LitSkinnedMesh from "../../objects/lit-skinned-mesh";
 import type { SectorObject } from "../../objects/zone-object";
 import { SCRIPT_NATIVE_EVENT } from "../../game/script-component";
+import type { Vector3Arr } from "@l2js/engine";
 import type { ScriptNativeCall_T } from "../../ue-script/vm";
 import { EActorViewType_T } from "@l2js/engine/contracts/actor";
 import MeshStaticMaterial from "../../materials/mesh-static-material/mesh-static-material";
@@ -51,6 +52,15 @@ function transformBox(box: Box3, e: ArrayLike<number>, target: Box3): Box3 {
     );
 
     return target;
+}
+
+function getModelLevel(mesh: LitSkinnedMesh, scale: number): number { // USkeletalMeshInstance::Render C4 0x1069a784..0x1069a7f3
+    const { detail, displayFactors, hysteresis } = mesh.reducedModels, factor = scale * detail, current = mesh.modelLevel;
+    let level = 0;
+
+    while (level < displayFactors.length - 1 && displayFactors[level] >= factor) level++;
+
+    return current < level && displayFactors[current] <= factor + hysteresis[current] ? current : level;
 }
 
 export class PawnRenderableComponent extends ObjectComponent<BaseActor> {
@@ -332,6 +342,31 @@ export class PawnRenderableComponent extends ObjectComponent<BaseActor> {
         else return COMPONENT_EVENT_NOT_HANDLED;
 
         return undefined;
+    }
+
+    public updateModelLevels(viewScale: number): boolean {
+        const pawn = this.getParent(), hasScript = !!pawn.scriptClassId;
+        const scale = !viewScale || !hasScript ? viewScale : viewScale * (pawn.getUnrealScriptProperty("LODBias") as number) * (pawn.getUnrealScriptProperty("DrawScale") as number) * Math.max(...pawn.getUnrealScriptProperty("DrawScale3D") as Vector3Arr);
+        let isChanged = false;
+
+        for (const mesh of this.meshes as LitSkinnedMesh[]) {
+            if (!mesh.reducedModels) continue;
+
+            const level = scale ? getModelLevel(mesh, scale) : 0;
+            const geometry = scale ? this.renderManager.getReducedModel(mesh, Math.min(level + 1, mesh.reducedModels.displayFactors.length - 1)) : mesh.fullGeometry;
+
+            mesh.modelLevel = level;
+            if (!geometry || geometry === mesh.geometry) continue;
+
+            this.renderManager.retainGeometry(geometry);
+            this.renderManager.releaseGeometry(mesh.geometry);
+            mesh.geometry = geometry;
+            mesh.skeleton.addGeometry(geometry);
+            isChanged = true;
+        }
+        if (isChanged) this.setMeshes(this.meshes);
+
+        return isChanged;
     }
 
     protected setMeshes(meshes: Mesh[]): void {

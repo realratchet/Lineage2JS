@@ -3281,6 +3281,20 @@ export class DecodeEngine {
         return this.serializeTransfer(await this.decodeCharacterEquipment(settings, charIndex, hairVariant, equipment), true);
     }
 
+    public async decodeReducedModels(settings: LoadSettings_T, path: string): Promise<DecodeLibrary> {
+        this.setLoadSettings(settings);
+        await this.sweepCache(settings);
+
+        const library = new DecodeLibrary(), builder = this.createDecodeBuilder(library, settings);
+        const mesh = (await this.fetchSkeletalMesh(path, builder)).loadSelf();
+
+        mesh.getReducedGeometries(builder).forEach((geometry, i) => { library.geometries[i + 1] = geometry; });
+
+        return library;
+    }
+
+    public async decodeReducedModelsBinary(settings: LoadSettings_T, path: string): Promise<ArrayBuffer> { return this.serializeTransfer(await this.decodeReducedModels(settings, path)); }
+
     public async decodeCharacterBinary(settings: LoadSettings_T, charIndex: number, faceVariant: number, hairVariant: number, hairColour: number, armor: ICharacterArmorSelection, includeAnimations: boolean, equipment: ICharacterEquipment, includeSoundsAndEffects = true): Promise<ArrayBuffer> {
         this.setLoadSettings(settings);
         return this.serializeTransfer(await this.decodeCharacter(settings, charIndex, faceVariant, hairVariant, hairColour, armor, includeAnimations, equipment, includeSoundsAndEffects));

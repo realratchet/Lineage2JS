@@ -114,6 +114,7 @@ function isLazy(binding: any, state: BindingState_T, frame: number): boolean { /
 
 export class SkeletalAnimationMixer extends AnimationMixer {
     protected readonly suspendedRoots = new WeakMap<Object3D, number>();
+    protected readonly heldRoots = new Set<Object3D>();
     protected readonly tweening = new Set<Tweening_T>();
     protected readonly overlays = new Set<Overlay_T>();
     protected readonly rootStates = new WeakMap<Object3D, RootState_T>();
@@ -147,6 +148,9 @@ export class SkeletalAnimationMixer extends AnimationMixer {
         if (enabled) this.overlays.add(component);
         else if (this.overlays.delete(component)) component.restoreAnimPose();
     }
+
+    public holdPose(root: Object3D): void { this.heldRoots.add(root); }
+    public releasePoses(): void { this.heldRoots.clear(); }
 
     public setRootEnabled(root: Object3D, enabled: boolean): void {
         const suspendedAt = this.suspendedRoots.get(root);
@@ -314,11 +318,13 @@ export class SkeletalAnimationMixer extends AnimationMixer {
             if (state && state.root.checkedFrame !== frame) {
                 const root = state.root;
                 root.checkedFrame = frame;
-                if (!isRendered(object)) { // UE2 poses a skeletal mesh in GetFrame when it is drawn or a bone is asked for, animation time still ticks
+                const isHeld = this.heldRoots.has(object);
+                if (isHeld || !isRendered(object)) { // UE2 poses a skeletal mesh in GetFrame when it is drawn or a bone is asked for, animation time still ticks
                     root.deferredFrame = frame;
                     this.arrDeferredRoots.push(root);
                     root.fastActions.length = 0; root.fastTimes.length = 0; root.slowActions.length = 0; root.bindingCount = 0;
-                    cacheDeferredRoots.set(object, this);
+                    if (isHeld) cacheDeferredRoots.delete(object);
+                    else cacheDeferredRoots.set(object, this);
                 }
             }
 

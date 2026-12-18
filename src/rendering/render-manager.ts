@@ -1,3 +1,4 @@
+import { getClientVersion } from "../assets/asset-source";
 import type { PawnCrowdMesh } from "../objects/pawn-crowd";
 import ScreenFadeComponent from "./components/screen-fade-component";
 import ViewShakeComponent from "./components/view-shake-component";
@@ -55,7 +56,7 @@ import PawnCrowdComponent from "@chronicle/rendering/components/pawn-crowd-compo
 import type PawnMesh from "../objects/pawn-mesh";
 import type DynamicLight from "../objects/dynamic-light";
 import { ALPHA_CORE_REF, NUM_ACTOR_LIGHTS, usesAlphaCore, type default as MeshStaticMaterial } from "../materials/mesh-static-material/mesh-static-material";
-import type { SectorObject } from "../objects/zone-object";
+import type { SectorClippingRanges_T, SectorObject } from "../objects/zone-object";
 import { sortTerrainDecorations, type default as TerrainDecoration } from "../objects/terrain-decoration";
 import { IEngineComponent, IObject } from "../game/components";
 import type GameManager from "../game/game-manager";
@@ -111,6 +112,7 @@ const tmpHardwareSun = { color: new Color(), attenuation: new Vector2(), cone: 0
 const DEFAULT_FAR = 65536; // Core.dll FAR_CLIPPING_PLANE 0x101cff8c.
 const SECTOR_FADE_MS = 1000;
 const DEFAULT_CLEAR_COLOR = 0x0c0c0c;
+const MAX_MODEL_CHANGES = 8; // pawns per frame, each change merges its parts again
 const DEFAULT_HORIZONTAL_FOV = 60; // Matches user.ini DefaultFOV/DesiredFOV (was 90 from l2.ini)
 
 const PAWN_LIGHTING_MOVE_DISTANCE_SQ = 144;
@@ -184,6 +186,13 @@ function freezeStaticSubtree(node: THREE.Object3D): boolean {
     return allChildrenFrozen;
 }
 
+const minimumFrameRateKey = `option:IsKeepMinFrameRate:${getClientVersion()}`;
+const minimumFrameRateClipping: SectorClippingRanges_T = {
+    terrain: (4 * CLIPPING_RANGE_SCALE) ** 2,
+    staticMesh: 2 * CLIPPING_RANGE_SCALE,
+    staticMeshLod: 4 * CLIPPING_RANGE_SCALE
+}; // Engine 0x1052c040, 0x1061f1f5..0x1061f2df, 0x106b2669..0x106b27a6.
+
 export class RenderManager implements IEngineComponent<GameManager> {
     public readonly renderer: THREE.WebGLRenderer;
     public readonly viewport: HTMLViewportElement_T;
@@ -220,7 +229,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
 
     public needsUpdate: boolean = true;
     public isPersistentRendering: boolean = true;
-    public get keepMinFrameRate() { return this.projectors.keepMinFrameRate; }
+    public get keepMinFrameRate() { return this.minimumFrameRate || this.projectors.keepMinFrameRate; }
     public set keepMinFrameRate(enabled: boolean) { this.projectors.keepMinFrameRate = enabled; }
     public frustumCullingEnabled: boolean = true;
     public enableZoneCulling = true;
@@ -233,6 +242,18 @@ export class RenderManager implements IEngineComponent<GameManager> {
     protected pixelRatio: number = global.devicePixelRatio;
     protected viewportWindow: ViewportWindow = null;
     protected viewportSceneCanvas: HTMLCanvasElement = null;
+
+    protected minimumFrameRate = localStorage.getItem(minimumFrameRateKey) === "true";
+    protected configuredTextureDetail = 0;
+    protected configuredPawnRange: number = null;
+    protected configuredRenderDeco = true;
+    protected configuredExtendedGroundDetail = false;
+    protected configuredPawnShadow = false;
+    protected configuredExtendedShadows = false;
+    protected configuredPostProcessType = 0;
+    protected reducePawnModels = false;
+    protected skipPawnAnimations = false;
+    protected hasReducedModels = false;
 
     protected isRendering = false;
     protected isRenderingFrame = false;
@@ -280,7 +301,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
     protected alphaCoreCount = 0;
     protected sortTransparent = true;
     protected staticMeshLod = false;
-    protected renderDeco = true;
+    protected renderDeco = !this.minimumFrameRate;
     protected extendedGroundDetail = false;
 
     protected readonly localPlayer = new LocalPlayerComponent(this, this.scene, () => this.manGame.getComponent("asset").playerController);
@@ -385,7 +406,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
         };
         this.environmentPresentation = new EnvironmentPresentationComponent(this.renderer, this.scene, this.camera, this.skyRenderer, DEFAULT_FAR, {
             getPawnFogPosition: () => this.manGame.getComponent("network")?.isInWorld() && this.getInputManager().isFollowingPlayer() && this.getInputManager().isUsingOrbitControls() ? this.player.position : null,
-            getFogPreset: () => this.manUI.fogPreset,
+            getFogPreset: () => this.getFogPreset(),
             isEnhancedFog: () => !!this.fogInfoVolumes,
             getSector: position => this.getSector(position),
             getSectorByCoords: (x, y) => this.getSectorByCoords(x, y),
@@ -1146,6 +1167,8 @@ export class RenderManager implements IEngineComponent<GameManager> {
     public getDisplayGamma() { return this.postProcessing.getDisplayGamma(); }
 
     public setPostProcessType(type: number): void {
+        this.configuredPostProcessType = type;
+        if (this.minimumFrameRate) type = 0;
         if (type === this.postProcessing.postProcessType) return;
 
         this.postProcessing.postProcessType = type;
@@ -1345,6 +1368,12 @@ export class RenderManager implements IEngineComponent<GameManager> {
         resources.clear();
     }
 
+    protected getFogPreset() { return this.minimumFrameRate ? "1" : this.manUI.fogPreset; }
+    protected getAntiPortalRange() { return this.minimumFrameRate ? 0.5 : this.manGame.getComponent("asset").userConfig.clippingRange.antiPortal; }
+    protected getStaticMeshRange() { return this.minimumFrameRate ? 2 : this.manGame.getComponent("asset").userConfig.clippingRange.staticMesh; }
+    protected getSectorClippingRanges(): SectorClippingRanges_T | null { return this.minimumFrameRate ? minimumFrameRateClipping : null; }
+    protected onWorldDraw(...args: Parameters<WorldVisibilityComponent["afterRender"]>): void { this.worldVisibility.afterRender(...args); }
+
     public addPickup(pickup: GroundPickup): void {
         for (let part = pickup; part; part = part.getNextPickup()) {
             this.pickups.add(part);
@@ -1457,8 +1486,12 @@ export class RenderManager implements IEngineComponent<GameManager> {
     public joinPawnParts(mesh: LitSkinnedMesh): void { this.crowd.joinPawnParts(mesh); }
     public joinPawnBatch(mesh: PawnMesh): void { this.crowd.joinPawnBatch(mesh); }
     public getPawnRange(): number { return this.crowd.getPawnRange(); }
+    public getConfiguredPawnRange() { return this.configuredPawnRange ?? this.getPawnRange(); }
     public setPawnRange(range: number): void {
-        this.crowd.setPawnRange(range);
+        if (!Number.isFinite(range) || range <= 0) throw new Error(`Invalid pawn range '${range}'.`);
+
+        this.configuredPawnRange = range;
+        this.crowd.setPawnRange(this.minimumFrameRate ? 0.7 : range);
         this.needsUpdate = true;
     }
     public setPawnLimit(limit: number) {
@@ -1549,7 +1582,11 @@ export class RenderManager implements IEngineComponent<GameManager> {
         }
     }
 
-    public setPawnShadow(enabled: boolean, extended = false) { this.projectors.setPawnShadow(enabled, extended); }
+    public setPawnShadow(enabled: boolean, extended = false) { // C4 Engine 0x10596292.
+        this.configuredPawnShadow = enabled;
+        this.configuredExtendedShadows = extended;
+        this.projectors.setPawnShadow(!this.minimumFrameRate && enabled, extended);
+    }
 
     public setPawnRelightDistance(distance: number) {
         if (!Number.isFinite(distance) || distance < 0) throw new Error(`Invalid pawn relight distance '${distance}'.`);
@@ -1557,9 +1594,44 @@ export class RenderManager implements IEngineComponent<GameManager> {
         this.pawnRelightDistanceSq = distance * distance;
     }
 
-    public setUseTrilinear(enabled: boolean) { setUseTrilinear(enabled); }
+    public setUseTrilinear(enabled: boolean) { setUseTrilinear(this.renderer, enabled); }
 
-    public setTextureDetail(detail: number) { setTextureDetail(this.renderer, detail); }
+
+    public setTextureDetail(detail: number) {
+        this.configuredTextureDetail = detail;
+        setTextureDetail(this.renderer, this.minimumFrameRate ? 2 : detail);
+        this.needsUpdate = true;
+    }
+
+    public isMinimumFrameRateEnabled() { return this.minimumFrameRate; }
+
+    public setMinimumFrameRate(enabled: boolean) { // Engine C4 0x105542e0.
+        if (enabled === this.minimumFrameRate) return;
+
+        const range = this.getConfiguredPawnRange();
+
+        this.minimumFrameRate = enabled;
+        localStorage.setItem(minimumFrameRateKey, String(enabled));
+        this.setPawnRange(range);
+        this.setTextureDetail(this.configuredTextureDetail);
+        this.setRenderDeco(this.configuredRenderDeco, this.configuredExtendedGroundDetail);
+        this.setPawnShadow(this.configuredPawnShadow, this.configuredExtendedShadows);
+        this.setPostProcessType(this.configuredPostProcessType);
+        this.environmentPresentation.resetFogSource();
+        for (const sector of this.arrSceneSectors) sector.invalidateVisibility();
+        for (const simulation of this.hairSimulations) simulation.reset();
+        this.needsUpdate = true;
+    }
+
+    public setPawnDetail(reduceModels: boolean, skipAnimations: boolean): void {
+        if ((reduceModels || skipAnimations) && !this.reducePawnModels && !this.skipPawnAnimations)
+            for (const simulation of this.hairSimulations) simulation.reset();
+        this.reducePawnModels = reduceModels;
+        this.skipPawnAnimations = skipAnimations;
+        this.needsUpdate = true;
+    }
+
+    protected holdsPawnPoses(): boolean { return this.minimumFrameRate || this.skipPawnAnimations; } // Prelude 0x105ceb20, Lower Detail sets the skip in NWindow 0x1006db18
 
     public setSortTransparent(enabled: boolean) {
         this.sortTransparent = enabled;
@@ -1586,7 +1658,10 @@ export class RenderManager implements IEngineComponent<GameManager> {
         this.needsUpdate = true;
     }
 
-    public setRenderDeco(enabled: boolean, extended = false) {
+    public setRenderDeco(enabled: boolean, extended = false) { // ATerrainInfo::RenderDecorations gated at C2 0x105decb0, C3 0x10622af0, C5 0x106695e3, Interlude 0x1068a983.
+        this.configuredRenderDeco = enabled;
+        this.configuredExtendedGroundDetail = extended;
+        if (this.minimumFrameRate) enabled = extended = false;
         if (this.renderDeco === enabled && this.extendedGroundDetail === extended) return;
 
         this.renderDeco = enabled;
@@ -1778,9 +1853,8 @@ export class RenderManager implements IEngineComponent<GameManager> {
         }
 
         // TODO: Clip static meshes against [ClippingRange] StaticMesh instead of fog. Or maybe not, I kinda like the extended view
-        const STATIC_MESH_CLIPPING_RANGE = 1;
-        const staticMeshCullDist = fogFar * STATIC_MESH_CLIPPING_RANGE;
-        const staticMeshCullDistSq = staticMeshCullDist * staticMeshCullDist;
+        const staticMeshCullDistSq = fogFar * fogFar;
+        const sectorClippingRanges = this.getSectorClippingRanges();
         const assetMan = this.manGame.getComponent("asset");
         const emitterCullDist = assetMan.userConfig.clippingRange.actor * CLIPPING_RANGE_SCALE;
         const emitterCullDistSq = emitterCullDist * emitterCullDist;
@@ -1820,11 +1894,11 @@ export class RenderManager implements IEngineComponent<GameManager> {
             sector.visible = true;
 
             if (this.frustumCullingEnabled && sector.hasBSPAntiPortals)
-                sector.setBSPAntiPortalView(viewOrigin, assetMan.userConfig.clippingRange.antiPortal * CLIPPING_RANGE_SCALE);
+                sector.setBSPAntiPortalView(viewOrigin, this.getAntiPortalRange() * CLIPPING_RANGE_SCALE);
 
             const topLevelOnly = !isCameraInSector;
 
-            if (auxiliary || isCameraInSector || sector.lodTransitioning || !wasVisible || !(sector as any).visibilityCacheInitialized) {
+            if (auxiliary || isCameraInSector || sector.lodTransitioning || sector.staticMeshActorViewTransitioning || !wasVisible || !(sector as any).visibilityCacheInitialized) {
                 sector.updateVisibility(
                     this.environment,
                     bspCullingPosition,
@@ -1834,7 +1908,8 @@ export class RenderManager implements IEngineComponent<GameManager> {
                     staticMeshCullDistSq,
                     emitterCullDistSq,
                     auxiliary,
-                    this.manGame.getCurrentTime()
+                    this.manGame.getCurrentTime(),
+                    sectorClippingRanges
                 );
             } else this.neighborVisibilitySectors.push(sector);
         }
@@ -1850,7 +1925,8 @@ export class RenderManager implements IEngineComponent<GameManager> {
                 staticMeshCullDistSq,
                 emitterCullDistSq,
                 false,
-                this.manGame.getCurrentTime()
+                this.manGame.getCurrentTime(),
+                sectorClippingRanges
             );
         }
 
@@ -2025,6 +2101,54 @@ export class RenderManager implements IEngineComponent<GameManager> {
         this.environmentPresentation.update(this.environment, camera, helperCamera, this.viewShake.viewShakeDelta, updateAudio);
     }
 
+    protected updateHairSimulations(currentTime: number, deltaTime: number, inWorld: boolean): void {
+        if (this.minimumFrameRate || this.reducePawnModels || this.skipPawnAnimations) return; // USubSkeletalMeshInstance::Render 0x1068bb08 draws the plain hair mesh.
+
+        const player = this.player, limited = this.projectors.isPawnShadowLimited();
+        if (inWorld && !limited && this.hairSimulations.size) player.getWorldPosition(tmpPawnViewOrigin);
+        for (const simulation of this.hairSimulations) {
+            const pawn = simulation.getParent();
+            if (!pawn.isInteractive() || pawn.isInStasis(currentTime)) continue;
+            if (inWorld && pawn !== player && (limited || !isInShadowRange(pawn.getWorldPosition(tmpPawnWorldPos), tmpPawnViewOrigin, this.projectors.extendedShadows ? 4 : 1))) simulation.reset();
+            else simulation.update(deltaTime / 1000);
+        }
+    }
+
+    public getReducedModel(mesh: LitSkinnedMesh, level: number) { return this.manGame.getComponent("asset").getReducedModel(mesh, level); }
+
+    protected updatePawnModels(): void { // C4 Engine 0x1069a660..0x1069a862, the player keeps the full model.
+        const isReduced = this.minimumFrameRate || this.reducePawnModels;
+
+        if (!isReduced && !this.hasReducedModels) return;
+
+        const width = Math.max(820, this.renderer.domElement.clientWidth), view = this.camera.matrixWorldInverse.elements;
+        const viewScale = 420 * (width * 0.00109375 + 0.3) / Math.tan(this.horizontalFov * Math.PI / 360);
+        let changes = 0;
+
+        for (const component of this.pawnRenderables) {
+            const pawn = component.getParent(), position = pawn.getWorldPosition(tmpPawnWorldPos);
+            const depth = Math.max(1, -(view[2] * position.x + view[6] * position.y + view[10] * position.z + view[14]));
+
+            if (component.updateModelLevels(isReduced && pawn !== this.player ? viewScale / depth : 0) && ++changes === MAX_MODEL_CHANGES) {
+                this.needsUpdate = true;
+                return;
+            }
+        }
+        this.hasReducedModels = isReduced;
+        if (!isReduced) this.manGame.getComponent("asset").clearReducedModels();
+    }
+
+    protected updatePoseHold(deltaTime: number, inWorld: boolean): void { // USkeletalMeshInstance 0x1067b43e..0x1067b576, only up to 15 frames per second.
+        const interval = Math.fround((15 - this.projectors.getFrameRate()) * 0.1 + 0.2);
+
+        this.mixer.releasePoses();
+        if (!inWorld || interval < 0.2 || !this.holdsPawnPoses()) return;
+
+        const network = this.manGame.getComponent("network"), target = network.actors.objects.get(network.getTargetId())?.actor;
+
+        this.crowd.holdPoses(this.player, target, deltaTime, interval);
+    }
+
     public onBeforeEngineTick(currentTime: number, deltaTime: number): void {
         const tickTime = performance.now(), inWorld = this.manGame.getComponent("network").isInWorld();
         this.updateLevelTime(deltaTime);
@@ -2053,6 +2177,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
         this.viewShake.viewShakeDelta = deltaTime / 1000;
 
         this.crowd.updateAnimationSimulation(this.player, currentTime);
+        this.updatePoseHold(deltaTime / 1000, inWorld);
 
         for (const simulation of this.hairSimulations)
             if (simulation.getParent().isInteractive() && !simulation.getParent().isInStasis(currentTime)) simulation.restorePose();
@@ -2065,14 +2190,8 @@ export class RenderManager implements IEngineComponent<GameManager> {
             this.runDeferredMixerOperations();
         }
 
-        const player = this.player, limited = this.projectors.isPawnShadowLimited();
-        if (inWorld && !limited && this.hairSimulations.size) player.getWorldPosition(tmpPawnViewOrigin);
-        for (const simulation of this.hairSimulations) {
-            const pawn = simulation.getParent();
-            if (!pawn.isInteractive() || pawn.isInStasis(currentTime)) continue;
-            if (inWorld && pawn !== player && (limited || !isInShadowRange(pawn.getWorldPosition(tmpPawnWorldPos), tmpPawnViewOrigin, this.projectors.extendedShadows ? 4 : 1))) simulation.reset();
-            else simulation.update(deltaTime / 1000);
-        }
+        this.updateHairSimulations(currentTime, deltaTime, inWorld);
+        this.updatePawnModels();
 
         const timeScale = this.environment.getTimeScale();
 
@@ -2275,7 +2394,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
 
         this.renderer.info.reset();
         this.postProcessPending = false;
-        const sunFlareDistance = this.manGame.getComponent("asset").userConfig.clippingRange.staticMesh * CLIPPING_RANGE_SCALE;
+        const sunFlareDistance = this.getStaticMeshRange() * CLIPPING_RANGE_SCALE;
         this.drawCameraSceneNode(sunFlareDistance);
 
         const viewShakeActive = this.viewShake.apply();
@@ -2300,7 +2419,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
 
         if (hasSkyView) this.skyRenderer.render(this.renderer);
         if (this.fogInfoVolumes && this.environmentPresentation.outdoorFog)
-            this.fogInfoVolumes.draw(this.renderer, this.camera, this.frustum, this.arrSceneSectors, this.environment.getTimeOfDay(), this.manUI.fogPreset);
+            this.fogInfoVolumes.draw(this.renderer, this.camera, this.frustum, this.arrSceneSectors, this.environment.getTimeOfDay(), this.getFogPreset());
 
         this.renderer.clearDepth();
 
@@ -2375,7 +2494,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
         if (!this.isRenderingFrame) return;
 
         this.manUI.endFrame();
-        if (!document.hidden) this.needsUpdate = this.worldVisibility.terrainDecorationsPending || this.postProcessPending || this.postProcessing.hasPendingWorldPasses() || this.viewShake.isActive() || this.screenFade.isActive() || this.staticMeshLod && this.arrSceneSectors.some(sector => sector.visible && sector.lodTransitioning);
+        if (!document.hidden) this.needsUpdate = this.worldVisibility.terrainDecorationsPending || this.postProcessPending || this.postProcessing.hasPendingWorldPasses() || this.viewShake.isActive() || this.screenFade.isActive() || (this.staticMeshLod || !!this.getSectorClippingRanges()) && this.arrSceneSectors.some(sector => sector.visible && (sector.staticMeshActorViewTransitioning || this.staticMeshLod && sector.lodTransitioning));
         this.isRenderingFrame = false;
     }
 

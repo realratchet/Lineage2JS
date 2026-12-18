@@ -68,6 +68,8 @@ export type DecodeCharacterSoundsAndEffectsMessage_T = { type: "decodeCharacterS
 
 export type DecodeCharacterEquipmentMessage_T = { type: "decodeCharacterEquipment"; requestId: number; settings: LoadSettings_T; charIndex: number; hairVariant: number; equipment: ICharacterEquipment; };
 
+export type DecodeReducedModelsMessage_T = { type: "decodeReducedModels"; requestId: number; settings: LoadSettings_T; path: string; };
+
 export type DecodeCharacterMessage_T = {
     type: "decodeCharacter";
     requestId: number;
@@ -155,6 +157,7 @@ export type MainToWorkerMessage_T =
     | DecodeCharacterMessage_T
     | DecodeCharacterSoundsAndEffectsMessage_T
     | DecodeCharacterEquipmentMessage_T
+    | DecodeReducedModelsMessage_T
     | DecodeSkeletalMeshMessage_T
     | DecodeEffectTemplatesMessage_T
     | CharGroupsMessage_T

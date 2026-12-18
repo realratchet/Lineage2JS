@@ -953,6 +953,7 @@ function decodeAnimation(_library: DecodeLibrary, name: string, info: IKeyframeD
 
     (clip as any).attackEffectFrame = sequence.attackEffectFrame;
     (clip as any).attackEndEffectFrame = sequence.attackEndEffectFrame;
+    (clip as any).isFaceRotation = sequence.isFaceRotation;
     (clip as any).framerate = sequence.framerate;
     (clip as any).groupNames = sequence.groupNames;
     (clip as any).animationNotifies = notifications;
@@ -1033,6 +1034,7 @@ export function decodeSkinnedMesh(library: DecodeLibrary, info: ISkinnedMeshObje
 
     prepareSkinnedMaterials(materials, extendedBoneInfluences);
 
+    mesh.reducedModels = info.reducedModels ?? null;
     mesh.meshOrigin.fromArray(info.meshOrigin);
     mesh.tagAliases = info.tagAliases;
     mesh.tagNames = info.tagNames;

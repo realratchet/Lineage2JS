@@ -123,6 +123,13 @@ export class PawnCrowdComponent {
         }
     }
 
+    public holdPoses(player: Player, target: BaseActor, deltaTime: number, interval: number): void {
+        for (const component of this.pawnRenderables) {
+            const pawn = component.getParent(), animation = pawn === player || pawn === target ? null : pawn.findComponent<AnimationComponent>("animation");
+            if (animation) animation.holdPose(deltaTime, interval);
+        }
+    }
+
     public updatePawnPresentation(player: Player, currentTime: number, deltaTime: number, timeDilation: number): void {
         const actorDelta = Math.fround(Math.max(MIN_ACTOR_DELTA, Math.min(MAX_ACTOR_DELTA, Math.fround(Math.fround(deltaTime / 1000) * timeDilation))));
 

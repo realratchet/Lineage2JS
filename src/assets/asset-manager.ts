@@ -16,13 +16,13 @@ import { PropertyFlags_T } from "@l2js/core";
 
 const DEFAULT_CHAR_INDEX = 1;
 import { WebGLCapabilities } from "three/src/renderers/webgl/WebGLCapabilities";
-import { createSectorStaticMeshDecodeJob, decodeAnimations, decodeObject3D, decodePackage, decodeSectorCoreSteps, decodeSpawnableStaticMesh, stepSectorStaticMeshDecodeJob } from "./decoders/object3d-decoder";
+import { createSectorStaticMeshDecodeJob, decodeAnimations, decodeObject3D, decodePackage, decodeSectorCoreSteps, decodeSpawnableStaticMesh, fetchGeometry, stepSectorStaticMeshDecodeJob } from "./decoders/object3d-decoder";
 import decodeEnv from "./decoders/env-decoder";
 import DecodeWorkerClient from "./decode-worker/decode-worker-client";
 import type { ClientConfig_T, GameStrings_T, IntrinsicAlpha_T, MatineeScene_T, PlayerSkillInfo_T, UITexture_T } from "@chronicle/assets/decode-worker/decode-protocol";
 import { hasCachedLibrary } from "./decode-worker/decode-cache";
 import { refreshSoundBlobUris, revokeSoundUri } from "./sound-uris";
-import { AnimationClip, MathUtils, Matrix4, Vector3 } from "three";
+import { AnimationClip, BufferAttribute, MathUtils, type BufferGeometry, Matrix4, Vector3 } from "three";
 import type { SectorObject } from "../objects/zone-object";
 import UnScriptVM, { getProperty, type ScriptHost_T } from "../ue-script/vm";
 import ConfigCache from "../ue-script/config-cache";
@@ -307,6 +307,7 @@ export class AssetManager implements IEngineComponent<GameManager> {
     protected readonly pendingBuildSteps: BuildSteps_T[] = [];
     protected readonly cacheCharacterSoundsAndEffects = new Map<string, CachedLibrary_T>();
     protected readonly cacheCharacterLibraries = new Map<string, CachedLibrary_T>();
+    protected readonly reducedModels = new Map<string, BufferGeometry[]>();
     protected readonly cacheCharacterScripts = new Map<string, Promise<DecodeLibrary>>();
     protected readonly cacheNpcs = new Map<string | number, Promise<INpcDefinition>>();
     protected readonly cacheScriptLocalizations = new Map<string, Promise<LocalizationProperty_T[]>>();
@@ -776,6 +777,37 @@ export class AssetManager implements IEngineComponent<GameManager> {
         this.pawnLibraries.set(player, characterLibrary);
         renderManager.queueShaderCompile(player);
     }
+
+    public getReducedModel(mesh: LitSkinnedMesh, level: number): BufferGeometry {
+        const path = mesh.reducedModels.path;
+
+        if (!this.reducedModels.has(path)) {
+            this.reducedModels.set(path, null);
+            void this.loadReducedModels(mesh, path);
+        }
+
+        return this.reducedModels.get(path)?.[level - 1] ?? null;
+    }
+
+    protected async loadReducedModels(mesh: LitSkinnedMesh, path: string) {
+        const library = await this.decodeWorker.decodeReducedModels(this.loadSettings, path);
+        const models = mesh.reducedModels.displayFactors.slice(1).map((_, i) => fetchGeometry(library.geometries[i + 1]));
+
+        for (const geometry of models) {
+            if (mesh.fullGeometry.hasAttribute("skinWeight2") === geometry.hasAttribute("skinWeight2")) continue;
+
+            const count = geometry.getAttribute("position").count;
+
+            if (geometry.hasAttribute("skinWeight2")) throw new Error(`Reduced model of '${path}' has more bone influences than the full one.`);
+
+            geometry.setAttribute("skinIndex2", new BufferAttribute(new Uint8Array(count * 4), 4));
+            geometry.setAttribute("skinWeight2", new BufferAttribute(new Float32Array(count * 4), 4));
+        }
+        if (this.reducedModels.has(path)) this.reducedModels.set(path, models);
+        this.gameManager.getComponent("render").needsUpdate = true;
+    }
+
+    public clearReducedModels() { this.reducedModels.clear(); }
 
     public async loadCharacterEquipment(renderManager: RenderManager, actor: BaseActor, charIndex: number, hairVariant: number, equipment: ICharacterEquipment) { // UGameEngine::OnEquipItem 0x7456d0 queues a ChangeItemAction on a loaded pawn instead of User::SetPawnResource.
         const request = (this.characterLoads.get(actor) || 0) + 1;

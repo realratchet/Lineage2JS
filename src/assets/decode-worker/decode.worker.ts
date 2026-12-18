@@ -261,6 +261,17 @@ async function handleMessage(msg: MainToWorkerMessage_T) {
             }
             break;
         }
+        case "decodeReducedModels": {
+            try {
+                const buffer = await decodeWithCache(msg.settings, settings => engine.decodeReducedModelsBinary(settings, msg.path));
+
+                post({ type: "decoded", requestId: msg.requestId, buffer }, [buffer]);
+            } catch (e) {
+                console.error(`[decode-worker] failed to decode the reduced models of '${msg.path}':`, e);
+                post({ type: "decodeError", requestId: msg.requestId, message: (e as Error)?.message ?? String(e), stack: (e as Error)?.stack });
+            }
+            break;
+        }
         case "resolveNpc": {
             try {
                 post({ type: "npcResolved", requestId: msg.requestId, npc: await engine.resolveNpc(msg.selector, msg.settings) });

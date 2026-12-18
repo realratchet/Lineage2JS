@@ -8,15 +8,27 @@ let textureRenderer: WebGLRenderer = null;
 let textureDetail = 0;
 let useTrilinear = true;
 
-export function setUseTrilinear(enabled: boolean) {
+export function setUseTrilinear(renderer: WebGLRenderer, enabled: boolean) {
     if (useTrilinear === enabled) return;
 
     useTrilinear = enabled;
     for (const reference of cacheTextureReferences) {
         const texture = reference.deref();
-        if (texture) updateTextureFiltering(texture);
+        if (texture) updateUploadedFiltering(renderer, texture);
         else cacheTextureReferences.delete(reference);
     }
+}
+
+function updateUploadedFiltering(renderer: WebGLRenderer, texture: THREE.Texture) { // a new upload would lose the layers of the character arrays
+    if (!applyFilters(texture, cacheTextureFilters.get(texture))) return;
+
+    withTexture(renderer, texture, (gl, target) => {
+        const extension = gl.getExtension("EXT_texture_filter_anisotropic");
+
+        gl.texParameteri(target, gl.TEXTURE_MIN_FILTER, { [LinearFilter]: gl.LINEAR, [NearestFilter]: gl.NEAREST, [LinearMipmapLinearFilter]: gl.LINEAR_MIPMAP_LINEAR, [NearestMipmapNearestFilter]: gl.NEAREST_MIPMAP_NEAREST }[texture.minFilter as number]);
+        gl.texParameteri(target, gl.TEXTURE_MAG_FILTER, texture.magFilter === LinearFilter ? gl.LINEAR : gl.NEAREST);
+        if (extension) gl.texParameterf(target, extension.TEXTURE_MAX_ANISOTROPY_EXT, texture.minFilter === LinearMipmapLinearFilter ? Math.min(texture.anisotropy, renderer.capabilities.getMaxAnisotropy()) : 1);
+    });
 }
 
 export function updateTextureFiltering(texture: THREE.Texture, minFilter: THREE.MinificationTextureFilter = null): void {
@@ -35,13 +47,17 @@ export function updateTextureFiltering(texture: THREE.Texture, minFilter: THREE.
         textureFinalizer.register(texture, reference);
     } else if (minFilter !== null) filters[0] = minFilter;
 
+    if (applyFilters(texture, filters)) texture.needsUpdate = true;
+}
+
+function applyFilters(texture: THREE.Texture, filters: [THREE.MinificationTextureFilter, THREE.MagnificationTextureFilter]): boolean {
     const nextMin = useTrilinear ? filters[0] : filters[0] === LinearFilter ? NearestFilter : NearestMipmapNearestFilter;
     const magFilter = useTrilinear ? filters[1] : NearestFilter;
-    if (texture.minFilter === nextMin && texture.magFilter === magFilter) return;
+    if (texture.minFilter === nextMin && texture.magFilter === magFilter) return false;
 
     texture.minFilter = nextMin;
     texture.magFilter = magFilter;
-    texture.needsUpdate = true;
+    return true;
 }
 
 export function copyTextureFiltering(source: THREE.Texture, target: THREE.Texture): void {
@@ -68,16 +84,20 @@ function updateTextureLOD(texture: THREE.Texture): void {
     const bounds = cacheTextureLOD.get(texture);
     if (!bounds || !textureRenderer) return;
 
-    const object = (textureRenderer.properties.get(texture) as { __webglTexture: WebGLTexture }).__webglTexture;
+    withTexture(textureRenderer, texture, (gl, target) => gl.texParameteri(target, gl.TEXTURE_BASE_LEVEL, Math.max(bounds[0], Math.min(bounds[1], textureDetail))));
+}
+
+function withTexture(renderer: WebGLRenderer, texture: THREE.Texture, update: (gl: WebGL2RenderingContext, target: number) => void): void {
+    const object = (renderer.properties.get(texture) as { __webglTexture: WebGLTexture }).__webglTexture;
     if (!object) return;
 
-    const gl = textureRenderer.getContext() as WebGL2RenderingContext;
+    const gl = renderer.getContext() as WebGL2RenderingContext;
     const target = (texture as any).isCubeTexture ? gl.TEXTURE_CUBE_MAP : (texture as any).isCompressedArrayTexture ? gl.TEXTURE_2D_ARRAY : gl.TEXTURE_2D;
     const binding = target === gl.TEXTURE_CUBE_MAP ? gl.TEXTURE_BINDING_CUBE_MAP : target === gl.TEXTURE_2D_ARRAY ? gl.TEXTURE_BINDING_2D_ARRAY : gl.TEXTURE_BINDING_2D;
     const previous = gl.getParameter(binding);
 
     gl.bindTexture(target, object);
-    gl.texParameteri(target, gl.TEXTURE_BASE_LEVEL, Math.max(bounds[0], Math.min(bounds[1], textureDetail)));
+    update(gl, target);
     gl.bindTexture(target, previous);
 }
 
