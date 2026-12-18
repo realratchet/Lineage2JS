@@ -64,6 +64,7 @@ export class NCShortCutWnd { // NCShortCutWnd: NCConsole 0x10061d76 SetWindowPos
     protected isHorizontal = false;
     protected page = 0;
     protected hoveredSlot = -1;
+    protected hoveredInfo: ShortcutEntry_T["tooltip"] = null;
     protected pressedSlot = -1;
     protected pressedPage = 0;
     protected isPressed = false;
@@ -121,7 +122,10 @@ export class NCShortCutWnd { // NCShortCutWnd: NCConsole 0x10061d76 SetWindowPos
     public isVisible() { return !this.element.hidden; }
 
     public setVisible(isVisible: boolean) {
-        if (!isVisible) this.cancelPress();
+        if (!isVisible) {
+            this.cancelPress();
+            this.setHoveredSlot(-1);
+        }
         this.element.hidden = !isVisible;
     }
 
@@ -150,7 +154,8 @@ export class NCShortCutWnd { // NCShortCutWnd: NCConsole 0x10061d76 SetWindowPos
 
     public clearSlots() {
         this.entries.fill(null);
-        this.hoveredSlot = this.pressedSlot = -1;
+        this.setHoveredSlot(-1);
+        this.pressedSlot = -1;
         this.update();
     }
 
@@ -320,14 +325,18 @@ export class NCShortCutWnd { // NCShortCutWnd: NCConsole 0x10061d76 SetWindowPos
         const entry = slot < 0 ? null : this.entries[this.page * SHORTCUT_SLOTS_PER_PAGE + slot];
 
         this.hoveredSlot = slot;
-        if (this.hoveredTooltip) this.hoveredTooltip.remove();
-        this.hoveredTooltip = null;
+        if (!entry || entry.tooltip !== this.hoveredInfo) {
+            if (this.hoveredTooltip) this.hoveredTooltip.remove();
+            this.hoveredTooltip = null;
+            this.hoveredInfo = entry ? entry.tooltip : null;
+        }
 
-        if (!entry || !entry.tooltip) return;
+        if (!this.hoveredInfo) return;
 
         const offset = SLOT_OFFSETS[slot], x = this.getX() + (this.isHorizontal ? offset : 7), y = this.getY() + (this.isHorizontal ? 7 : offset);
 
-        this.hoveredTooltip = this.tooltip.createDOM(this.layer, this.element, x, y, entry.tooltip);
+        if (this.hoveredTooltip) this.tooltip.placeDOM(this.layer, this.hoveredTooltip, x, y);
+        else this.hoveredTooltip = this.tooltip.createDOM(this.layer, this.element, x, y, this.hoveredInfo);
     }
 
     protected placeSlotTile(element: HTMLDivElement, across: number, along: number, size: number, texture: string, color: number = NWindowStyle.NO_TINT) {
@@ -392,6 +401,7 @@ export class NCShortCutWnd { // NCShortCutWnd: NCConsole 0x10061d76 SetWindowPos
             }
         }
 
+        if (this.hoveredSlot >= 0) this.setHoveredSlot(this.hoveredSlot);
         this.renderCoolTimes();
     }
 }

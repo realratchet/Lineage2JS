@@ -141,20 +141,24 @@ export class NCTooltip { // Tooltip helper owned by every NCWnd ([wnd+0x8c], NCW
         layout.runs.forEach(run => text(run.x, run.y, run.color, run.text));
     }
 
+    public placeDOM(layer: NDomLayer, tooltip: HTMLDivElement, anchorX: number, anchorY: number, topOffset = 32) {
+        const canvas = layer.getManager().canvas, scale = canvas.cssScale;
+        const x = Math.max(0, Math.min(anchorX, canvas.width - parseFloat(tooltip.style.width)));
+        const y = anchorY - parseFloat(tooltip.style.height);
+
+        layer.place(tooltip, x * scale, (y < 0 ? anchorY + topOffset : y) * scale);
+        tooltip.style.transform = `scale(${scale})`;
+    }
+
     public createDOM(layer: NDomLayer, parent: HTMLElement, anchorX: number, anchorY: number, info: string | TooltipInfo_T, topOffset = 32) {
         const layout = this.layout(layer.getManager().canvas, info);
-        const scale = layer.getManager().canvas.cssScale;
-        const x = Math.max(0, Math.min(anchorX, layer.getManager().canvas.width - layout.width));
-        let y = anchorY - layout.height;
-
-        if (y < 0) y = anchorY + topOffset;
-        const tooltip = layer.createWindow(x * scale, y * scale, layout.width, layout.height, parent);
+        const tooltip = layer.createWindow(0, 0, layout.width, layout.height, parent);
+        this.placeDOM(layer, tooltip, anchorX, anchorY, topOffset);
         tooltip.classList.add("ndom-opaque", "ndom-tooltip");
         tooltip.setAttribute("role", "tooltip");
         tooltip.setAttribute("aria-label", typeof info === "string" ? info : [info.title, ...info.lines.map(line => `${line.label} ${line.value}`), info.description].join("\n"));
         tooltip.style.zIndex = "2147483647";
         tooltip.style.pointerEvents = "none";
-        tooltip.style.transform = `scale(${scale})`;
         tooltip.popover = "manual";
         this.draw(layout, (x, y, w, h, texture) => layer.tile(tooltip, x, y, w, h, 0, 0, 8, 8, texture), (x, y, color, text) => layer.text(tooltip, text, color, undefined, x, y));
         tooltip.showPopover();

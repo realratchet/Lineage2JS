@@ -1370,17 +1370,33 @@ export class SectorObject extends GameObject {
             return target;
         }
 
-        arrLightCandidates.length = 0; // Consider = leaf permeating lights only, never the zone list (sub_919BA0 0x919de0..0x919fe4)
-        for (const index of this.arrSunAndDynamicLightIndices) arrLightCandidates.push(index);
+        let count = 0; // Consider = leaf permeating lights only, never the zone list (sub_919BA0 0x919de0..0x919fe4)
+        for (const index of this.arrSunAndDynamicLightIndices) arrLightCandidates[count++] = index;
         for (const name of permeatingLights) {
             const indices = this.cacheLightIndicesByName.get(name);
 
-            if (indices) for (const index of indices) arrLightCandidates.push(index);
+            if (indices) for (const index of indices) arrLightCandidates[count++] = index;
         }
 
-        arrLightCandidates.sort((a, b) => a - b);
+        for (let i = 1; i < count; i++) {
+            const index = arrLightCandidates[i];
+            if (index >= arrLightCandidates[i - 1]) continue;
 
-        for (let i = 0, len = arrLightCandidates.length; i < len; i++)
+            if (count > 32) {
+                arrLightCandidates.length = count;
+                arrLightCandidates.sort((a, b) => a - b);
+                break;
+            }
+
+            let j = i;
+            while (j > 0 && arrLightCandidates[j - 1] > index) {
+                arrLightCandidates[j] = arrLightCandidates[j - 1];
+                j--;
+            }
+            arrLightCandidates[j] = index;
+        }
+
+        for (let i = 0; i < count; i++)
             if (i === 0 || arrLightCandidates[i] !== arrLightCandidates[i - 1]) considerLight(this.lightList[arrLightCandidates[i]], position, radius, target, maxLights, allowSunlight, isSpecialLit);
 
         return target;

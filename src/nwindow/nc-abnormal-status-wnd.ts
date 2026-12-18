@@ -8,7 +8,7 @@ import NWindowStyle from "./nwindow-style";
 const timerSecondsPerMillisecond = Math.fround(0.001);
 
 type EffectItem_T = AbnormalStatus_T & { alpha: number, isFading: boolean, tooltipTime: number };
-type EffectSlot_T = { back: HTMLDivElement, icon: HTMLDivElement, debuff: HTMLDivElement, digits: HTMLDivElement };
+type EffectSlot_T = { back: HTMLDivElement, icon: HTMLDivElement, debuff: HTMLDivElement, digits: HTMLDivElement, remaining: number };
 
 const TEX_BACK = "L2UI.EtcWndBack.AbnormalBack";
 const TEX_DEBUFF = "L2UI_CH3.PlayerStatusWnd.debuff";
@@ -29,6 +29,8 @@ export class NCAbnormalStatusWnd {
     protected arrTimerElapsed = [0, 0];
     protected hoveredSlot = -1;
     protected hoveredTooltip: HTMLDivElement = null;
+    protected tooltipEffect: AbnormalStatus_T = null;
+    protected tooltipTime = -1;
     protected width = 0;
     protected height = 0;
 
@@ -48,7 +50,10 @@ export class NCAbnormalStatusWnd {
     }
 
     public isVisible() { return !this.element.hidden; }
-    public setVisible(isVisible: boolean) { this.element.hidden = !isVisible; }
+    public setVisible(isVisible: boolean) {
+        if (!isVisible) this.setHoveredSlot(-1);
+        this.element.hidden = !isVisible;
+    }
     public placeOnScreen() { }
     public getEffects() { return this.effects; }
     public hasEffects() { return this.effects.length > 0 || this.secondaryEffects.length > 0 || this.shortEffect !== null; }
@@ -171,7 +176,7 @@ export class NCAbnormalStatusWnd {
             const icon = layer.tile(this.slots, 0, 0, 24, 24, 0, 0, 32, 32, TEX_BACK);
             const debuff = layer.tile(this.slots, 0, 0, 24, 24, 0, 0, 26, 26, TEX_DEBUFF);
 
-            this.arrSlots.push({ back, icon, debuff, digits: layer.digits(this.slots, "", NWindowStyle.COOLDOWN_DIGIT_COLOR, DigitFont_T.LARGE, 0, 0) });
+            this.arrSlots.push({ back, icon, debuff, digits: layer.digits(this.slots, "", NWindowStyle.COOLDOWN_DIGIT_COLOR, DigitFont_T.LARGE, 0, 0), remaining: -1 });
         }
 
         return this.arrSlots[index];
@@ -198,7 +203,10 @@ export class NCAbnormalStatusWnd {
         }
         slot.digits.hidden = !showDigits;
         if (showDigits) {
-            layer.renderDigits(slot.digits, String(remaining), NWindowStyle.COOLDOWN_DIGIT_COLOR, DigitFont_T.LARGE);
+            if (slot.remaining !== remaining) {
+                layer.renderDigits(slot.digits, String(remaining), NWindowStyle.COOLDOWN_DIGIT_COLOR, DigitFont_T.LARGE);
+                slot.remaining = remaining;
+            }
             layer.place(slot.digits, x + (remaining < 10 ? 7 : 2), y + 10);
         }
     }
@@ -236,22 +244,24 @@ export class NCAbnormalStatusWnd {
         const isShort = this.shortEffect && extraSlot === 0, isSecondary = extraSlot >= (this.shortEffect ? 1 : 0);
         const effect = this.hoveredSlot < 0 ? null : isShort ? this.shortEffect : isSecondary ? this.secondaryEffects[extraSlot - (this.shortEffect ? 1 : 0)] : this.effects[this.hoveredSlot];
 
-        if (this.hoveredTooltip) this.hoveredTooltip.remove();
-        this.hoveredTooltip = null;
+        const time = !effect || isSecondary ? -1 : (effect as EffectItem_T).tooltipTime;
+
+        if (effect !== this.tooltipEffect || time !== this.tooltipTime) {
+            if (this.hoveredTooltip) this.hoveredTooltip.remove();
+            this.hoveredTooltip = null;
+            this.tooltipEffect = effect;
+            this.tooltipTime = time;
+        }
 
         if (!effect) return;
 
-        const time = isSecondary ? -1 : (effect as EffectItem_T).tooltipTime;
         const x = isShort ? 13 : isSecondary ? 13 + extraSlot * 26 : 13 + this.hoveredSlot % 10 * 26;
         const y = 1 + (isShort || isSecondary ? secondaryRow : Math.floor(this.hoveredSlot / 10)) * 25;
 
-        this.hoveredTooltip = this.tooltip.createDOM(
-            this.layer,
-            this.element,
-            parseFloat(this.element.style.left) + x,
-            parseFloat(this.element.style.top) + y,
-            NCTooltip.abnormal(this.layer.getManager().strings, effect.id, effect.level, time, isSecondary)
-        );
+        const left = parseFloat(this.element.style.left) + x, top = parseFloat(this.element.style.top) + y;
+
+        if (this.hoveredTooltip) this.tooltip.placeDOM(this.layer, this.hoveredTooltip, left, top);
+        else this.hoveredTooltip = this.tooltip.createDOM(this.layer, this.element, left, top, NCTooltip.abnormal(this.layer.getManager().strings, effect.id, effect.level, time, isSecondary));
     }
 }
 
