@@ -28,6 +28,7 @@ import { isInShadowRange } from "../../objects/shadow-projector";
 import { minChronicle } from "../../chronicle-range";
 
 const tmpPosition = new Vector3();
+const tmpStopLocation = new Vector3(); // tickPhysics holds tmpPosition when a wall stops the player
 const tmpStopVelocity = new Vector3();
 const tmpFloorPosition = new Vector3();
 const tmpWaterPosition = new Vector3();
@@ -1776,6 +1777,8 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
             this.adjustToFloor = this.teleportLanding = false;
         }
         this.actorState.locomotion = component.actorState.locomotion;
+        this.hasJumpedOffPawn = component.hasJumpedOffPawn;
+        this.moveTimer = component.moveTimer;
         this.vehicleId = component.vehicleId;
         this.vehicleMovePoint.copy(component.vehicleMovePoint);
         desired.position.copy(source.position);
@@ -1843,16 +1846,16 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
                 if (game.isConnected() && !game.isPlayingReplay()) {
                     const base = parent.getBaseActor() as Vehicle;
 
-                    tmpPosition.fromArray(parent.getUnrealScriptProperty("Location") as Vector3Arr);
+                    tmpStopLocation.fromArray(parent.getUnrealScriptProperty("Location") as Vector3Arr);
                     if (parent.getUnrealScriptProperty("bGetOnVehicle")) {
                         if (base && base.isVehicle) {
-                            base.getLocalLocation(tmpPosition, tmpPosition);
-                            game.validatePosition(tmpPosition, parent.getRotationYaw(), base.getUnrealScriptProperty("L2ServerObjectID") as number);
+                            base.getLocalLocation(tmpStopLocation, tmpStopLocation);
+                            game.validatePosition(tmpStopLocation, parent.getRotationYaw(), base.getUnrealScriptProperty("L2ServerObjectID") as number);
                         }
-                    } else game.validatePosition(tmpPosition, parent.getRotationYaw());
+                    } else game.validatePosition(tmpStopLocation, parent.getRotationYaw());
                 }
             }
-            if ((this.getParent() as any).isPlayer) this.getParent().getComponent<LandmarkComponent>("landmark").deleteLandmark(false);
+            this.clearLandmark();
             // ALineagePlayerController::StopMove 0x1053b8f2..0x1053b91e follows validation and landmark deletion.
             setProperty(controller, "bKeyboardMovingPermanently", false);
             setProperty(controller, "bDesiredKeyboardMovingPermanently", false);
@@ -1860,6 +1863,11 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
 
             if (getProperty(controller, "bCameraWalking") && pawn) pawn.setUnrealScriptProperty("AirSpeed", 0);
         }
+    }
+
+    @minChronicle("C3")
+    protected clearLandmark() {
+        if ((this.getParent() as any).isPlayer) this.getParent().getComponent<LandmarkComponent>("landmark").deleteLandmark(false);
     }
 
     public stopMoving(position?: THREE.Vector3Like) {
@@ -2037,8 +2045,12 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
         this.collider.setTranslation(primitive.center);
     }
 
-    public l2Teleport(position: Vector3, base: ICollidable = null) {
-        this.teleportTo(position, true, base);
+    public l2Teleport(position: Vector3, base: ICollidable = null, stop: boolean = true) {
+        if (stop) this.teleportTo(position, true, base);
+        else if (this.physicsMode !== "flying") this.adjustLocation(position, true, base);
+        else if (this.isInteractive() && this.physicsManager.farMoveActor(this.getParent(), position)) this.adjustLocation(this.getPosition(), false, base); // L2_Teleport 0x1056bcca, but a flier keeps its height: no floor trace 0x1056bb87.
+        else return;
+
         this.teleportLanding = this.adjustToFloor;
     }
 

@@ -352,7 +352,7 @@ export class BaseActor extends GameObject implements ICollidable {
     public isPlayingOneShotAnimation(animationName: string): boolean { return this.getAnimationComponent().isPlayingOneShot(animationName); }
     public playAnimation(animationName: string, tweenTime: number = 0.1, rate: number = 1, loop: boolean = true, restart: boolean = false): void { this.getAnimationComponent().play(animationName, tweenTime, rate, loop, restart); }
 
-    public goTo(position: Vector3): void { this.movementComponent.goTo(position); }
+    public goTo(position: Vector3, offset: number = 0): void { this.movementComponent.goTo(position, offset); }
     public flyTo(position: Vector3): void { this.movementComponent.flyTo(position); }
     public addFlyTo(origin: Vector3, position: Vector3): void { this.movementComponent.addFlyTo(origin, position); }
     public validateLocation(position: Vector3): void { this.movementComponent.validateLocation(position); }
@@ -380,7 +380,7 @@ export class BaseActor extends GameObject implements ICollidable {
     public resetRotationYaw(yaw: number): void { this.movementComponent.resetRotationYaw(yaw); }
     public getRotationYaw(): number { return this.movementComponent.getRotationYaw(); }
     public setCollisionSize(collisionRadius: number, collisionHeight: number): void { this.movementComponent.setCollisionSize(collisionRadius, collisionHeight); }
-    public l2Teleport(position: Vector3, base: ICollidable = null): void { this.movementComponent.l2Teleport(position, base); }
+    public l2Teleport(position: Vector3, base: ICollidable = null, stop: boolean = true): void { this.movementComponent.l2Teleport(position, base, stop); }
     public teleportTo(position: Vector3, adjustToFloor: boolean = false): void { this.movementComponent.teleportTo(position, adjustToFloor); }
     public adjustLocation(position: Vector3): void { this.movementComponent.adjustPawnLocation(position); }
 

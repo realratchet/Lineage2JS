@@ -20,6 +20,7 @@ import type { NetObject_T } from "./network-actors";
 import { setVector } from "./network-location";
 import { setLoadingProgress, loadingTexts } from "../loading-progress";
 import type { Vector3Arr } from "@l2js/engine";
+import { minChronicle } from "../chronicle-range";
 
 type NetVehicle_T = { actor: Vehicle, actorReady: Promise<void>, objectId: number, position: Vector3, heading: number, destination: Vector3, moveSpeed: number, rotationSpeed: number, isStarted: boolean, riders: Map<number, Vector3> };
 
@@ -177,6 +178,7 @@ export class NetworkMovement {
 
         if (!object.actor) return;
 
+        object.actor.getComponent<PawnMovementComponent>("pawnMovement").clearRotationCorrection();
         this.adjustPawnLocation(object, object.position);
 
         if (object.kind === "user") {
@@ -184,18 +186,27 @@ export class NetworkMovement {
 
             // UGameEngine::OnMoveToLocation 0x1047898c..0x104789a0.
             if (properties.get("bDesiredKeyboardMoving")) properties.set("bKeyboardMoving", true);
+            if (properties.get("bDesiredJoypadMoving")) properties.set("bJoypadMoving", true);
             object.actor.goTo(destination);
         } else object.actor.getComponent<PawnMovementComponent>("pawnMovement").addMoveTo(object.position, destination);
+    }
+
+    protected readPawnDestination(packet: PacketReader, targetId: number): Vector3 {
+        if (packet.getRemaining()) return setVector(new Vector3(), this.readLocation(packet));
+
+        const target = this.network.actors.objects.get(targetId)?.position || this.network.actors.getActionTarget(targetId)?.getWorldPosition(new Vector3()); // C4 Engine 0x104135e0 reads dddddd, without the target location.
+
+        return target ? new Vector3().copy(target) : null;
     }
 
     public async onMoveToPawn(packet: PacketReader) {
         const objectId = packet.d(), targetId = packet.d();
         const distance = packet.d();
-        const current = this.readLocation(packet), position = { x: current.x, y: current.y, z: current.z }, destination = setVector(new Vector3(), this.readLocation(packet));
+        const current = this.readLocation(packet), position = { x: current.x, y: current.y, z: current.z }, destination = this.readPawnDestination(packet, targetId);
         const object = this.network.actors.objects.get(objectId);
         const target = this.network.actors.objects.get(targetId);
 
-        if (!object) return;
+        if (!object || !destination) return;
         if (object.kind === "user") this.network.plugins.publishEvent("playerMove");
         this.network.combat.onPawnActionTarget(objectId, targetId);
 
@@ -228,7 +239,10 @@ export class NetworkMovement {
 
             if (object.destination !== destination || object.isRemoved || target.isRemoved || object.isDead || !object.actor || !target.actor) return;
             origin = object.actor.position;
-        } else this.adjustPawnLocation(object, origin);
+        } else {
+            object.actor.getComponent<PawnMovementComponent>("pawnMovement").clearRotationCorrection();
+            this.adjustPawnLocation(object, origin);
+        }
 
         object.destination = null;
         object.pendingFly = null;
@@ -255,7 +269,15 @@ export class NetworkMovement {
 
         this.adjustPawnLocation(object, object.position);
         object.actor.stopMove();
-        object.actor.stopMoving();
+        this.stopActor(object.actor);
+    }
+
+    @minChronicle("C2")
+    protected stopTeleportedActor(actor: BaseActor) { this.stopActor(actor); }
+
+    public stopActor(actor: BaseActor, position?: GamePackets.Location_T) {
+        if (actor === this.network.getParent().getComponent("render").player) actor.stopPlayerMove(); // AController::StopMove sends ValidatePosition at once
+        actor.stopMoving(position);
     }
 
     public onValidateLocation(packet: PacketReader) {
@@ -273,10 +295,11 @@ export class NetworkMovement {
 
         const controller = actor.getUnrealScriptProperty("Controller") as ScriptHost_T;
 
-        if (!controller || getProperty(controller, "bDead") || getProperty(controller, "WaitType") !== PStopType_T.STP_STAND) return;
+        if (!controller || getProperty(controller, "bDead")) return;
+        if (getProperty(controller, "WaitType") !== PStopType_T.STP_STAND) return;
 
         if (actor === this.network.getParent().getComponent("render").player) {
-            actor.l2Teleport(object.position);
+            actor.l2Teleport(object.position, null, false); // OnValidateLocation 0x1047359c: L2_Teleport and Rotation.Yaw only, MoveTo goes on.
             actor.setRotationYaw(object.heading);
             return;
         }
@@ -323,6 +346,7 @@ export class NetworkMovement {
         if (object.actor) {
             if (object.actor.getUnrealScriptProperty("Controller")) {
                 object.actor.stopMove();
+                this.stopTeleportedActor(object.actor);
             }
             tmpTeleportPosition.copy(object.position);
             tmpTeleportPosition.z = Math.fround(tmpTeleportPosition.z + Math.fround(object.speeds.collisionHeight) + 10);
@@ -371,12 +395,18 @@ export class NetworkMovement {
         const [x, y] = render.getSectorId(render.player.position);
         const sectorName = `${x}_${y}`;
 
+        if (this.network.isWorldLoading() && !this.teleportLoading && !this.network.session.replayLoading) {
+            this.teleportLoading = true; // finishLoading gave up on this teleport and left its loading screen open.
+            this.network.items.requestManorList();
+        }
+
         if (!asset.hasSector(sectorName)) {
             this.teleportLoading = false;
             this.network.actors.missingSector = sectorName;
             this.network.actors.worldLevel = null;
             asset.playerController.setPawn(null);
             render.player.setUnrealScriptProperty("Level", null);
+            if (render.player.ridePawn) render.player.ridePawn.setUnrealScriptProperty("Level", null);
             render.player.visible = false;
             render.setLevel(null);
             render.setZoneMusicEnabled(false);
@@ -479,6 +509,10 @@ export class NetworkMovement {
 
         if (!object) return;
 
+        const actor = object.actor;
+        const chair = actor && this.network.getParent().getComponent("render").findLevelActorByRealId(staticObjectId);
+        const isChair = chair && getProperty(chair, "L2ServerObjectType") === EL2ObjectType_T.EL2_CHAIR;
+
         object.destination = null;
         object.pendingFly = null;
         object.pendingVehicleMove = null;
@@ -488,22 +522,17 @@ export class NetworkMovement {
         object.waitType = GamePackets.WaitType_T.WT_SITTING;
         this.network.combat.setIdleAnimation(object, false);
 
-        const actor = object.actor;
-
         if (!actor) return;
 
         actor.stopMoving();
-        this.placeInChair(object, staticObjectId);
+        if (isChair) this.placeInChair(object, chair);
         const animation = (actor.getUnrealScriptProperty("ChairSitAnimName") as string[])[actor.getUnrealScriptProperty("CurWeaponType") as number];
 
         if (animation.toLowerCase() !== "none") actor.playAnimation(animation, 0.1, actor.getUnrealScriptProperty("NonAttackSpeedRate") as number, false, true); // OnChairSitPacket 0x10481e38..0x10481e8e.
     }
 
-    protected placeInChair(object: NetObject_T, staticObjectId: number): void {
-        const render = this.network.getParent().getComponent("render"), chair = render.findLevelActorByRealId(staticObjectId);
-
-        if (!chair || getProperty(chair, "L2ServerObjectType") !== EL2ObjectType_T.EL2_CHAIR) return;
-
+    protected placeInChair(object: NetObject_T, chair: ScriptHost_T): void {
+        const render = this.network.getParent().getComponent("render");
         const actor = object.actor, rotation = getProperty(chair, "Rotation") as Vector3Arr;
         const heading = (rotation[1] - 0x4000) & 65535;
         let distance = 17, adjustment = 0;

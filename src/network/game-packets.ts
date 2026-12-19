@@ -1348,7 +1348,7 @@ export type VehicleRider_T = Location_T & { objectId: number, vehicleId: number 
 export type VehicleRiderStop_T = VehicleRider_T & { heading: number };
 export type VehicleRiderMove_T = { objectId: number, vehicleId: number, destination: Location_T, origin: Location_T };
 export type Ride_T = { objectId: number, isMounted: boolean, mountType: MountType_T, npcId: number };
-export type FlyToLocation_T = { objectId: number, destination: Location_T, origin: Location_T, flyType: FlyType_T };
+export type FlyToLocation_T = { objectId: number, destination: Location_T, origin: Location_T };
 export type SpecialCamera_T = { objectId: number, distance: number, yaw: number, pitch: number, time: number, duration: number, turn: number, rise: number, wideScreen: number, isRelative: boolean };
 export type ObservationMode_T = Location_T & { modeBytes: number[] };
 export type RadarControl_T = Location_T & { action: number, type: number };
@@ -1403,11 +1403,9 @@ export function readRide(packet: PacketReader): Ride_T {
 }
 
 export function readFlyToLocation(packet: PacketReader): FlyToLocation_T {
-    const objectId = packet.d(), destination = readPoint(packet), origin = readPoint(packet), flyType = packet.d() as FlyType_T;
+    const objectId = packet.d(), destination = readPoint(packet), origin = readPoint(packet);
 
-    if (flyType < FlyType_T.THROW_UP || flyType > FlyType_T.CHARGE) throw new Error(`Invalid FlyToLocation type '${flyType}'.`);
-
-    return { objectId, destination, origin, flyType };
+    return { objectId, destination, origin }; // Engine 0x1041901a reads no fly type.
 }
 
 export function readSpecialCamera(packet: PacketReader): SpecialCamera_T { // Engine 0x10419450..0x1041955a: signed degree conversion and positive-only flags.
