@@ -89,6 +89,7 @@ export type HTMLViewportElement_T = HTMLDivElement;
 const tmpCamDir = new Vector3();
 const tmpFarPoint = new Vector3();
 const tmpPawnWorldPos = new Vector3();
+const tmpPlayerLocation = new Vector3();
 const tmpPawnViewOrigin = new Vector3();
 const tmpAudioViewOrigin = new Vector3();
 const tmpAudioListenerOrigin = new Vector3();
@@ -430,6 +431,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
             this.particleBatcher.onContextLost();
         });
         this.renderer.domElement.addEventListener("webglcontextrestored", () => {
+            this.renderer.setClearColor(DEFAULT_CLEAR_COLOR); // three restores a transparent one
             this.terrainWind.reset();
             this.projectors.onContextRestored();
             this.postProcessing.onContextRestored();
@@ -480,7 +482,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
                     (skinAtlasOffset as THREE.IUniform).value = -1;
                 }
             }
-            this.worldVisibility.afterRender(camera, scene, geometry, material, object, group);
+            this.onWorldDraw(camera, scene, geometry, material, object, group);
         };
 
         const dispose = this.renderer.dispose;
@@ -1166,6 +1168,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
 
     public getDisplayGamma() { return this.postProcessing.getDisplayGamma(); }
 
+
     public setPostProcessType(type: number): void {
         this.configuredPostProcessType = type;
         if (this.minimumFrameRate) type = 0;
@@ -1516,6 +1519,32 @@ export class RenderManager implements IEngineComponent<GameManager> {
     protected updatePawnPresentation(currentTime: number, deltaTime: number): void {
         const timeDilation = this.level ? this.level.levelInfoActor.getUnrealScriptProperty("TimeDilation") as number : 1;
         this.crowd.updatePawnPresentation(this.player, currentTime, deltaTime, timeDilation);
+    }
+
+    protected updatePlayerAlpha(): void {
+        const input = this.getInputManager(), player = this.player;
+        let alpha = 255;
+
+        if (this.manGame.getComponent("network")?.isInWorld() && input.isFollowingPlayer()) {
+            const pitch = (this.manGame.getComponent("asset").playerController.scriptProperties.get("Rotation") as number[])[0];
+
+            if (pitch > 0) alpha = this.getPlayerAlpha(pitch, tmpPlayerLocation.copy(player.position).setZ(player.position.z + player.getCollisionHeight()).distanceTo(this.camera.position));
+        }
+
+        player.getComponent<PawnRenderableComponent>("pawnRenderable").setCameraAlpha(alpha);
+        if (player.ridePawn) this.setMountAlpha(player.ridePawn, alpha);
+    }
+
+    protected setMountAlpha(mount: BaseActor, alpha: number): void { mount.getComponent<PawnRenderableComponent>("pawnRenderable").setCameraAlpha(alpha); }
+
+    protected getPlayerAlpha(pitch: number, distance: number): number { // ALineagePlayerController::Tick 0x10598186..0x105983d3
+        const [start, end] = this.manGame.getComponent("network").session.isContentLimited() ? [500, 2000] : [3000, 6000];
+
+        if (distance >= 120 || pitch <= start) return 255;
+
+        const alpha = Math.trunc(Math.max(0, 255 * (end - pitch) / (end - start)));
+
+        return distance > 80 ? Math.max(alpha, Math.trunc((distance - 80) * 6.375)) : alpha;
     }
 
     protected getViewTarget(): THREE.Object3D { return this.localPlayer.getViewTarget(); }
@@ -2161,7 +2190,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
             effects.length = 0;
             this.retainedSkillVisuals.delete(visual);
         }
-        this.isRenderingFrame = this.isRendering && (this.isPersistentRendering || this.needsUpdate);
+        this.isRenderingFrame = this.isRendering && (this.isPersistentRendering || this.needsUpdate) && !this.renderer.getContext().isContextLost(); // a lost context reports no bound framebuffer
 
         if (!this.isRenderingFrame) return;
 
@@ -2237,6 +2266,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
         for (const fishing of this.pawnFishing) fishing.tick(deltaTime / 1000);
 
         this.getInputManager().updateFollowPlayer(deltaTime);
+        this.updatePlayerAlpha();
         for (const effect of this.getPhysicsManager().getPhysicsComponents<EffectLifetimeComponent>("effectLifetime")) effect.updateCameraTransform();
         this.getInputManager().updateMouseTarget();
 

@@ -92,6 +92,7 @@ export class PawnRenderableComponent extends ObjectComponent<BaseActor> {
     protected batches: PawnMesh[] = [];
     protected lastRenderTime = -Infinity;
     protected texModifierAlpha = -1;
+    protected cameraAlpha = 255;
     protected readonly fadeMaterials = new Map<MeshStaticMaterial, MeshStaticMaterial>();
     protected readonly fadeMeshes = new Map<Mesh, { source: Material | Material[], material: Material | Material[] }>();
 
@@ -123,12 +124,11 @@ export class PawnRenderableComponent extends ObjectComponent<BaseActor> {
 
         if (elapsed >= duration) {
             this.clearAlphaTexModifier();
+            // Resetting to None starts a second fade in the last 256 units of range.
             if (type === EActorViewType_T.EAVT_Hiding) pawn.setUnrealScriptProperty("bHidden", true);
             else pawn.setUnrealScriptProperty(
                 "L2ActorViewtype",
-                type === EActorViewType_T.EAVT_Spawning ?
-                    EActorViewType_T.EAVT_None :
-                    type === EActorViewType_T.EAVT_InSighting || type === EActorViewType_T.EAVT_Showing ? EActorViewType_T.EAVT_InSight : EActorViewType_T.EAVT_OutSight
+                type === EActorViewType_T.EAVT_OutSighting ? EActorViewType_T.EAVT_OutSight : EActorViewType_T.EAVT_InSight
             );
             pawn.setUnrealScriptProperty("L2ActorViewElapsedTime", 0);
             return;
@@ -154,6 +154,14 @@ export class PawnRenderableComponent extends ObjectComponent<BaseActor> {
         this.prepareActorView();
     }
 
+    public setCameraAlpha(alpha: number): void { // SetActorViewType 0x104f4780: type 9 with an alpha, type 0 ends it.
+        if (alpha === this.cameraAlpha) return;
+
+        this.cameraAlpha = alpha;
+        if (alpha === 255) this.clearAlphaTexModifier();
+        else this.setAlphaTexModifier(alpha);
+    }
+
     public setActorViewType(type: EActorViewType_T): boolean {
         const pawn = this.getParent(), previous = pawn.getUnrealScriptProperty("L2ActorViewtype") as EActorViewType_T;
 
@@ -167,6 +175,12 @@ export class PawnRenderableComponent extends ObjectComponent<BaseActor> {
             pawn.setUnrealScriptProperty("L2ActorViewtype", type);
             pawn.setUnrealScriptProperty("L2ActorViewElapsedTime", elapsed);
             if (type === EActorViewType_T.EAVT_Showing) pawn.setUnrealScriptProperty("bHidden", false);
+            return this.prepareActorView(type);
+        }
+
+        // DisappearNpcAction takes over the alpha even during spawn (C4 0x104f48c4).
+        if (previous === EActorViewType_T.EAVT_Spawning && type === EActorViewType_T.EAVT_Deleting) {
+            pawn.setUnrealScriptProperty("L2ActorViewtype", type);
             return this.prepareActorView(type);
         }
 
@@ -184,7 +198,7 @@ export class PawnRenderableComponent extends ObjectComponent<BaseActor> {
             case EActorViewType_T.EAVT_InSight:
             case EActorViewType_T.EAVT_InSighting:
                 if (type === EActorViewType_T.EAVT_InSight || type === EActorViewType_T.EAVT_InSighting) return this.prepareActorView(previous);
-                if (previous === EActorViewType_T.EAVT_InSighting) {
+                if (previous === EActorViewType_T.EAVT_InSighting && type !== EActorViewType_T.EAVT_Spawning) {
                     if (type === EActorViewType_T.EAVT_OutSight) this.clearAlphaTexModifier();
                     else elapsed = Math.fround((pawn.getUnrealScriptProperty("L2ActorViewDuration") as number) - (pawn.getUnrealScriptProperty("L2ActorViewElapsedTime") as number));
                 }
@@ -193,7 +207,7 @@ export class PawnRenderableComponent extends ObjectComponent<BaseActor> {
             case EActorViewType_T.EAVT_OutSighting:
                 if (type === EActorViewType_T.EAVT_OutSight || type === EActorViewType_T.EAVT_OutSighting) return this.prepareActorView(previous);
                 if (previous === EActorViewType_T.EAVT_OutSight && type === EActorViewType_T.EAVT_InSighting) this.texModifierAlpha = 0;
-                if (previous === EActorViewType_T.EAVT_OutSighting) {
+                if (previous === EActorViewType_T.EAVT_OutSighting && type !== EActorViewType_T.EAVT_Spawning) {
                     if (type === EActorViewType_T.EAVT_InSight) this.clearAlphaTexModifier();
                     else elapsed = Math.fround((pawn.getUnrealScriptProperty("L2ActorViewDuration") as number) - (pawn.getUnrealScriptProperty("L2ActorViewElapsedTime") as number));
                 }
@@ -379,7 +393,6 @@ export class PawnRenderableComponent extends ObjectComponent<BaseActor> {
         try {
             this.releaseBatches();
             this.meshes = meshes;
-            this.lastRenderTime = -Infinity;
             this.batches = createPawnMeshes([...meshes, ...this.equipmentMeshes], this.renderManager.renderer);
 
             for (const batch of this.batches) {
