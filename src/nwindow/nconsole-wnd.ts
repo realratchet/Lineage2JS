@@ -122,6 +122,15 @@ function getEquipmentSlot(bodyPart: number, objectId: number, paperdoll: number[
     return equipmentSlots[bodyPart] ?? -1;
 }
 
+function dropMissingGlyphs(table: any, missing: RegExp) { // UCanvas::DrawNormalText skips characters without a glyph
+    for (const key of Object.keys(table)) {
+        const value = table[key];
+
+        if (typeof value === "string") table[key] = value.replace(missing, "");
+        else if (value && typeof value === "object") dropMissingGlyphs(value, missing);
+    }
+}
+
 export class NConsoleWnd implements IEngineComponent<GameManager> {
     protected manGame: GameManager;
     protected manNetwork: NetworkManager;
@@ -452,7 +461,11 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.loadOptions();
     }
 
+    protected readonly missingGlyphs: RegExp = /[^\x00-\xff\p{L}\p{M}\p{N}]/gu; // smallfont-e.gly holds 0x00..0xff, letters stay for translated tables
+    protected getDrawnTables(strings: GameStrings_T): any[] { return [strings.systemMessages, strings.skillInfos, strings.skillNames, strings.quests, strings.classNames, strings.itemInfos, strings.itemNames, strings.actions]; }
+
     public async setStrings(strings: GameStrings_T) {
+        for (const table of this.getDrawnTables(strings)) dropMissingGlyphs(table, this.missingGlyphs);
         this.strings = strings;
         this.nwindow.strings = strings;
         await this.nwindow.loadTrueFonts();
@@ -1611,7 +1624,11 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
     public showCommandChannelInvite(name: string, onAnswer: (isAccepted: boolean) => void) { this.yesNoDialogBox.show(this.formatSystemMessage(SystemMessage_T.CommandChannelInvitation, name), DialogType_T.YES_NO, onAnswer, true, 0, SystemMessage_T.CommandChannelInvitation); }
 
     protected formatSystemMessage(id: SystemMessage_T, ...params: string[]): string {
-        return this.nwindow.getSystemMessage(id).replace(/\$[sc](\d)/g, (_match, index) => params[Number(index) - 1] ?? "");
+        let template = this.nwindow.getSystemMessage(id);
+
+        // NWindow 0x1006a414..0x1006a53a consumes all three characters of the siege date placeholder.
+        if (id === SystemMessage_T.ConfirmSetSiegeTime && params.length === 1) template = template.replace(" $s. ", " $s1 ");
+        return template.replace(/\$[sc](\d)/g, (_match, index) => params[Number(index) - 1] ?? "");
     }
 
     protected async showServerHelp(name: string) { await this.loginServerWnd.serverInfo.viewer.setHtml(await this.manNetwork.getParent().getComponent("asset").getL2Text(name)); }
@@ -3180,7 +3197,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
                 }, true, 0, SystemMessage_T.ConfirmChangeTitle);
                 break;
             case "dismiss":
-                if (!member) { this.clanError(SystemMessage_T.ClanDissolutionAlreadyRequested); break; }
+                if (!member) { this.clanError(SystemMessage_T.SelectClanMember); break; }
                 if (!member.name) break;
 
                 dialog.show(
@@ -3416,13 +3433,17 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         else this.chatWnd.addCreatureSay(name, text, type);
     }
     public addSystemMessage(text: string, color: number, group = SystemMessageGroup_T.Default) {
-        if (group === SystemMessageGroup_T.Petition) { // NCChatWnd 0x1005357d..0x100535f7 routes petition notices separately in cyan.
-            this.gmPetitionWnd.addString(text, NWindowStyle.CHAT_ANNOUNCEMENT_COLOR);
-            if (!this.gmPetitionWnd.isVisible()) {
-                this.petitionWnd.addString(text, NWindowStyle.CHAT_ANNOUNCEMENT_COLOR);
-                this.petitionWnd.setVisible(true);
-            }
-        } else this.chatWnd.addSystemMessage(text, color, group);
+        if (group === SystemMessageGroup_T.Petition) this.addPetitionNotice(text, NWindowStyle.CHAT_ANNOUNCEMENT_COLOR); // NCChatWnd 0x1005357d..0x100535f7 routes petition notices separately in cyan.
+        else if (group === SystemMessageGroup_T.Popup) this.dialogBox.show(text, DialogType_T.OK, null); // C4 NWindow 0x10081a7b
+        else this.chatWnd.addSystemMessage(text, color, group);
+    }
+
+    protected addPetitionNotice(text: string, color: number) {
+        this.gmPetitionWnd.addString(text, color);
+        if (this.gmPetitionWnd.isVisible()) return;
+
+        this.petitionWnd.addString(text, color);
+        this.petitionWnd.setVisible(true);
     }
 
     public clearShortCuts() { this.shortCutWnd.clearSlots(); }

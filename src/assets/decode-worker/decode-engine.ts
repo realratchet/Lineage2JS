@@ -8,6 +8,7 @@ import UConfigEnv from "@chronicle/assets/unreal/conf-files/un-conf-env";
 import { ETextureFormat } from "@l2js/engine/un-tex-format";
 import UDataFile from "@chronicle/assets/unreal/datafile/un-datafile";
 import * as SchemasC4 from "@chronicle/assets/unreal/datafile/schema/schema-types";
+import type { ISchemaValue } from "../unreal/datafile/schema/dat-schema";
 import { buildStaticMeshBatchData } from "../decoders/batch-data";
 import { convertDDSMaterialsToRGBA, dxt1ToRgba, dxt3ToRgba, dxt5ToRgba } from "@l2js/engine/dds/dxt-decode";
 import PackageCache from "./package-cache";
@@ -2217,7 +2218,7 @@ export class DecodeEngine {
         return strings;
     }
 
-    protected async buildGameStrings(): Promise<GameStrings_T> {
+    protected async decodeGameStringConfig(): Promise<Pick<GameStrings_T, "petitionCategories" | "trueFonts" | "bitmapFonts">> {
         const trueFontInfo = new UConfigTTFontInfo("assets/system/ttfontinfo.ini");
 
         await trueFontInfo.decode();
@@ -2228,38 +2229,32 @@ export class DecodeEngine {
         await localization.decode();
         await localization.load();
 
-        const [messages, sysStrings, servers, actions, logon, classes, tables, items, weapons, armor, etcItems, symbols, commands, npcNames, , quests, residences, recipes, hennas, zoneNames, zoneNameMasks, npcGroups, staticObjectNames] = await Promise.all([
-            (new UDataFile(SchemasC4.SCHEMA_SYSTEMMSG_E_DAT, "assets/system/systemmsg-e.dat").asReadable()).decode(),
-            (new UDataFile(SchemasC4.SCHEMA_SYSSTRING_E_DAT, "assets/system/sysstring-e.dat").asReadable()).decode(),
-            (new UDataFile(SchemasC4.SCHEMA_SERVERNAME_E_DAT, "assets/system/servername-e.dat").asReadable()).decode(),
-            (new UDataFile(SchemasC4.SCHEMA_ACTIONNAME_E_DAT, "assets/system/actionname-e.dat").asReadable()).decode(),
-            (new UDataFile(SchemasC4.SCHEMA_LOGONGRP_DAT, "assets/system/logongrp.dat", SchemasC4.LOGONGRP_RECORD_COUNT).asReadable()).decode(),
-            (new UDataFile(SchemasC4.SCHEMA_CLASSINFO_E_DAT, "assets/system/classinfo-e.dat").asReadable()).decode(),
-            this.decodeSkillTables(),
-            this.decodeItemNames(),
-            this.decodeWeaponGrp(),
-            this.decodeArmorGrp(),
-            this.decodeEtcItemGrp(),
-            (new UDataFile(SchemasC4.SCHEMA_SYMBOLNAME_E_DAT, "assets/system/symbolname-e.dat").asReadable()).decode(),
-            (new UDataFile(SchemasC4.SCHEMA_COMMANDNAME_E_DAT, "assets/system/commandname-e.dat").asReadable()).decode(),
-            (new UDataFile(SchemasC4.SCHEMA_NPCNAME_E_DAT, "assets/system/npcname-e.dat").asReadable()).decode(),
-            (new UDataFile(SchemasC4.SCHEMA_OBSCENE_E_DAT, "assets/system/obscene-e.dat").asReadable()).decode(),
-            (new UDataFile(SchemasC4.SCHEMA_QUESTNAME_E_DAT, "assets/system/questname-e.dat").asReadable()).decode(),
-            (new UDataFile(SchemasC4.SCHEMA_CASTLENAME_E_DAT, "assets/system/castlename-e.dat").asReadable()).decode(),
-            (new UDataFile(SchemasC4.SCHEMA_RECIPE_C_DAT, "assets/system/recipe-c.dat").asReadable()).decode(),
-            (new UDataFile(SchemasC4.SCHEMA_HENNAGRP_E_DAT, "assets/system/hennagrp-e.dat").asReadable()).decode(),
-            (new UDataFile(SchemasC4.SCHEMA_ZONENAME_E_DAT, "assets/system/zonename-e.dat").asReadable()).decode(),
-            this.decodeZoneNameMasks(),
-            (new UDataFile(SchemasC4.SCHEMA_NPCGRP_DAT, "assets/system/Npcgrp.dat").asReadable()).decode(),
-            (new UDataFile(SchemasC4.SCHEMA_STATICOBJECT_E_DAT, "assets/system/staticobject-e.dat").asReadable()).decode()
-        ]);
-        const itemInfos: Record<number, ItemInfo_T> = {};
+        return {
+            petitionCategories: decodePetitionCategories(localization),
+            trueFonts: trueFontInfo.fonts,
+            bitmapFonts: {
+                small: { texture: getLanguageValue(localization, "Font"), glyph: getLanguageValue(localization, "Glyph") },
+                large: { texture: getLanguageValue(localization, "Font2"), glyph: getLanguageValue(localization, "Glyph2") }
+            }
+        };
+    }
 
-        for (const row of items) itemInfos[row.id] = {
+    protected async decodeZoneNames(): Promise<GameStrings_T["zoneNames"]> {
+        const zones = await new UDataFile(SchemasC4.SCHEMA_ZONENAME_E_DAT, "assets/system/zonename-e.dat").asReadable().decode();
+
+        return zones.datarows.map(row => ({ id: row.nbr, color: row.zone_color_id, sectorX: row.x_world_grid, sectorY: row.y_world_grid, top: row.top_z, bottom: row.bottom_z, name: row.zone_name }));
+    }
+
+    protected async decodeGameStringRows(schema: readonly ISchemaValue[], name: string): Promise<Record<string, any>[]> {
+        const file = await new UDataFile(schema, `assets/system/${name}.dat`).asReadable().decode();
+
+        return file.datarows;
+    }
+
+    protected createItemInfo(addName = "", description = "", popup = -1): ItemInfo_T {
+        return {
             templateClass: null,
-            addName: row.add_name,
-            description: row.description.replace(/\\n/g, "\n"),
-            popup: row.popup,
+            addName, description, popup,
             isRecipe: false,
             isArrowOrLure: false,
             crystallizable: false,
@@ -2272,6 +2267,7 @@ export class DecodeEngine {
             consumeType: ItemConsumeType_T.Normal,
             etcType: ItemEtcType_T.NotEtc,
             weaponType: 0,
+            handness: WeaponType.WT_HAND,
             pAtk: 0,
             mAtk: 0,
             speed: 0,
@@ -2286,9 +2282,84 @@ export class DecodeEngine {
             pDef: 0,
             mDef: 0,
             mpBonus: 0
-        }; // NWindow 0x1006b130 turns the literal "\n" into line breaks.
+        };
+    }
 
-        for (const row of weapons) Object.assign(itemInfos[row.id], {
+    protected getEquipmentItemInfo(items: Record<number, ItemInfo_T>, id: number): ItemInfo_T {
+        const info = items[id];
+
+        if (!info) throw new Error(`Equipment '${id}' has no item name row.`);
+
+        return info;
+    }
+
+    protected getQuestData(quests: UDataFile["datarows"]): Pick<GameStrings_T, "quests"> {
+        return {
+            quests: quests.map(row => ({
+                tag: row.tag,
+                id: row.quest_id,
+                progressId: row.quest_prog | 0,
+                title: row.main_name,
+                progressTitle: row.prog_name,
+                description: row.description.replace(/\\n/g, "\n"),
+                itemIds: row.tab1,
+                itemCounts: row.tab2,
+                minLevel: row.min_level | 0,
+                maxLevel: row.max_level | 0,
+                classification: row.classification | 0,
+                entityName: row.entity_name,
+                questX: row.quest_x,
+                questY: row.quest_y,
+                questZ: row.quest_z,
+                isHuntingTarget: row.is_hunting_target !== 0,
+                showsProgressComplete: row.shows_progress_complete !== 0,
+                showsItemsComplete: row.shows_items_complete !== 0,
+                startNpcId: row.start_npc_id,
+                entityX: row.entity_x,
+                entityY: row.entity_y,
+                entityZ: row.entity_z,
+                raceRestriction: row.race_restricion,
+                shortDescription: row.short_description,
+                searchZoneId: row.search_zoneid
+            }))
+        };
+    }
+
+    protected async buildGameStrings(): Promise<GameStrings_T> {
+        const config = await this.decodeGameStringConfig();
+
+        const [messages, sysStrings, servers, actions, logon, classes, tables, items, weapons, armor, etcItems, symbols, commands, npcNames, obscene, quests, residences, recipes, hennas, zoneNames, zoneNameMasks, npcGroups, staticObjectNames, credits] = await Promise.all([
+            (new UDataFile(SchemasC4.SCHEMA_SYSTEMMSG_E_DAT, "assets/system/systemmsg-e.dat").asReadable()).decode(),
+            (new UDataFile(SchemasC4.SCHEMA_SYSSTRING_E_DAT, "assets/system/sysstring-e.dat").asReadable()).decode(),
+            this.decodeGameStringRows(SchemasC4.SCHEMA_SERVERNAME_E_DAT, "servername-e"),
+            (new UDataFile(SchemasC4.SCHEMA_ACTIONNAME_E_DAT, "assets/system/actionname-e.dat").asReadable()).decode(),
+            (new UDataFile(SchemasC4.SCHEMA_LOGONGRP_DAT, "assets/system/logongrp.dat", SchemasC4.LOGONGRP_RECORD_COUNT).asReadable()).decode(),
+            (new UDataFile(SchemasC4.SCHEMA_CLASSINFO_E_DAT, "assets/system/classinfo-e.dat").asReadable()).decode(),
+            this.decodeSkillTables(),
+            this.decodeItemNames(),
+            this.decodeWeaponGrp(),
+            this.decodeArmorGrp(),
+            this.decodeEtcItemGrp(),
+            (new UDataFile(SchemasC4.SCHEMA_SYMBOLNAME_E_DAT, "assets/system/symbolname-e.dat").asReadable()).decode(),
+            (new UDataFile(SchemasC4.SCHEMA_COMMANDNAME_E_DAT, "assets/system/commandname-e.dat").asReadable()).decode(),
+            (new UDataFile(SchemasC4.SCHEMA_NPCNAME_E_DAT, "assets/system/npcname-e.dat").asReadable()).decode(),
+            (new UDataFile(SchemasC4.SCHEMA_OBSCENE_E_DAT, "assets/system/obscene-e.dat").asReadable()).decode(),
+            (new UDataFile(SchemasC4.SCHEMA_QUESTNAME_E_DAT, "assets/system/questname-e.dat").asReadable()).decode(),
+            (new UDataFile(SchemasC4.SCHEMA_CASTLENAME_E_DAT, "assets/system/castlename-e.dat").asReadable()).decode(),
+            this.decodeGameStringRows(SchemasC4.SCHEMA_RECIPE_C_DAT, "recipe-c"),
+            this.decodeGameStringRows(SchemasC4.SCHEMA_HENNAGRP_E_DAT, "hennagrp-e"),
+            this.decodeZoneNames(),
+            this.decodeZoneNameMasks(),
+            (new UDataFile(SchemasC4.SCHEMA_NPCGRP_DAT, "assets/system/Npcgrp.dat").asReadable()).decode(),
+            this.decodeGameStringRows(SchemasC4.SCHEMA_STATICOBJECT_E_DAT, "staticobject-e"),
+            this.decodeGameStringRows(SchemasC4.SCHEMA_CREDITGRP_E_DAT, "creditgrp-e")
+        ]);
+        const itemInfos: Record<number, ItemInfo_T> = {};
+
+        for (const row of items)
+            itemInfos[row.id] = this.createItemInfo(row.add_name, row.description.replace(/\\n/g, "\n"), row.popup); // NWindow 0x1006b130 turns the literal "\n" into line breaks.
+
+        for (const row of weapons) Object.assign(this.getEquipmentItemInfo(itemInfos, row.id), {
             templateClass: "weapon",
             equipmentIcons: row.icon.slice(1),
             crystallizable: row.crystallizable !== 0,
@@ -2296,6 +2367,7 @@ export class DecodeEngine {
             weight: row.weight,
             crystalType: row.crystal_type,
             weaponType: row.weapon_type,
+            handness: row.handness,
             pAtk: row.patt,
             mAtk: row.matt,
             speed: row.speed,
@@ -2306,7 +2378,7 @@ export class DecodeEngine {
             shieldRate: row.shield_rate,
             avoidModify: row.avoid_mod
         });
-        for (const row of armor) Object.assign(itemInfos[row.id], {
+        for (const row of armor) Object.assign(this.getEquipmentItemInfo(itemInfos, row.id), {
             templateClass: "armor",
             equipmentIcons: [row.icon_2, row.icon_3, row.icon_4, row.icon_5],
             crystallizable: row.crystallizable !== 0,
@@ -2319,7 +2391,7 @@ export class DecodeEngine {
             mDef: row.magical_defence,
             mpBonus: row.mp_bonus
         });
-        for (const row of etcItems) Object.assign(itemInfos[row.id], {
+        for (const row of etcItems) Object.assign(this.getEquipmentItemInfo(itemInfos, row.id), {
             templateClass: "etc",
             crystallizable: row.crystallizable !== 0,
             equipSound: row.equip_sound,
@@ -2383,13 +2455,9 @@ export class DecodeEngine {
         }
 
         return {
-            petitionCategories: decodePetitionCategories(localization),
-            trueFonts: trueFontInfo.fonts,
-            bitmapFonts: {
-                small: { texture: getLanguageValue(localization, "Font"), glyph: getLanguageValue(localization, "Glyph") },
-                large: { texture: getLanguageValue(localization, "Font2"), glyph: getLanguageValue(localization, "Glyph2") }
-            },
-            zoneNames: zoneNames.datarows.map((row: any) => ({ id: row.nbr, color: row.zone_color_id, sectorX: row.x_world_grid, sectorY: row.y_world_grid, top: row.top_z, bottom: row.bottom_z, name: row.zone_name })),
+            ...config,
+            credits: credits.map(row => ({ id: row.id, html: row.html, image: row.image, time: row.time, align: row.align })),
+            zoneNames,
             zoneNameMasks,
             socialSounds,
             systemMessages: Object.fromEntries(messages.datarows.map((row: any) => [row.id, row.message])),
@@ -2398,7 +2466,7 @@ export class DecodeEngine {
             systemMessageSounds: Object.fromEntries(messages.datarows.filter((row: any) => row.sound && row.sound !== "None").map((row: any) => [row.id, row.sound])),
             systemMessageVoices: Object.fromEntries(messages.datarows.filter((row: any) => row.voice && row.voice !== "None").map((row: any) => [row.id, row.voice])),
             sysStrings: Object.fromEntries(sysStrings.datarows.map((row: any) => [row.id, row.name])),
-            serverNames: Object.fromEntries(servers.datarows.map((row: any) => [row.server_id + 1, row.server_name])), // servername-e.dat ids are 0-based; login server ids start at 1 (server 1 = Bartz in the L2.4_20 capture).
+            serverNames: Object.fromEntries(servers.map((row: any) => [row.server_id + 1, row.server_name])), // servername-e.dat ids are 0-based; login server ids start at 1 (server 1 = Bartz in the L2.4_20 capture).
             skillIcons,
             skillInfos,
             skillRecords,
@@ -2406,39 +2474,17 @@ export class DecodeEngine {
             npcPassiveSkills: Object.fromEntries(npcGroups.datarows.map((row: any) => [row.tag, row.dtab])),
             npcHpShowable: Object.fromEntries(npcGroups.datarows.map((row: any) => [row.tag, row.hpshowable !== 0])),
             npcNames: Object.fromEntries(npcNames.datarows.map((row: any) => [row.id, row.name])),
-            staticObjectNames: Object.fromEntries(staticObjectNames.datarows.map((row: any) => [row.id, row.name])),
+            staticObjectNames: Object.fromEntries(staticObjectNames.map((row: any) => [row.id, row.name])),
             npcTitles: Object.fromEntries(npcNames.datarows.filter((row: any) => row.description).map((row: any) => [row.id, row.description])),
             npcTitleColors: Object.fromEntries(npcNames.datarows.map((row: any) => [row.id, (row.reserved << 24 | row.blue << 16 | row.green << 8 | row.red) >>> 0])), // Engine.dll 0x718eae: npcname colour is a verbatim four-byte dword.
             obsceneWords: [], // obscene.datarows.map((row: any) => row.text), // don't care tbh
+            characterNameFilter: obscene.datarows.map(row => row.text).filter(Boolean),
             residences: Object.fromEntries(residences.datarows.slice().reverse().filter((row: any) => row.tag).map((row: any) => [row.id, row.castle_name])),
-            recipes: recipes.datarows.map((row: any) => ({ id: row.id_mk, itemId: row.id_recipe, level: row.level, productId: row.id_item, count: row.count, mpCost: row.mp_cost, successRate: row.success_rate, materials: row.materials })),
-            hennas: Object.fromEntries(hennas.datarows.map((row: any) => [row.id, { dyeItemId: row.dye_id, name: row.name, icon: row.icon, addName: row.symbol_add_name, description: row.symbol_add_desc.replace(/\\n/g, "\n") }])),
-            quests: quests.datarows.map((row: any) => ({
-                tag: row.tag,
-                id: row.quest_id,
-                progressId: row.quest_prog | 0,
-                title: row.main_name,
-                progressTitle: row.prog_name,
-                description: row.description.replace(/\\n/g, "\n"),
-                itemIds: row.tab1,
-                itemCounts: row.tab2,
-                minLevel: row.min_level | 0,
-                maxLevel: row.max_level | 0,
-                classification: row.classification | 0,
-                entityName: row.entity_name,
-                questX: row.quest_x,
-                questY: row.quest_y,
-                questZ: row.quest_z,
-                isHuntingTarget: row.is_hunting_target !== 0,
-                showsProgressComplete: row.shows_progress_complete !== 0,
-                showsItemsComplete: row.shows_items_complete !== 0,
-                startNpcId: row.start_npc_id,
-                entityX: row.entity_x,
-                entityY: row.entity_y,
-                entityZ: row.entity_z,
-                raceRestriction: row.race_restricion,
-                shortDescription: row.short_description
-            })),
+            residenceLocations: Object.fromEntries(residences.datarows.slice().reverse().filter((row: any) => row.tag).map((row: any) => [row.id, row.location])),
+            residenceDescriptions: Object.fromEntries(residences.datarows.slice().reverse().filter((row: any) => row.tag).map((row: any) => [row.id, row.desc])),
+            recipes: recipes.map((row: any) => ({ id: row.id_mk, itemId: row.id_recipe, level: row.level, productId: row.id_item, count: row.count, mpCost: row.mp_cost, successRate: row.success_rate, materials: row.materials })),
+            hennas: Object.fromEntries(hennas.map((row: any) => [row.id, { dyeItemId: row.dye_id, name: row.name, icon: row.icon, addName: row.symbol_add_name, description: row.symbol_add_desc.replace(/\\n/g, "\n") }])),
+            ...this.getQuestData(quests.datarows),
             actions: Object.fromEntries(actions.datarows.filter((row: any) => row.tag).map((row: any) => [row.id, { name: row.name.replace(/\\n/g, "\n"), icon: row.icon, type: row.type, category: row.category, allowedNpcIds: row.c, command: row.cmd, macroCommand: row.desc, requiresMount: row.c[0] === -1 }])),
             logonSpots: logon.datarows.map((row: any) => [row.x, row.y, row.z, row.yaw]),
             classNames: Object.fromEntries(classes.datarows.map((row: any) => [row.id, row.name])),

@@ -694,8 +694,10 @@ export class NetworkCommunity {
 
         if (text === undefined && (template === undefined || /\$[sc]\d/.test(template))) return;
 
-        this.network.ui.addSystemMessage(text ?? template, strings.systemMessageColors[id] ?? 0xffb09b79, strings.systemMessageGroups[id] ?? SystemMessageGroup_T.Default);
-        this.playSystemMessageSound(id);
+        const group = strings.systemMessageGroups[id] ?? SystemMessageGroup_T.Default;
+
+        this.network.ui.addSystemMessage(text ?? template, strings.systemMessageColors[id] ?? 0xffb09b79, group);
+        if (text === undefined || group !== SystemMessageGroup_T.Popup) this.playSystemMessageSound(id); // C4 0x10081700 opens server popups without sound
     }
 
     public onConfirmDlg(packet: PacketReader) {
@@ -719,7 +721,9 @@ export class NetworkCommunity {
         if (count < 0 || count > Math.floor(packet.getRemaining() / 6)) throw new Error(`Invalid SystemMessage parameter count ${count}.`);
 
         for (let i = 0; i < count; i++) {
-            switch (packet.d()) {
+            const type = packet.d() as GamePackets.SystemMessageParam_T;
+
+            switch (type) {
                 case GamePackets.SystemMessageParam_T.TYPE_TEXT: params.push(packet.S()); break;
                 case GamePackets.SystemMessageParam_T.TYPE_NUMBER: params.push(String(packet.d())); break;
                 case GamePackets.SystemMessageParam_T.TYPE_NPC_NAME: {
@@ -733,9 +737,8 @@ export class NetworkCommunity {
                     break;
                 }
                 case GamePackets.SystemMessageParam_T.TYPE_SKILL_NAME: {
-                    const id = packet.d();
-                    packet.d();
-                    params.push(strings.skillNames[id] || `skill#${id}`);
+                    const id = packet.d(), level = packet.d(); // GetMSName(id, level), C4 0x10081687
+                    params.push(strings.skillInfos[`${id}:${level}`]?.name || strings.skillNames[id] || "");
                     break;
                 }
                 default: throw new Error(`Unknown SystemMessage parameter type in message ${messageId}.`);
@@ -744,10 +747,12 @@ export class NetworkCommunity {
 
         const template = strings.systemMessages[messageId];
 
-        const text = template === undefined ? `SystemMessage ${messageId} ${params.join(" ")}` : template.replace(/\$[sc](\d)/g, (_match, index) => params[Number(index) - 1] ?? "");
+        const text = template === undefined ? `System Message format : ${messageId}` : this.formatSystemMessage(template, params); // NWindow 0x10081b7b starts with three Korean words that the English font lacks.
 
         return { id: messageId, text, params };
     }
+
+    protected formatSystemMessage(template: string, params: string[]) { return template.replace(/\$[sc](\d)/g, (_match, index) => params[Number(index) - 1] ?? ""); }
 
     public onManagePledgePower(packet: PacketReader) {
         packet.skip(8);
