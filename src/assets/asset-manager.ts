@@ -1824,7 +1824,20 @@ function shareSkeletons(bodyparts: THREE.SkinnedMesh[]) {
         const source = hosts.find(mesh => isSameBindPose(mesh, part));
 
         if (!source) {
-            if (part.skeleton.bones.some(bone => isHeadBone(bone.name))) hosts.push(part);
+            if (!part.skeleton.bones.some(bone => isHeadBone(bone.name))) continue;
+
+            hosts.push(part);
+            const skeleton = part.skeleton as LocalSpaceSkeleton;
+            let missing: Set<string> = null;
+            for (let i = 0; i < host.skeleton.bones.length; i++) { // C3 LinkAnimBonesToMesh 0x10643512 links by name, leaving unmatched bones in the reference pose.
+                const name = host.skeleton.bones[i].name;
+                if (skeleton.bones[i]?.name === name || skeleton.getBoneByName(name)) continue;
+
+                if (!missing) missing = new Set();
+                missing.add(`${name}.position`);
+                missing.add(`${name}.quaternion`);
+            }
+            if (missing) skeleton.unlinkedTracks = { key: [...missing].join("\0"), names: missing };
             continue;
         }
 

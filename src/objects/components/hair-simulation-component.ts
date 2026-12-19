@@ -74,7 +74,7 @@ export class HairSimulationComponent extends ObjectComponent<BaseActor> {
         const attack = parent.findComponent<PawnAttackComponent>("pawnAttack");
         let attackState = NActionList_T.NACT_NONE;
 
-        if (lowerName && attack && attack.isPhysicalAttacking() && weaponType !== WeaponType.WT_THROW && !(parent.ridePawn && parent.ridePawn.getUnrealScriptProperty("bRide") && parent.ridePawn.getUnrealScriptProperty("CurRideType") === RideType_T.RD_WYVERN)) {
+        if (lowerName && attack && attack.isPhysicalAttacking() && weaponType !== WeaponType.WT_THROW && !(parent.ridePawn && parent.ridePawn.getUnrealScriptProperty("bRide") && parent.rideType === RideType_T.RD_WYVERN)) {
             const isAttackAnimation = parent.getUnrealScriptProperty("bRide")
                 ? lowerName === (parent.getUnrealScriptProperty("RiderAtkAnimName") as string[])[parent.getUnrealScriptProperty("CurRideType") as number].toLowerCase()
                 : lowerName === (parent.getUnrealScriptProperty("Atk01AnimName") as string[])[weaponType].toLowerCase() || lowerName === (parent.getUnrealScriptProperty("Atk02AnimName") as string[])[weaponType].toLowerCase() || lowerName === (parent.getUnrealScriptProperty("Atk03AnimName") as string[])[weaponType].toLowerCase();
