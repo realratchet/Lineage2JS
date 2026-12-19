@@ -2,6 +2,7 @@ import { characterCreationRaces } from "../build-settings";
 import type NetworkManager from "./network-manager";
 import { Vector3 } from "three";
 import BaseActor from "../base-actor";
+import SystemMessage_T from "../nwindow/system-message";
 import LoginClient, { type SessionKey_T } from "@chronicle/network/login-client";
 import GameClient, { type CharacterCreate_T } from "@chronicle/network/game-client";
 import L2Lobby from "@chronicle/network/l2-lobby";
@@ -15,7 +16,7 @@ import type PawnMovementComponent from "../physics/components/pawn-movement-comp
 import type { PawnCreateSelection_T } from "../nwindow/nc-pawn-create-wnd";
 import { setVector } from "./network-location";
 import { setLoadingProgress, showLoadingError, loadingTexts } from "../loading-progress";
-import SystemMessage_T from "../nwindow/system-message";
+import { minChronicle } from "../chronicle-range";
 
 export enum GMTransferPhase_T { Idle, Queued, Restart, Reconnect, Login, SelectServer, SelectCharacter, Complete }
 
@@ -23,7 +24,7 @@ type GMServerTransfer_T = { phase: GMTransferPhase_T, lastPhase: GMTransferPhase
 
 const GAME_TIME_SCALE = 1 / 6; // GameTimeController: one in-game day lasts four real hours.
 
-type TimeCheck_T = { challenge: number, count: number };
+type TimeCheck_T = { interval: number, count: number };
 
 export class NetworkSession {
     public login: LoginClient = null;
@@ -43,6 +44,7 @@ export class NetworkSession {
     public replayLoading = false;
     public replayStopAt = -1;
     public timeCheck: TimeCheck_T = null;
+    protected ageLimit = 0;
 
     public constructor(protected readonly network: NetworkManager) {}
 
@@ -104,12 +106,17 @@ export class NetworkSession {
 
             if (this.login !== login) return;
             this.network.ui.showServers(servers, login.lastServerId);
-            void login.pingServers((serverId, ping) => this.network.ui.setServerPing(serverId, ping));
+            this.startServerPings(login);
         } catch (e) {
             if (this.login !== login) return;
             this.network.ui.showLogin();
             this.network.ui.showMessage(this.getLoginErrorMessage(e));
         }
+    }
+
+    @minChronicle("C1")
+    protected startServerPings(login: LoginClient) {
+        void login.pingServers((serverId, ping) => this.network.ui.setServerPing(serverId, ping));
     }
 
     public cancelLogin() {
@@ -124,6 +131,8 @@ export class NetworkSession {
         this.network.ui.showLogin();
     }
 
+    public isContentLimited(): boolean { return this.ageLimit !== 18; } // NWindow 0x10100c5d, Engine C4 0x1059820a
+
     public async connectGame(serverId: number) {
         const login = this.login, transfer = this.gmTransfer;
 
@@ -136,13 +145,14 @@ export class NetworkSession {
 
             if (this.login !== login || this.gmTransfer !== transfer) return;
             this.sessionKey = key;
+            this.ageLimit = server.ageLimit;
             this.network.ui.setCrestServer(server.id);
             const game = this.game = new GameClient();
 
             game.onTargetRequest = () => this.network.combat.onManualTargetRequest();
             game.clipMove = (target, origin) => this.network.plugins.clipMove(target, origin);
             game.onPacket = (opcode, packet) => { if (this.game === game) this.network.onPacket(opcode, packet); };
-            game.onClose = (code, reason) => { if (this.game === game) void this.onDisconnected(`Game server closed the connection (${code}${reason ? ` ${reason}` : ""}).`); };
+            game.onClose = () => { if (this.game === game) void this.onServerClose(); };
 
             this.gameServerUrl = login.getGameServerUrl(server);
             await game.connect(this.gameServerUrl, login.takeSelectedServerSocket());
@@ -198,7 +208,7 @@ export class NetworkSession {
         const character = this.characters[slot];
 
         if (slot < 0 || slot >= 7 || !character || character.deleteSeconds > 0 || character.isDeletionMarked) return;
-        if (character.name && !this.network.ui.getScreenCanvas().hasGlyphs(character.name)) { this.network.ui.showMessage(this.network.ui.getSystemMessage(SystemMessage_T.IncorrectCharacterName)); return; }
+        if (character.name && !this.network.ui.getScreenCanvas().hasCharacterNameGlyphs(character.name)) { this.network.ui.showMessage(this.network.ui.getSystemMessage(SystemMessage_T.IncorrectCharacterName)); return; }
 
         this.selectedSlot = slot;
         this.network.ui.showLoading();
@@ -272,17 +282,21 @@ export class NetworkSession {
 
     public restoreCharacter(slot: number) { this.game.characterRestore(slot); }
 
+    public onServerClose() { return this.onDisconnected(this.network.ui.getSystemMessage(SystemMessage_T.ServerDisconnected)); } // C4 0x10076ae0
+
     public async onDisconnected(reason: string) {
+        const login = this.login;
+
         if (this.gmTransfer) this.gmTransfer.error = reason;
         this.network.leaveWorld();
         this.game = null;
         this.network.ui.showMessage(reason);
-        await this.showLogin(this.loginUrl);
-        this.network.ui.showMessage(reason);
-    }
-
-    public onCharCreateOk(packet: PacketReader) {
-        if (packet.d() !== 1 || packet.getRemaining()) throw new Error("Invalid CharCreateOk payload.");
+        try {
+            await this.showLogin(this.loginUrl);
+            if (this.login === login && !this.game) this.network.ui.showMessage(reason);
+        } catch (error) {
+            this.reportLoginRecoveryFailure("Unable to return to login", reason, error, login, null);
+        }
     }
 
     public onCharDeleteOk(packet: PacketReader) {
@@ -331,17 +345,23 @@ export class NetworkSession {
             await recover(reason);
             return reason;
         } catch (recoveryError) {
-            console.error("[network] Could not restore the login screen:", recoveryError);
-            const detail = (recoveryError instanceof Error ? recoveryError.message : String(recoveryError ?? "")).trim();
-            const message = `${reason}\nCould not restore the login screen.${detail ? ` ${detail}` : ""} Reload the page to retry.`;
-
-            if (this.login === login && (!this.game || this.game === game)) {
-                this.game = null;
-                setLoadingProgress(0, { stage: title }, true, false);
-                showLoadingError(message);
-            }
-            return message;
+            return this.reportLoginRecoveryFailure(title, reason, recoveryError, login, game);
         }
+    }
+
+    protected reportLoginRecoveryFailure(title: string, reason: string, error: unknown, login: LoginClient, game: GameClient) {
+        console.error("[network] Could not restore the login screen:", error);
+        const detail = (error instanceof Error ? error.message : String(error ?? "")).trim();
+        const message = `${reason}\nCould not restore the login screen.${detail ? ` ${detail}` : ""} Reload the page to retry.`;
+
+        if (this.login === login && (!this.game || this.game === game)) {
+            this.game = null;
+            this.network.ui.showLogin();
+            this.network.ui.setLoginBusy(true);
+            setLoadingProgress(0, { stage: title }, true, false);
+            showLoadingError(message);
+        }
+        return message;
     }
 
     public requestRestart() { if (this.game?.isPlayingReplay()) void this.stopReplayPlayback(); else if (this.network.actors.inWorld) this.game.requestRestart(); }

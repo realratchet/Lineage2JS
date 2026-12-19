@@ -800,7 +800,6 @@ export class NetworkManager implements IEngineComponent<GameManager> {
                 this.ui.showCreateCharacter(this.session.templates);
                 this.session.lobby.showCreate();
                 break;
-            case GamePackets.GameServerPacket_T.CharCreateOk: this.session.onCharCreateOk(packet); break;
             case GamePackets.GameServerPacket_T.NewCharacterFail:
                 if (packet.getRemaining()) throw new Error("Invalid NewCharacterFail payload.");
                 this.ui.showMessage(this.ui.getSystemMessage(SystemMessage_T.CharacterCreationFailed));
@@ -823,10 +822,10 @@ export class NetworkManager implements IEngineComponent<GameManager> {
                 break;
             }
             case GamePackets.GameServerPacket_T.RequestTimeCheckPacket: {
-                const challenge = packet.d();
+                const interval = packet.d();
                 if (packet.getRemaining()) throw new Error("Invalid RequestTimeCheckPacket payload.");
 
-                this.session.timeCheck = { challenge, count: 0 }; // 0x74034a.
+                this.session.timeCheck = { interval, count: 0 }; // 0x10470330.
                 break;
             }
             case GamePackets.GameServerPacket_T.L2Friend: this.community.onL2Friend(packet); break;
