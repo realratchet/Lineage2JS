@@ -2,12 +2,15 @@ import "../../style/nwindow.scss";
 import NWindowCanvas from "@chronicle/nwindow/nwindow-canvas";
 import type AssetManager from "../assets/asset-manager";
 import type { GameStrings_T } from "@chronicle/assets/decode-worker/decode-protocol";
-import fetchAsset from "../assets/asset-source";
+import fetchAsset, { hasAssetPath } from "../assets/asset-source";
 import type SkinTextures from "./skin-textures";
 import SysString_T, { CLASS_NAME_OFFSET } from "./sys-string";
 import { getDefaultWindowKeyBindings, replaceWindowKeyBindings } from "../game/window-key-bindings";
 import type { WindowKeyBindings_T } from "../game/window-key-bindings";
 import SystemMessage_T from "./system-message";
+import { minChronicle } from "../chronicle-range";
+
+declare const SHARED_FONTS: string[];
 
 const SNAP_DISTANCE = 10;
 
@@ -20,6 +23,7 @@ function snapToEdge(position: number, size: number, screen: number) { // NWindow
 
 type DockWindow_T = HTMLElement;
 
+function isStuckable(wnd: DockWindow_T) { return !wnd.classList.contains("ndom-unstuckable"); } // style 0x1000, NWindow 0x10037150
 function getWindowRect(wnd: DockWindow_T): [number, number, number, number] { return [wnd.offsetLeft, wnd.offsetTop, wnd.offsetWidth, wnd.offsetHeight]; }
 
 export class NWindowManager {
@@ -45,7 +49,7 @@ export class NWindowManager {
     }
 
     protected async loadFonts() {
-        await Promise.all([this.asset.loadCursors(), this.canvas.loadFonts(), this.asset.loadSound("InterfaceSound.click_01"), this.asset.loadSound("ItemSound.click_failed")]);
+        await Promise.all([this.asset.loadCursors(), this.canvas.loadFonts(), this.asset.loadSound(this.getButtonSound(true)), this.asset.loadSound(this.getButtonSound(false))]);
 
         document.documentElement.style.setProperty("--game-cursor", this.getCursor(0));
         this.isReady = true;
@@ -57,15 +61,26 @@ export class NWindowManager {
 
         if (!font) return;
 
-        const file = font.file || (font.name.toLowerCase() === "tahoma" && font.weight === 700 && !font.italic ? "tahomabd.ttf" : "");
+        const file = font.file || (font.name.toLowerCase() === "tahoma" && !font.italic ? font.weight === 700 ? "tahomabd.ttf" : "tahoma.ttf" : "");
 
         if (!file) throw new Error(`TrueFont '${font.name}' has no game font asset.`);
 
-        const response = await fetchAsset(`assets/system/${file}`);
+        const path = `assets/system/${file}`;
+        let source: ArrayBuffer | string;
 
-        if (!response.ok) return; // retail takes TrueFonts from the OS, an untouched client folder doesn't ship them
+        if (await hasAssetPath(path)) {
+            const response = await fetchAsset(path);
 
-        const face = new FontFace("L2ZoneTitle", await response.arrayBuffer(), { weight: String(font.weight), style: font.italic ? "italic" : "normal" });
+            if (!response.ok) throw new Error(`TrueFont '${file}': ${response.statusText}`);
+            source = await response.arrayBuffer();
+        } else {
+            const shared = SHARED_FONTS.find(name => name.toLowerCase() === file.toLowerCase());
+
+            if (!shared) return; // retail can take TrueFonts from the OS
+            source = `url("fonts/${encodeURIComponent(shared)}")`;
+        }
+
+        const face = new FontFace("L2ZoneTitle", source, { weight: String(font.weight), style: font.italic ? "italic" : "normal" });
 
         await face.load();
         document.fonts.add(face);
@@ -84,6 +99,9 @@ export class NWindowManager {
 
     public invalidate() { this.isDirty = true; }
 
+    public hasSystemVoice() { return this.asset.hasSystemVoice; }
+    public hasTutorialVoice() { return this.asset.hasTutorialVoice; }
+
     public playSystemMessageSound(id: SystemMessage_T) {
         const audio = this.asset.getParent().getComponent("audio");
         const sound = this.strings.systemMessageSounds[id], voice = this.strings.systemMessageVoices[id];
@@ -92,9 +110,9 @@ export class NWindowManager {
         if (voice) void audio.playInterfaceVoice(voice);
     }
 
-    public playButtonSound(isEnabled: boolean): void {
-        void this.asset.getParent().getComponent("audio").playInterfaceSound(isEnabled ? "InterfaceSound.click_01" : "ItemSound.click_failed"); // NWindow.dll 0x10001230, sound table 0x10242368.
-    }
+    protected getButtonSound(isEnabled: boolean): string { return isEnabled ? "InterfaceSound.click_01" : "ItemSound.click_failed"; } // NWindow.dll 0x10001230, sound table 0x10242368.
+
+    public playButtonSound(isEnabled: boolean): void { void this.asset.getParent().getComponent("audio").playInterfaceSound(this.getButtonSound(isEnabled)); }
 
     public playPickupSound(): void { void this.asset.getParent().getComponent("audio").playInterfaceSound("ItemSound.pickup"); } // 0x10074e60(3), sound table 0x10242368.
 
@@ -105,6 +123,13 @@ export class NWindowManager {
     public playWindowSound(): void { void this.asset.getParent().getComponent("audio").playInterfaceSound("itemsound.window_open"); } // 0x10074e60(5), sound table 0x10242368.
 
     public playWindowCloseSound(): void { void this.asset.getParent().getComponent("audio").playInterfaceSound("itemsound.window_close"); } // 0x10074e60(6), sound table 0x10242368.
+
+    @minChronicle("C3")
+    public playCancelSound(): void { this.playWindowCloseSound(); }
+
+    public playMinimizeSound(): void { } // C4 0x10093ea0
+
+    public playRestoreSound(): void { this.playWindowSound(); } // C4 0x100356e0
 
     public snapX(x: number, width: number) { return snapToEdge(x, width, this.canvas.width); }
     public snapY(y: number, height: number) { return snapToEdge(y, height, this.canvas.height); }
@@ -147,6 +172,8 @@ export class NWindowManager {
     }
 
     public snapWindow(x: number, y: number, width: number, height: number, owner: DockWindow_T): [number, number] { // NWindow 0x10037150: acquire from the current rectangle, release from the mouse position.
+        if (!isStuckable(owner)) return [x, y];
+
         for (const wnd of this.dockedWindows.keys())
             if (wnd !== owner && !wnd.isConnected) this.clearWindowDocking(wnd);
 
@@ -178,7 +205,7 @@ export class NWindowManager {
         }
 
         for (const peer of document.querySelectorAll<HTMLElement>(".ndom-layer > .ndom-window, .ndom-layer > .ndom-console > .ndom-window")) {
-            if (peer === owner || !peer.getClientRects().length) continue;
+            if (peer === owner || !isStuckable(peer) || !peer.getClientRects().length) continue;
 
             const [otherX, otherY, otherWidth, otherHeight] = getWindowRect(peer);
             const overlapX = Math.max(oldX, otherX) <= Math.min(oldX + width, otherX + otherWidth);

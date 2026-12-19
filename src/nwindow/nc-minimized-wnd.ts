@@ -23,6 +23,7 @@ export class NCMinimizedWnd {
         this.element.hidden = true;
         this.element.tabIndex = -1;
         this.element.style.overflow = "visible";
+        layer.setMinimized(this.element, parentElement);
         this.icon = layer.tile(this.element, 0, 0, 32, 32, 0, 0, 32, 32, texture);
         this.icon.style.pointerEvents = "none";
         this.blink = layer.tile(this.element, 0, 0, 32, 32, 0, 0, 32, 32, texture, NWindowStyle.MINIMIZED_WINDOW_BLINK_TINT);
@@ -76,7 +77,7 @@ export class NCMinimizedWnd {
         this.caption.hidden = true;
         this.isHovered = false;
 
-        if (isVisible) this.layer.activate(this.element);
+        if (isVisible) this.layer.raiseMinimized(this.element);
     }
 
     public minimize() {
@@ -84,15 +85,13 @@ export class NCMinimizedWnd {
 
         if (x !== parseInt(this.element.style.left) || y !== parseInt(this.element.style.top)) this.layer.getManager().clearWindowDocking(this.element);
         this.layer.place(this.element, x, y);
+        this.layer.getManager().playMinimizeSound();
         this.parentElement.hidden = true;
         this.setVisible(true);
         this.element.focus();
     }
 
-    public place(x: number, y: number) {
-        if (this.isVisible()) this.layer.place(this.element, this.element.offsetLeft + x - parseInt(this.parentElement.style.left), this.element.offsetTop + y - parseInt(this.parentElement.style.top));
-        this.layer.place(this.parentElement, x, y);
-    }
+    public place(x: number, y: number) { this.layer.place(this.parentElement, x, y); }
 
     public restore(isSilent = false) {
         if (!this.isVisible()) return;
@@ -104,16 +103,20 @@ export class NCMinimizedWnd {
             this.layer.saveWindowPosition(this.parentElement);
         }
         this.hide();
-        if (!isSilent) this.layer.getManager().playWindowSound();
+        if (!isSilent) this.layer.getManager().playRestoreSound();
         this.parentElement.hidden = false;
         if (!isSilent) this.layer.activate(this.parentElement);
         this.onRestore();
         if (!isSilent) {
             this.parentElement.focus();
-            this.hasActivity = false;
-            this.timer = 0;
-            this.paint();
+            this.clearActivity();
         }
+    }
+
+    public clearActivity() {
+        this.hasActivity = false;
+        this.timer = 0;
+        this.paint();
     }
 
     public setActivity() {

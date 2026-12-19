@@ -11,11 +11,15 @@ import type { PawnAttackSelection_T } from "../objects/components/pawn-attack-co
 import type GameManager from "./game-manager";
 import { type ICharacterArmorOptions, type ICharacterArmorSelection, WeaponType } from "@l2js/engine/contracts/pawn";
 import type NDomLayer from "../nwindow/ndom";
-import { AMBIENT_OCCLUSION_OPTIONS, SHADER_OPTIONS, getAmbientOcclusionMode } from "@chronicle/assets/unreal/contracts/config";
+import { AMBIENT_OCCLUSION_OPTIONS, getAmbientOcclusionMode } from "@chronicle/assets/unreal/contracts/config";
+import { SHADER_OPTIONS, getShaderOption, setShaderOption } from "@chronicle/game/shader-options";
 
 type DebugTab = "controls" | "environment" | "bsp" | "statistics" | "inspect" | VisualizerMode.Fogs | VisualizerMode.Audio | VisualizerMode.Emitters;
 type GraphSeries_T = { label: string, color: string, values: number[] };
 type GpuMemoryUsage_T = { used: number, total: number };
+
+const TEX_STATS_GRIP = "L2UI_CH3.FrameCtrl.smallbar";
+const TEX_STATS_BACK = "L2UI_CH3.SmallWnd.Smallwindow2_back";
 
 function formatClock(hours: number) {
     const minutes = Math.round(hours * 60) % 1440;
@@ -107,22 +111,32 @@ export class UIManager implements IEngineComponent<GameManager> {
 
     public getStatsWindow() { return this.statsWindow; }
 
+    protected getStatsTextures(): string[] { return [TEX_STATS_GRIP + "1", TEX_STATS_GRIP + "2", TEX_STATS_GRIP + "3", TEX_STATS_BACK + "1", TEX_STATS_BACK + "2", "L2UI_CH3.PlayerStatusWnd.ps_sizecontrol1"]; }
+
+    protected drawStatsBack(layer: NDomLayer, element: HTMLElement) {
+        layer.tile(element, 12, 0, 16, 64, 0, 0, 16, 76, TEX_STATS_BACK + "1");
+        layer.tile(element, 28, 0, 72, 64, 0, 0, 16, 76, TEX_STATS_BACK + "2");
+        layer.tile(element, 100, 0, 4, 64, 0, 0, 4, 76, "L2UI_CH3.PlayerStatusWnd.ps_sizecontrol1");
+    }
+
+    protected drawStatsGrip(layer: NDomLayer, handle: HTMLElement) {
+        layer.tile(handle, 0, 0, 12, 8, 0, 0, 12, 8, TEX_STATS_GRIP + "1");
+        layer.tile(handle, 0, 8, 12, 48, 0, 0, 12, 8, TEX_STATS_GRIP + "2");
+        layer.tile(handle, 0, 56, 12, 8, 0, 0, 12, 8, TEX_STATS_GRIP + "3");
+    }
+
     public async createStatsWindow(layer: NDomLayer) {
-        const grip = "L2UI_CH3.FrameCtrl.smallbar", back = "L2UI_CH3.SmallWnd.Smallwindow2_back";
+        await layer.loadTextures(this.getStatsTextures());
 
-        await layer.loadTextures([grip + "1", grip + "2", grip + "3", back + "1", back + "2", "L2UI_CH3.PlayerStatusWnd.ps_sizecontrol1"]);
-
-        const element = layer.createWindow(0, 84, 104, 64), handle = layer.createWindow(0, 0, 12, 64, element);
+        const element = layer.createWindow(0, 84, 104, 64);
 
         element.classList.add("debug-stats", "ndom-opaque");
         element.setAttribute("role", "region");
         element.setAttribute("aria-label", "Rendering statistics");
-        layer.tile(handle, 0, 0, 12, 8, 0, 0, 12, 8, grip + "1");
-        layer.tile(handle, 0, 8, 12, 48, 0, 0, 12, 8, grip + "2");
-        layer.tile(handle, 0, 56, 12, 8, 0, 0, 12, 8, grip + "3");
-        layer.tile(element, 12, 0, 16, 64, 0, 0, 16, 76, back + "1");
-        layer.tile(element, 28, 0, 72, 64, 0, 0, 16, 76, back + "2");
-        layer.tile(element, 100, 0, 4, 64, 0, 0, 4, 76, "L2UI_CH3.PlayerStatusWnd.ps_sizecontrol1");
+        this.drawStatsBack(layer, element);
+        const handle = layer.createWindow(0, 0, 12, 64, element);
+
+        this.drawStatsGrip(layer, handle);
         handle.addEventListener("mousedown", event => {
             if (event.button !== 0) return;
 
@@ -561,10 +575,15 @@ export class UIManager implements IEngineComponent<GameManager> {
             environment.setTimeScale(Number(value));
             scaleRange.value = value;
         });
-        this.addSelect(world, "Signs Sky", { Normal: 0, Dusk: 1, Dawn: 2 }, String(environment.getActiveEnv()), value => {
-            environment.setActiveEnv(Number(value) as 0 | 1 | 2);
-            render.needsUpdate = true;
-        });
+        const timeEnv = environment.getEnv().setup.timeEnv;
+        const skyOptions = Object.fromEntries(Object.entries({ Normal: 0, Dusk: 1, Dawn: 2 } as const).filter(([, index]) => timeEnv[index]));
+
+        if (Object.keys(skyOptions).length > 1) {
+            this.addSelect(world, "Signs Sky", skyOptions, String(environment.getActiveEnv()), value => {
+                environment.setActiveEnv(Number(value) as 0 | 1 | 2);
+                render.needsUpdate = true;
+            });
+        }
     }
 
     public async addCharacterControls(): Promise<void> {
@@ -721,13 +740,16 @@ export class UIManager implements IEngineComponent<GameManager> {
         const asset = this.manGame.getComponent("asset"), render = this.manGame.getComponent("render");
         const clippingRange = asset.userConfig.clippingRange;
         const options = JSON.parse(localStorage.getItem("option:*") || "{}");
-        const postProcessType = options.postProcessType ?? asset.userConfig.game.postProcessType;
-        render.setPostProcessType(postProcessType);
-        this.addSelect(this.qualitySection, "Shader", SHADER_OPTIONS, String(postProcessType), value => {
-            const postProcessType = Number(value), options = JSON.parse(localStorage.getItem("option:*") || "{}");
-            localStorage.setItem("option:*", JSON.stringify({ ...options, postProcessType }));
+        if (Object.keys(SHADER_OPTIONS).length) {
+            const postProcessType = getShaderOption(options) ?? asset.userConfig.game.postProcessType;
             render.setPostProcessType(postProcessType);
-        });
+            this.addSelect(this.qualitySection, "Shader", SHADER_OPTIONS, String(postProcessType), value => {
+                const postProcessType = Number(value), options = JSON.parse(localStorage.getItem("option:*") || "{}");
+                setShaderOption(options, postProcessType);
+                localStorage.setItem("option:*", JSON.stringify(options));
+                render.setPostProcessType(postProcessType);
+            });
+        }
         const lod = options.staticMeshLod === true, ambientOcclusion = getAmbientOcclusionMode(options.ambientOcclusion);
         render.setAmbientOcclusion(ambientOcclusion);
         this.addSelect(this.qualitySection, "Ambient occlusion", AMBIENT_OCCLUSION_OPTIONS, ambientOcclusion, value => {

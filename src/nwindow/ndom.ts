@@ -1,15 +1,14 @@
 import NCTooltip, { type TooltipSource_T } from "@chronicle/nwindow/nc-tooltip";
 import { DIGIT_CELLS, DIGIT_FONTS, DigitFont_T, FontType_T } from "./nwindow-canvas";
 import type NWindowManager from "./nwindow-manager";
-import { SKIN_SLOTS } from "@chronicle/nwindow/skin-textures";
+import { EDIT_TEXTURE_HEIGHT, SKIN_SLOTS } from "@chronicle/nwindow/skin-textures";
+import { BUTTON_CAPTION_STYLE, BUTTON_STOCK_SOURCES, CONTROL_SOUNDS, LINK_LINE_STYLE, SCROLLBAR_METRICS } from "@chronicle/nwindow/control-style";
 import { supportsBitmap } from "../browser";
 import NWindowStyle from "./nwindow-style";
+import { maxChronicle, minChronicle } from "../chronicle-range";
 
 const TEXT_COLOR = NWindowStyle.DEFAULT_COLOR;
-const LABEL_ENABLED = NWindowStyle.LABEL_COLOR;
-const LABEL_DISABLED = NWindowStyle.DISABLED_LABEL_COLOR;
 const ATLAS_WIDTH = 256; // chrome drops idle decoded images, a repaint then decodes whole pages while the frame waits
-const MIN_THUMB = 15;
 
 type AtlasFrame_T = { url: string, x: number, y: number, atlasWidth: number, atlasHeight: number };
 type AtlasEntry_T = AtlasFrame_T & { width: number, height: number, frames: AtlasFrame_T[], frameTime: number };
@@ -40,7 +39,7 @@ function encodeBitmap(canvas: HTMLCanvasElement): Blob { // 32bpp BITMAPV4 with 
 
 function getEditCaret(input: HTMLInputElement) { return (input.selectionDirection === "backward" ? input.selectionEnd : input.selectionStart) || 0; }
 
-function glyphHtml(x: number, y: number, w: number, h: number, u: number, v: number) { return `<i style="left:${x}px;top:${y}px;width:${w}px;height:${h}px;background-position:${-u}px ${-v}px"></i>`; }
+export function glyphHtml(x: number, y: number, w: number, h: number, u: number, v: number) { return `<i style="left:${x}px;top:${y}px;width:${w}px;height:${h}px;background-position:${-u}px ${-v}px"></i>`; }
 
 export type NDomCheckBox_T = HTMLDivElement & { setChecked(checked: boolean): void, getChecked(): boolean };
 export type NDomButton_T = HTMLDivElement & { setLabel(label: string): void, setEnabled(isEnabled: boolean): void, setTextures(normal: string, down: string, over?: string): void };
@@ -56,9 +55,11 @@ export class NDomLayer {
     protected readonly tileAnimations = new WeakMap<HTMLElement, Animation>();
     protected readonly cacheWrapUrls = new Map<string, string>();
     protected readonly cacheTintUrls = new Map<string, string>();
+    protected readonly linkedEdits = new WeakSet<Element>();
     protected readonly windowNames = new Map<HTMLElement, string>();
     protected readonly windowOrder = new WeakMap<HTMLElement, HTMLElement[]>();
     protected arrRootWindows: HTMLElement[] = [this.consoleRoot, this.root];
+    protected readonly minimizedIcons = new Map<HTMLElement, HTMLElement>();
     protected readonly windowPositions = new Map<HTMLElement, [number, number]>();
     protected readonly arrModalWindows: ModalWindow_T[] = [];
     protected readonly modalBlocker = document.createElement("div");
@@ -154,6 +155,25 @@ export class NDomLayer {
         this.orderWindows(this.root, null);
     }
 
+    public setMinimized(icon: HTMLElement, wnd: HTMLElement) {
+        this.minimizedIcons.set(icon, wnd);
+    }
+
+    public keepMinimizedOnScreen(isReset: boolean) {
+        const { width, height } = this.manager.canvas;
+
+        for (const [icon, wnd] of this.minimizedIcons) {
+            if (icon.hidden) continue;
+
+            const { left, top } = isReset ? wnd.style : icon.style;
+
+            this.place(icon, Math.max(0, Math.min(width - parseFloat(icon.style.width), parseFloat(left))), Math.max(0, Math.min(height - parseFloat(icon.style.height), parseFloat(top))));
+        }
+    }
+
+    @maxChronicle("C4")
+    public raiseMinimized(wnd: HTMLElement) { this.activate(wnd); }
+
     public setBackground(wnd: HTMLElement) { wnd.classList.add("ndom-back"); } // NCGodWnd children (login, lobby, loading screens) stay behind every popup window.
 
     public activate(wnd: HTMLElement) {
@@ -211,8 +231,17 @@ export class NDomLayer {
         for (const { target } of records)
             if (target instanceof HTMLElement && target.hidden)
                 target.querySelectorAll<HTMLElement>(".ndom-tooltip:popover-open").forEach(tooltip => tooltip.hidePopover());
+        if (records.some(({ target }) => target === this.activeWindow && this.activeWindow.hidden)) this.activateNextWindow();
         for (const { target } of records)
             if (target instanceof HTMLElement && target !== this.consoleRoot && (target.parentElement === this.root || target.parentElement === this.consoleRoot) && !target.hidden && !target.classList.contains("ndom-opaque")) this.activate(target);
+    }
+
+    @minChronicle("C3")
+    protected activateNextWindow() { // C4 0x10034f60 excludes style 0x80000 from focus transfer.
+        const next = this.windowOrder.get(this.consoleRoot)?.slice(1).find(wnd => wnd.parentElement === this.consoleRoot && !wnd.hidden && wnd.offsetWidth > 0 && !wnd.classList.contains("ndom-opaque"));
+
+        this.activeWindow = null;
+        if (next) this.activate(next);
     }
 
     public setModal(wnd: HTMLElement, isModal: boolean) { // NWindow 0x10034c10/30, manager 0x1003a6f0/720.
@@ -235,6 +264,7 @@ export class NDomLayer {
                 this.modalBlocker.hidden = this.arrModalWindows.length === 0;
                 if (wnd.hidden && wnd.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
             }
+            this.activateVisibleWindows(this.visibilityObserver.takeRecords());
             const modal = this.arrModalWindows[this.arrModalWindows.length - 1];
 
             if (modal) this.activate(modal.element);
@@ -558,7 +588,9 @@ export class NDomLayer {
         element.style.height = `${lineHeight * text.split("\n").length}px`;
         element.style.color = `#${(color & 0xffffff).toString(16).padStart(6, "0")}`;
         element.style.opacity = alpha === 0xff ? "" : String(alpha / 255);
-        element.style.textDecoration = isUnderlined ? "underline" : "";
+        element.style.textDecoration = isUnderlined ? LINK_LINE_STYLE.line : "";
+        element.style.textUnderlineOffset = isUnderlined ? LINK_LINE_STYLE.offset : "";
+        element.style.setProperty("text-decoration-skip-ink", isUnderlined ? LINK_LINE_STYLE.skipInk : "");
         element.textContent = text;
     }
 
@@ -611,13 +643,19 @@ export class NDomLayer {
         return Math.min(textWidth, width);
     }
 
+    public fitSpaces(element: HTMLElement, width: number) { // a line broken by smallfont-e.gly widths can be wider in Tahoma
+        const excess = parseFloat(element.style.width) - width, count = element.textContent.split(" ").length - 1;
+
+        if (excess > 0 && count) element.style.wordSpacing = `${-excess / count}px`;
+    }
+
     public wrappedText(parent: HTMLElement, x: number, y: number, color: number, text: string, width: number, lineSpacing = 0, font: FontType_T = FontType_T.SMALL) {
         this.manager.canvas.layoutWrappedText(x, y, text, width, lineSpacing, font, (penX, penY, part) => this.text(parent, part, color, font, Math.trunc(penX), Math.trunc(penY)));
     }
 
     public measureText(text: string, font: FontType_T = FontType_T.SMALL) { return this.manager.canvas.measureText(text, font); }
 
-    public button(parent: HTMLElement, x: number, y: number, w: number, h: number, normal: string, down: string, over: string = null, label: string = null, onPress: () => void = null, onHold: (isDown: boolean) => void = null, textureWidth: number = w): NDomButton_T { // NCButton states (0x100010ec); NCExButton 0x100017d0 / 0x10001810 notifies both edges without click audio.
+    public button(parent: HTMLElement, x: number, y: number, w: number, h: number, normal: string, down: string, over: string = null, label: string = null, onPress: () => void = null, onHold: (isDown: boolean) => void = null, textureWidth: number = w, getTextureCrop: (path: string) => [number, number] = null): NDomButton_T { // NCButton states (0x100010ec); NCExButton 0x100017d0 / 0x10001810 notifies both edges without click audio.
         const element = document.createElement("div") as NDomButton_T;
         const face = document.createElement("div");
         const caption = document.createElement("div");
@@ -628,15 +666,26 @@ export class NDomLayer {
             const texture = isDown && isHover ? textures.down : isHover ? textures.over : textures.normal;
 
             face.hidden = !texture;
-            if (texture) this.setTile(face, w, h, 0, 0, textureWidth, h, texture);
+            if (!texture) return;
+
+            if (getTextureCrop) {
+                const [cropWidth, cropHeight] = getTextureCrop(texture);
+
+                this.setTile(face, w, h, 0, 0, cropWidth, cropHeight, texture);
+            } else {
+                const stock = BUTTON_STOCK_SOURCES.get(texture.toLowerCase());
+                const useStockCrop = stock && this.manager.canvas.getTextureSource(texture).toLowerCase() === stock;
+
+                this.setTile(face, w, h, 0, 0, useStockCrop ? 67 : textureWidth, useStockCrop ? 19 : h, texture);
+            }
         };
         const updateLabel = () => {
             caption.hidden = !text;
 
             if (!text) return;
 
-            this.renderText(caption, text, isEnabled ? LABEL_ENABLED : LABEL_DISABLED);
-            const width = this.fitText(caption, Math.max(1, w - 4));
+            this.renderText(caption, text, isEnabled ? NWindowStyle.LABEL_COLOR : BUTTON_CAPTION_STYLE.disabledColor);
+            const width = BUTTON_CAPTION_STYLE.isFitted ? this.fitText(caption, Math.max(1, w - 4)) : parseFloat(caption.style.width);
 
             caption.style.left = `${Math.trunc(w * 0.5 - Math.trunc(width / 2))}px`;
             caption.style.top = `${Math.trunc(h * 0.5 - Math.trunc(this.manager.canvas.getLineHeight() / 2))}px`;
@@ -712,9 +761,12 @@ export class NDomLayer {
         const select = () => { // 0x10002a50 / 0x1002e550.
             if (!isEnabled) return;
 
-            if (!isSelected) this.manager.playWindowSound();
+            const wasSelected = isSelected;
+
+            if (!wasSelected) this.manager.playWindowSound();
             onSelect();
-            this.manager.playWindowSound();
+            if (!wasSelected || CONTROL_SOUNDS.selectedTab) this.manager.playWindowSound();
+            if (CONTROL_SOUNDS.tabClick) this.manager.playButtonSound(true);
         };
         const tab = this.button(
             parent,
@@ -732,6 +784,7 @@ export class NDomLayer {
         );
         const setTextures = tab.setTextures, setEnabled = tab.setEnabled;
 
+        this.shiftTabLabel(tab);
         tab.setTextures = (normal, down) => {
             isSelected = normal === selected;
             setTextures(normal, label ? normal : down, label ? normal === selected || !this.hasTexture(`${normal}_over`) ? normal : `${normal}_over` : down);
@@ -751,6 +804,8 @@ export class NDomLayer {
 
         return tab;
     }
+
+    public shiftTabLabel(tab: NDomButton_T) { (tab.lastElementChild as HTMLElement).style.margin = "1px 0 0 2px"; } // C4 NWindow 0x1002e080
 
     public checkbox(parent: HTMLElement, x: number, y: number, w: number, h: number, label: string, onChange: (checked: boolean) => void = null, checked = false): NDomCheckBox_T {
         const element = this.createWindow(x, y, w, h, parent) as NDomCheckBox_T;
@@ -776,26 +831,32 @@ export class NDomLayer {
     }
 
     public scrollPane(parent: HTMLElement, x: number, y: number, w: number, h: number, step: number, isPixel = false, visibleRows = Math.ceil(h / step)): NDomScrollPane_T { // NCScrollWnd OnCreate 0x1002bd60: buttons at (W-15, 0) and (W-15, H-15) always shown, slider hidden when content fits (0x1002c104).
+        const { width, thumbX, thumbWidth, thumbCapHeight, thumbCenterSourceHeight, minThumbHeight, isThumbHidden } = SCROLLBAR_METRICS;
+        const columnX = w - width;
         const element = this.createWindow(x, y, w, h, parent) as NDomScrollPane_T;
-        const content = this.createWindow(0, 0, w - 15, 0, element);
-        const thumb = this.createWindow(w - 15, 15, 15, 0, element);
-        const thumbCenter = this.tile(thumb, 0, 8, 15, 8, 0, 0, 15, 8, SKIN_SLOTS.scrollThumbCenter);
-        const thumbBottom = this.tile(thumb, 0, 8, 15, 8, 0, 0, 15, 8, SKIN_SLOTS.scrollThumbBottom);
+        const content = this.createWindow(0, 0, columnX, 0, element);
+        const thumb = this.createWindow(columnX, width, width, 0, element);
+        const thumbCenter = this.tile(thumb, thumbX, thumbCapHeight, thumbWidth, thumbCapHeight, 0, 0, thumbWidth, thumbCenterSourceHeight, SKIN_SLOTS.scrollThumbCenter);
+        const thumbBottom = this.tile(thumb, thumbX, thumbCapHeight, thumbWidth, thumbCapHeight, 0, 0, thumbWidth, thumbCapHeight, SKIN_SLOTS.scrollThumbBottom);
         let viewRows = visibleRows;
         let scroll = 0, contentHeight: number, thumbLen = 0;
 
         const update = () => {
-            const sliderH = h - 30;
+            const sliderH = h - 2 * width;
             const contentRows = isPixel ? contentHeight : Math.ceil(contentHeight / step), visibleRows = isPixel ? h : viewRows;
 
-            thumb.hidden = contentRows <= visibleRows;
+            const isScrollable = contentRows > visibleRows;
+
+            thumb.hidden = !isScrollable && (isPixel || isThumbHidden);
             if (thumb.hidden) return;
 
-            thumbLen = Math.max(MIN_THUMB, Math.trunc(visibleRows * sliderH / contentRows));
-            this.place(thumb, w - 15, 15 + Math.trunc((sliderH - thumbLen) * (isPixel ? scroll : scroll / step) / (contentRows - visibleRows)), 15, thumbLen);
-            this.place(thumbCenter, 0, 8, 15, Math.max(0, thumbLen - 16));
-            this.setTile(thumbCenter, 15, Math.max(0, thumbLen - 16), 0, 0, 15, 8, SKIN_SLOTS.scrollThumbCenter);
-            this.place(thumbBottom, 0, thumbLen - 8);
+            thumbLen = isScrollable ? Math.max(minThumbHeight, Math.trunc(visibleRows * sliderH / contentRows)) : sliderH;
+            this.place(thumb, columnX, width + (isScrollable ? Math.trunc((sliderH - thumbLen) * (isPixel ? scroll : scroll / step) / (contentRows - visibleRows)) : 0), width, thumbLen);
+            const centerLen = Math.max(0, thumbLen - 2 * thumbCapHeight);
+
+            this.place(thumbCenter, thumbX, thumbCapHeight, thumbWidth, centerLen);
+            this.setTile(thumbCenter, thumbWidth, centerLen, 0, 0, thumbWidth, thumbCenterSourceHeight, SKIN_SLOTS.scrollThumbCenter);
+            this.place(thumbBottom, thumbX, thumbLen - thumbCapHeight);
         };
         const pushButton = (button: HTMLElement, direction: number) => {
             button.tabIndex = -1;
@@ -838,11 +899,11 @@ export class NDomLayer {
             else if (isChanged) update();
         };
 
-        pushButton(this.button(element, w - 15, 0, 15, 15, SKIN_SLOTS.scrollUp, SKIN_SLOTS.scrollUpDown, SKIN_SLOTS.scrollUp), -1);
-        const downButton = this.button(element, w - 15, h - 15, 15, 15, SKIN_SLOTS.scrollDown, SKIN_SLOTS.scrollDownDown, SKIN_SLOTS.scrollDown);
+        pushButton(this.button(element, columnX, 0, width, width, SKIN_SLOTS.scrollUp, SKIN_SLOTS.scrollUpDown, SKIN_SLOTS.scrollUp), -1);
+        const downButton = this.button(element, columnX, h - width, width, width, SKIN_SLOTS.scrollDown, SKIN_SLOTS.scrollDownDown, SKIN_SLOTS.scrollDown);
 
         pushButton(downButton, 1);
-        this.tile(thumb, 0, 0, 15, 8, 0, 0, 15, 8, SKIN_SLOTS.scrollThumbTop);
+        this.tile(thumb, thumbX, 0, thumbWidth, thumbCapHeight, 0, 0, thumbWidth, thumbCapHeight, SKIN_SLOTS.scrollThumbTop);
         thumb.tabIndex = -1;
         thumb.addEventListener("mousedown", event => {
             if (event.button !== 0 && event.button !== 2) return;
@@ -851,19 +912,19 @@ export class NDomLayer {
             thumb.focus();
             if (event.button !== 0 || event.detail === 2) return;
 
-            const startY = this.toUI(event.clientY), startPos = thumb.offsetTop - 15;
+            const startY = this.toUI(event.clientY), startPos = thumb.offsetTop - width;
 
             this.beginDrag(moveEvent => {
-                const travel = h - 30 - thumbLen;
+                const travel = h - 2 * width - thumbLen;
 
                 if (thumb.hidden || travel <= 0) return;
 
                 const position = Math.max(0, Math.min(travel, Math.trunc(startPos + this.toUI(moveEvent.clientY) - startY)));
 
-                if (position === thumb.offsetTop - 15) return;
+                if (position === thumb.offsetTop - width) return;
 
                 element.setScroll(isPixel ? Math.ceil(Math.trunc(position * Math.max(0, contentHeight - h) / travel) / step) * step : Math.trunc(position * (Math.ceil(contentHeight / step) - viewRows) / travel) * step, !isPixel);
-                this.place(thumb, w - 15, 15 + position);
+                this.place(thumb, columnX, width + position);
             });
         });
         element.addEventListener("wheel", event => element.setScroll(scroll + Math.sign(event.deltaY) * step));
@@ -871,13 +932,27 @@ export class NDomLayer {
             h = height;
             viewRows = Math.max(1, Math.ceil(h / step));
             element.style.height = `${h}px`;
-            this.place(downButton, w - 15, h - 15);
+            this.place(downButton, columnX, h - width);
             element.setScroll(scroll);
         };
         element.setContentHeight(0);
 
         return element;
     }
+
+    public linkEdits(edits: HTMLElement[]) { // window +0x90 / +0x94, C4 0x10034550, 0x10034ad0
+        edits.forEach((edit, index) => {
+            this.linkedEdits.add(edit);
+            edit.addEventListener("keydown", event => {
+                if (event.code !== "Tab") return;
+
+                event.preventDefault();
+                edits[(index + (event.shiftKey ? edits.length - 1 : 1)) % edits.length].focus();
+            });
+        });
+    }
+
+    public isLinkedEdit(element: Element) { return this.linkedEdits.has(element); }
 
     public edit(parent: HTMLElement, x: number, y: number, w: number, h: number, isPassword: boolean = false, maxLength: number = 0, isNumeric: boolean = false): NDomEdit_T { // NCEditBox paint 0x1000ef50: inputbox1/2/3 three-slice (source 8x17).
         const element = document.createElement("div") as NDomEdit_T;
@@ -994,11 +1069,11 @@ export class NDomLayer {
         const updateTiles = () => { // Retail draws the unfocused box with the _disable slices.
             const isFocused = !input.disabled && document.activeElement === input;
 
-            const context = background.getContext("2d");
+            const context = background.getContext("2d", { willReadFrequently: true });
 
             context.clearRect(0, 0, w, h);
             [isFocused ? SKIN_SLOTS.edit1 : SKIN_SLOTS.edit1Disabled, isFocused ? SKIN_SLOTS.edit2 : SKIN_SLOTS.edit2Disabled, isFocused ? SKIN_SLOTS.edit3 : SKIN_SLOTS.edit3Disabled].forEach((path, index) => {
-                context.drawImage(nwindow.getTexture(path), 0, 0, 8, 17, index === 0 ? 0 : index === 1 ? 8 : w - 8, 0, index === 1 ? w - 16 : 8, h);
+                context.drawImage(nwindow.getTexture(path), 0, 0, 8, EDIT_TEXTURE_HEIGHT, index === 0 ? 0 : index === 1 ? 8 : w - 8, 0, index === 1 ? w - 16 : 8, h);
             });
         };
 

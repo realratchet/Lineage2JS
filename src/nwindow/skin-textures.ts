@@ -40,6 +40,8 @@ export const SKIN_SLOTS = {
     tooltip9: "L2UI_ch3.Tooltip.Tooltip9"
 } as const;
 
+export const EDIT_TEXTURE_HEIGHT = 17;
+
 export type SkinSlot_T = keyof typeof SKIN_SLOTS;
 export type SkinDefinition_T = { slots?: Partial<Record<SkinSlot_T, string>>, textures?: Record<string, string> };
 

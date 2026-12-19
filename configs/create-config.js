@@ -20,13 +20,7 @@ function createModuleConfig({ name, resolve, entry: _entry, library, isWorker })
             throw new Error(`Invalid character creation races: ${characterCreationRaces}`);
         if (preloadSectors.some(sector => !/^\d+_\d+$/.test(sector))) throw new Error(`Invalid preload sectors: ${preloadSectors}`);
 
-        const pluginsSASS = (mode === "production"
-            ? [{ loader: MiniCssExtractPlugin.loader }]
-            : ["style-loader"])
-            .concat([
-                { loader: "css-loader", options: { url: false } },
-                "sass-loader",
-            ]);
+        const pluginsSASS = ["style-loader", { loader: "css-loader", options: { url: false } }, "sass-loader"];
 
         const plugins = [new webpack.DefinePlugin({
             CLIENT_VERSION: JSON.stringify(clientVersion),

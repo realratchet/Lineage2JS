@@ -636,7 +636,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
 
         await this.nwindow.ready;
 
-        await this.layer.loadTextures([...new Set([...this.skin.getTextures(this.strings), TEX_START_BACK])]);
+        await this.layer.loadTextures([...new Set(this.skin.getTextures(this.strings))]);
 
         const network = this.manNetwork, render = this.manRender;
 
@@ -1436,11 +1436,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.optionWnd.canUseGMControls = () => this.screen === "world" && !!this.statusInfo && this.statusInfo.gmLevel > 0 && this.statusInfo.gmLevel < 7;
         this.optionWnd.getAntiAliasingLevels = () => this.manRender.getAntiAliasingLevels();
         this.optionWnd.getUIScale = () => this.nwindow.canvas.uiScale;
-        this.optionWnd.getUIScales = () => UI_SCALES.filter(scale => {
-            const [width, height] = this.nwindow.canvas.getScreenSize(scale);
-
-            return scale <= 1 || scale === this.nwindow.canvas.uiScale || width >= 800 && height >= 600;
-        });
+        this.optionWnd.getUIScales = () => UI_SCALES.filter(scale => scale === this.nwindow.canvas.uiScale || this.nwindow.canvas.fitsScreen(scale));
         this.optionWnd.onApplyUIScale = scale => this.setUIScale(scale);
         this.optionWnd.onInitialize = () => {
             this.layer.cancelDrag();
