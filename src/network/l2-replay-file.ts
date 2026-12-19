@@ -10,8 +10,10 @@ export type ReplayCameraInstruction_T = { time: number, key: number, action: num
 export type ReplayScene_T = { position: number[], yaw: number, pitch: number, zoom: number, desiredZoom: number, hour: number, minute: number, second: number, duration: number, cameraMode: number, firstPerson: number, observerMode: number, actorYaw: number, fixedCamera: number };
 
 class ReplayReader extends PacketReader {
+    public constructor(bytes: Uint8Array) { super(bytes, true); }
+
     public float(): number {
-        this.need(4);
+        this.has(4);
         const value = this.view.getFloat32(this.offset, true);
         this.offset += 4;
         return value;

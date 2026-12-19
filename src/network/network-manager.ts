@@ -371,7 +371,7 @@ export class NetworkManager implements IEngineComponent<GameManager> {
     public bypass(command: string) { this.session.game.requestBypassToServer(command); }
     public link(link: string) { this.session.game.requestLinkHtml(link); }
     public requestRestartPoint(type: GamePackets.RestartPointType_T) { this.session.game.requestRestartPoint(type); }
-    public cancelTarget() { this.session.game.requestTargetCanceld(); }
+    public cancelTarget(isForced = false) { this.session.game.requestTargetCanceld(true, isForced); }
 
     public requestMoveTo(point: Vector3, actor: ICollidable = null) {
         this.plugins.publishEvent("playerMove");
