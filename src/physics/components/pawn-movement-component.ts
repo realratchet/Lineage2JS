@@ -28,6 +28,7 @@ import { isInShadowRange } from "../../objects/shadow-projector";
 import { minChronicle } from "../../chronicle-range";
 
 const tmpPosition = new Vector3();
+const tmpStopVelocity = new Vector3();
 const tmpFloorPosition = new Vector3();
 const tmpWaterPosition = new Vector3();
 const tmpWaterEnd = new Vector3();
@@ -44,6 +45,7 @@ const tmpStepRemaining = new Vector3();
 const tmpStepPosition = new Vector3();
 const tmpStepUp = new Vector3();
 const tmpDown = new Vector3();
+const tmpJumpDirection = new Vector3();
 const tmpAccelDir = new Vector3();
 const tmpOldVelocity = new Vector3();
 const tmpVelocityDelta = new Vector3();
@@ -100,6 +102,7 @@ const HALF_PI = Math.PI / 2;
 const MIN_FLOOR_Z = 0.7; // EngineClasses.h UCONST_MINFLOORZ; retail APawn::physWalking 0x8d4df4.
 const MAX_STEP_SIDE_Z = MIN_FLOOR_Z; // Retail APawn::stepUp 0x8cf6c1; leaked UnPhysic.h instead has 0.08.
 const STEP_RECURSE_DIST_SQ = FLOOR_CHECK_DISTANCE * FLOOR_CHECK_DISTANCE; // Retail APawn::stepUp 0x8cfd2d.
+const CORNER_SLIDE = Math.fround(0.1); // APawn::stepUp C4 0x105ffc81.
 const LEDGE_PROBE = 4; // Retail APawn::CheckForLedges 0x8ca895.
 const LEDGE_DROP = MAX_STEP_HEIGHT + LEDGE_PROBE; // Retail APawn::CheckForLedges 0x8cac56.
 const GROUND_SPEED = 120; // l2j-lisvus classTemplates.xml Archmage baseRunSpd; retail APawn+5224 is the packet base times its movement multiplier.
@@ -154,6 +157,8 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
     protected adjustToFloor = false;
     protected teleportLanding = false;
     protected isPhysicInit = false;
+    protected hasJumpedOffPawn = false;
+    protected moveTimer = Infinity;
     protected validateLocationPending = false;
     protected validateLocationWalkTime = 0;
     protected readonly validatePosition = new Vector3();
@@ -398,7 +403,7 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
                 if (floorHit) {
                     this.getHitNormal(floorHit, tmpNormal);
 
-                    if (tmpNormal.z >= MIN_FLOOR_Z) {
+                    if (tmpNormal.z >= MIN_FLOOR_Z && !this.getWaterVolume(tmpWaterEnd.copy(position).addScaledVector(floorMovement, floorHit.time))) {
                         position.addScaledVector(floorMovement, floorHit.time).addScaledVector(tmpUp, FLOOR_DISTANCE);
                         this.isGrounded = true;
                         this.physicsMode = "walking";
@@ -433,6 +438,9 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
             this.actorState.locomotion = false;
             this.vehicleId = 0;
         }
+
+        this.moveTimer -= deltaTime;
+        if (this.hasJumpedOffPawn && this.moveTimer < 0 && this.physicsMode === "walking" && !desired.actor) this.actorState.locomotion = false; // APawn::moveToward C4 0x105e8601, a point below a pawn is never reached
 
         const maxSpeed = this.getMovementSpeed();
         let willReachDestination = false;
@@ -601,6 +609,10 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
         const transform = this.getTransformComponent(), previous = transform.getBase();
 
         if (previous === actor || !transform.setBase(actor)) return;
+        if (actor && actor.getCollisionProfile?.()?.isPawn && !(actor as BaseActor).getUnrealScriptProperty("bCanBeBaseForPawns")) { // Engine.u Pawn.BaseChange
+            this.jumpOffPawn();
+            return;
+        }
         if (this.getParent() !== this.renderManager.player) return;
 
         const oldVehicle = previous as Vehicle, vehicle = actor as Vehicle;
@@ -616,6 +628,15 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
             vehicle.getLocalLocation(tmpVehicleDestination, tmpVehicleDestination);
             network.requestGetOnVehicle(vehicle.getUnrealScriptProperty("L2ServerObjectID") as number, tmpVehicleDestination);
         }
+    }
+
+    protected jumpOffPawn(): void { // Engine.u Pawn.JumpOffPawn
+        this.velocity.addScaledVector(tmpJumpDirection.randomDirection(), 100 + this.collisionRadius);
+        this.velocity.z = 200 + this.collisionHeight;
+        this.physicsMode = "falling";
+        this.isGrounded = false;
+        this.hasJumpedOffPawn = true;
+        this.setBase(null);
     }
 
     protected updateBaseRelativePosition(): void { this.getTransformComponent().updateBaseRelativePosition(); }
@@ -649,7 +670,7 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
             const desiredDistance = tmpMovement.length();
 
             if (desiredDistance > 0) {
-                this.moveWalking(position, tmpMovement);
+                if (!this.moveWalking(position, tmpMovement)) return;
 
                 if ((this.physicsMode as PhysicsMode_T) !== "falling" && this.isWaterVolume("HeadVolume")) { // APawn::physWalking 0x8d5305
                     this.physicsMode = "swimming";
@@ -659,13 +680,23 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
             } else remainingTime = 0;
 
             const floorMovement = tmpMovement.set(0, 0, -FLOOR_CHECK_DISTANCE);
-            let floorHit = this.castShape(position, floorMovement);
+            let floorHit = this.castShape(position, floorMovement), slide = false;
 
-            if (floorHit && floorHit.normal.z < MIN_FLOOR_Z && this.getBaseActor() && floorHit.actor !== this.getBaseActor()) {
-                const support = this.traceExtent(position, floorMovement, 0, this.collisionHeight);
+            if (floorHit && floorHit.normal.z < MIN_FLOOR_Z) {
+                const dot = deltaX * floorHit.normal.x + deltaY * floorHit.normal.y;
+                const support = this.getStepSupport(position, floorMovement, floorHit, dot);
+                slide = dot < 0;
 
-                if (support && support.actor === this.getBaseActor() && support.normal.z >= MIN_FLOOR_Z && support.time * FLOOR_CHECK_DISTANCE <= MAX_FLOOR_DISTANCE)
-                    floorHit = support;
+                if (support) {
+                    const distance = support.time * FLOOR_CHECK_DISTANCE, onBase = support.actor === this.getBaseActor();
+
+                    if (onBase && distance <= MAX_FLOOR_DISTANCE)
+                        floorHit = support;
+                    else if (onBase && !slide && floorHit.normal.z > 0 && distance <= MAX_STEP_HEIGHT && distance - (position.z - tmpWalkingSubStart.z) <= MAX_FLOOR_DISTANCE)
+                        slide = true; // A glancing step lifted the cylinder off its floor onto a second steep face.
+                    else if (dot !== 0 && this.hasStepFloor(position, floorHit, distance, tmpDesiredMove, slide ? null : support.actor))
+                        floorHit = support;
+                }
             }
 
             if (floorHit) {
@@ -681,7 +712,7 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
                     else if (floorDistance >= MIN_FLOOR_DISTANCE && floorHit.actor === this.getBaseActor())
                         this.isPhysicInit = true; // APawn::physWalking 0x8d554d
 
-                    this.setBase(floorHit.actor, tmpNormal);
+                    if ((this.physicsMode as PhysicsMode_T) !== "falling") this.setBase(floorHit.actor, tmpNormal);
 
                     if ((this.physicsMode as PhysicsMode_T) === "swimming") { // APawn::physWalking 0x8d5554, 0x8d570b
                         this.startSwimming(position, tmpWalkingSubStart, tmpOldVelocity.copy(this.velocity), timeTick, remainingTime, iterations);
@@ -691,7 +722,16 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
                     continue;
                 }
 
-                if (deltaX * tmpNormal.x + deltaY * tmpNormal.y < 0) {
+                const steepDistance = floorHit.time * FLOOR_CHECK_DISTANCE;
+
+                if (!slide && floorHit.actor === this.getBaseActor()) { // C4 0x1060547f: lift and rest flag come before the slope test 0x10605583, in a fold the pawn settles
+                    if (steepDistance < MIN_FLOOR_DISTANCE)
+                        this.moveSwept(position, tmpStepUp.set(0, 0, FLOOR_DISTANCE - steepDistance));
+                    else if (steepDistance <= MAX_FLOOR_DISTANCE)
+                        this.isPhysicInit = true;
+                }
+
+                if (slide) {
                     tmpStepUp.copy(tmpUp).multiplyScalar(MAX_STEP_HEIGHT).addScaledVector(tmpNormal, -MAX_STEP_HEIGHT * tmpNormal.z).multiplyScalar(-1);
 
                     const slopeHit = this.moveSwept(position, tmpStepUp);
@@ -722,14 +762,46 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
             return;
         }
 
+        position.set(Math.fround(position.x), Math.fround(position.y), Math.fround(position.z)); // AActor.Location is a float vector, smaller pushes against a wall are lost
         this.velocity.copy(position).sub(tmpWalkingStart).multiplyScalar(1 / deltaTime);
         this.velocity.z = 0;
     }
 
-    protected moveWalking(position: Vector3, movement: Vector3) {
+    protected getStepSupport(position: Vector3, movement: Vector3, hit: CheckResult_T, dot: number): CheckResult_T | null {
+        const base = this.getBaseActor();
+
+        if (!base || (hit.actor === base && (dot <= 0 || hit.normal.z <= 0))) return null;
+
+        const support = this.traceExtent(position, movement, 0, this.collisionHeight);
+
+        if (!support || support.normal.z < MIN_FLOOR_Z || support.actor === hit.actor) return null;
+
+        return support.actor === base || hit.actor === base ? support : null;
+    }
+
+    protected hasStepFloor(position: Vector3, hit: CheckResult_T, distance: number, direction: Vector3, stepDown: ICollidable = null): boolean {
+        if (hit.normal.z <= 0 || distance > MAX_STEP_HEIGHT) return false;
+
+        // A probe across the face normal can find a tread off to the side of the actual path.
+        tmpLedgeDir.copy(direction).normalize().multiplyScalar(LEDGE_PROBE);
+        tmpLedgeEnd.copy(position);
+        if (!stepDown) tmpLedgeEnd.z += MAX_STEP_HEIGHT - distance;
+
+        if (this.castShape(tmpLedgeEnd, tmpLedgeDir)) return false;
+
+        const floor = this.castShape(tmpLedgeEnd.add(tmpLedgeDir), tmpLedgeDrop.set(0, 0, -MAX_STEP_HEIGHT));
+
+        return !!floor && floor.actor === (stepDown || hit.actor) && floor.time > 0 && floor.normal.z >= MIN_FLOOR_Z;
+    }
+
+    protected moveWalking(position: Vector3, movement: Vector3): boolean {
         const hit = this.moveActor(position, movement);
 
-        if (!hit) return;
+        if (!hit) return true;
+        if (hit.actor?.bImmediatelyStop && this.getParent() === this.renderManager.player) { // APawn::physWalking C4 0x106050c5
+            this.stopBlockedPlayer();
+            return false;
+        }
 
         tmpDesiredDirection.copy(movement);
 
@@ -737,6 +809,12 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
 
         tmpRemaining.copy(movement).multiplyScalar(1 - hit.time);
         this.stepUp(position, tmpDesiredDirection, tmpRemaining, hit);
+        return true;
+    }
+
+    protected stopBlockedPlayer(): void {
+        this.renderManager.getParent().getComponent("network").cannotMoveAnymore();
+        this.stopPlayerMove();
     }
 
     protected moveSwept(position: Vector3, movement: Vector3): CheckResult_T | null {
@@ -880,7 +958,15 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
 
                 this.getHitNormal(slideHit, tmpNormal);
                 twoWallAdjust(desiredDir, tmpStepRemaining, tmpNormal, tmpStepNormal, slideHit.time);
+                const isCornered = isSteppedUp && tmpStepRemaining.length() < CORNER_SLIDE && this.getParent() === this.renderManager.player;
+
                 this.moveActor(position, tmpStepRemaining);
+                if (isCornered) { // APawn::stepUp C4 0x105ffc5d, no step down: the pawn drops back from the step height
+                    tmpStopVelocity.copy(this.velocity);
+                    this.stopBlockedPlayer();
+                    this.velocity.copy(tmpStopVelocity); // AController::StopMove C4 0x1053b4a0 clears the acceleration only
+                    return;
+                }
             }
         }
 
@@ -1018,7 +1104,7 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
         this.velocity.z = Math.max(-terminalVelocity, this.velocity.z + gravityZ * deltaTime);
         tmpMovement.addVectors(tmpOldVelocity, this.velocity).multiplyScalar(0.5 * deltaTime);
 
-        if (tmpMovement.z < 0 && volume.getUnrealScriptProperty("bL2WaterVolume") && !this.isWaterVolume("HeadVolume")) {
+        if (tmpMovement.z < 0 && this.isWaterVolume("PhysicsVolume") && !this.isWaterVolume("HeadVolume")) {
             tmpWaterPosition.copy(position).addScaledVector(tmpUp, this.collisionHeight + WATERLINE_DEPTH);
             tmpWaterEnd.addVectors(tmpWaterPosition, tmpMovement);
 
@@ -1070,6 +1156,7 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
 
         this.velocity.copy(position).sub(start).multiplyScalar(1 / deltaTime);
 
+        if (this.velocity.z < tmpOldVelocity.z || tmpOldVelocity.z >= 0) this.velocity.z = Math.max(-terminalVelocity, 2 * this.velocity.z - tmpOldVelocity.z); // APawn::physFalling 0x106098f0: the average becomes the end speed
     }
 
     protected processLanded(position: Vector3, hit: CheckResult_T, remainingTime: number, iterations: number) {
@@ -1078,7 +1165,7 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
         this.physicsMode = "walking";
         this.setBase(hit.actor, hit.normal);
 
-        if (remainingTime >= 0.0003) this.physWalking(position, remainingTime, iterations);
+        this.startNewPhysics(position, remainingTime, iterations);
     }
 
     protected physSwimming(position: Vector3, deltaTime: number, iterations: number = 0) { // APawn::physSwimming 0x8d6a20
@@ -1399,7 +1486,6 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
     }
 
 
-
     protected getWaterVolume(position: Vector3): IWaterVolumeDecodeInfo | null {
         if (this.hasStartedPhysics && position.equals(this.getPosition()))
             return this.getWaterVolumeData(this.getParent().getUnrealScriptProperty("PhysicsVolume") as unknown as PhysicsVolume);
@@ -1605,11 +1691,14 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
 
         const parent = this.getParent(), level = parent.getUnrealScriptProperty("Level") as ScriptHost_T, isMoving = this.velocity.lengthSq() > 0;
 
+        let isStanding = false;
+
         if (parent.scriptClassId && (!level || getProperty(level, "NetMode") !== ENetMode_T.NM_DedicatedServer)) {
             const controller = parent.getUnrealScriptProperty("Controller") as ScriptHost_T;
             const arrReservedMovePoint = controller && getProperty(controller, "ReservedMovePoint") as ScriptValue_T[];
 
-            if (controller && !(arrReservedMovePoint && arrReservedMovePoint.length) && !getProperty(controller, "ReservedMoveActor") && !isMoving)
+            isStanding = !!controller && !(arrReservedMovePoint && arrReservedMovePoint.length) && !getProperty(controller, "ReservedMoveActor") && !isMoving;
+            if (isStanding)
                 parent.setUnrealScriptProperty("MoveTimer", 0);
             else if (this.physicsMode !== "falling" && this.physicsMode !== "nMover" && (this.physicsMode !== "swimming" || parent.getUnrealScriptProperty("bHitGroundInWater")))
                 parent.setUnrealScriptProperty("MoveTimer", Math.fround((parent.getUnrealScriptProperty("MoveTimer") as number) + Math.fround(deltaTime)));
@@ -1621,11 +1710,13 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
 
         if (!this.actorState.locomotion && (action && action.loop === LoopOnce || this.findComponent<PawnAttackComponent>("pawnAttack")?.isAttacking())) return;
 
+        const useSwimmingAnimation = this.physicsMode === "swimming" && !parent.getUnrealScriptProperty("bHitGroundInWater");
+
         const state: PawnMovementState_T = !this.hasStartedPhysics ?
             "idle" :
-            this.physicsMode === "falling" ?
+            this.physicsMode === "falling" && !isStanding || this.physicsMode === "nMover" ? // a fall without speed shows the wait clip, C4 0x105ebddf
                 "falling" :
-                this.physicsMode === "swimming" && !parent.getUnrealScriptProperty("bHitGroundInWater") ? isMoving ? "swimming" : "swimmingIdle" : isMoving ? this.isWalking ? "walking" : "running" : isTurning && this.getParent().scriptClassId ? "turning" : "idle";
+                useSwimmingAnimation ? isMoving ? "swimming" : "swimmingIdle" : isMoving ? this.isRunMovement() ? "running" : "walking" : isTurning && this.getParent().scriptClassId ? "turning" : "idle";
 
         if (state === this.actorState.state && this.getComponent<AnimationComponent>("animation").isPlayingMovement(state)) return;
 
@@ -1633,7 +1724,7 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
         this.getParent().playMovementAnimation(state);
     }
 
-    public goTo(position: Vector3) {
+    public goTo(position: Vector3, offset: number = 0) {
         // console.log(`[actor] goTo from=(${this.getPosition().x}, ${this.getPosition().y}, ${this.getPosition().z}) to=(${position.x}, ${position.y}, ${position.z})`);
         this.vehicleId = 0;
         this.stopNMover();
@@ -1641,7 +1732,7 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
         this.actorState.locomotion = true;
         this.actorState.desired.position.copy(position);
         this.actorState.desired.actor = null;
-        this.actorState.desired.offset = 0;
+        this.actorState.desired.offset = offset;
         this.actorState.desired.faceMovement = true;
         this.actorState.desired.faceTarget = null;
         const controller = this.getParent().getUnrealScriptProperty("Controller") as ScriptHost_T;
@@ -1651,6 +1742,8 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
             // AController::MoveTo 0x1053425e keeps Destination in center space.
             this.actorState.desired.position.z -= this.collisionHeight;
         }
+        this.hasJumpedOffPawn = false;
+        this.moveTimer = 2 * this.getPosition().distanceTo(this.actorState.desired.position) / (this.getMovementSpeed() * 0.6) + 0.5; // APawn::setMoveTimer C4 0x105dfda0
     }
 
     public goToActor(actor: Object3D, offset: number = 0) {
@@ -1703,6 +1796,7 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
         this.stopNMover();
         this.validateLocationPending = false;
         this.actorState.locomotion = true;
+        this.moveTimer = Infinity;
         this.actorState.desired.position.copy(direction).normalize().multiplyScalar(1e5).add(this.getPosition());
         this.actorState.desired.actor = null;
         this.actorState.desired.offset = 0;
@@ -1823,7 +1917,7 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
     public setWalking(isWalking: boolean) {
         this.isWalking = isWalking;
         const controller = this.getParent().getUnrealScriptProperty("Controller") as ScriptHost_T;
-        if (controller) setProperty(controller, "MoveType", isWalking ? PMoveType_T.PMT_SLOW : PMoveType_T.PMT_FAST);
+        if (controller) setProperty(controller, "MoveType", isWalking ? PMoveType_T.PMT_SLOW : PMoveType_T.PMT_FAST); // UGameEngine::OnChangeMoveType 0x1046dd6a: MoveType only, Pawn.bIsWalking stays with the scripts.
     }
 
     public isIdle(): boolean { return this.actorState.state === "idle"; }
@@ -1886,6 +1980,8 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
         // OnFinishRotating 0x73caee..0x73cb09 only starts correcting errors greater than 5000.
         if (this.keyboardRotationYaw !== null || Math.abs(signedYaw(yaw) - signedYaw(this.rotationYaw)) > 5000) this.keyboardRotationYaw = signedYaw(yaw);
     }
+
+    public clearRotationCorrection(): void { this.keyboardRotationYaw = null; } // C4 0x10478926/0x10472d68.
 
     public stopRotating() {
         this.keyboardRotationDirection = null;
@@ -2193,16 +2289,27 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
         return !!controller && getProperty(controller, "MoveType") === PMoveType_T.PMT_FAST;
     }
 
+    protected hasWalkedIn(): boolean { // APawn::UpdateMovementAnimation 0x105ec445, a run starts with WalkAnimFrameInMove frames of the walk.
+        const parent = this.getParent();
+        if (parent.getUnrealScriptProperty("bNpc")) return true;
+
+        const name = (parent.getUnrealScriptProperty("WalkAnimName") as string[])[parent.getUnrealScriptProperty("CurWeaponType") as number];
+        const clip = this.getComponent<AnimationComponent>("animation").getAnimationClip(name);
+
+        return !clip || (parent.getUnrealScriptProperty("MoveTimer") as number) > (parent.getUnrealScriptProperty("WalkAnimFrameInMove") as number) * WALK_ANIMATION_FRAME_TIME;
+    }
+
+    protected isRunMovement(): boolean {
+        const parent = this.getParent();
+        return !this.isWalking && (!parent.scriptClassId || !parent.getUnrealScriptProperty("Controller") || this.hasWalkedIn());
+    }
+
     public getCurSpeed(environment = -1, notRotationMoving = !!this.getParent().getUnrealScriptProperty("bNotRotationMoving"), isFast = !notRotationMoving && this.isMovingFast()): number {
         const parent = this.getParent();
         if (notRotationMoving) return (parent.getUnrealScriptProperty("GroundMinSpeed") as number) * GROUND_MIN_SPEED_SCALE;
         if (environment === -1) environment = parent.getUnrealScriptProperty("Environment") as number;
 
-        if (isFast && environment !== 1 && environment !== 2 && !parent.getUnrealScriptProperty("bNpc")) {
-            const animation = (parent.getUnrealScriptProperty("WalkAnimName") as string[])[parent.getUnrealScriptProperty("CurWeaponType") as number];
-            if (this.getComponent<AnimationComponent>("animation").getAnimationClip(animation))
-                isFast = (parent.getUnrealScriptProperty("MoveTimer") as number) > (parent.getUnrealScriptProperty("WalkAnimFrameInMove") as number) * WALK_ANIMATION_FRAME_TIME;
-        }
+        if (isFast && environment !== 1 && environment !== 2) isFast = this.hasWalkedIn();
 
         return parent.getUnrealScriptProperty(environment === 2 ? isFast ? "AirMaxSpeed" : "AirMinSpeed" : environment === 1 ? isFast ? "WaterMaxSpeed" : "WaterMinSpeed" : isFast ? "GroundMaxSpeed" : "GroundMinSpeed") as number;
     }
