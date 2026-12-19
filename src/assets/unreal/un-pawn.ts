@@ -79,6 +79,7 @@ export type INpcEnterEvent = {
 export type ICharacterGroup = {
     index: number,
     name: string,
+    walkAnimationFrames: number,
     faceVariants: number,
     hairStyles: number[],
     hairColours: Record<number, number[]>,

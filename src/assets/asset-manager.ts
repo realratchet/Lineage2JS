@@ -1761,13 +1761,17 @@ function isHeadBone(name: string) {
 }
 
 // system/lineagewarrior.int clip names are case-insensitive against package names.
+function applyWeaponType(actor: BaseActor, animations: Record<string, THREE.AnimationClip>, weapon: WeaponType): void {
+    actor.setUnrealScriptProperty("CurWeaponType", weapon);
+    actor.setWalkingAnimation(findAnimation(animations, (actor.getUnrealScriptProperty("WalkAnimName") as string[])[weapon]));
+    actor.setRunningAnimation(findAnimation(animations, (actor.getUnrealScriptProperty("RunAnimName") as string[])[weapon]));
+}
+
 function applyCharacterEquipment(renderManager: RenderManager, library: DecodeLibrary, actor: BaseActor, animations: Record<string, THREE.AnimationClip>, updateIdle: boolean): void {
     const weapon = library.pawnEquipment.weaponType;
 
-    actor.setUnrealScriptProperty("CurWeaponType", weapon);
+    applyWeaponType(actor, animations, weapon);
     if (updateIdle) actor.setIdleAnimation(findAnimation(animations, (actor.getUnrealScriptProperty("WaitAnimName") as string[])[weapon]));
-    actor.setWalkingAnimation(findAnimation(animations, (actor.getUnrealScriptProperty("WalkAnimName") as string[])[weapon]));
-    actor.setRunningAnimation(findAnimation(animations, (actor.getUnrealScriptProperty("RunAnimName") as string[])[weapon]));
     const equipment = actor.findComponent<PawnEquipmentComponent>("pawnEquipment");
 
     if (equipment) equipment.setLibrary(library);

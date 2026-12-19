@@ -70,7 +70,7 @@ type CharacterBundle_T = {
     materials: Record<string, string>;
 };
 type CharacterHairPieces_T = Map<number, Map<number, [string, string][]>>;
-type CharacterPartPaths_T = [string, string];
+export type CharacterPartPaths_T = [string, string];
 type NpcBundleEntry_T = { meshIndex: number, materials: string, scriptClassId: string | null, effectSpawnBoneIndex: number | null, damageEffect: string | null };
 type NpcBundleManifest_T = { actors: Record<number, NpcBundleEntry_T> };
 type CachedBundle_T = { library: DecodeLibrary, seekable?: SeekableLibrary_T };
@@ -107,7 +107,7 @@ async function hydrateLibraryAssets(seekable: SeekableLibrary_T, library: Decode
     return Object.assign(library, assets);
 }
 
-function copyLibraryAssets(target: DecodeLibrary, source: DecodeLibrary): void {
+export function copyLibraryAssets(target: DecodeLibrary, source: DecodeLibrary): void {
     mergeLibraryScripts(target, source);
     for (const key of ["geometries", "geometryInstances", "materials", "materialModifiers", "effectTemplates", "actorTemplates", "scriptMeshes", "scriptMaterials", "sounds"] as const)
         for (const [id, value] of Object.entries(source[key])) {
@@ -282,7 +282,7 @@ function copyScriptClass(target: DecodeLibrary, source: DecodeLibrary, classId: 
     copyClass(classId);
 }
 
-function splitObjectPath(path: string): [string, string] {
+export function splitObjectPath(path: string): [string, string] {
     const index = path.indexOf(".");
 
     return [path.slice(0, index), path.slice(index + 1)];
@@ -319,7 +319,7 @@ function getSkinMaterialPath(path: string, index: number): string {
     return `${packageName}.${objectName}${String.fromCharCode(48 + index)}`;
 }
 
-function getCharacterRow(rows: Record<string, any>[], charIndex: number): Record<string, any> {
+export function getCharacterRow(rows: Record<string, any>[], charIndex: number): Record<string, any> {
     const row = rows[charIndex];
 
     if (!row || row.face_mesh.length === 0) throw new Error(`Character group '${charIndex}' does not exist.`);
@@ -336,7 +336,7 @@ function getCharacterArmorGroup(row: Record<string, any>): string {
     return group;
 }
 
-function getCharacterArmorPaths(row: Record<string, any>, armor: Record<string, any>): CharacterPartPaths_T[] {
+export function getCharacterArmorPaths(row: Record<string, any>, armor: Record<string, any>): CharacterPartPaths_T[] {
     const group = getCharacterArmorGroup(row);
     const meshes = armor[`${group}_mesh`] as string[];
     const textures = armor[`${group}_texture`] as string[];
@@ -365,16 +365,7 @@ function getCharacterUnderwearPaths(row: Record<string, any>, armor: Record<stri
     return meshes.map((mesh, i) => [mesh, textures[i]]);
 }
 
-function getCharacterArmorLabel(armor: Record<string, any>, itemNames: Map<number, Record<string, any>>): string {
-    const item = itemNames.get(armor.id);
-
-    if (!item || !item.name) throw new Error(`Armor '${armor.id}' has no item name.`);
-
-    const name = (item.name as string).trim();
-    const addName = (item.add_name as string).trim();
-
-    return addName ? `${name} ${addName}` : name;
-}
+function isUpperBodyPart([mesh]: CharacterPartPaths_T): boolean { return /_u$/i.test(mesh); }
 
 function resolveCharacterPartPaths(row: Record<string, any>, headParts: CharacterPartPaths_T[], armorRows: Record<string, any>[], faceVariant: number, armor: ICharacterArmorSelection): [string[], string[]] {
     const faceMesh = row.face_mesh[0] as string;
@@ -423,7 +414,8 @@ function resolveCharacterPartPaths(row: Record<string, any>, headParts: Characte
             if (!cleared.has(index)) {
                 bodyParts[index] = [];
                 cleared.add(index);
-            }
+            } else if (slot === "chest" && isFullArmor && bodyParts[index].some(([mesh, texture]) => mesh === part[0] && texture === part[1]))
+                continue; // C1 User::GetPcMeshName 0x10414ab6 returns None for a repeated lower mesh.
 
             bodyParts[index].push(part);
         }
@@ -1010,28 +1002,34 @@ export class DecodeEngine {
         return { buffers, packages };
     }
 
-    protected async fetchSkeletalMesh(path: string, builder: DecodeLibraryBuilder): Promise<USkeletalMesh> {
+    protected async fetchSkeletalMesh(path: string, builder: DecodeLibraryBuilder, required = true): Promise<USkeletalMesh | null> {
         const [packageName, objectName] = splitObjectPath(path);
+
+        if (!required && !this.assetLoader.hasPackage(packageName, "Animation")) return null;
+
         const pkg = await this.usingDecodePackage(this.assetLoader.getPackage(packageName, "Animation"));
         await builder.preparePackageCache(pkg);
         const lowerName = objectName.toLowerCase();
         const entry = pkg.exportGroups.SkeletalMesh.find(entry => (entry.export.objectName as string).toLowerCase() === lowerName);
 
-        if (!entry) throw new Error(`Skeletal mesh '${objectName}' not found in '${packageName}'.`);
+        if (!entry && required) throw new Error(`Skeletal mesh '${objectName}' not found in '${packageName}'.`);
 
-        return pkg.fetchObject<USkeletalMesh>(entry.index + 1);
+        return entry ? pkg.fetchObject<USkeletalMesh>(entry.index + 1) : null;
     }
 
-    protected async fetchCharacterMaterial(path: string, builder: DecodeLibraryBuilder): Promise<UMaterial> {
+    protected async fetchCharacterMaterial(path: string, builder: DecodeLibraryBuilder, required = true): Promise<UMaterial | null> {
         const [packageName, objectName] = splitObjectPath(path);
+
+        if (!required && !this.assetLoader.hasPackage(packageName, "Texture")) return null;
+
         const pkg = await this.usingDecodePackage(this.assetLoader.getPackage(packageName, "Texture"));
         await builder.preparePackageCache(pkg);
         const lowerName = objectName.toLowerCase();
         const entry = pkg.exports.find(entry => objectName.includes(".") ? pkg.getObjectPath(entry).toLowerCase() === path.toLowerCase() : (entry.objectName as string).toLowerCase() === lowerName);
 
-        if (!entry) throw new Error(`Material '${objectName}' not found in '${packageName}'.`);
+        if (!entry && required) throw new Error(`Material '${objectName}' not found in '${packageName}'.`);
 
-        return pkg.fetchObject<UMaterial>(entry.index + 1);
+        return entry ? pkg.fetchObject<UMaterial>(entry.index + 1) : null;
     }
 
     protected async pullCharacterSkinMaterials(builder: DecodeLibraryBuilder, skinNotifies: Record<string, ISkinNotifyDecodeInfo>, basePath: string, baseMaterial: string): Promise<Record<number, string>> {
@@ -3057,6 +3055,22 @@ export class DecodeEngine {
         }
     }
 
+    protected async hasCharacterPart(mesh: string, texture: string): Promise<boolean> {
+        const [meshPackage, meshName] = splitObjectPath(mesh);
+        const [texturePackage, textureName] = splitObjectPath(texture);
+
+        if (!this.assetLoader.hasPackage(meshPackage, "Animation") || !this.assetLoader.hasPackage(texturePackage, "Texture")) return false;
+
+        const pkgMesh = await this.usingDecodePackage(this.assetLoader.getPackage(meshPackage, "Animation"));
+        const pkgTexture = await this.usingDecodePackage(this.assetLoader.getPackage(texturePackage, "Texture"));
+
+        if (!pkgMesh.exportGroups.SkeletalMesh.some(entry => (entry.export.objectName as string).toLowerCase() === meshName.toLowerCase())) return false;
+        if (!pkgTexture.exports.some(entry => textureName.includes(".") ? pkgTexture.getObjectPath(entry).toLowerCase() === texture.toLowerCase() : (entry.objectName as string).toLowerCase() === textureName.toLowerCase()))
+            return false;
+
+        return true;
+    }
+
     protected async buildCharacterBundle(settings: LoadSettings_T, charIndex: number): Promise<DecodeLibrary> {
         const rows = await this.decodeCharGrp();
         const row = getCharacterRow(rows, charIndex);
@@ -3065,15 +3079,17 @@ export class DecodeEngine {
         const meshPaths = new Set<string>();
         const texturePaths = new Set<string>();
         const hairPieces = await this.characterHairPieces(charIndex);
-        const armorSlots = Object.values(SchemasC4.CHARACTER_ARMOR_SLOTS).flat();
+        const bodySlots = [SchemasC4.CHARACTER_UNDERWEAR_SLOT, ...Object.values(SchemasC4.CHARACTER_ARMOR_SLOTS).flat()];
+        const hairParts = [...hairPieces.values()].flatMap(colours => [...colours.values()].flat());
 
         for (const armorRow of await this.decodeArmorGrp()) {
-            const isUnderwear = armorRow.body_part === SchemasC4.CHARACTER_UNDERWEAR_SLOT;
+            if (!bodySlots.includes(armorRow.body_part)) continue;
 
-            if (!isUnderwear && !armorSlots.includes(armorRow.body_part)) continue;
+            const parts = (armorRow.body_part === SchemasC4.CHARACTER_UNDERWEAR_SLOT ? getCharacterUnderwearPaths(row, armorRow) : getCharacterArmorPaths(row, armorRow)).filter(([mesh, texture]) => mesh && texture);
+            const upper = parts.find(isUpperBodyPart);
+            const fitted = upper ? [[row.body_mesh[2], row.body_tex[2]] as CharacterPartPaths_T, ...hairParts].map(part => this.fitPartToUpperBody(row, upper, part)) : [];
 
-            for (const [mesh, texture] of isUnderwear ? getCharacterUnderwearPaths(row, armorRow) : getCharacterArmorPaths(row, armorRow)) {
-                if (!mesh || !texture) continue;
+            for (const [mesh, texture] of [...parts, ...fitted]) {
                 meshPaths.add(mesh);
                 texturePaths.add(texture);
             }
@@ -3131,17 +3147,7 @@ export class DecodeEngine {
             if (!SchemasC4.CHARACTER_HEAD_ARMOR_SLOTS.includes(head.body_part)) continue;
 
             for (const [mesh, texture] of getCharacterArmorPaths(row, head)) {
-                const [meshPackage, meshName] = splitObjectPath(mesh);
-                const [texturePackage, textureName] = splitObjectPath(texture);
-
-                if (!this.assetLoader.hasPackage(meshPackage, "Animation") || !this.assetLoader.hasPackage(texturePackage, "Texture")) continue;
-
-                const pkgMesh = await this.usingDecodePackage(this.assetLoader.getPackage(meshPackage, "Animation"));
-                const pkgTexture = await this.usingDecodePackage(this.assetLoader.getPackage(texturePackage, "Texture"));
-
-                if (!pkgMesh.exportGroups.SkeletalMesh.some(entry => (entry.export.objectName as string).toLowerCase() === meshName.toLowerCase())) continue;
-                if (!pkgTexture.exports.some(entry => textureName.includes(".") ? pkgTexture.getObjectPath(entry).toLowerCase() === texture.toLowerCase() : (entry.objectName as string).toLowerCase() === textureName.toLowerCase()))
-                    continue;
+                if (!await this.hasCharacterPart(mesh, texture)) continue;
 
                 await this.pullScriptAssets(library, builder, null, { Mesh: mesh, Skins: [texture] });
             }
@@ -3157,6 +3163,12 @@ export class DecodeEngine {
         return library;
     }
 
+    protected getHelmetMeshType(path: string): number {
+        const match = /_m00(\d)/.exec(path);
+
+        return match ? Number(match[1]) : 0; // User::GetHelmMeshType 0x73a950.
+    }
+
     protected async characterPartPaths(charIndex: number, faceVariant: number, hairVariant: number, hairColour: number, armor: ICharacterArmorSelection, equipment: ICharacterEquipment): Promise<[string[], string[]]> {
         const rows = await this.decodeCharGrp();
         const row = getCharacterRow(rows, charIndex);
@@ -3165,8 +3177,8 @@ export class DecodeEngine {
         const style = hairPieces.has(hairVariant) ? hairVariant : [...hairPieces.keys()].sort((a, b) => a - b)[0];
         const colours = hairPieces.get(style);
         const colour = colours.has(hairColour) ? hairColour : [...colours.keys()].sort((a, b) => a - b)[0];
-        let headParts = colours.get(colour);
         const headId = equipment?.hair || equipment?.head;
+        let headMesh: string = null;
 
         if (headId) {
             const head = armorRows.find(row => row.id === headId);
@@ -3174,43 +3186,73 @@ export class DecodeEngine {
             if (!head || !SchemasC4.CHARACTER_HEAD_ARMOR_SLOTS.includes(head.body_part)) throw new Error(`Armor '${headId}' does not fit the head.`);
 
             const parts = getCharacterArmorPaths(row, head);
-            const match = parts.length > 0 ? /_m00(\d)/.exec(parts[0][0]) : null;
-            const meshType = match ? Number(match[1]) : 0; // User::GetHelmMeshType 0x73a950.
 
-            if (equipment.hair || meshType > 0) {
-                const fileName = equipment.hair ? "hairaccessarygrp" : "helmetgrp";
-                let tables = this.cacheCharacterHairTables.get(fileName);
-
-                if (!tables) {
-                    const schema = equipment.hair ? SchemasC4.SCHEMA_HAIRACCESSARYGRP_DAT : SchemasC4.SCHEMA_HELMETGRP_DAT;
-                    const file = await new UDataFile(schema, `assets/system/${fileName}.dat`).asReadable().decode();
-
-                    tables = file.datarows;
-                    this.cacheCharacterHairTables.set(fileName, tables);
-                }
-
-                const table = tables.find(row => row.id === meshType);
-
-                if (!table) throw new Error(`'${fileName}' has no hair mapping for mesh type '${meshType}'.`);
-
-                headParts = [];
-
-                for (let i = 0; i < 2; i++) {
-                    const variant = table.hair[(charIndex * 15 + style) * 2 + i];
-
-                    if (variant === -1) continue;
-
-                    const suffix = i === 0 ? "_ah" : "_bh";
-                    const part = hairPieces.get(variant)?.get(colour)?.find(part => part[0].toLowerCase().endsWith(suffix));
-
-                    if (!part) throw new Error(`Character '${charIndex}' has no '${suffix}' hair '${variant}' colour '${colour}'.`);
-
-                    headParts.push(part);
-                }
-            }
+            if (parts.length > 0) headMesh = parts[0][0];
         }
 
-        return resolveCharacterPartPaths(row, headParts, armorRows, faceVariant, armor);
+        const headParts = await this.getCharacterHairParts(charIndex, style, colour, headMesh, !!equipment?.hair);
+
+        const [meshes, textures] = resolveCharacterPartPaths(row, headParts, armorRows, faceVariant, armor);
+        const parts = meshes.map((mesh, i) => [mesh, textures[i]] as CharacterPartPaths_T);
+        const upper = parts.find(isUpperBodyPart);
+        const fitted = upper ? parts.map(part => this.fitPartToUpperBody(row, upper, part)) : parts;
+
+        return [fitted.map(part => part[0]), fitted.map(part => part[1])];
+    }
+
+    protected fitPartToUpperBody(row: Record<string, any>, upper: CharacterPartPaths_T, part: CharacterPartPaths_T): CharacterPartPaths_T {
+        // User::GetPcMeshName C4 0x1046862a: dark elf women wear shorter hair over tall collars.
+        if (/\.fdarkelf_m000_m00_[ab]h$/i.test(part[0])) return /\.fdarkelf_m00[369]_u/i.test(upper[0]) ? [`${part[0]}_u00`, `${part[1]}_u00`] : part;
+
+        const sleeve = /\.(melf_m009|felf_m006)_u/i.exec(upper[0]);
+
+        if (!sleeve || !/_g$/i.test(part[0])) return part;
+
+        // User::GetPcMeshName C4 0x104681c1, 0x10468586: wide elf sleeves keep gloves of their own set only.
+        const pattern = new RegExp(`${sleeve[1]}_t(..)`, "i");
+        const upperSet = pattern.exec(upper[1]), gloveSet = pattern.exec(part[1]);
+
+        if (upperSet && gloveSet && upperSet[1] === gloveSet[1]) return part;
+
+        return [row.body_mesh[2].replace(/_m\d+_g$/i, "_m000_g"), row.body_tex[2].replace(/_m\d+_t\d+_g$/i, "_m000_t1000_g")];
+    }
+
+    protected async getCharacterHairParts(charIndex: number, style: number, colour: number, headMesh: string, accessory: boolean): Promise<CharacterPartPaths_T[]> {
+        const hairPieces = await this.characterHairPieces(charIndex);
+        const meshType = headMesh ? this.getHelmetMeshType(headMesh) : 0;
+
+        if (!accessory && meshType === 0) return hairPieces.get(style).get(colour);
+
+        const fileName = accessory ? "hairaccessarygrp" : "helmetgrp";
+        let tables = this.cacheCharacterHairTables.get(fileName);
+
+        if (!tables) {
+            const schema = accessory ? SchemasC4.SCHEMA_HAIRACCESSARYGRP_DAT : SchemasC4.SCHEMA_HELMETGRP_DAT;
+            const file = await new UDataFile(schema, `assets/system/${fileName}.dat`).asReadable().decode();
+
+            tables = file.datarows;
+            this.cacheCharacterHairTables.set(fileName, tables);
+        }
+
+        const table = tables.find(row => row.id === meshType);
+
+        if (!table) throw new Error(`'${fileName}' has no hair mapping for mesh type '${meshType}'.`);
+
+        const parts: CharacterPartPaths_T[] = [];
+
+        for (let i = 0; i < 2; i++) {
+            const variant = table.hair[(charIndex * 15 + style) * 2 + i];
+
+            if (variant === -1) continue;
+            const suffix = i === 0 ? "_ah" : "_bh";
+            const part = hairPieces.get(variant)?.get(colour)?.find(part => part[0].toLowerCase().endsWith(suffix));
+
+            if (!part) throw new Error(`Character '${charIndex}' has no '${suffix}' hair '${variant}' colour '${colour}'.`);
+
+            parts.push(part);
+        }
+
+        return parts;
     }
 
     // hair carries its own style and colour axes - the face texture only ever names the head
@@ -3376,6 +3418,17 @@ export class DecodeEngine {
         return groups;
     }
 
+    protected getCharacterArmorLabel(armor: Record<string, any>, itemNames: Map<number, Record<string, any>>): string {
+        const item = itemNames.get(armor.id);
+
+        if (!item || !item.name) throw new Error(`Armor '${armor.id}' has no item name.`);
+
+        const name = (item.name as string).trim();
+        const addName = (item.add_name as string).trim();
+
+        return addName ? `${name} ${addName}` : name;
+    }
+
     protected async buildCharGroups(names: string[]): Promise<ICharacterGroup[]> {
         const rows = await this.decodeCharGrp();
         const armorRows = await this.decodeArmorGrp();
@@ -3399,7 +3452,7 @@ export class DecodeEngine {
             for (const slot of Object.keys(SchemasC4.CHARACTER_ARMOR_SLOTS) as (keyof typeof SchemasC4.CHARACTER_ARMOR_SLOTS)[]) {
                 const items = armorRows
                     .filter(item => SchemasC4.CHARACTER_ARMOR_SLOTS[slot].includes(item.body_part) && getCharacterArmorPaths(row, item).length > 0)
-                    .map(item => ({ id: item.id, label: getCharacterArmorLabel(item, itemNames), grade: item.crystal_type }))
+                    .map(item => ({ id: item.id, label: this.getCharacterArmorLabel(item, itemNames), grade: item.crystal_type }))
                     .sort((a, b) => a.grade - b.grade || a.label.localeCompare(b.label) || a.id - b.id);
                 const labelCounts = new Map<string, number>();
 
@@ -3412,6 +3465,7 @@ export class DecodeEngine {
             groups.push({
                 index,
                 name,
+                walkAnimationFrames: row.walkanimframe as number,
                 faceVariants: (row.face_tex as string[]).length,
                 hairStyles: [...pieces.keys()].sort((a, b) => a - b),
                 hairColours: Object.fromEntries([...pieces].map(([style, colours]) => [style, [...colours.keys()].sort((a, b) => a - b)])),
@@ -3472,16 +3526,20 @@ export class DecodeEngine {
         return this.cacheEtcItemGrpRows;
     }
 
-    protected async pullCharacterEquipment(library: DecodeLibrary, builder: DecodeLibraryBuilder, row: Record<string, any>, equipment: ICharacterEquipment, hairVariant: number): Promise<void> {
-        if (!equipment) return;
-
-        const weapon = equipment.rightHand ? (await this.decodeWeaponGrp()).find(weapon => weapon.id === equipment.rightHand) : null;
-        const parts = [
+    protected getEquipmentParts(equipment: ICharacterEquipment): Partial<ICharacterEquipment>[] {
+        return [
             { rightHand: equipment.rightHand, enchantLevel: equipment.enchantLevel },
             { leftHand: equipment.leftHand !== equipment.rightHand ? equipment.leftHand : 0 },
             { head: equipment.hair ? 0 : equipment.head, hair: equipment.hair },
             { back: enableCloaks ? equipment.back : 0 }
         ];
+    }
+
+    protected async pullCharacterEquipment(library: DecodeLibrary, builder: DecodeLibraryBuilder, row: Record<string, any>, equipment: ICharacterEquipment, hairVariant: number): Promise<void> {
+        if (!equipment) return;
+
+        const weapon = equipment.rightHand ? (await this.decodeWeaponGrp()).find(weapon => weapon.id === equipment.rightHand) : null;
+        const parts = this.getEquipmentParts(equipment);
         const info: IPawnEquipmentDecodeInfo = { weaponType: WeaponType.WT_HAND, items: [] };
 
         for (let i = 0; i < parts.length; i++) {
@@ -3549,6 +3607,18 @@ export class DecodeEngine {
         copyLibraryAssets(library, sounds);
         info.attackSound = sounds.pawnEquipment.attackSound;
         library.pawnEquipment = info;
+    }
+
+    protected async hasWeaponMesh(path: string, builder: DecodeLibraryBuilder): Promise<boolean> {
+        return !!path && path.toLowerCase() !== "none" && !!await this.fetchSkeletalMesh(path, builder, false); // FNActorResourceLoader::Load C3 0x10477ea5, C5 0x104a1565
+    }
+
+    protected async getWeaponSkins(paths: string[], builder: DecodeLibraryBuilder): Promise<string[]> {
+        const skins: string[] = [];
+
+        for (const path of paths) skins.push(path && path.toLowerCase() !== "none" && await this.fetchCharacterMaterial(path, builder, false) ? path : "None"); // C5 0x104a1685
+
+        return skins;
     }
 
     protected async decodeCharacterEquipmentAssets(library: DecodeLibrary, builder: DecodeLibraryBuilder, row: Record<string, any>, equipment: ICharacterEquipment, hairVariant: number): Promise<void> {
@@ -3664,9 +3734,8 @@ export class DecodeEngine {
         library.pawnActors.push(mesh);
     }
 
-    protected async pullWeaponEnchant(library: DecodeLibrary, builder: DecodeLibraryBuilder, weapon: Record<string, any>, level: number, index: number, item: IPawnEquipmentDecodeInfo["items"][number]): Promise<void> {
+    protected async pullWeaponEnchant(library: DecodeLibrary, builder: DecodeLibraryBuilder, weapon: Record<string, any>, level: number, index: number, item: IPawnEquipmentDecodeInfo["items"][number], isHero = weapon.is_hero > -1): Promise<void> {
         const config = await this.getEnchantConfig();
-        const isHero = weapon.is_hero > -1;
         const values = consumeTuple(config[`enchant${level}`] || config.enchant || "()");
         const meshShow = Number(config.enchantmeshshow ?? -1), effectShow = Number(config.enchanteffectshow ?? -1);
         const mesh = weapon.enchantedMesh[index], effect = weapon.enchantedEffect[index];
