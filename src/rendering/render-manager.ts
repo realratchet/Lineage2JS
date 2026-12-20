@@ -750,6 +750,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
                 const camera = this.worldCamera === this.camera && this.bspHelperCamera && this.bspHelperActive ? this.bspHelperCamera : this.worldCamera;
                 this.worldVisibility.filter(worldList, camera, this.getSector(camera.position));
             }
+            if (this.sortTransparent) this.translucentRenderList.mergeBatches(worldList.transparent, this.worldCamera as PerspectiveCamera, this.meshBounds);
             this.worldVisibility.prepareDecorations(worldList);
             this.terrainDecorationRenderList.sort(worldList.transparent, this.sortTransparent ? this.worldCamera as PerspectiveCamera : null);
             if (this.sortTransparent)
