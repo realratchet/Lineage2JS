@@ -175,13 +175,7 @@ function decodeEmitterObject(library: DecodeLibrary, info: IEmitterActorDecodeIn
     object.scriptProperties.set("FirstSpawnParticle", false);
     object.speedRate = info.speedRate;
 
-    if (info.spawnSound) {
-        const sound = library.soundBlobCache.get(info.spawnSound.soundName);
-
-        if (!sound?.uri) throw new Error(`Emitter '${info.name}' spawn sound '${info.spawnSound.soundName}' has no audio URI.`);
-
-        object.spawnSound = { ...info.spawnSound, dataUri: sound.uri };
-    }
+    if (info.spawnSound) object.setSpawnSound(info.spawnSound, library);
 
     if (info.rotating) object.setRotating(info.rotating);
 
