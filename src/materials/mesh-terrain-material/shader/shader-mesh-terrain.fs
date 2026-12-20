@@ -20,7 +20,12 @@ uniform float opacity;
 #include <envmap_pars_fragment>
 #include <cube_uv_reflection_fragment>
 #include <fog_pars_fragment>
+#include <fog_info>
 varying float vRangeAlpha;
+#ifdef USE_ENHANCED_FOG
+varying float vElevation;
+uniform float terrainHaze;
+#endif
 varying float vSectorFade;
 // #include <specularmap_pars_fragment>
 #include <logdepthbuf_pars_fragment>
@@ -106,8 +111,23 @@ void main() {
     #include <opaque_fragment>
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
-    #include <fog_fragment>
-    if (vRangeAlpha <= ditherNoise) gl_FragColor.rgb = fogColor; // stays opaque so it still occludes bIgnoredRange meshes
+    #ifdef USE_ENHANCED_FOG
+        float fog = smoothstep(fogNear, fogFar, vFogDepth);
+        float rangeFog = vRangeAlpha <= ditherNoise ? 1.0 : fog; // stays opaque so it still occludes bIgnoredRange meshes
+        if (terrainHaze > 0.0) {
+            float density = mix(1.7, 1.05, smoothstep(-750.0, 2700.0, vElevation));
+            float distanceFog = 1.0 - exp(-density * max(vFogDepth - fogNear, 0.0) / (fogFar - fogNear));
+            rangeFog = mix(rangeFog, distanceFog, terrainHaze * smoothstep(0.2, 0.8, fog));
+        }
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, rangeFog);
+        if (fogInfoTexel.x > 0.0) {
+            vec4 mist = getFogInfo(vFogDepth / fogFar);
+            gl_FragColor.rgb = mix(gl_FragColor.rgb, mist.rgb, mist.a);
+        }
+    #else
+        #include <fog_fragment>
+        if (vRangeAlpha <= ditherNoise) gl_FragColor.rgb = fogColor;
+    #endif
     #include <premultiplied_alpha_fragment>
     #include <dithering_fragment>
 }

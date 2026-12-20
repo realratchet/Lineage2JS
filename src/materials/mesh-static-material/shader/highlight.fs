@@ -1,5 +1,6 @@
 #include <common>
 #include <fog_pars_fragment>
+#include <fog_info>
 #include <logdepthbuf_pars_fragment>
 #include <clipping_planes_pars_fragment>
 #if defined(USE_LIT_ATTRIBUTES) || defined(USE_ACTOR_LIGHTS)

@@ -500,6 +500,12 @@ export class FogInfoObject extends Object3D {
     public fogRange5: { A: number, B: number };
     public colors: any[];
     public zoneMask: bigint = 0n;
+
+    public getFogRange(preset: string) {
+        const range = (this as any)[`fogRange${preset}`] as FogInfoObject["fogRange1"];
+
+        return !range || (range.A === 0 && range.B === 0) ? this.fogRange1 : range;
+    }
 }
 
 

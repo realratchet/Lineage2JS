@@ -55,6 +55,7 @@ void main() {
 const FRAGMENT_SHADER = `
 #include <common>
 #include <fog_pars_fragment>
+#include <fog_info>
 #include <logdepthbuf_pars_fragment>
 #include <projector_fragment>
 uniform samplerCube projectorAttenuation;

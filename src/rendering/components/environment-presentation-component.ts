@@ -9,6 +9,7 @@ import type SkyRenderer from "../sky-renderer";
 type EnvironmentPresentationHandlers_T = {
     getPawnFogPosition(): Vector3;
     getFogPreset(): string;
+    isEnhancedFog(): boolean;
     getSector(position: Vector3): SectorObject;
     getSectorByCoords(x: number, y: number): SectorObject;
     isStreaming(): boolean;
@@ -21,6 +22,17 @@ const tmpColorByte_2 = new ColorByte();
 const tmpColorByte_3 = new ColorByte();
 const tmpColorByte_4 = new ColorByte();
 const tmpColorByte_5 = new ColorByte();
+const tmpFogColor = new ColorByte();
+
+function blendFogColor(color: ColorByte, r: number, g: number, b: number, weight: number) {
+    if (weight <= 0) return;
+
+    color.set(
+        Math.round(color.r * (1 - weight) + r),
+        Math.round(color.g * (1 - weight) + g),
+        Math.round(color.b * (1 - weight) + b)
+    );
+}
 
 export class EnvironmentPresentationComponent {
     protected readonly fogBlend = new FogBlendState();
@@ -28,6 +40,7 @@ export class EnvironmentPresentationComponent {
     protected readonly skyColors: ColorByte[] = [];
     protected readonly prevSkyColors: ColorByte[] = [];
     public isCameraCut = false;
+    public outdoorFog = false;
     public activeFogId: string | null = null;
 
     public constructor(protected readonly renderer: WebGLRenderer, protected readonly scene: Scene, protected readonly camera: PerspectiveCamera, protected readonly skyRenderer: SkyRenderer, protected readonly farClip: number, protected readonly handlers: EnvironmentPresentationHandlers_T) {}
@@ -83,6 +96,7 @@ export class EnvironmentPresentationComponent {
         const blendedHazeColors: ColorByte[] = env.getHazeGradient();
         let skyVisibility = 1.0;
         let isIndoor = false;
+        let blendByDistance = false;
 
         const targetCloudColors: ColorByte[] = [
             env.getCloudColor(0, new ColorByte()),
@@ -121,7 +135,7 @@ export class EnvironmentPresentationComponent {
             const presetIndex = this.handlers.getFogPreset();
             const timeOfDay = env.getTimeOfDay();
 
-            const fogInfosAll: any[] = [];
+            const fogInfosAll: FogInfoObject[] = [];
             const sectorSize = 256 * 128;
             const currentX = Math.floor(fogPosition.x / sectorSize) + 20;
             const currentY = Math.floor(fogPosition.y / sectorSize) + 18;
@@ -138,54 +152,53 @@ export class EnvironmentPresentationComponent {
                     }
                 }
             }
-            const fogInfos = fogInfosAll;
 
-            this.activeFogId = null;
-            let minFogDist = Infinity;
-            const fogRefPosition = fogPosition;
-
-            let maxHArrLen = 0;
-            const activeInfos: { fogInfo: any, weight: number, hArr: ColorByte[] }[] = [];
+            blendByDistance = this.handlers.isEnhancedFog() && !env.isEntryMap() && (fogSource === env || zone.isSunAffected);
+            let nearest: FogInfoObject = null, minFogDist = Infinity;
+            let maxHArrLen = 0, outsideWeight = 1, totalWeight = 0;
+            const activeInfos: { fogInfo: FogInfoObject, weight: number, hArr: ColorByte[] }[] = [];
 
             // FLevelSceneNode::Render (0x8f2e20): nearest in-range fog, independent of BSP zone.
-            fogInfos.forEach(fogInfo => {
+            for (const fogInfo of fogInfosAll) {
                 const affectRange = fogInfo.affectRange;
-                if (!affectRange) return;
+                if (!affectRange) continue;
 
                 const outer = Math.max(affectRange.A, affectRange.B);
-                const dist = fogRefPosition.distanceTo(fogInfo.position);
+                const dist = fogPosition.distanceTo(fogInfo.position);
+                if (dist > outer) continue;
 
-                if (dist <= outer) {
-                    if (dist < minFogDist) {
-                        minFogDist = dist;
-                        this.activeFogId = fogInfo.uuid;
-                    }
+                if (dist < minFogDist) {
+                    minFogDist = dist;
+                    nearest = fogInfo;
                 }
-            });
 
-            fogInfos.forEach(fogInfo => {
-                const isActive = fogInfo.uuid === this.activeFogId;
-                if (!isActive) return;
+                if (!blendByDistance || dist === outer) continue;
 
-                const weight = 1.0;
-                const timeOfDay = env.getTimeOfDay();
-
+                const inner = Math.min(affectRange.A, affectRange.B);
+                const weight = MathUtils.smoothstep(outer - dist, 0, inner === outer ? outer * 0.5 : outer - inner);
                 const hArr = interpolateFogInfoHazeColors(timeOfDay, fogInfo.colors);
-                if (hArr.length > 0) {
-                    maxHArrLen = Math.max(maxHArrLen, hArr.length);
-                }
-
                 activeInfos.push({ fogInfo, weight, hArr });
-            });
+                maxHArrLen = Math.max(maxHArrLen, hArr.length);
+                outsideWeight *= 1 - weight;
+                totalWeight += weight;
+            }
+
+            this.activeFogId = nearest ? nearest.uuid : null;
+            if (blendByDistance) {
+                // Keep the environment as the source so crossing a radius doesn't restart the timed fade.
+                for (const info of activeInfos) info.weight *= (1 - outsideWeight) / totalWeight;
+            } else if (nearest) {
+                fogSource = nearest;
+                const hArr = interpolateFogInfoHazeColors(timeOfDay, nearest.colors);
+                activeInfos.push({ fogInfo: nearest, weight: 1, hArr });
+                maxHArrLen = hArr.length;
+            }
 
             activeInfos.forEach(({ fogInfo, weight, hArr }) => {
-                let range = (fogInfo as any)[`fogRange${presetIndex}`] as { A: number, B: number };
-                if (!range || (range.A === 0 && range.B === 0)) {
-                    range = fogInfo.fogRange1;
-                }
+                const range = fogInfo.getFogRange(presetIndex);
                 if (!range) return;
 
-                const fogColor = interpolateFogInfoColor(timeOfDay, fogInfo.colors, tmpColorByte);
+                const fogColor = interpolateFogInfoColor(timeOfDay, fogInfo.colors, tmpFogColor);
                 const skyColor = interpolateFogInfoSkyColor(timeOfDay, fogInfo.colors, tmpColorByte_3);
                 const hazeColor = interpolateFogInfoHazeColor(timeOfDay, fogInfo.colors, tmpColorByte_4);
                 const cloudColors = [
@@ -243,62 +256,20 @@ export class EnvironmentPresentationComponent {
                 }
             });
 
-            if (this.activeFogId) {
-                fogSource = activeInfos[0].fogInfo;
-                targetFogStart = accStart / totalFogWeight;
-                targetFogEnd = accEnd / totalFogWeight;
-                targetFogColor.set(
-                    accR / totalFogWeight,
-                    accG / totalFogWeight,
-                    accB / totalFogWeight,
-                    255
-                );
-            }
-
-            if (totalSkyWeight > 0 && this.activeFogId) {
-                targetSkyColor.set(
-                    accSkyR / totalSkyWeight,
-                    accSkyG / totalSkyWeight,
-                    accSkyB / totalSkyWeight,
-                    255
-                );
-            }
+            targetFogStart = targetFogStart * (1 - totalFogWeight) + accStart;
+            targetFogEnd = targetFogEnd * (1 - totalFogWeight) + accEnd;
+            blendFogColor(targetFogColor, accR, accG, accB, totalFogWeight);
+            blendFogColor(targetSkyColor, accSkyR, accSkyG, accSkyB, totalSkyWeight);
 
             targetCloudColors.forEach((tc, idx) => {
-                const baseCloud = env.getCloudColor(idx, new ColorByte());
-                tc.copy(baseCloud);
-                if (this.activeFogId && totalCloudWeight[idx] > 0) {
-                    const r = accCloudR[idx] / totalCloudWeight[idx];
-                    const g = accCloudG[idx] / totalCloudWeight[idx];
-                    const b = accCloudB[idx] / totalCloudWeight[idx];
-                    tc.set(r, g, b, 255);
-                }
+                blendFogColor(tc, accCloudR[idx], accCloudG[idx], accCloudB[idx], totalCloudWeight[idx]);
             });
 
-            if (totalHArrWeight > 0) {
-                const haW = totalHArrWeight >= 0.95 ? 1.0 : Math.min(totalHArrWeight, 1.0);
-                for (let i = 0; i < blendedHazeColors.length; i++) {
-                    const baseColor = blendedHazeColors[i];
-                    if (accHArrR[i] !== undefined) {
-                        baseColor.set(
-                            MathUtils.lerp(baseColor.r, accHArrR[i] / totalHArrWeight, haW),
-                            MathUtils.lerp(baseColor.g, accHArrG[i] / totalHArrWeight, haW),
-                            MathUtils.lerp(baseColor.b, accHArrB[i] / totalHArrWeight, haW),
-                            baseColor.a
-                        );
-                    }
-                }
-            }
+            for (let i = 0; i < Math.min(maxHArrLen, blendedHazeColors.length); i++)
+                blendFogColor(blendedHazeColors[i], accHArrR[i], accHArrG[i], accHArrB[i], totalHArrWeight);
 
-            if (totalHazeWeight > 0) {
-                const hW = totalHazeWeight >= 0.95 ? 1.0 : Math.min(totalHazeWeight, 1.0);
-                tmpColorByte_4.set(
-                    MathUtils.lerp(255, accHazeR / totalHazeWeight, hW), // 255 is base (White) assumption if no fog color used
-                    MathUtils.lerp(255, accHazeG / totalHazeWeight, hW),
-                    MathUtils.lerp(255, accHazeB / totalHazeWeight, hW),
-                    255
-                );
-            } else tmpColorByte_4.set(255, 255, 255, 255);
+            tmpColorByte_4.set(255, 255, 255, 255);
+            blendFogColor(tmpColorByte_4, accHazeR, accHazeG, accHazeB, totalHazeWeight);
         }
 
         if (mainView) {
@@ -375,6 +346,7 @@ export class EnvironmentPresentationComponent {
         if (GLOBAL_UNIFORMS.fogFar) GLOBAL_UNIFORMS.fogFar.value = targetFogEnd;
         GLOBAL_UNIFORMS.clippingSphere.value.set(fogPosition.x, fogPosition.y, fogPosition.z, targetFogEnd - fogCamera.position.distanceTo(fogPosition)); // stays inside the culling camera's range
         GLOBAL_UNIFORMS.indoorRangeIgnored.value = isIndoor ? 1 : 0;
+        this.outdoorFog = !!sector && !isIndoor && !waterVolume && (blendByDistance || fogSource === env || !!this.activeFogId);
     }
 }
 

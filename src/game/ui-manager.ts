@@ -743,6 +743,13 @@ export class UIManager implements IEngineComponent<GameManager> {
             localStorage.setItem("option:*", JSON.stringify({ ...options, lightShafts: value }));
             render.setLightShafts(value);
         });
+        const enhancedFog = options.enhancedFog === true;
+        render.setEnhancedFog(enhancedFog);
+        this.addCheckbox(this.qualitySection, "Enhanced fog", enhancedFog, value => {
+            const options = JSON.parse(localStorage.getItem("option:*") || "{}");
+            localStorage.setItem("option:*", JSON.stringify({ ...options, enhancedFog: value }));
+            render.setEnhancedFog(value);
+        });
         render.setStaticMeshLod(lod);
         this.addCheckbox(this.qualitySection, "Static mesh LOD", lod, value => {
             const options = JSON.parse(localStorage.getItem("option:*") || "{}");

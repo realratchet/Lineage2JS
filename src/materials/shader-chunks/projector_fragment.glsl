@@ -7,6 +7,12 @@ vec4 getProjectorColor(vec4 vProjection, vec3 diffuse, float facing) {
     if (materialBlending == PB_AlphaBlend) texel.rgb = mix(diffuse, texel.rgb, texel.a);
     #ifdef USE_FOG
         float fog = smoothstep(fogNear, fogFar, vFogDepth);
+        #ifdef USE_ENHANCED_FOG
+            vec4 mist = fogInfoTexel.x > 0.0 ? getFogInfo(vFogDepth / fogFar) : vec4(0.0);
+            #ifndef PROJECTOR_ALPHA
+                fog = mix(fog, 1.0, mist.a);
+            #endif
+        #endif
     #else
         float fog = 0.0;
     #endif
@@ -14,6 +20,9 @@ vec4 getProjectorColor(vec4 vProjection, vec3 diffuse, float facing) {
     #ifdef PROJECTOR_ALPHA
         #ifdef USE_FOG
             texel.rgb = mix(texel.rgb, fogColor, fog);
+            #ifdef USE_ENHANCED_FOG
+                texel.rgb = mix(texel.rgb, mist.rgb, mist.a);
+            #endif
         #endif
         return vec4(texel.rgb, texel.a * facing);
     #elif defined(PROJECTOR_ADD)

@@ -9,6 +9,7 @@ import TranslucentRenderList from "./translucent-render-list";
 import TerrainDecorationRenderList from "./terrain-decoration-render-list";
 import TerrainDecorationBatcher from "./terrain-decoration-batcher";
 import TerrainWind from "./terrain-wind";
+import FogInfoVolumes from "./fog-info-volumes";
 import WorldVisibilityComponent from "./components/world-visibility-component";
 import SectorWarmupComponent, { collectMaterialTextures, setLightingGate, setReversedDepth } from "./components/sector-warmup-component";
 import { ENetMode_T } from "@l2js/engine/contracts/actor";
@@ -113,6 +114,10 @@ const DEFAULT_HORIZONTAL_FOV = 60; // Matches user.ini DefaultFOV/DesiredFOV (wa
 const PAWN_LIGHTING_MOVE_DISTANCE_SQ = 144;
 const MAX_MOVING_PAWN_RELIGHTS = 20;
 
+const SWITCH_SKILL_LIGHTS = 1;
+const SWITCH_ENHANCED_FOG = 2;
+
+type SwitchedMaterial_T = THREE.ShaderMaterial & { shaderSwitches?: number, isStaticMeshMaterial?: boolean, isTerrainMaterial?: boolean };
 type PawnLightingState_T = {
     position: Vector3,
     lightingPosition: Vector3,
@@ -247,6 +252,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
 
     protected environment: L2Environment;
     protected readonly environmentPresentation: EnvironmentPresentationComponent;
+    protected fogInfoVolumes: FogInfoVolumes = null;
     protected readonly reverbEnvironment = new ReverbEnvironment();
 
     protected readonly sectorWarmup: SectorWarmupComponent;
@@ -352,7 +358,6 @@ export class RenderManager implements IEngineComponent<GameManager> {
         this.crowd = new PawnCrowdComponent(this.renderer, this.scene, this.projectors, this.sectors, actor => this.resolvePawnLocation(actor), () => this.manGame.getComponent("asset").userConfig.clippingRange.pawn);
         this.renderer.render = (scene, camera) => {
             setReversedDepth(this.renderer, camera.reversedDepth);
-            this.skillLightProbe.beginRender();
             if (scene !== this.scene) {
                 render.call(this.renderer, scene, camera);
                 return;
@@ -371,6 +376,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
         this.environmentPresentation = new EnvironmentPresentationComponent(this.renderer, this.scene, this.camera, this.skyRenderer, DEFAULT_FAR, {
             getPawnFogPosition: () => this.manGame.getComponent("network")?.isInWorld() && this.getInputManager().isFollowingPlayer() && this.getInputManager().isUsingOrbitControls() ? this.player.position : null,
             getFogPreset: () => this.manUI.fogPreset,
+            isEnhancedFog: () => !!this.fogInfoVolumes,
             getSector: position => this.getSector(position),
             getSectorByCoords: (x, y) => this.getSectorByCoords(x, y),
             isStreaming: () => this.manGame.getComponent("asset").getStreaming(),
@@ -383,7 +389,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
         this.nameplateDepth = new NameplateDepth(this.renderer);
         this.worldVisibility = new WorldVisibilityComponent(this.renderer, this.meshBounds);
         this.sectorWarmup = new SectorWarmupComponent(this.renderer, this.scene, this.camera, this.particleBatcher, this.projectors, {
-            applyShaderSwitches: material => this.skillLightProbe.applyWorldShaderSwitch(material),
+            applyShaderSwitches: material => this.applyShaderSwitches(material),
             getBudget: () => this.manGame.getComponent("network").isWorldLoading() ? 8 : this.manGame.getBackgroundBudget(),
             releaseEmitters: sector => this.getPhysicsManager().setEmitterWarmupGate(sector, true),
             onSectorReady: sector => this.worldVisibility.addSector(sector)
@@ -407,13 +413,13 @@ export class RenderManager implements IEngineComponent<GameManager> {
             if (group && group.count === 0) return;
             const crowdMesh = object as PawnCrowdMesh;
             if (crowdMesh.isPawnCrowdMesh && crowdMesh.ordered) {
-                this.skillLightProbe.applyWorldShaderSwitch(material);
+                this.applyShaderSwitches(material);
                 this.crowd.drawOrdered(scene, camera, group, renderBufferDirect, !!this.nameplateDepth.getTexture());
                 return;
             }
             if (!this.crowd.prepareDraw(scene, object, material, group)) return;
 
-            this.skillLightProbe.applyWorldShaderSwitch(material);
+            this.applyShaderSwitches(material);
             if (scene === this.scene || scene === this.nameplateScene) this.nameplateDepth.beforeRender(material, object); // a fading pawn in the shadow pass made it copy the 256x256 shadow depth
             const mesh = object as LitSkinnedMesh, skinAtlasOffset = mesh.isLitSkinnedMesh && (material as MeshStaticMaterial).uniforms?.pawnSkinAtlasOffset;
             const atlasSkeleton = skinAtlasOffset && skinAtlasOffset.value >= 0 ? mesh.skeleton : null;
@@ -447,6 +453,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
             this.particleBatcher.dispose();
             this.terrainDecorationBatcher.dispose();
             this.terrainWind.dispose();
+            this.fogInfoVolumes?.dispose();
             this.crowd.dispose();
             this.projectors.dispose();
             disposeStaticLighting(this.renderer);
@@ -1109,6 +1116,38 @@ export class RenderManager implements IEngineComponent<GameManager> {
     public setLightShafts(enabled: boolean) {
         this.postProcessing.lightShaftsEnabled = enabled;
         this.needsUpdate = true;
+    }
+
+    public setEnhancedFog(enabled: boolean) {
+        if (enabled === !!this.fogInfoVolumes) return;
+
+        this.fogInfoVolumes?.dispose();
+        this.fogInfoVolumes = enabled ? new FogInfoVolumes(this.renderer) : null;
+        this.needsUpdate = true;
+    }
+
+    protected applyShaderSwitches(material: THREE.Material | THREE.Material[]) {
+        if (Array.isArray(material)) {
+            for (const value of material) this.applyShaderSwitches(value);
+            return;
+        }
+
+        const switched = material as SwitchedMaterial_T, defines = switched.defines;
+        const switches = (this.skillLightProbe.mode === "all" ? SWITCH_SKILL_LIGHTS : 0) | (this.fogInfoVolumes ? SWITCH_ENHANCED_FOG : 0);
+        if (switched.shaderSwitches === switches) return;
+
+        switched.shaderSwitches = switches; // alpha core and fringe share one defines object, so the defines alone cannot tell who is stale
+        if (!defines) return;
+
+        const hasFog = defines.USE_FOG !== undefined && defines.USE_PROJECTOR_RECEIVER === undefined;
+        const hasSkillLights = (switched.isStaticMeshMaterial || switched.isTerrainMaterial) && defines.USE_ACTOR_LIGHTS === undefined;
+        if (!hasFog && !hasSkillLights && defines.USE_WORLD_SKILL_LIGHTS === undefined && defines.USE_ENHANCED_FOG === undefined) return;
+
+        if (hasFog && switches & SWITCH_ENHANCED_FOG) defines.USE_ENHANCED_FOG = "";
+        else delete defines.USE_ENHANCED_FOG;
+        if (hasSkillLights && switches & SWITCH_SKILL_LIGHTS) defines.USE_WORLD_SKILL_LIGHTS = "";
+        else delete defines.USE_WORLD_SKILL_LIGHTS;
+        material.needsUpdate = true;
     }
 
     public getAntiAliasingLevels() { return [0, 1, 2].filter(level => level * 2 <= this.renderer.capabilities.maxSamples); }
@@ -1961,7 +2000,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
 
         const start = performance.now();
 
-        this.sectorWarmup.update(this.environment, this.manGame.isWorldLoading());
+        this.sectorWarmup.update(this.environment, this.manGame.isWorldLoading(), !!this.fogInfoVolumes);
         this.manGame.addBackgroundTime(performance.now() - start);
         this.viewShake.viewShakeDelta = deltaTime / 1000;
 
@@ -2222,6 +2261,8 @@ export class RenderManager implements IEngineComponent<GameManager> {
         this.renderer.clear();
 
         this.skyRenderer.render(this.renderer);
+        if (this.fogInfoVolumes && this.environmentPresentation.outdoorFog)
+            this.fogInfoVolumes.draw(this.renderer, this.camera, this.frustum, this.arrSceneSectors, this.environment.getTimeOfDay(), this.manUI.fogPreset);
 
         this.renderer.clearDepth();
 
@@ -2235,6 +2276,8 @@ export class RenderManager implements IEngineComponent<GameManager> {
         const physics = this.getPhysicsManager();
         updateEmitterRenderState(this.scene, physics.getParticleEmitters());
         this.drawWorld();
+        GLOBAL_UNIFORMS.terrainHaze.value = 0;
+        GLOBAL_UNIFORMS.fogInfoTexel.value.x = 0;
         if (this.skyRenderer.renderSunFlare(this.renderer, currentSector, physics, sunFlareDistance)) this.postProcessPending = true;
         this.questArrow.draw();
 

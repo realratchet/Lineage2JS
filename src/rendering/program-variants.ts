@@ -103,7 +103,7 @@ export class ProgramVariants {
 
     public isReady(): boolean { return this.store !== null && !this.isRestoring && this.count === this.programs.length && this.arrLinking.length === 0; }
 
-    public update(isLoading: boolean): void {
+    public update(isLoading: boolean, enhancedFog: boolean): void {
         if (!this.store) return;
 
         const now = performance.now(), deadline = now + (isLoading ? 8 : 1);
@@ -126,7 +126,7 @@ export class ProgramVariants {
             this.saveTime = now + SAVE_DELAY;
         }
 
-        if (isLoading) this.restore(deadline);
+        if (isLoading) this.restore(deadline, enhancedFog);
 
         while (this.arrLinking.length > 0 && this.arrLinking[0].isReady() && performance.now() < deadline) {
             const program = this.arrLinking.shift();
@@ -152,12 +152,14 @@ export class ProgramVariants {
         void this.save();
     }
 
-    protected restore(deadline: number): void {
+    protected restore(deadline: number, enhancedFog: boolean): void {
         this.isRestoring = false;
 
         for (let i = this.arrPending.length - 1; i >= 0; i--) {
             const variant = this.arrPending[i], vertexShader = this.store.sources[variant.vertex], fragmentShader = this.store.sources[variant.fragment];
 
+            const defines = variant.parameters.defines as Record<string, unknown>;
+            if (!enhancedFog && defines?.USE_ENHANCED_FOG !== undefined) continue;
             if (!this.programCache.hasShaderStage(vertexShader) || !this.programCache.hasShaderStage(fragmentShader)) continue;
             if (performance.now() > deadline) {
                 this.isRestoring = true;
