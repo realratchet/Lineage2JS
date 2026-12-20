@@ -62,6 +62,14 @@ export class TransformComponent extends ObjectComponent<BaseActor | CollidingMes
             return undefined;
         }
 
+        if (name === "hasbonename") {
+            if (context !== this.getParent()) throw new Error(`'${context.scriptClassId}' cannot use '${this.getParent().type}' bones.`);
+
+            const meshes = this.getParent().findComponent<AnimationComponent>("animation")?.getMeshes() ?? [];
+
+            return meshes.some(mesh => (mesh as any).skeleton?.matchRefBone(call.args[0] as string) >= 0); // AActor::HasBoneName C4 0x104fdb20
+        }
+
         if (call.index === NativeFunctionIndex_T.SetBase || name === "setbase") {
             const base = call.args[0] as any;
 
@@ -437,22 +445,21 @@ export class TransformComponent extends ObjectComponent<BaseActor | CollidingMes
     }
 
     public detachBoneObject(object: Object3D): boolean {
-        for (const mesh of this.getComponent<AnimationComponent>("animation").getMeshes()) {
+        const animation = this.getComponent<AnimationComponent>("animation");
+        const detached = animation.getMeshes().some(mesh => {
             const skeleton = (mesh as any).skeleton as LocalSpaceSkeleton;
 
-            if (!skeleton || !skeleton.detachObject(object)) continue;
+            return skeleton && skeleton.detachObject(object);
+        });
+        if (!detached && !animation.detachUnboundAttachment(object)) return false;
 
-            (object as any).scriptBase = null;
-            setScriptObjectProperty(object, "Base", null);
+        (object as any).scriptBase = null;
+        setScriptObjectProperty(object, "Base", null);
 
-            const script = this.findComponent<ScriptComponent<BaseActor>>("script");
+        const script = this.findComponent<ScriptComponent<BaseActor>>("script");
 
-            if (script?.hasFunction("Detach")) script.call("Detach", [object as unknown as ScriptHost_T]);
-
-            return true;
-        }
-
-        return false;
+        if (script?.hasFunction("Detach")) script.call("Detach", [object as unknown as ScriptHost_T]);
+        return true;
     }
 
 }

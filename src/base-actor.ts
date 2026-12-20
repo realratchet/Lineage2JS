@@ -25,6 +25,7 @@ import type { Vector3Arr } from "@l2js/engine";
 const tmpUp = new Vector3(0, 0, 1);
 const tmpScriptLocation = new Vector3();
 const arrVehicleClass: ScriptValue_T[] = ["Vehicle"];
+const arrLevelFields = ["Level", "Region", "PhysicsVolume", "HeadVolume", "FootVolume", "Touching"];
 const arrPhysicsModes = ["none", "walking", "falling", "swimming", "flying"];
 export class BaseActor extends GameObject implements ICollidable {
     public readonly isActor = true;
@@ -69,6 +70,7 @@ export class BaseActor extends GameObject implements ICollidable {
         const creatureId = this.scriptComponent ? this.getStoredUnrealScriptProperty("CreatureID") : null;
         const loadingResourceRef = this.scriptComponent ? this.getStoredUnrealScriptProperty("LoadingResourceRef") : null;
         const createdResource = this.scriptComponent ? this.getStoredUnrealScriptProperty("bCreatedResource") : null;
+        const levelState = arrLevelFields.map(field => this.scriptComponent ? this.getStoredUnrealScriptProperty(field) : null);
 
         if (this.scriptComponent) this.removeComponent(this.scriptComponent);
 
@@ -82,6 +84,7 @@ export class BaseActor extends GameObject implements ICollidable {
         if (creatureId !== null) this.setUnrealScriptProperty("CreatureID", creatureId);
         if (loadingResourceRef !== null) this.setUnrealScriptProperty("LoadingResourceRef", loadingResourceRef);
         if (createdResource !== null) this.setUnrealScriptProperty("bCreatedResource", createdResource);
+        arrLevelFields.forEach((field, i) => { if (levelState[i]) this.setUnrealScriptProperty(field, levelState[i]); });
         for (const field of ["bCollideActors", "bCollideWorld", "bBlockActors", "bBlockPlayers", "bBlockZeroExtentTraces", "bBlockNonZeroExtentTraces", "bWorldGeometry"])
             this.setUnrealScriptProperty(field, this.getStoredUnrealScriptProperty(field));
         this.setCollisionSize(this.getStoredUnrealScriptProperty("CollisionRadius") as number, this.getStoredUnrealScriptProperty("CollisionHeight") as number);
@@ -114,7 +117,6 @@ export class BaseActor extends GameObject implements ICollidable {
             case "acceleration": return this.movementComponent.getAcceleration().toArray();
             case "collisionradius": return this.movementComponent.getCollisionRadius();
             case "collisionheight": return this.movementComponent.getCollisionHeight();
-            case "biswalking": return this.movementComponent.isWalkingMovement();
             case "rotation": {
                 const rotation = this.getStoredUnrealScriptProperty(id) as Vector3Arr;
 
@@ -155,7 +157,6 @@ export class BaseActor extends GameObject implements ICollidable {
             case "acceleration": this.movementComponent.setAcceleration(value as Vector3Arr); return;
             case "collisionradius": this.movementComponent.setCollisionSize(Number(value), this.movementComponent.getCollisionHeight()); return;
             case "collisionheight": this.movementComponent.setCollisionSize(this.movementComponent.getCollisionRadius(), Number(value)); return;
-            case "biswalking": this.movementComponent.setWalking(!!value); return;
             case "physics": this.movementComponent.setPhysicsMode(Number(value)); return;
             case "level": {
                 this.renderManager.getPhysicsManager().setPawnLevel(this, value as any);
@@ -285,7 +286,7 @@ export class BaseActor extends GameObject implements ICollidable {
 
     public getRenderSphere(): Sphere { return this.getComponent<PawnRenderableComponent>("pawnRenderable").getRenderSphere(); }
 
-    public setMeshes(meshes: Mesh[], preserveAnimation: boolean = false): void { this.getAnimationComponent().setMeshes(meshes, preserveAnimation); }
+    public setMeshes(meshes: Mesh[], preserveAnimation: boolean = false, replacesResource: boolean = false): void { this.getAnimationComponent().setMeshes(meshes, preserveAnimation, replacesResource); }
 
     public setAnimations(animations: Record<string, AnimationClip>): void { this.getAnimationComponent().setAnimations(animations); }
     public getAnimationNames(): string[] { return this.getAnimationComponent().getAnimationNames(); }
@@ -322,13 +323,13 @@ export class BaseActor extends GameObject implements ICollidable {
     public setFallingAnimation(animationName: string): void { this.getAnimationComponent().setBasicAnimation("falling", animationName); }
     public setSwimmingAnimation(animationName: string): void { this.getAnimationComponent().setBasicAnimation("swimming", animationName); }
     public setSwimmingIdleAnimation(animationName: string): void { this.getAnimationComponent().setBasicAnimation("swimmingIdle", animationName); }
-    public playMovementAnimation(state: PawnMovementState_T): void {
-        this.getAnimationComponent().playMovement(state);
+    public playMovementAnimation(state: PawnMovementState_T, tweenTime?: number): void {
+        this.getAnimationComponent().playMovement(state, tweenTime);
 
         if (!this.ridePawn) return;
 
         const field = state === "dying" ? "RiderDeathAnimName" : state === "idle" || state === "turning" || state === "swimmingIdle" ? "RiderWaitAnimName" : "RiderRunAnimName";
-        const animation = (this.ridePawn.getUnrealScriptProperty(field) as string[])[this.rideType];
+        const animation = (this.ridePawn.getUnrealScriptProperty(field) as string[])[this.ridePawn.getUnrealScriptProperty("CurRideType") as number];
         const rate = state === "walking" || state === "running" ? this.ridePawn.getComponent<AnimationComponent>("animation").getMovementRate(state, null) : state === "idle" || state === "turning" || state === "swimmingIdle" ? this.ridePawn.getUnrealScriptProperty("NonAttackSpeedRate") as number : 1;
 
         if (animation.toLowerCase() !== "none") this.ridePawn.playAnimation(animation, 0.1, rate);

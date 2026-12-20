@@ -515,7 +515,7 @@ export class NetworkCombat {
         const field = object.waitType === GamePackets.WaitType_T.WT_SITTING ? object.chairStaticObjectId ? "ChairWaitAnimName" : "SitWaitAnimName" : object.waitType === GamePackets.WaitType_T.WT_START_FAKEDEATH ? "DeathWaitAnimName" : object.isInCombat ? "AtkWaitAnimName" : "WaitAnimName";
         const animation = (actor.getUnrealScriptProperty(field) as string[])[actor.getUnrealScriptProperty("CurWeaponType") as number];
 
-        if (animation.toLowerCase() === "none") return;
+        if (!actor.getComponent<AnimationComponent>("animation").getAnimationClip(animation)) return; // PlayAnim 0x10673a68 leaves the pose alone, e.g. NPC 7107 names wait_hand without having it
 
         actor.setIdleAnimation(animation);
         if (updatePose && !actor.isLocomoting() && !actor.getComponent<PawnAttackComponent>("pawnAttack").isAttacking() && actor.getAnimationAction()?.loop !== LoopOnce) actor.playMovementAnimation("idle");

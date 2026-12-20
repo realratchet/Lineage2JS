@@ -270,6 +270,7 @@ export class AssetManager implements IEngineComponent<GameManager> {
     protected glCapabilities: WebGLCapabilities;
     protected hasS3TC: boolean;
     protected decodeWorker: DecodeWorkerClient = null;
+    protected scriptConfig: ConfigCache = null;
     protected isWorkerReady = false;
     protected failedSectors = new Map<string, number>();
     protected retiredSectors = new Map<string, { sector: SectorObject, retiredAt: number }>();
@@ -403,10 +404,12 @@ export class AssetManager implements IEngineComponent<GameManager> {
         this.getParent().getComponent("render").audioManager.setSubsystemConfig(this.userConfig.alAudio);
     }
 
+    public getScriptConfig(): ConfigCache { return this.scriptConfig; }
+
     protected async loadPlayerController(clientConfigLoad: Promise<ClientConfig_T>): Promise<PlayerController> {
         const [library, config] = await Promise.all([this.decodeWorker.decodeEffectTemplates(this.loadSettings, [], [], [PLAYER_CONTROLLER_CLASS]), clientConfigLoad]);
 
-        const scriptConfig = new ConfigCache(config.scriptConfig, "l2.ini", "user.ini", localStorage, `unrealConfig:${getAssetSourceId()}`);
+        const scriptConfig = this.scriptConfig = new ConfigCache(config.scriptConfig, "l2.ini", "user.ini", localStorage, `unrealConfig:${getAssetSourceId()}`);
 
         UnScriptVM.setConfig(scriptConfig);
         this.getParent().getComponent("input").initBindings(scriptConfig);
