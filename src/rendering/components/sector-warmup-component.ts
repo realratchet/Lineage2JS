@@ -384,6 +384,24 @@ export class SectorWarmupComponent {
         this.queueShaderCompile(root);
     }
 
+    protected queueShaderCheck(gl: WebGL2RenderingContext, program: any) {
+        this.seenPrograms.add(program);
+        this.pendingShaderChecks.push(program);
+
+        const destroy = program.destroy;
+
+        program.destroy = () => {
+            const index = this.pendingShaderChecks.indexOf(program);
+
+            // Three's WebGLProgram.destroy deletes the handle needed by deferred diagnostics.
+            if (index >= 0) {
+                this.pendingShaderChecks.splice(index, 1);
+                reportShaderErrors(gl, program);
+            }
+            destroy.call(program);
+        };
+    }
+
     // polls COMPLETION_STATUS_KHR instead of gl.getProgramInfoLog directly - see checkShaderErrors above
     public processShaderDiagnostics() {
         const gl = this.renderer.getContext() as WebGL2RenderingContext;
@@ -391,24 +409,11 @@ export class SectorWarmupComponent {
         if (this.parallelShaderCompileExt === undefined)
             this.parallelShaderCompileExt = this.renderer.extensions.get("KHR_parallel_shader_compile") ?? null;
 
-        for (const program of (this.renderer.info as any).programs ?? []) {
-            if (this.seenPrograms.has(program)) continue;
+        const programs = this.renderer.info.programs ?? [];
+        for (let i = 0; i < programs.length; i++) {
+            const program = programs[i];
 
-            this.seenPrograms.add(program);
-            this.pendingShaderChecks.push(program);
-
-            const destroy = program.destroy;
-
-            program.destroy = () => {
-                const index = this.pendingShaderChecks.indexOf(program);
-
-                // Three's WebGLProgram.destroy deletes the handle needed by deferred diagnostics.
-                if (index >= 0) {
-                    this.pendingShaderChecks.splice(index, 1);
-                    reportShaderErrors(gl, program);
-                }
-                destroy.call(program);
-            };
+            if (!this.seenPrograms.has(program)) this.queueShaderCheck(gl, program);
         }
 
         if (this.pendingShaderChecks.length === 0) return;

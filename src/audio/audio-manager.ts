@@ -15,7 +15,7 @@ const replaceBytes = new Uint8Array("OggS".split("").map(x => x.charCodeAt(0)));
 const AL_SOURCE_RADIUS_FALLBACK = 10; // ALAudioSubsystem::PlaySound uses 10 when Radius is zero.
 const AL_MAX_RADIUS_MULTIPLIER = 50; // Core.dll GAudioMaxRadiusMultiplier.
 const AMBIENT_CELL_SIZE = 4096;
-const arrNoAmbientSounds: AmbientSoundComponent[] = [];
+const arrNoAmbientSounds: AmbientCandidate_T[] = [];
 const tmpPosition = new Vector3();
 
 function getAmbientCellKey(x: number, y: number): number { return (x + 32768) * 65536 + (y + 32768); }
@@ -887,11 +887,12 @@ export class AudioManager implements IEngineComponent<GameManager> {
     protected readonly positionalSounds = new Set<ChannelNodes_T>();
     protected readonly arrActorChannels: ChannelNodes_T[] = [];
     protected readonly ambientSounds = new Set<AmbientSoundComponent>();
-    protected readonly cacheAmbientCells = new Map<number, AmbientSoundComponent[]>();
+    protected readonly cacheAmbientCells = new Map<number, AmbientCandidate_T[]>();
     protected isAmbientGridDirty = true;
     protected readonly ambientCandidates: AmbientCandidate_T[] = [];
     protected readonly ambientPosition = new Vector3();
     protected readonly ambientPanAxis = new Vector3(0, 1, 0);
+    protected ambientRollOff: number;
     protected readonly ambientBufferCache = new Map<string, AudioBuffer>();
     protected readonly ambientSlotAnchors = new Map<string, number>();
     protected readonly pendingAmbientBuffers = new Map<string, Promise<AudioBuffer | null>>();
@@ -916,6 +917,7 @@ export class AudioManager implements IEngineComponent<GameManager> {
         this.cacheAmbientCells.clear();
 
         for (const component of this.ambientSounds) {
+            const candidate = { component, priority: 0 };
             const { position, maxDistance } = component.info;
             const minX = Math.floor((position[0] - maxDistance) / AMBIENT_CELL_SIZE), maxX = Math.floor((position[0] + maxDistance) / AMBIENT_CELL_SIZE);
             const minY = Math.floor((position[1] - maxDistance) / AMBIENT_CELL_SIZE), maxY = Math.floor((position[1] + maxDistance) / AMBIENT_CELL_SIZE);
@@ -927,7 +929,7 @@ export class AudioManager implements IEngineComponent<GameManager> {
 
                     if (!cell) this.cacheAmbientCells.set(key, cell = []);
 
-                    cell.push(component);
+                    cell.push(candidate);
                 }
             }
         }
@@ -936,6 +938,7 @@ export class AudioManager implements IEngineComponent<GameManager> {
     }
 
     public updateAmbientSounds(currentTime: number, px: number, py: number, pz: number, vx: number, vy: number, vz: number, isSoundDay: boolean, isSoundNight: boolean, isSubmerged: boolean): void {
+        const moved = px !== this.ambientPosition.x || py !== this.ambientPosition.y || pz !== this.ambientPosition.z;
         this.ambientPosition.set(px, py, pz);
 
         if (this.gameManager.isWorldLoading()) {
@@ -943,16 +946,17 @@ export class AudioManager implements IEngineComponent<GameManager> {
             return;
         }
 
+        const updatePan = moved || this.ambientRollOff !== this.alAudio.rollOff;
+        this.ambientRollOff = this.alAudio.rollOff;
         const candidates = this.ambientCandidates;
-        let maxPriority = -Infinity;
+        let maxPriority = -Infinity, count = 0;
 
-        candidates.length = 0;
         for (const entry of this.activeAmbientSounds.values()) entry.isAudible = false;
 
         if (this.isAmbientGridDirty) this.rebuildAmbientGrid();
 
-        for (const component of this.cacheAmbientCells.get(getAmbientCellKey(Math.floor(px / AMBIENT_CELL_SIZE), Math.floor(py / AMBIENT_CELL_SIZE))) || arrNoAmbientSounds) {
-            const info = component.info;
+        for (const candidate of this.cacheAmbientCells.get(getAmbientCellKey(Math.floor(px / AMBIENT_CELL_SIZE), Math.floor(py / AMBIENT_CELL_SIZE))) || arrNoAmbientSounds) {
+            const component = candidate.component, info = component.info;
 
             if ((info.soundType === "water") !== isSubmerged) continue; // alaudio 0x1000ca0b: Always/Day/Night need dry, Water needs submerged
             if (info.soundType === "day" && !isSoundDay) continue;
@@ -974,17 +978,24 @@ export class AudioManager implements IEngineComponent<GameManager> {
             if (active) {
                 active.priority = priority;
                 active.isAudible = true;
-                if (active.nodes) {
-                    active.nodes.gain.gain.value = this.getAmbientGain(info.uuid, active.info);
-                    this.updateNativeAmbientPan(active);
-                }
+                if (!active.nodes) continue;
+
+                const position = active.nodes.position, source = active.info.position;
+                if (!updatePan && position.x === source[0] && position.y === source[1] && position.z === source[2]) continue;
+
+                active.nodes.gain.gain.value = this.getAmbientGain(info.uuid, active.info);
+                position.fromArray(source);
+                this.updateSoundPan(active.nodes, this.ambientPosition);
                 continue;
             }
             if (!info.looping && !this.rollAmbientTrigger(info.uuid, component.soundData, info.randomChance, currentTime)) continue;
 
-            candidates.push({ component, priority });
+            candidate.priority = priority;
+            candidates[count++] = candidate;
             maxPriority = Math.max(maxPriority, priority);
         }
+
+        candidates.length = count;
 
         // A playing ambient is never dropped for merely ranking below the newcomers
         for (const [id, entry] of this.activeAmbientSounds)
@@ -996,7 +1007,7 @@ export class AudioManager implements IEngineComponent<GameManager> {
             if (maxPriority <= minPriority) return;
         }
 
-        candidates.sort((a, b) => b.priority - a.priority);
+        if (count > 1) candidates.sort((a, b) => b.priority - a.priority);
 
         for (const candidate of candidates) {
             const component = candidate.component;
@@ -1216,13 +1227,6 @@ export class AudioManager implements IEngineComponent<GameManager> {
         return Math.min(Math.max(info.volume * (1 - Math.sqrt(dx * dx + dy * dy + dz * dz) / info.maxDistance), 0), 1); // ALAudio.dll 0x1000db89..0x1000dc45, before OpenAL attenuation.
     }
 
-    protected updateNativeAmbientPan(entry: AmbientChannel_T): void {
-        if (!entry.nodes) return;
-
-        entry.nodes.position.fromArray(entry.info.position);
-        this.updateSoundPan(entry.nodes, this.ambientPosition);
-    }
-
     protected setCutoff(nodes: ChannelNodes_T, cutoff: number): void {
         const { gain, stereo } = nodes;
         if (!cutoff) {
@@ -1429,10 +1433,12 @@ export class AudioManager implements IEngineComponent<GameManager> {
         if (forwardLength > 1e-6 && upLength > 1e-6 && rightLength > 1e-6) {
             // The Chronicle IV software mixer's transposed listener basis makes pitch affect ambient panning.
             const axis = this.ambientPanAxis;
-            const rotated = axis.x !== rightX / rightLength || axis.y !== fx / forwardLength;
+            const rotated = axis.x !== rightX / rightLength || axis.y !== fx / forwardLength || axis.z !== -ux / upLength;
             axis.set(rightX / rightLength, fx / forwardLength, -ux / upLength);
-            if (rotated && this.enhancedAudio) this.updateReflectionPan();
-            for (const entry of this.activeAmbientSounds.values()) this.updateNativeAmbientPan(entry);
+            if (rotated) {
+                if (this.enhancedAudio) this.updateReflectionPan();
+                for (const entry of this.activeAmbientSounds.values()) if (entry.nodes) this.updateSoundPan(entry.nodes, this.ambientPosition);
+            }
             for (const nodes of this.positionalSounds) this.updateSoundPan(nodes);
         }
 

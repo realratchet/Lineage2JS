@@ -305,14 +305,22 @@ function clipGridAxis(start: number, delta: number, min: number, max: number): b
     return gridClipT0 <= gridClipT1;
 }
 
-export function sweptIntersectsBox(start: Vector3, end: Vector3, extent: Vector3, bounds: Box3): boolean {
+export function sweptIntersectsBox(start: Vector3, end: Vector3, extent: Vector3, bounds: Box3, clipped?: Box3): boolean {
     gridClipT0 = 0;
     gridClipT1 = 1;
 
     if (!clipGridAxis(start.x, end.x - start.x, bounds.min.x - extent.x, bounds.max.x + extent.x)) return false;
     if (!clipGridAxis(start.y, end.y - start.y, bounds.min.y - extent.y, bounds.max.y + extent.y)) return false;
 
-    return clipGridAxis(start.z, end.z - start.z, bounds.min.z - extent.z, bounds.max.z + extent.z);
+    if (!clipGridAxis(start.z, end.z - start.z, bounds.min.z - extent.z, bounds.max.z + extent.z)) return false;
+
+    if (clipped) {
+        tmpA.lerpVectors(start, end, gridClipT0);
+        tmpB.lerpVectors(start, end, gridClipT1);
+        sweptBounds(tmpA, tmpB, extent, clipped).expandByScalar(1e-6); // Keep cell boundaries after interpolation.
+    }
+
+    return true;
 }
 
 // segment walk; the swept-AABB cell box it replaces grows with the square of the segment length

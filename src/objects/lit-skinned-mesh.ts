@@ -34,6 +34,8 @@ export class LitSkinnedMesh extends SkinnedMesh {
         (this as any).isLitSkinnedMesh = true;
     }
 
+    public get isHair(): boolean { return /_(?:ah|bh)$/i.test(this.name); }
+
     public bind(skeleton: LocalSpaceSkeleton, bindMatrix?: Matrix4): void {
         super.bind(skeleton, bindMatrix);
         skeleton.addGeometry(this.geometry);

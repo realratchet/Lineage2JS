@@ -154,7 +154,7 @@ function createModuleConfig({ name, resolve, entry: _entry, library, isWorker })
 
 
         if (!isWorker) rules.push({
-            test: /three[\\/]src[\\/]renderers[\\/](WebGLRenderer|webgl[\\/](WebGLBindingStates|WebGLPrograms|WebGLShaderCache))\.js$/,
+            test: /three[\\/]src[\\/](core[\\/]Object3D|renderers[\\/](WebGLRenderer|webgl[\\/](WebGLBindingStates|WebGLPrograms|WebGLShaderCache|WebGLUniforms)))\.js$/,
             loader: path.resolve(__dirname, "three-override-loader.js")
         });
 

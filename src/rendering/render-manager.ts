@@ -1,3 +1,4 @@
+import type { PawnCrowdMesh } from "../objects/pawn-crowd";
 import ScreenFadeComponent from "./components/screen-fade-component";
 import ViewShakeComponent from "./components/view-shake-component";
 import SkillLightProbe from "./skill-light-probe";
@@ -42,6 +43,7 @@ import type AgitStaticMeshActor from "../objects/agit-static-mesh-actor";
 import ColliderOverlay from "./collider-overlay";
 import type PhysicsManager from "../physics/physics-manager";
 import LitSkinnedMesh from "../objects/lit-skinned-mesh";
+import boneAtlas from "../objects/bone-atlas";
 import SkeletalAnimationMixer from "../objects/skeletal-animation-mixer";
 import { isInShadowRange } from "../objects/shadow-projector";
 import type GroundPickup from "../objects/ground-pickup";
@@ -109,6 +111,7 @@ const DEFAULT_CLEAR_COLOR = 0x0c0c0c;
 const DEFAULT_HORIZONTAL_FOV = 60; // Matches user.ini DefaultFOV/DesiredFOV (was 90 from l2.ini)
 
 const PAWN_LIGHTING_MOVE_DISTANCE_SQ = 144;
+const MAX_MOVING_PAWN_RELIGHTS = 20;
 
 type PawnLightingState_T = {
     position: Vector3,
@@ -272,6 +275,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
     protected readonly pickups = new Set<GroundPickup>();
     protected pawnRelightDistanceSq = 0; // retail relights on any root bone movement
     protected pawnLightingStates = new WeakMap<THREE.Object3D, PawnLightingState_T>();
+    protected readonly pendingPawnLighting = new Set<PawnRenderableComponent>();
 
     protected isUpdatingMixer = false;
     protected readonly deferredMixerOperations: (() => void)[] = [];
@@ -401,22 +405,39 @@ export class RenderManager implements IEngineComponent<GameManager> {
         const renderBufferDirect = this.renderer.renderBufferDirect;
         this.renderer.renderBufferDirect = (camera, scene, geometry, material, object, group) => {
             if (group && group.count === 0) return;
+            const crowdMesh = object as PawnCrowdMesh;
+            if (crowdMesh.isPawnCrowdMesh && crowdMesh.ordered) {
+                this.skillLightProbe.applyWorldShaderSwitch(material);
+                this.crowd.drawOrdered(scene, camera, group, renderBufferDirect, !!this.nameplateDepth.getTexture());
+                return;
+            }
             if (!this.crowd.prepareDraw(scene, object, material, group)) return;
 
             this.skillLightProbe.applyWorldShaderSwitch(material);
             if (scene === this.scene || scene === this.nameplateScene) this.nameplateDepth.beforeRender(material, object); // a fading pawn in the shadow pass made it copy the 256x256 shadow depth
-            if ((material as RefractionMaterial_T).refractionMask && scene === this.scene) {
-                if ((geometry as InstancedBufferGeometry).instanceCount === 0) return;
-                const refract = material as RefractionMaterial_T;
-                this.particleRefraction.prepare(this.renderer, scene, camera, refract);
-                try {
-                    renderBufferDirect.call(this.renderer, camera, scene, geometry, material, object, group);
-                } finally {
-                    refract.uniforms.refractionScene.value = null;
+            const mesh = object as LitSkinnedMesh, skinAtlasOffset = mesh.isLitSkinnedMesh && (material as MeshStaticMaterial).uniforms?.pawnSkinAtlasOffset;
+            const atlasSkeleton = skinAtlasOffset && skinAtlasOffset.value >= 0 ? mesh.skeleton : null;
+            const previousBoneTexture = atlasSkeleton?.boneTexture;
+            if (atlasSkeleton) atlasSkeleton.boneTexture = boneAtlas.getTexture() as THREE.DataTexture;
+            try {
+                if ((material as RefractionMaterial_T).refractionMask && scene === this.scene) {
+                    if ((geometry as InstancedBufferGeometry).instanceCount === 0) return;
+                    const refract = material as RefractionMaterial_T;
+                    this.particleRefraction.prepare(this.renderer, scene, camera, refract);
+                    try {
+                        renderBufferDirect.call(this.renderer, camera, scene, geometry, material, object, group);
+                    } finally {
+                        refract.uniforms.refractionScene.value = null;
+                    }
+                } else renderBufferDirect.call(this.renderer, camera, scene, geometry, material, object, group);
+                if (scene === this.scene && material.transparent && mesh.isLitSkinnedMesh)
+                    this.nameplateDepth.drawHairDepth(renderBufferDirect, camera, this.scene, geometry, material, mesh, group);
+            } finally {
+                if (atlasSkeleton) {
+                    atlasSkeleton.boneTexture = previousBoneTexture;
+                    (skinAtlasOffset as THREE.IUniform).value = -1;
                 }
-            } else renderBufferDirect.call(this.renderer, camera, scene, geometry, material, object, group);
-            if (scene === this.scene && material.transparent && (object as LitSkinnedMesh).isLitSkinnedMesh)
-                this.nameplateDepth.drawHairDepth(renderBufferDirect, camera, this.scene, geometry, material, object as LitSkinnedMesh, group);
+            }
             this.worldVisibility.afterRender(camera, scene, geometry, material, object, group);
         };
 
@@ -708,13 +729,14 @@ export class RenderManager implements IEngineComponent<GameManager> {
             for (const item of worldList.transparent) {
                 const actor = (item.object as LitSkinnedMesh).actorRenderable;
                 if (actor && actor.isOpaque() && item.material.blending === NormalBlending && item.material.depthWrite) {
-                    if (/_(?:ah|bh)$/i.test(item.object.name)) arrPawnHair.push(item);
+                    if ((item.object as LitSkinnedMesh).isHair) arrPawnHair.push(item);
                     else worldList.opaque.push(item);
                 } else worldList.transparent[count++] = item;
             }
             // L2.elf_hair.trace 7000757–7000797 draws the clothing before the depth-writing hair.
             for (const item of arrPawnHair) worldList.opaque.push(item);
             arrPawnHair.length = 0;
+            const promotedCount = worldList.transparent.length - count;
             worldList.transparent.length = count;
             if (this.sortTransparent) this.translucentRenderList.sort(worldList.transparent, this.worldCamera, this.arrSceneSectors);
             if (this.worldVisibility.needsFiltering()) {
@@ -730,6 +752,8 @@ export class RenderManager implements IEngineComponent<GameManager> {
                 this.postProcessing.insertWorldPasses(worldList.opaque, this.camera);
             if (this.sortTransparent)
                 this.terrainDecorationBatcher.merge(worldList.opaque, worldList.transparent, this.renderer, this.worldCamera);
+            if (promotedCount >= 2 && this.worldCamera === this.camera && !this.scene.overrideMaterial && !worldList.transmissive.length)
+                this.crowd.orderBlended(worldList.opaque, this.worldCamera);
             if (this.terrainDecorationInspect && this.worldCamera === this.camera) {
                 const { decoration, draw } = this.terrainDecorationInspect;
                 draw(this.terrainDecorationBatcher.getPeers(decoration, worldList.opaque, worldList.transparent), worldList.transparent);
@@ -1356,7 +1380,10 @@ export class RenderManager implements IEngineComponent<GameManager> {
         this.crowd.setPawnLimit(limit);
         this.needsUpdate = true;
     }
-    public unregisterPawnRenderable(component: PawnRenderableComponent): void { this.pawnRenderables.delete(component); }
+    public unregisterPawnRenderable(component: PawnRenderableComponent): void {
+        this.pendingPawnLighting.delete(component);
+        this.pawnRenderables.delete(component);
+    }
     public registerPawnFishing(component: PawnFishingComponent): void { this.pawnFishing.add(component); }
     public unregisterPawnFishing(component: PawnFishingComponent): void { this.pawnFishing.delete(component); }
     public registerActorMesh(component: ActorMeshComponent): void {
@@ -1390,14 +1417,38 @@ export class RenderManager implements IEngineComponent<GameManager> {
                 for (const pawn of sector.pawns.children)
                     if (pawn.visible) this.updateActorLighting(pawn, sunAmbient, viewTarget);
 
+        let limitLighting = false;
         if (updateShadow) {
             const network = this.manGame.getComponent("network"), inWorld = network.isInWorld();
             const target = inWorld ? network.actors.objects.get(network.getTargetId())?.actor : null;
             this.projectors.updatePawnShadow(this.renderer, this.camera, this.player, this.pawnRenderables, this.environment.getTimeOfDay(), inWorld, target);
+            limitLighting = inWorld && this.pawnRenderables.size > MAX_MOVING_PAWN_RELIGHTS;
         }
 
-        for (const component of this.pawnRenderables)
-            if (component.getParent().visible) this.updateActorLighting(component.getParent(), sunAmbient, viewTarget);
+        const pending = this.pendingPawnLighting;
+        if (updateShadow && !limitLighting) pending.clear();
+
+        for (const component of this.pawnRenderables) {
+            const pawn = component.getParent();
+            if (limitLighting) {
+                const state = this.pawnLightingStates.get(pawn);
+                if (pawn.visible && pawn !== this.player && pawn !== viewTarget && state?.lightingSector && state.lightingSector === state.sector && (component.updateLightingMovement() || pending.has(component))) {
+                    pending.add(component);
+                    continue;
+                }
+                pending.delete(component);
+            }
+            if (pawn.visible) this.updateActorLighting(pawn, sunAmbient, viewTarget);
+        }
+
+        if (limitLighting) {
+            let remaining = MAX_MOVING_PAWN_RELIGHTS;
+            for (const component of pending) {
+                pending.delete(component);
+                this.updateActorLighting(component.getParent(), sunAmbient, viewTarget);
+                if (--remaining === 0) break;
+            }
+        }
 
         for (const component of this.actorMeshes) {
             let parent = component.getParent().parent;
@@ -2459,6 +2510,9 @@ export class RenderManager implements IEngineComponent<GameManager> {
         sector.releaseZoneInfoActors();
         sector.traverse(object => {
             if ((object as TerrainDecoration).isTerrainDecoration) (object as TerrainDecoration).releaseWind();
+            if ((object as any).isTerrain) (object as Terrain).releaseStitching();
+            else if ((object as any).isTerrainBatch)
+                for (const terrain of (object as any).sectors as Terrain[]) terrain.releaseStitching();
             const actor = object as CollidingMesh;
 
             if ((actor as any).scriptActor) (actor as any).scriptActor.release();

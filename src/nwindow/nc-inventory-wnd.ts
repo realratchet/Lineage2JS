@@ -75,6 +75,7 @@ export enum InventoryEquipmentSlot_T {
 
 export type InventoryEntry_T = { objectId: number, itemId: number, name: string, icon: string, count: number, enchant: number, itemClass: number, bodyPart: number, slot: number, isQuest: boolean, isMoney: boolean, info: ItemInfo_T, customType1?: number, customType2?: number, maxCount?: number };
 type ItemLine_T = { label: string, value: string, color?: number };
+type ItemTooltip_T = { item: InventoryEntry_T, isDetailed: boolean, context: ItemTooltipContext_T, price: number, flags: ItemTooltipFlags_T, width: number, height: number };
 type InventoryInput_T = { pressed: number, hovered: number, selected: number, isArmed: boolean, isDoubleClick: boolean, isReleaseBlocked: boolean };
 
 export enum ItemTooltipContext_T { None = 0, HideEnchant = 0x1, HideCount = 0x2, Price = 0x4, UnitPrice = 0x8, ManufacturingCost = 0x20, Materials = 0x40, PurchaseLimit = 0x800 }
@@ -138,6 +139,7 @@ export class NCInventoryWnd { // NCConsole 0x10060bc2, NCInventoryWnd::OnCreate 
     protected isQuest = false;
     protected chooseItemId = 0;
     protected readonly tooltip: HTMLDivElement;
+    protected tooltipInfo: ItemTooltip_T = null;
     protected readonly selection = new Map<HTMLElement, number>();
     protected readonly frames = new Map<number, HTMLDivElement[]>();
     protected readonly arrInput: InventoryInput_T[] = Array.from({ length: 3 }, () => ({ pressed: -1, hovered: -1, selected: -1, isArmed: false, isDoubleClick: false, isReleaseBlocked: false }));
@@ -1099,6 +1101,16 @@ export class NCInventoryWnd { // NCConsole 0x10060bc2, NCInventoryWnd::OnCreate 
     public hideTooltip() { this.tooltip.hidden = true; }
 
     public showTooltip(item: InventoryEntry_T, button: HTMLElement, isDetailed = this.selection.get(button.parentElement) === item.objectId, context = ItemTooltipContext_T.None, price = 0, flags = ItemTooltipFlags_T.Details) { // NCItemWnd 0x10020370: simple box 0x10032860, detailed box 0x10032560 once the item is selected.
+        const tooltip = this.tooltipInfo;
+
+        if (!this.tooltip.hidden && tooltip && tooltip.isDetailed === isDetailed && tooltip.context === context && tooltip.price === price && tooltip.flags === flags) {
+            const previous = tooltip.item;
+
+            if (previous.info === item.info && previous.name === item.name && previous.count === item.count && previous.maxCount === item.maxCount && previous.enchant === item.enchant &&
+                previous.itemClass === item.itemClass && previous.bodyPart === item.bodyPart && previous.customType1 === item.customType1 && previous.customType2 === item.customType2)
+                return this.placeTooltip(button);
+        }
+
         const layer = this.layer, lineHeight = layer.getManager().canvas.getLineHeight();
         const title = this.getItemTitle(item, context, isDetailed);
         const titleWidth = this.measureRuns(isDetailed && context & ItemTooltipContext_T.HideEnchant ? this.getItemTitle(item, context) : title);
@@ -1143,6 +1155,14 @@ export class NCInventoryWnd { // NCConsole 0x10060bc2, NCInventoryWnd::OnCreate 
         });
         description.forEach((text, index) => layer.text(this.tooltip, text, NWindowStyle.DESCRIPTION_COLOR, FontType_T.SMALL, 5, 5 + lines.length * (lineHeight + 6) + lineHeight + 6 + index * (lineHeight + 6)));
 
+        this.tooltipInfo = { item: { ...item }, isDetailed, context, price, flags, width: w, height: h };
+        this.placeTooltip(button);
+        this.tooltip.style.zIndex = "2147483647";
+        this.tooltip.hidden = false;
+    }
+
+    protected placeTooltip(button: HTMLElement) {
+        const layer = this.layer, { width: w, height: h, isDetailed } = this.tooltipInfo;
         const rect = button.getBoundingClientRect(), screenWidth = layer.getManager().canvas.width;
         let x = layer.toUI(rect.left), y = layer.toUI(rect.top) - h;
 
@@ -1151,8 +1171,6 @@ export class NCInventoryWnd { // NCConsole 0x10060bc2, NCInventoryWnd::OnCreate 
         if (y < 0) y += isDetailed ? h + 32 : h;
 
         layer.place(this.tooltip, x, y, w, h);
-        this.tooltip.style.zIndex = "2147483647";
-        this.tooltip.hidden = false;
     }
 }
 

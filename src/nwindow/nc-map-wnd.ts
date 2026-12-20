@@ -359,20 +359,24 @@ export class NCMapWnd {
     }
 
     protected paintPartyCaptions() {
-        this.hidePartyCaptions();
-        if (!this.isVisible()) return;
+        if (!this.isVisible()) return this.hidePartyCaptions();
 
         for (const marker of this.arrPartyMarkers) {
-            if (marker.element.hidden) continue;
-
             const x = marker.x - this.viewport.scrollLeft, y = marker.y - this.viewport.scrollTop;
             const isHovered = this.mouseX >= x && this.mouseX <= x + 16 && this.mouseY >= y && this.mouseY <= y + 16;
+            const visible = !marker.element.hidden && (isHovered || marker.memberIndex === this.partyTooltipIndex);
+            const name = visible ? this.partyMembers[marker.memberIndex].name : null;
 
-            if (!isHovered && marker.memberIndex !== this.partyTooltipIndex) continue;
+            if (marker.caption && (!visible || marker.caption.getAttribute("aria-label") !== name)) {
+                marker.caption.remove();
+                marker.caption = null;
+            }
+            if (!visible) continue;
 
-            const rect = marker.element.getBoundingClientRect();
+            const rect = marker.element.getBoundingClientRect(), left = this.layer.toUI(rect.left), top = this.layer.toUI(rect.top);
 
-            marker.caption = this.tooltip.createDOM(this.layer, this.element, this.layer.toUI(rect.left), this.layer.toUI(rect.top), this.partyMembers[marker.memberIndex].name, 0);
+            if (marker.caption) this.tooltip.placeDOM(this.layer, marker.caption, left, top, 0);
+            else marker.caption = this.tooltip.createDOM(this.layer, this.element, left, top, name, 0);
         }
     }
 
@@ -454,25 +458,30 @@ export class NCMapWnd {
     protected hideQuestCaption() { if (this.questCaption) { this.questCaption.remove(); this.questCaption = null; } }
 
     protected paintQuestCaption() {
-        this.hideQuestCaption();
-        if (!this.questLocation || !this.isVisible()) return;
+        if (!this.questLocation || !this.isVisible()) return this.hideQuestCaption();
 
         const x = this.questX - this.viewport.scrollLeft, y = this.questY - this.viewport.scrollTop;
 
-        if (x < 5 || x > 323 || y < 5 || y >= 323 || this.mouseX < x || this.mouseX > x + 20 || this.mouseY < y - 20 || this.mouseY > y) return;
+        if (x < 5 || x > 323 || y < 5 || y >= 323 || this.mouseX < x || this.mouseX > x + 20 || this.mouseY < y - 20 || this.mouseY > y) return this.hideQuestCaption();
 
         const strings = this.layer.getManager().strings, info = strings.quests.find(info => info.tag && info.id === this.questLocation.id);
         const name = this.questLocation.name, title = info ? info.title : "", lineHeight = this.layer.getManager().canvas.getLineHeight();
-        const width = Math.max(this.layer.measureText(name), this.layer.measureText(title)) + 16, height = lineHeight * 2 + 18;
+        const label = `${name}\n${title}`;
+
+        if (this.questCaption && this.questCaption.getAttribute("aria-label") !== label) this.hideQuestCaption();
+
+        const width = this.questCaption ? parseFloat(this.questCaption.style.width) : Math.max(this.layer.measureText(name), this.layer.measureText(title)) + 16, height = lineHeight * 2 + 18;
         let left = Math.max(5, x - 5), top = Math.max(5, y + 5);
 
         if (left + width > 323) left = 323 - width;
         if (top + height > 323) top = 323 - height;
+        if (this.questCaption) return this.layer.place(this.questCaption, 3 + left, 21 + top);
+
         this.questCaption = this.layer.createWindow(3 + left, 21 + top, width, height, this.element);
         this.questCaption.classList.add("ndom-tooltip", "ndom-opaque");
         this.questCaption.style.pointerEvents = "none";
         this.questCaption.setAttribute("role", "tooltip");
-        this.questCaption.setAttribute("aria-label", `${name}\n${title}`);
+        this.questCaption.setAttribute("aria-label", label);
         const widths = [8, width - 16, 8], heights = [8, height - 16, 8], xs = [0, 8, width - 8], ys = [0, 8, height - 8];
 
         for (let i = 0; i < 9; i++) this.layer.tile(this.questCaption, xs[i % 3], ys[Math.trunc(i / 3)], widths[i % 3], heights[Math.trunc(i / 3)], 0, 0, 8, 8, `L2UI_ch3.Tooltip.Tooltip${i + 1}`);

@@ -68,6 +68,7 @@ export class LocalSpaceSkeleton extends Skeleton {
     public atlasOffset: number = -1;
     protected atlasReferences: number = 0;
     protected isMatrixStale: boolean = false;
+    protected atlasAttachmentsResolved: boolean = false;
 
     protected poseFrame: number = 0;
     protected parents: Int32Array = null;
@@ -329,13 +330,8 @@ export class LocalSpaceSkeleton extends Skeleton {
         if (this.isAtlasPacked) {
             this.writeAtlasPose();
             this.isMatrixStale = true;
-
-            if (this.ownsBones) {
-                for (let j = 0, len = this.attachmentBones.length; j < len; j++)
-                    if (this.attachmentBones[j] !== 0 || !this.rootBoneSource) this.composeLocal(this.attachmentBones[j]);
-
-                this.updateAttachments();
-            }
+            this.atlasAttachmentsResolved = false;
+            this.updateAtlasAttachments();
         } else this.updateMatrices();
 
         this.poseFrame = LocalSpaceSkeleton.renderFrame;
@@ -346,6 +342,21 @@ export class LocalSpaceSkeleton extends Skeleton {
         if (this.clipPose) evaluateDeferredPose(this.mesh, true);
 
         this.updateMatrices();
+    }
+
+    public resolveAtlasAttachments(): void {
+        if (!this.isMatrixStale || this.atlasAttachmentsResolved) return;
+        this.updateAtlasAttachments();
+        this.atlasAttachmentsResolved = true;
+    }
+
+    protected updateAtlasAttachments(): void {
+        if (!this.ownsBones || !this.attachments.length) return;
+
+        for (let j = 0, len = this.attachmentBones.length; j < len; j++)
+            if (this.attachmentBones[j] !== 0 || !this.rootBoneSource) this.composeLocal(this.attachmentBones[j]);
+
+        this.updateAttachments();
     }
 
     public setClipPose(clipPose: ClipPose_T, clipTime: number): void {

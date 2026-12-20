@@ -352,9 +352,8 @@ export class PhysicsManager implements IEngineComponent<GameManager> {
         return this.collisionWorld.physicsVolumeLineCheck(start, end, source, sourceIsPawn);
     }
     public physicsVolumePointCheck(location: Vector3, volumes: PhysicsVolume[]): PhysicsVolume[] { return this.collisionWorld.physicsVolumePointCheck(location, volumes); }
-    public getPhysicsVolume(level: SectorObject, location: Vector3, actor: BaseActor | Actor | CollidingMesh, useTouching: boolean = false): PhysicsVolume {
-        const main = this.manGame.getComponent("render").getLevel();
-        let selected = (main || level).getDefaultPhysicsVolume();
+    public getPhysicsVolume(level: SectorObject, location: Vector3, actor: BaseActor | Actor | CollidingMesh, useTouching: boolean = false, defaultLevel: SectorObject = this.manGame.getComponent("render").getLevel() || level): PhysicsVolume {
+        let selected = defaultLevel.getDefaultPhysicsVolume();
 
         if ((actor as BaseActor).scriptBase) return (actor as BaseActor).scriptBase.getUnrealScriptProperty("PhysicsVolume") as unknown as PhysicsVolume || selected;
 
@@ -450,7 +449,7 @@ export class PhysicsManager implements IEngineComponent<GameManager> {
 
         tmpZoneLocation.fromArray(actor.getUnrealScriptProperty("Location") as number[]);
         const touching = !!actor.getUnrealScriptProperty("bCollideActors") && !test && !forceRefresh;
-        const body = this.getPhysicsVolume(level, tmpZoneLocation, actor, touching);
+        const body = this.getPhysicsVolume(level, tmpZoneLocation, actor, touching, level); // the world level's default volume kept that sector alive after it unloaded
         const oldBody = actor.getUnrealScriptProperty("PhysicsVolume") as unknown as PhysicsVolume;
 
         if (!test && body !== oldBody) {

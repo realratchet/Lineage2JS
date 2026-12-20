@@ -658,7 +658,12 @@ export class NDomLayer {
         });
 
         element.setLabel = value => { text = value; updateLabel(); };
-        element.setEnabled = value => { isEnabled = value; updateLabel(); };
+        element.setEnabled = value => {
+            if (isEnabled === value) return;
+
+            isEnabled = value;
+            updateLabel();
+        };
         element.setTextures = (normalTexture, downTexture, overTexture) => {
             textures = { normal: normalTexture, down: downTexture, over: overTexture || normalTexture };
             update();

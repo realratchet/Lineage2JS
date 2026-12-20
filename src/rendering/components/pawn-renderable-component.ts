@@ -54,8 +54,10 @@ function transformBox(box: Box3, e: ArrayLike<number>, target: Box3): Box3 {
 }
 
 export class PawnRenderableComponent extends ObjectComponent<BaseActor> {
+    protected static sunlightIndex = 0;
     public readonly componentName = "pawnRenderable";
     public isRendered: boolean = false;
+    protected readonly meshRenderCallbacks = new WeakMap<Mesh, { before: Mesh["onBeforeRender"], after: Mesh["onAfterRender"] }>();
     public readonly texModifierColor = new Vector3(1, 1, 1);
     protected readonly renderManager: RenderManager;
     protected readonly worldSphere = new Sphere();
@@ -68,8 +70,11 @@ export class PawnRenderableComponent extends ObjectComponent<BaseActor> {
     protected ambientSector: SectorObject = null;
     protected readonly ambientZone = { isSunAffected: false, ambient: [0, 0, 0], leaves: [] as number[], permeatingLights: [] as string[], version: 0 };
     protected sunlightSector: SectorObject = null;
+    // 137 and 350 are coprime so consecutive spawns spread across the full interval.
+    protected readonly sunlightPhase = PawnRenderableComponent.sunlightIndex++ * 137 % SUNLIGHT_UPDATE_TIME;
     protected sunlightTraceTime = -Infinity;
     protected sunlightMoving = false;
+    protected sunlightPending = false;
     protected sunlightVisible = false;
     protected lastSunlightVisible = false;
     protected meshes: Mesh[] = [];
@@ -207,6 +212,12 @@ export class PawnRenderableComponent extends ObjectComponent<BaseActor> {
     }
 
     public getViewAlpha() { return this.texModifierAlpha < 0 ? 1 : this.texModifierAlpha; }
+
+    public hasStandardMeshRender(mesh: Mesh): boolean {
+        const callbacks = this.meshRenderCallbacks.get(mesh);
+
+        return !!callbacks && callbacks.before === mesh.onBeforeRender && callbacks.after === mesh.onAfterRender;
+    }
 
     public getSourceMaterial(mesh: Mesh): Material | Material[] {
         const entry = this.fadeMeshes.get(mesh);
@@ -355,7 +366,13 @@ export class PawnRenderableComponent extends ObjectComponent<BaseActor> {
             const skins = (mesh as any).skinMaterials as Record<number, Material>;
             for (const material of skins ? materials.concat(Object.values(skins)) : materials) {
                 const mat = material as MeshStaticMaterial;
-                if (!mat?.isStaticMeshMaterial || "USE_TEX_MODIFIER" in mat.defines) continue;
+                if (!mat?.isStaticMeshMaterial) continue;
+                if ((mesh as LitSkinnedMesh).isLitSkinnedMesh && !(mesh as PawnMesh).isPawnMesh && !mat.uniforms.pawnSkinAtlasOffset) {
+                    mat.defines.USE_PAWN_SKIN_ATLAS = "";
+                    mat.uniforms.pawnSkinAtlasOffset = { value: -1 };
+                    mat.needsUpdate = true;
+                }
+                if ("USE_TEX_MODIFIER" in mat.defines) continue;
 
                 mat.defines.USE_TEX_MODIFIER = "";
                 if (mat.transparent) {
@@ -398,6 +415,7 @@ export class PawnRenderableComponent extends ObjectComponent<BaseActor> {
                     (material as any).uniformsNeedUpdate = true;
                 }
             };
+            this.meshRenderCallbacks.set(mesh, { before: mesh.onBeforeRender, after: mesh.onAfterRender });
         }
 
         this.invalidateBounds();
@@ -497,6 +515,14 @@ export class PawnRenderableComponent extends ObjectComponent<BaseActor> {
         return this.worldBox;
     }
 
+    public updateLightingMovement(): boolean {
+        const moving = this.getParent().getComponent<PawnMovementComponent>("pawnMovement").getVelocity().lengthSq() > 0;
+
+        if (moving && !this.sunlightMoving) this.sunlightPending = true;
+        this.sunlightMoving = moving;
+        return moving;
+    }
+
     public isSunlightVisible(sector: SectorObject, position: Vector3, viewTarget: Object3D, currentTime: number): boolean {
         const pawn = this.getParent();
         if (!pawn.getUnrealScriptProperty("bUnlitCheck")) return true;
@@ -508,15 +534,21 @@ export class PawnRenderableComponent extends ObjectComponent<BaseActor> {
             this.sunlightVisible = this.lastSunlightVisible = false;
         }
 
-        const moving = pawn.getComponent<PawnMovementComponent>("pawnMovement").getVelocity().lengthSq() > 0;
-        const startedMoving = moving && !this.sunlightMoving;
-        this.sunlightMoving = moving;
+        const moving = this.updateLightingMovement();
+        const startedMoving = this.sunlightPending;
+        this.sunlightPending = false;
 
-        if (!startedMoving && currentTime - this.sunlightTraceTime < SUNLIGHT_UPDATE_TIME) return this.sunlightVisible || this.lastSunlightVisible;
+        if (!startedMoving && this.sunlightTraceTime !== -Infinity) {
+            let nextTrace = this.sunlightTraceTime + SUNLIGHT_UPDATE_TIME;
+            if (moving && pawn !== this.renderManager.player)
+                nextTrace -= (this.sunlightTraceTime + this.sunlightPhase) % SUNLIGHT_UPDATE_TIME;
+
+            if (currentTime < nextTrace) return this.sunlightVisible || this.lastSunlightVisible;
+        }
 
         // GetRelevantLights 0x9191bb..0x91949b retains bCulledSunlight while velocity is zero.
         let culled = !!pawn.getUnrealScriptProperty("bCulledSunlight");
-        if (moving) {
+        if (moving || startedMoving) { // A short move can end before the queued lighting update.
             culled = this.ambientZone.leaves.some(index => !sector.bspZones[sector.bspLeaves[index].zone].zoneInfo.isSunAffected);
             const sun = sector.getSunLight();
             if (!culled && sun) {
