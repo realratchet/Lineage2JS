@@ -2901,6 +2901,12 @@ function collectSectorResources(root: THREE.Object3D, target: Set<Disposable_T>)
         if (mesh.geometry) target.add(mesh.geometry);
         if ((mesh as any).sortedIndexBuffers) (mesh as any).sortedIndexBuffers.forEach((buffer: Disposable_T) => target.add(buffer));
         if ((child as AgitStaticMeshActor).isAgitStaticMeshActor) target.add((child as AgitStaticMeshActor).emptyGeometry);
+        if ((child as MovableObject).isMovableObject)
+            for (const mesh of (child as MovableObject).getDamageMeshes()) {
+                target.add(mesh.geometry);
+                for (const material of Array.isArray(mesh.materials) ? mesh.materials : [mesh.materials])
+                    collectMaterialResources(material, target);
+            }
 
         const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
 

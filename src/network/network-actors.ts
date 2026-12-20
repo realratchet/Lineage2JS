@@ -28,6 +28,7 @@ const MAX_ACTOR_DELTA = Math.fround(0.4);
 const arrGameActions = [EL2GameAction_T.LGA_SaintConsensusClosed, EL2GameAction_T.LGA_SaintConsensusOpened, EL2GameAction_T.LGA_SaintConsensusClosing, EL2GameAction_T.LGA_SaintConsensusOpening];
 
 type NetObjectKind_T = "user" | "player" | "npc";
+type DoorState_T = { objectId: number, canBeAttacked: boolean, damageGrades: number[] };
 
 export type NetSkill_T = { id: number, level: number, hitTime: number, receivedTime: number, associatedActors: AttackTarget_T[], associatedObjectIds: number[] };
 
@@ -111,6 +112,7 @@ export class NetworkActors {
     public readonly doors = new Map<number, number>();
     public readonly doorPositions = new Map<number, number>();
     public readonly doorStatuses = new Map<number, { curHp: number, maxHp: number, showHp: boolean }>();
+    protected readonly doorStates = new Map<number, DoorState_T>();
     public readonly staticObjects = new Map<number, number>();
     public readonly appearances = new Map<number, GamePackets.Appearance_T>();
     public readonly pickups = new Map<number, GroundPickup>();
@@ -475,26 +477,77 @@ export class NetworkActors {
         const objectId = packet.d(), doorId = packet.d();
 
         if (objectId <= 0 || doorId <= 0 || packet.getRemaining()) throw new Error("Invalid DoorInfo payload.");
-
         this.doors.set(objectId, doorId);
     }
 
     public onDoorStatusUpdate(packet: PacketReader) {
-        const objectId = packet.d(), isOpen = packet.d(), damage = packet.d(), showHp = packet.d(), doorId = packet.d(), maxHp = packet.d(), currentHp = packet.d();
+        const objectId = packet.d(), isClosed = packet.d(), damage = packet.d(), showHp = packet.d(), doorId = packet.d(), maxHp = packet.d(), currentHp = packet.d();
 
-        if (objectId <= 0 || (isOpen !== 0 && isOpen !== 1) || damage < 0 || (showHp !== 0 && showHp !== 1) || doorId <= 0 || maxHp < 0 || currentHp < 0 || currentHp > maxHp ||
-            packet.getRemaining())
+        if (objectId <= 0 || (isClosed !== 0 && isClosed !== 1) || damage < 0 || (showHp !== 0 && showHp !== 1) || doorId <= 0 || maxHp < 0 || currentHp < 0 || currentHp > maxHp || packet.getRemaining())
             throw new Error("Invalid DoorStatusUpdate payload.");
+
+        const previous = this.doorStates.get(doorId);
+        const damageGrades = previous?.objectId === objectId ? previous.damageGrades : [];
+        const canBeAttacked = showHp !== 0;
+        const updateDamage = damage <= 6;
+
+        // Native movers retain the last available mesh when an intermediate grade is missing.
+        if (updateDamage && damageGrades[0] !== damage) {
+            const index = damageGrades.indexOf(damage);
+            if (index >= 0) damageGrades.splice(index, 1);
+            damageGrades.unshift(damage);
+        }
 
         const mover = this.network.getParent().getComponent("render").findMovableByRealId(doorId);
 
-        this.doorStatuses.set(objectId, { curHp: currentHp, maxHp, showHp: showHp !== 0 });
-        this.doorPositions.set(doorId, isOpen === 0 ? 1 : 0);
-        if (mover) mover.setOpen(isOpen === 0);
+        this.doorStates.set(doorId, { objectId, canBeAttacked, damageGrades });
+        this.doorStatuses.set(objectId, { curHp: currentHp, maxHp, showHp: canBeAttacked });
+        this.doorPositions.set(doorId, isClosed === 0 ? 1 : 0);
+        if (mover) {
+            mover.setUnrealScriptProperty("bCanBeAttacked", canBeAttacked);
+            mover.setOpen(isClosed === 0);
+            if (updateDamage && mover.setDamageGrade(damage, damageGrades))
+                mover.playBrokenSound(this.network.getParent().getComponent("audio"));
+        }
         if (objectId === this.network.getTargetId()) this.network.combat.updateTarget();
     }
 
-    public getDoorPosition(mover: MovableObject): number { return this.doorPositions.get((mover as any).scriptProperties?.get("L2ServerObjectRealID")); }
+    public getDoorObjectId(mover: MovableObject): number {
+        const realId = mover.getUnrealScriptProperty("L2ServerObjectRealID") as number;
+
+        for (const [objectId, doorId] of this.doors) if (doorId === realId) return objectId;
+
+        return 0;
+    }
+
+    public getDoorPosition(mover: MovableObject): number {
+        const doorId = mover.getUnrealScriptProperty("L2ServerObjectRealID") as number;
+        const door = this.doorStates.get(doorId);
+
+        if (door) {
+            mover.setUnrealScriptProperty("bCanBeAttacked", door.canBeAttacked);
+            if (door.damageGrades.length) mover.setDamageGrade(door.damageGrades[0], door.damageGrades);
+        }
+        return this.doorPositions.get(doorId);
+    }
+
+    public clearDoors(): void {
+        this.doorStates.clear();
+        this.doors.clear();
+        this.doorPositions.clear();
+        this.doorStatuses.clear();
+    }
+
+    protected clearDoor(objectId: number): void {
+        const doorId = this.doors.get(objectId);
+
+        if (this.doorStates.get(doorId)?.objectId === objectId) {
+            this.doorStates.delete(doorId);
+            this.doorPositions.delete(doorId);
+        }
+        this.doors.delete(objectId);
+        this.doorStatuses.delete(objectId);
+    }
 
     public onUserInfo(packet: PacketReader) {
         const info = GamePackets.readUserInfo(packet);

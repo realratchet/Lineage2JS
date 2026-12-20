@@ -17,7 +17,7 @@ import type { BaseEmitter } from "../../objects/emitters/base-emitter";
 import EmitterActor from "@chronicle/objects/emitter-actor";
 import DynamicLight, { ColorHSV } from "../../objects/dynamic-light";
 import { batchTerrainSectors, createStaticMeshBatchJob, decodeStaticMeshInstance, makeSwayAttribute, stepStaticMeshBatchJob, StaticMeshBatchJob_T } from "./object-batching";
-import MovableObject from "../../objects/movable-object";
+import MovableObject, { type MoverMesh_T } from "../../objects/movable-object";
 import RotatingObject from "../../objects/rotating-object";
 import SwayingObject from "../../objects/swaying-object";
 import TerrainDecoration from "../../objects/terrain-decoration";
@@ -310,6 +310,32 @@ function decodeStaticMeshActor(library: DecodeLibrary, info: IStaticMeshActorDec
     object.hasStaticMeshLod = !!instanceInfo.mesh.hasStaticMeshLod;
     if (instanceInfo.mesh.lods) object.lod = new StaticMeshLod(geometry, info, 0, library.geometries[instanceInfo.mesh.geometry].attributes.positions);
     object.material = canonicalizeStaticMeshMaterials(object.material);
+
+    if (info.mover?.meshGrade) {
+        const cacheMeshGrades = new Map<string, MoverMesh_T>();
+        const meshGrades = info.mover.meshGrade.map(mesh => {
+            if (!mesh) return null;
+            if (mesh === instanceInfo.mesh || mesh.geometry === instanceInfo.mesh.geometry && mesh.materials === instanceInfo.mesh.materials) return true as const;
+
+            const key = `${mesh.geometry}:${mesh.materials}`, cached = cacheMeshGrades.get(key);
+            if (cached) return cached;
+
+            const instance: IStaticMeshActorDecodeInfo["instance"] = { ...instanceInfo, mesh, attributes: {}, lights: null };
+            const decoded = decodeStaticMeshInstance(library, instance, fetchGeometry);
+            const lighting = new LitActorMesh({
+                ...props, geometry: decoded.geometry, materials: decoded.materials, lightInfo: null,
+                ambient: ambient && { ...ambient, hardwareLighting: true }
+            });
+            const lod = mesh.lods ? new StaticMeshLod(decoded.geometry, { ...info, instance }, 0, library.geometries[mesh.geometry].attributes.positions) : undefined;
+
+            const result = { geometry: decoded.geometry, materials: lighting.material, colliderIndices: decoded.collider, staticMeshCollision: decoded.staticMeshCollision, collisionIndex: decoded.collisionIndex, lod, lighting };
+
+            cacheMeshGrades.set(key, result);
+            return result;
+        });
+
+        (object as MovableObject).setMeshGrades(meshGrades);
+    }
 
     // if (info.name === "StaticMeshActor140")
     //     debugger;

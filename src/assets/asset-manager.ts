@@ -552,6 +552,10 @@ export class AssetManager implements IEngineComponent<GameManager> {
         return this.effectLibrary;
     }
 
+    public async loadMoverImpactEffects(): Promise<DecodeLibrary> {
+        return this.effectLibrary;
+    }
+
     public async loadSocialEffects(): Promise<DecodeLibrary> {
         return this.effectLibrary;
     }
