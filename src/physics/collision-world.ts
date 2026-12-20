@@ -546,6 +546,9 @@ export class CollisionWorld {
 
     public unregisterPhysicsVolumes(volumes: PhysicsVolume[]): void {
         const level = this.physicsVolumeTrees.get(volumes);
+        this.volumeHit.actor = null;
+        for (const result of this.arrCheckResults) result.actor = result.collider = null;
+        for (const result of this.arrRayResults) result.actor = result.collider = null;
         for (const entry of this.volumeActors.get(volumes) || []) {
             releaseTouching(entry.actor);
             entry.actor.removeComponent(entry);

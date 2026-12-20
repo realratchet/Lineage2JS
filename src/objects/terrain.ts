@@ -613,6 +613,8 @@ export class Terrain extends GameMesh implements ICollidable {
         return true;
     }
 
+    public releaseStitching() { this.stitchEastNeighbor = this.stitchSouthNeighbor = this.stitchCornerNeighbor = null; } // neighbours chained every unloaded sector to the next
+
     public static stitchAll(terrains: Terrain[]) {
         const terrainMap = new Map<string, Terrain>();
         for (const t of terrains) {

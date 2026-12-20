@@ -2510,6 +2510,9 @@ export class RenderManager implements IEngineComponent<GameManager> {
         sector.releaseZoneInfoActors();
         sector.traverse(object => {
             if ((object as TerrainDecoration).isTerrainDecoration) (object as TerrainDecoration).releaseWind();
+            if ((object as any).isTerrain) (object as Terrain).releaseStitching();
+            else if ((object as any).isTerrainBatch)
+                for (const terrain of (object as any).sectors as Terrain[]) terrain.releaseStitching();
             const actor = object as CollidingMesh;
 
             if ((actor as any).scriptActor) (actor as any).scriptActor.release();

@@ -99,6 +99,7 @@ export class SectorOcclusion {
         const record = this.sectors.get(sector);
         if (!record) return;
         record.proxy.removeFromParent();
+        record.proxy.onBeforeRender = record.proxy.onAfterRender = Object3D.prototype.onBeforeRender; // three keeps the proxy in this scene's render lists
         this.sectors.delete(sector);
     }
 
