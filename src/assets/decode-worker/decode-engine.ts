@@ -2699,18 +2699,7 @@ export class DecodeEngine {
         });
         const soundPaths = new Set(dependencies.npcSkillAttacks[0].sounds.map(sound => sound.sound));
 
-        for (const path of soundPaths) {
-            const source = await this.getStoredAssets("skill_visuals", `sound:${path.toLowerCase()}`, settings, async () => {
-                const source = new DecodeLibrary();
-                const name = await this.pullSoundPath(this.createDecodeBuilder(source, settings), path, false);
-
-                if (name) source.sounds[path] = name;
-
-                return source;
-            });
-
-            copyLibraryAssets(library, source);
-        }
+        for (const path of soundPaths) await this.pullSkillSound(library, settings, path);
 
         const sounds = attack.sounds.filter(sound => !!library.sounds[sound.sound]);
 

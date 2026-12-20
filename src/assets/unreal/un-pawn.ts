@@ -31,6 +31,7 @@ export type NpcSkillAttack_T = {
     castStyle: number;
     isMagic: boolean;
     hitTime: number;
+    effectIds?: readonly number[];
     castRange?: number;
     isMultiShot: boolean;
     flyingTime: number;

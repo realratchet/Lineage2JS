@@ -10,6 +10,7 @@ const effects: NativeSkillEffect_T[] = [
 
 // Engine.dll SpawnNTransientEffect 0x104ca274..0x104ca3c3: LeftArmBone, AttachToBone(false), yaw16384, offset(0,-7,0).
 export const transientEffects: NativeSkillEffect_T[] = [{ ...effects[1], targetIsNpc: undefined }];
-export const npcExcludedTransientEffects: NativeSkillEffect_T[] = [{ ...effects[1], scale: "casterRadius" }];
+// C4 0x104ca4b0: mode 0 takes no radius scale; the idle ShotTime of 0 leaves a particle life of 1.
+export const npcExcludedTransientEffects: NativeSkillEffect_T[] = [{ ...effects[1], particleLife: 1 }];
 
 export default effects;

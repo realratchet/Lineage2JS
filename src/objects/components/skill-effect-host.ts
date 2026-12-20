@@ -3,7 +3,8 @@ import type { SkillActor_T, SkillCoords_T, SkillEffectHost_T, SkillProjectile_T,
 import type { QuaternionArr, Vector3Arr, DecodeLibrary } from "@l2js/engine";
 import type { IScriptFunctionDecodeInfo } from "@l2js/engine/contracts/script";
 import { ScriptComponent } from "../../game/script-component";
-import type { IObject } from "../../game/components";
+import type { GameObject, IObject } from "../../game/components";
+import type PawnCubicComponent from "@chronicle/objects/components/pawn-cubic-component";
 import type BaseActor from "../../base-actor";
 import type { AttackTarget_T } from "./pawn-attack-component";
 import type RenderManager from "../../rendering/render-manager";
@@ -29,6 +30,7 @@ const tmpShakeOrigin = new Vector3();
 const tmpLightPosition = new Vector3();
 const tmpLightDirection = new Vector3();
 const tmpLightTarget = new Vector3();
+const tmpLightOffset = new Vector3();
 const tmpQuaternion = new Quaternion();
 const tmpMatrix = new Matrix4();
 
@@ -249,6 +251,14 @@ export class SkillEffectHost implements SkillEffectHost_T {
         if (index < 2) throw new Error(`Soulshot '${actor.name}' has fewer than two emitters.`);
     }
 
+    public setOpacity(actor: SkillActor_T, opacity: number): void { // AEmitter::SetOpacity 0x105d38f0
+        this.object(actor).traverse((child: any) => {
+            if (child.particlePool) child.multiplyOpacity(opacity);
+        });
+    }
+
+    public getPartyMemberCount(): number { return this.renderManager.getParent().getComponent("network").community.partyMembers.size; }
+
     public createDamageEffect(actor: SkillActor_T): SkillActor_T | null {
         const effect = this.actor(actor).getComponent<EffectsComponent>("effects").createDamageEffect();
 
@@ -281,19 +291,22 @@ export class SkillEffectHost implements SkillEffectHost_T {
 
     public triggerL2Event(name: string, position: Vector3Arr, radius: number): void { this.renderManager.triggerL2Event(name, this.vector(position), radius); }
 
-    public addPawnLight(actor: SkillActor_T, owner: SkillActor_T | null, color: readonly number[], radius: number, lifeTime: number, position: Vector3Arr, direction: Vector3Arr, target: Vector3Arr): unknown {
+    public addPawnLight(actor: SkillActor_T, owner: SkillActor_T | null, color: readonly number[], radius: number, lifeTime: number, position: Vector3Arr, direction: Vector3Arr, target: Vector3Arr, offset?: Vector3Arr, blink?: { period: number, phase: number }): unknown {
         const object = this.actor(actor);
         const component = object.findComponent<NPawnLightComponent>("nPawnLight") || object.addComponent(new NPawnLightComponent());
-
-        return component.add(
+        const light = component.add(
             owner ? this.object(owner) : null,
             color,
             radius,
             lifeTime,
             position ? this.vector(position, tmpLightPosition) : null,
             direction ? this.vector(direction, tmpLightDirection) : null,
-            target ? this.vector(target, tmpLightTarget) : null
+            target ? this.vector(target, tmpLightTarget) : null,
+            offset ? this.vector(offset, tmpLightOffset) : null
         );
+
+        if (blink) component.setBlink(light, blink.period, blink.phase);
+        return light;
     }
 
     public hasPawnLight(actor: SkillActor_T, light: unknown): boolean { return !!this.actor(actor).findComponent<NPawnLightComponent>("nPawnLight")?.getLights().includes(light as PawnLight_T); }
@@ -315,6 +328,16 @@ export class SkillEffectHost implements SkillEffectHost_T {
         const projectile = object.addComponent(new NProjectileComponent(this.renderManager, source, destination, (effect, hit, impact) => onHit(effect as unknown as SkillActor_T, hit, impact as unknown as SkillActor_T), mover));
 
         return this.projectile(projectile);
+    }
+
+    public getCubics(caster: SkillActor_T, id: number): readonly SkillActor_T[] {
+        const component = this.actor(caster).findComponent<PawnCubicComponent>("pawnCubic");
+
+        return component ? component.getCubics(id) as unknown as SkillActor_T[] : [];
+    }
+
+    public moveCubicSkill(cubic: SkillActor_T, target: SkillActor_T, currentTime: number, deltaTime: number): void {
+        this.actor(cubic.scriptOwner).getComponent<PawnCubicComponent>("pawnCubic").moveSkill(this.object(cubic) as unknown as GameObject, this.actor(target), currentTime, deltaTime);
     }
 
     public executeProgram(caster: SkillActor_T, context: SkillScriptHost_T, program: IScriptFunctionDecodeInfo): boolean {

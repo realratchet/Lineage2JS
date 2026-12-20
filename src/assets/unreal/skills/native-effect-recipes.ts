@@ -158,19 +158,19 @@ const nativeEffectRecipes = new Map<string, NativeEffectBinding_T>([
     // Engine.dll Init/PreShot/Shot/Explosion: 0x7a1220 / 0x7a3de7 / 0x7a57a1 / 0x791ade.
     ["s_deadly_blow", { effects: ["LineageEffect.s_u010_a", "LineageEffect.s_u001_b"], soundPhases: ["casting", "shot"] }],
     // Engine.dll Init/PreShot/Shot/Explosion: 0x79bd1b / 0x7a3de7 / 0x7a4dfe / 0x791ade.
-    ["s_iron_punch", { effects: ["LineageEffect.s_u006_a", "LineageEffect.s_u006_b"], finalShotOnly: true, soundPhases: ["casting", "shot"], pending: "light type 7 target pawn light at 0x7a4f3c; FNPawnLight+0x50/+0x51 are never initialized" }],
+    ["s_iron_punch", { effects: ["LineageEffect.s_u006_a", "LineageEffect.s_u006_b"], finalShotOnly: true, soundPhases: ["casting", "shot"] }],
     // Engine.dll Init/PreShot/Shot/Explosion: 0x7a1220 / 0x7a3de7 / 0x7a49d4 / 0x78de2c.
     ["s_sonic_blaster", { effects: ["LineageEffect.s_u010_a", "LineageEffect.s_u015_a", "LineageEffect.s_u015_b"], effectGroup: "sonicBlaster", finalShotOnly: true, soundPhases: ["casting", "shot", "explosion"] }],
     // Engine.dll Init/PreShot/Shot/Explosion: 0x7a1220 / 0x7a3de7 / 0x7a49d4 / 0x78dfed.
     ["s_sonic_storm", { effects: ["LineageEffect.s_u010_a", "LineageEffect.s_u015_a", "LineageEffect.s_u015_b", "LineageEffect.m_u006_d"], effectGroup: "sonicStorm", finalShotOnly: true, soundPhases: ["casting", "shot", "explosion"] }],
     // Engine.dll Init/PreShot/Shot/Explosion: 0x7a1220 / 0x7a3de7 / 0x7a5359 / 0x791ade.
-    ["s_sonic_buster", { effects: ["LineageEffect.s_u010_a", "LineageEffect.m_u006_d", "LineageEffect.m_u006_e"], effectGroup: "sonicBuster", associatedActors: true, soundPhases: ["casting", "shot"] }],
+    ["s_sonic_buster", { effects: ["LineageEffect.s_u010_a", "LineageEffect.m_u006_d", "LineageEffect.m_u006_e"], effectGroup: "sonicBuster", soundPhases: ["casting", "shot"] }],
     // Engine.dll Init/PreShot/Shot/Explosion: 0x7a1220 / 0x7a3de7 / 0x7a534c / 0x791ade.
-    ["s_poison_blade_dance", { effects: ["LineageEffect.s_u010_a", "LineageEffect.m_u006_d", "LineageEffect.m_u006_e"], effectGroup: "sonicBuster", associatedActors: true, finalShotOnly: true, soundPhases: ["casting", "shot"] }],
+    ["s_poison_blade_dance", { effects: ["LineageEffect.s_u010_a", "LineageEffect.m_u006_d", "LineageEffect.m_u006_e"], effectGroup: "sonicBuster", finalShotOnly: true, soundPhases: ["casting", "shot"] }],
     // Engine.dll Init/PreShot/Shot/Explosion: 0x7a1220 / 0x7a3de7 / 0x7a54c7 / 0x791ade.
     ["s_force_buster", { effects: ["LineageEffect.s_u010_a", "LineageEffect.m_u006_e"], effectGroup: "forceBuster", finalShotOnly: true, soundPhases: ["casting", "shot"] }],
     // Engine.dll Init/PreShot/Shot/Explosion: 0x7a1220 / 0x7a3de7 / 0x7a7df6 / 0x791ade.
-    ["s_lightning_strike", { effects: ["LineageEffect.s_u010_a", "LineageEffect.s_u011_a"], soundPhases: ["casting", "shot"], pending: "light type 7 target pawn lights at 0x7a7ef0/0x7a80ab; FNPawnLight+0x50/+0x51 are never initialized" }],
+    ["s_lightning_strike", { effects: ["LineageEffect.s_u010_a", "LineageEffect.s_u011_a"], soundPhases: ["casting", "shot"] }],
     // Engine.dll Init/PreShot/Shot/Explosion: 0x79ba50 / 0x7a43c0 / 0x7afa26 / 0x7916c7.
     ["s_double_shot", { effects: ["LineageEffect.s_u010_a", "LineageEffect.s_u003_a", "LineageEffect.s_u003_d", "LineageEffect.s_u003_b", "LineageEffect.p_u004_a"], effectGroup: "bow", soundPhases: ["casting", "shot", "explosion"] }],
     // Engine.dll Init/PreShot/Shot/Explosion: 0x7a1220 / 0x7a43c0 / 0x7afa26 / 0x78e963.

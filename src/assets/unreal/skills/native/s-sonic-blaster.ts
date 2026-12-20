@@ -23,11 +23,11 @@ export const stormExplosion: NativeSkillEffect_T[] = [
     // 0x78e1f0..0x78e2da: hit Location + HitRot*hit radius*float[0xaaef80]=-2, hit actor Owner, null host.
     { phase: "explosion", effectClass: "LineageEffect.s_u015_b", host: "impactActor", owner: "impactActor", hitActor: true, sourceOwner: true, position: "center", rotation: "hit", radiusOffset: -2, speedRate: 1 },
     // 0x78e2df..0x78e357: hit actor mode-1 trailer, rate1.
-    { phase: "explosion", effectClass: "LineageEffect.m_u006_d", host: "impactActor", owner: "impactActor", hitActor: true, sourceOwner: true, attach: "trail", speedRate: 1 },
+    { phase: "explosion", effectClass: "LineageEffect.m_u006_d", host: "impactActor", owner: "impactActor", hitActor: true, sourceOwner: true, attach: "trail", speedRate: 1, soundOwner: "none" },
     // 0x78e36f..0x78e4f4: other list entries, Owner-to-entry rotation, entry radius*-2.
-    { phase: "explosion", effectClass: "LineageEffect.s_u015_b", host: "target", owner: "target", hitActor: true, sourceOwner: true, position: "center", rotation: "targetDisplacement", radiusOffset: -2, speedRate: 1, associatedActors: "primaryAndSecondary", secondaryTargetOnly: true },
+    { phase: "explosion", effectClass: "LineageEffect.s_u015_b", host: "target", owner: "target", hitActor: true, sourceOwner: true, position: "center", rotation: "targetDisplacement", radiusOffset: -2, speedRate: 1, associatedActors: "primaryAndSecondary", secondaryTargetOnly: true, soundOwner: "none" },
     // 0x78e4f9..0x78e702: ownerless hit requires the retained TargetActor; absolute bone 0, trailer, then other entries at bone 0.
     { phase: "explosion", effectClass: "LineageEffect.s_u015_b", host: "impactActor", owner: "impactActor", hitActor: true, sourceOwner: false, sourceTarget: true, location: [0, 0, 0], rotation: "zero", bone: 0, isAbsolute: true, speedRate: 1 },
-    { phase: "explosion", effectClass: "LineageEffect.m_u006_d", host: "impactActor", owner: "impactActor", hitActor: true, sourceOwner: false, sourceTarget: true, attach: "trail", speedRate: 1 },
-    { phase: "explosion", effectClass: "LineageEffect.s_u015_b", host: "target", owner: "target", hitActor: true, sourceOwner: false, sourceTarget: true, bone: 0, isAbsolute: true, speedRate: 1, associatedActors: "primaryAndSecondary", secondaryTargetOnly: true }
+    { phase: "explosion", effectClass: "LineageEffect.m_u006_d", host: "impactActor", owner: "impactActor", hitActor: true, sourceOwner: false, sourceTarget: true, attach: "trail", speedRate: 1, soundOwner: "none" },
+    { phase: "explosion", effectClass: "LineageEffect.s_u015_b", host: "target", owner: "target", hitActor: true, sourceOwner: false, sourceTarget: true, bone: 0, isAbsolute: true, speedRate: 1, associatedActors: "primaryAndSecondary", secondaryTargetOnly: true, soundOwner: "none" }
 ];

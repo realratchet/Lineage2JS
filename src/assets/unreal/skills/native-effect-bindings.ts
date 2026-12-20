@@ -3,8 +3,9 @@ import nativeEffectIds from "./native-effect-ids";
 import nativeEffectDispatch from "./native-effect-dispatch";
 import nativeEffectHandlers from "./native-effect-handlers";
 import nativeEffectRecipes from "./native-effect-recipes";
+import { cubicBindings } from "./native/cubic";
 
-export type NativeEffectBinding_T = { effects: string[], effectGroup?: string, soundPhases: NpcSkillEffectPhase_T[], finalShotOnly?: boolean, rejectTransient?: boolean, transientSound?: boolean, associatedActors?: boolean, pending?: string, firecracker?: 1 | 2 | 3, echoCrystal?: boolean, transient?: NativeEffectBinding_T };
+export type NativeEffectBinding_T = { effects: string[], effectGroup?: string, cubicId?: number, soundPhases: NpcSkillEffectPhase_T[], finalShotOnly?: boolean, rejectTransient?: boolean, transientSound?: boolean, associatedActors?: boolean, pending?: string, firecracker?: 1 | 2 | 3, echoCrystal?: boolean, transient?: NativeEffectBinding_T };
 
 const nativeEffectBindings = new Map<string, NativeEffectBinding_T>([
     // Engine.dll OnReceiveMagicSkillUse 0x75086c; Init 0x7a16f9; Shot 0x7b0d96.
@@ -70,12 +71,12 @@ nativeEffectBindings.set("s_npc_bleed", { effects: ["LineageEffect.s_u010_a"], s
 for (const name of ["s_npc_aura_burn", "s_npc_aura_burn_magic_only"])
     nativeEffectBindings.set(name, { effects: ["LineageEffect.m_u019_a", "LineageEffect.m_u019_b"], soundPhases: ["casting", "shot"], pending: "retail visual/timing verification" });
 
-// Engine.dll SkillEffectInit 0x79dbbc -> 0x79eaa8 returns; SkillEffectShot 0x7abe73 -> 0x7ae996.
-nativeEffectBindings.set("s_aura_burn_boss_a", { effects: ["LineageEffect.m_u019_b"], soundPhases: ["shot"], pending: "retail visual/timing, target ownership and individual NPC verification" });
+// C4 Engine.dll Init 0x104ceabf -> 0x104cf4c1; Shot 0x104dbe73 -> 0x104de996.
+nativeEffectBindings.set("s_aura_burn_boss_a", { effects: ["LineageEffect.m_u019_a", "LineageEffect.m_u019_b"], soundPhases: ["casting", "shot"], pending: "retail visual/timing, target ownership and individual NPC verification" });
 
-// Engine.dll SkillEffectInit 0x79dbbc -> 0x79eaa8 returns; SkillEffectShot 0x7abe73 selector 7 -> 0x7ac6ac pushes m_u009_c.
+// C4 Engine.dll Init 0x104ceabf -> 0x104cfabf; Shot 0x104dbe73 -> 0x104dc52a.
 for (const name of ["s_self_range_poison_boss_a", "s_self_range_weakness_boss_a", "s_self_range_slow_boss_a", "s_self_range_paralyze_boss_a", "s_self_range_aura_sink_boss_a"])
-    nativeEffectBindings.set(name, { effects: ["LineageEffect.m_u009_c"], soundPhases: ["casting", "shot"], pending: "retail visual/timing and individual NPC verification" });
+    nativeEffectBindings.set(name, { effects: ["LineageEffect.m_u021_a", "LineageEffect.m_u021_b"], soundPhases: ["casting", "shot"], pending: "retail visual/timing and individual NPC verification" });
 
 // Engine.dll ID4082: Init0x79c74b, PreShot0x7a3de7, Shot0x7ae0ea, Explosion0x791ade.
 nativeEffectBindings.set("s_poison_of_death", { effects: ["LineageEffect.p_u004_a"], soundPhases: ["shot"] });
@@ -307,8 +308,8 @@ for (const name of ["s_guidance3", "s_vampiric_rage3"])
 for (const name of ["s_npc_spear_attack", "s_power_shot_boss_a_2"])
     nativeEffectBindings.set(name, { effects: ["LineageEffect.s_u010_a", "LineageEffect.NSpear_sp", "LineageEffect.p_u004_a"], effectGroup: "spear", soundPhases: ["casting", "shot", "explosion"], pending: "retail visual/timing and individual NPC verification" });
 
-// Engine.dll SkillEffectShot 0x7a99b2 pushes m_u006_e and m_u006_d for skill 4132.
-nativeEffectBindings.set("s_rapid_spear_attack", { effects: ["LineageEffect.m_u006_e", "LineageEffect.m_u006_d"], effectGroup: "rapidSpear", soundPhases: ["casting", "shot"], pending: "native shot placement and timing parity" });
+// Engine.dll SkillEffectInit 0x104d12e9 pushes s_u010_a, SkillEffectShot 0x7a99b2 m_u006_e and m_u006_d for skill 4132.
+nativeEffectBindings.set("s_rapid_spear_attack", { effects: ["LineageEffect.s_u010_a", "LineageEffect.m_u006_e", "LineageEffect.m_u006_d"], effectGroup: "rapidSpear", soundPhases: ["casting", "shot"], pending: "native shot placement and timing parity" });
 
 // Engine.dll Init selector 0x7a22a9 -> 0x7a1220; Shot 0x7b1613 -> 0x7ae49b requires FinalShot before the p_u004_a primary/list path.
 nativeEffectBindings.set("s_npc_wild_sweep", { effects: ["LineageEffect.s_u010_a", "LineageEffect.p_u004_a"], soundPhases: ["casting", "shot"], finalShotOnly: true });
@@ -389,8 +390,7 @@ nativeEffectBindings.set("e_lesser_healing_potion", { effects: ["LineageEffect.e
 nativeEffectBindings.set("e_haste_potion", { effects: ["LineageEffect.e_u003_a"], soundPhases: ["casting"] });
 
 // Engine.dll SpawnNTransientEffect IDs2042..2045 ->0x104c911e: e_u032_a and unscaled mesh Origin.Z in TrailerPrePivot.Z.
-for (const name of ["s_bandage", "e_cure"])
-    nativeEffectBindings.set(name, { effects: ["LineageEffect.e_u032_a"], soundPhases: ["casting"] });
+nativeEffectBindings.set("e_cure", { effects: ["LineageEffect.e_u032_a"], soundPhases: ["casting"] });
 
 // SpawnNTransientEffect 0x104ca6fa..0x104ca7dc: TrailerPrePivot.Z = -mesh Origin.Z.
 nativeEffectBindings.set("e_appearance_change", { effects: ["LineageEffect.e_u004_a"], soundPhases: ["casting"] });
@@ -413,6 +413,9 @@ nativeEffectBindings.set("s_fake_petrificiation", { effects: [], soundPhases: []
 nativeEffectBindings.set("s_paralysis_4620", { effects: [], soundPhases: [], rejectTransient: true });
 
 export function getNativeEffectBinding(id: number, castStyle?: number): NativeEffectBinding_T {
+    const cubic = cubicBindings.get(id);
+    if (cubic) return cubic;
+
     const name = nativeEffectIds.get(id), dispatch = nativeEffectDispatch.get(name);
 
     let binding: NativeEffectBinding_T;

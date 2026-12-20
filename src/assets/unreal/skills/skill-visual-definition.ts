@@ -4,14 +4,17 @@ import type { NativeEffectBinding_T } from "./native-effect-bindings";
 import type { NpcSkillAttack_T, NpcSkillEffectAction_T, NpcSkillEffectPhase_T } from "../un-pawn";
 import type { IScriptFunctionDecodeInfo } from "../script-dump-loader";
 
+export type SoulShotEffects_T = { sticks: string, books: string, hands: number[][], velocityScale?: number };
+
 export type SkillVisualDefinition_T = {
     actions: NpcSkillEffectAction_T[] | null;
     effects: NativeSkillEffect_T[];
     soundPhases: NpcSkillEffectPhase_T[];
+    cubicId?: number;
     finalShotOnly: boolean;
     transientRejected: boolean;
     transientSound?: boolean;
-    soulshot?: { sticks: string, books: string, hands: number[][], velocityScale?: number };
+    soulshot?: SoulShotEffects_T;
     associatedActors: boolean;
     firecracker?: 1 | 2 | 3;
     echoCrystal?: boolean;
@@ -36,6 +39,7 @@ export function createSkillVisualDefinition(actions: NpcSkillEffectAction_T[] | 
         actions,
         effects: native ? native.effects.flatMap(name => getNativeEffect(name, native.effectGroup)) : [],
         soundPhases: native ? native.soundPhases : [],
+        cubicId: native?.cubicId,
         finalShotOnly: !!native?.finalShotOnly,
         transientRejected: !!native?.rejectTransient,
         transientSound: native?.transientSound,

@@ -26,7 +26,7 @@ export const explosionEffects: NativeSkillEffect_T[] = [
     { phase: "explosion", effectClass: "LineageEffect.m_u006_e", host: "source", owner: "none", position: "lastTarget", rotation: "hit", speedRate: 1, hitActor: false, sourceOwner: true },
     { phase: "explosion", effectClass: "LineageEffect.m_u006_e", host: "target", owner: "target", bone: 0, isAbsolute: true, speedRate: 1, hitActor: false, sourceOwner: true, associatedActors: "all" },
     { phase: "explosion", effectClass: "LineageEffect.m_u006_e", host: "target", owner: "target", bone: 0, isAbsolute: true, speedRate: 1, hitActor: true, associatedActors: "primaryAndSecondary" },
-    { phase: "explosion", effectClass: "LineageEffect.m_u006_d", host: "target", owner: "target", attach: "trail", speedRate: 1, hitActor: true, associatedActors: "primaryAndSecondary", primaryTargetOnly: true }
+    { phase: "explosion", effectClass: "LineageEffect.m_u006_d", host: "target", owner: "target", attach: "trail", speedRate: 1, hitActor: true, associatedActors: "primaryAndSecondary", primaryTargetOnly: true, soundOwner: "none" }
 ];
 
 export default effects;
