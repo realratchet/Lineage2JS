@@ -1099,6 +1099,7 @@ export class NetworkActors {
         const stackable = packet.d() !== 0, count = packet.d(), heading = packet.d();
 
         this.removeObject(objectId);
+        if (!(itemId in this.network.ui.getStrings().itemIcons)) return;
 
         const render = this.network.getParent().getComponent("render");
         const asset = this.network.getParent().getComponent("asset");
@@ -1114,9 +1115,14 @@ export class NetworkActors {
 
         if (this.pickups.get(objectId) !== pickup) return;
 
+        if (!library.pickup.items.length) {
+            this.pickups.delete(objectId);
+            return;
+        }
+
         const sound = library.pickup.dropSound, animation = library.pickup.dropAnimType;
         const [dropSound, throwSound] = dropped ? await Promise.all([
-            sound && sound.toLowerCase() !== "none" ? asset.loadSound(sound) : null,
+            sound && sound.toLowerCase() !== "none" ? asset.loadSound(sound, false) : null, // OnDropItem C4 0x1047dc91: itemequip_etc_swordbody is in no package, the item still lies there
             animation >= 1 && animation <= 3 ? asset.loadSound("ItemSound.Item_throw") : null
         ]) : [null, null];
 
@@ -1143,7 +1149,7 @@ export class NetworkActors {
         if (object && object.actor) {
             const actor = object.actor;
 
-            actor.stopMoving();
+            this.network.movement.stopActor(actor);
             this.network.movement.adjustPawnLocation(object, position);
 
             if (pickup) actor.setRotationYaw(Math.atan2(pickup.position.y - actor.position.y, pickup.position.x - actor.position.x) * 32768 / Math.PI);

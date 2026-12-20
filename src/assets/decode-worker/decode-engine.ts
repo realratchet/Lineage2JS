@@ -1830,8 +1830,12 @@ export class DecodeEngine {
 
             if (!path || path.toLowerCase() === "none") continue;
 
-            const mesh = builder.pullSkeletalMesh(await this.fetchSkeletalMesh(path, builder), false);
-            const itemSkins = skins.filter((skin, j) => skin && skin.toLowerCase() !== "none" && (i === j || !meshes[i + 1] || meshes[i + 1].toLowerCase() === "none"));
+            const object = await this.fetchSkeletalMesh(path, builder, false);
+
+            if (!object) continue; // OnSpawnItem C4 0x1047c45d
+
+            const mesh = builder.pullSkeletalMesh(object, false), itemSkins: string[] = [];
+            const paths = skins.filter((skin, j) => skin && skin.toLowerCase() !== "none" && (i === j || !meshes[i + 1] || meshes[i + 1].toLowerCase() === "none"));
 
             if (row.drop_type !== 0) {
                 collisionRadius = 5;
@@ -1844,13 +1848,17 @@ export class DecodeEngine {
             else if (row.drop_type === 3 || row.drop_type === 4) collisionHeight = Math.fround(collisionHeight * 0.5);
             collisionHeight = Math.max(minPickupCollisionHeight, collisionHeight);
 
+            for (const skin of paths) {
+                const material = await this.fetchCharacterMaterial(skin, builder, false);
+
+                if (!material) continue; // OnSpawnItem C4 0x1047c92d
+                library.scriptMaterials[skin.toLowerCase()] = builder.pullMaterial(material);
+                itemSkins.push(skin);
+            }
+
             library.scriptMeshes[path.toLowerCase()] = mesh;
             library.pickup.items.push({ mesh: path, skins: itemSkins, meshIndex: i, collisionRadius, collisionHeight });
-
-            for (const skin of itemSkins) library.scriptMaterials[skin.toLowerCase()] = builder.pullMaterial(await this.fetchCharacterMaterial(skin, builder));
         }
-
-        if (!library.pickup.items.length) throw new Error(`Item '${id}' has no drop mesh.`);
 
         prepareLibraryForTransfer(library, this.collectPackageBuffers(), SCRIPT_KEYS.map(key => library[key]));
 

@@ -7,6 +7,7 @@ import type RenderManager from "../rendering/render-manager";
 import L2NMover from "../physics/l2-nmover";
 import Rotator from "../utils/rotator";
 import type { ActorCollisionProfile_T, ICollidable } from "./objects";
+import { minChronicle } from "../chronicle-range";
 
 const revealDelay = Math.fround(0.85) * 1000;
 
@@ -34,6 +35,7 @@ export class GroundPickup extends Object3D {
     protected readonly renderManager: RenderManager;
     protected readonly meshes: LitSkinnedMesh[] = [];
     protected readonly bounds = new Box3();
+    protected nameHeight = 0;
     protected readonly dropped: boolean;
     protected dropEffect: Object3D = null;
     protected dropEffectName: string;
@@ -83,7 +85,7 @@ export class GroundPickup extends Object3D {
         if (this.dropped && this.dropAnimType === 5) this.quaternion.identity();
         this.collisionRadius = item.collisionRadius;
         this.collisionHeight = item.collisionHeight;
-        const mesh = decodeSkinnedMesh(library, library.scriptMeshes[item.mesh.toLowerCase()], item.skins);
+        const info = library.scriptMeshes[item.mesh.toLowerCase()], mesh = decodeSkinnedMesh(library, info, item.skins);
 
         for (const inverse of mesh.skeleton.boneInverses) inverse.multiply(mesh.bindMatrix);
         mesh.bind(mesh.skeleton, tmpIdentity);
@@ -96,7 +98,7 @@ export class GroundPickup extends Object3D {
         this.add(mesh);
 
         const type = library.pickup.dropType, index = item.meshIndex;
-        const pitch = type === 1 ? -19114 : type === 2 ? -32768 : type === 3 ? 13653 : 0;
+        const pitch = type === 1 ? -19114 : type === 2 ? -32768 : type === 3 ? 13653 : 0; // C4 OnDropItem 0x1047ce19, 0x1047ce76.
         const yaw = this.origin && this.dropAnimType >= 1 && this.dropAnimType <= 3 ? Math.trunc(Math.atan2(this.position.y - this.origin.y, this.position.x - this.origin.x) * vectorRotationScale) + (type === 2 ? 16384 : 32768) : 0;
         const target = new Rotator(type ? pitch - Math.trunc((20 * 65536) * index / 360) : 0, yaw, type ? 16384 : 0);
         const current = new Rotator(target.pitch, target.yaw, target.roll), rate = new Rotator(), base = mesh.quaternion.clone();
@@ -109,6 +111,7 @@ export class GroundPickup extends Object3D {
         setMeshRotation(mesh, target, base);
         this.arrRotations.push({ current, target, rate, base });
 
+        this.nameHeight = library.geometries[info.geometry].bounds.box.max[2] * 0.5; // NWindow C4 0x1007da98, the package's own box
         this.updateBounds();
 
         if (itemIndex === 0) {
@@ -148,7 +151,7 @@ export class GroundPickup extends Object3D {
     protected playDropSound(): void {
         if (!this.dropSound) return;
 
-        void this.renderManager.getParent().getComponent("audio").playOneShotSound(this.dropSound, this.position, 1, 1, 50, 5000);
+        void this.renderManager.getParent().getComponent("audio").playOneShotSound(this.dropSound, this.position, 1, 1, 50, 5000, true, undefined, false, this, "dropSound");
         this.dropSound = null;
     }
 
@@ -226,7 +229,7 @@ export class GroundPickup extends Object3D {
                 this.mover = new L2NMover(this.origin || tmpStart, target ? target.position : this.landingPosition, this.origin ? 300 : 100, this.origin ? 100 : 0, target);
                 this.position.copy(this.mover.position);
                 this.visible = true;
-                if (this.throwSound) void this.renderManager.getParent().getComponent("audio").playOneShotSound(this.throwSound, this.position, 0.5, 1, 50, 5000);
+                if (this.throwSound) void this.renderManager.getParent().getComponent("audio").playOneShotSound(this.throwSound, this.position, 0.5, 1, 50, 5000, true, undefined, false, this, "throwSound"); // OnDropItem C4 0x1047d8d3 passes the pickup, the sound flies with it
                 return;
             }
             this.updateMatrixWorld(true);
@@ -271,6 +274,7 @@ export class GroundPickup extends Object3D {
         if (previous.grounded) previous.playDropSound();
     }
 
+    @minChronicle("C2")
     protected addDropEffect(): void {
         // AL2Pickup::Tick 0x8665d4..0x86666c, PostScriptDestroyed 0x7cdf7b..0x7cdf9d.
         this.dropEffect = this.renderManager.getParent().getComponent("asset").createEffect(this.dropEffectName);
@@ -314,7 +318,7 @@ export class GroundPickup extends Object3D {
 
     public getNamePosition(target: Vector3): Vector3 {
         this.getWorldPosition(target);
-        target.z += this.bounds.max.z;
+        target.z += this.nameHeight;
         return target;
     }
 
