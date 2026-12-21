@@ -376,6 +376,7 @@ export class BaseActor extends GameObject implements ICollidable {
     public setAirSpeed(airSpeed: number): void { this.movementComponent.setAirSpeed(airSpeed); }
     public setMovementSpeeds(groundSpeed: number, walkSpeed: number, waterSpeed: number): void { this.movementComponent.setMovementSpeeds(groundSpeed, walkSpeed, waterSpeed); }
     public setRotationYaw(yaw: number): void { this.movementComponent.setRotationYaw(yaw); }
+    public copyRotation(actor: BaseActor): void { this.movementComponent.copyRotation(actor.movementComponent); }
     public startRotating(direction: number, speed: number): void { this.movementComponent.startRotating(direction, speed); }
     public finishRotating(yaw: number, speed: number): void { this.movementComponent.finishRotating(yaw, speed); }
     public stopRotating(): void { this.movementComponent.stopRotating(); }

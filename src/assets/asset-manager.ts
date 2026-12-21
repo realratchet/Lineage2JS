@@ -36,6 +36,7 @@ import EffectsComponent from "../rendering/components/effects-component";
 import AnimationComponent from "@chronicle/objects/components/animation-component";
 import TransformComponent from "@chronicle/objects/components/transform-component";
 import HairSimulationComponent from "../objects/components/hair-simulation-component";
+import FaceRotationComponent from "@chronicle/objects/components/face-rotation-component";
 import SkinNotifyComponent from "../objects/components/skin-notify-component";
 import NpcLifecycleComponent from "@chronicle/objects/components/npc-lifecycle-component";
 import { SHOT_ATTACK_EFFECT, MOVER_IMPACT_EFFECTS } from "@l2js/engine/skills/attack-impact-effects";
@@ -198,6 +199,7 @@ function setPawnComponents(renderManager: RenderManager, library: DecodeLibrary,
     if (!actor.findComponent("hairSimulation")) actor.addComponent(new HairSimulationComponent(renderManager));
     if (!actor.findComponent("skinNotify")) actor.addComponent(new SkinNotifyComponent(renderManager));
     if (!actor.findComponent("transform")) actor.addComponent(new TransformComponent(renderManager));
+    if (!actor.findComponent("faceRotation")) actor.addComponent(new FaceRotationComponent(renderManager));
     if (!actor.findComponent("npcLifecycle")) actor.addComponent(new NpcLifecycleComponent());
     if (!actor.findComponent("pawnRenderable")) actor.addComponent(new PawnRenderableComponent(renderManager));
     if (!actor.findComponent("waterHitEffect")) actor.addComponent(new WaterHitEffectComponent());

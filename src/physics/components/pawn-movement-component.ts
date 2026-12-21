@@ -1649,12 +1649,17 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
             this.hasDesiredRotation = true;
         }
         if (!this.hasDesiredRotation) return;
-        const deltaRate = (parent as any).isPlayer ? Math.round((getProperty(controller, "EnemyTurnSpeed") as number) * 2 * deltaTime) : Math.trunc((parent.getUnrealScriptProperty("RotationRate") as Vector3Arr)[1] * deltaTime);
 
-        this.rotationYaw = fixedTurn(this.rotationYaw, this.desiredRotationYaw, deltaRate);
+        this.rotationYaw = fixedTurn(this.rotationYaw, this.desiredRotationYaw, this.getDeltaRate(deltaTime));
         this.getRotation().set(0, 0, this.rotationYaw * Math.PI / 32768 - HALF_PI);
 
         if (this.rotationYaw === this.desiredRotationYaw) this.hasDesiredRotation = false;
+    }
+
+    protected getDeltaRate(deltaTime: number): number {
+        const parent = this.getParent();
+
+        return (parent as any).isPlayer ? Math.round((getProperty(parent.getUnrealScriptProperty("Controller") as ScriptHost_T, "EnemyTurnSpeed") as number) * 2 * deltaTime) : Math.trunc((parent.getUnrealScriptProperty("RotationRate") as Vector3Arr)[1] * deltaTime);
     }
 
     protected updateKeyboardRotation(deltaTime: number) {
@@ -1977,6 +1982,18 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
         this.hasDesiredRotation = false;
         this.keyboardRotationDirection = this.keyboardRotationYaw = null;
         this.getRotation().set(0, 0, this.rotationYaw * Math.PI / 32768 - HALF_PI);
+    }
+
+    public copyRotation(component: PawnMovementComponent): void {
+        const parent = this.getParent(), source = component.getParent();
+
+        this.setRotationYaw(component.rotationYaw);
+        this.keyboardRotationDirection = component.keyboardRotationDirection;
+        this.keyboardRotationYaw = component.keyboardRotationYaw;
+        this.keyboardRotationSpeed = component.keyboardRotationSpeed;
+        for (const field of ["bTurning", "TurningDir"]) parent.setUnrealScriptProperty(field, source.getUnrealScriptProperty(field));
+
+        component.stopRotating(); // The key release 0x105ab6c3 only reaches Controller.Pawn.
     }
 
     public startRotating(direction: number, speed: number) {
@@ -2565,7 +2582,7 @@ function getDistance(a: Vector3, b: Vector3): number {
     return Math.fround(Math.sqrt(x * x + y * y + z * z));
 }
 
-function fixedTurn(current: number, desired: number, deltaRate: number): number {
+export function fixedTurn(current: number, desired: number, deltaRate: number): number {
     current &= 65535;
     desired &= 65535;
 
