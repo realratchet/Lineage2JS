@@ -15,6 +15,7 @@ import { PStopType_T, type NpcLifecycleComponent } from "../objects/components/n
 import PacketReader from "@chronicle/network/packet-reader";
 import NPawnLightComponent from "@chronicle/rendering/components/pawn-light-component";
 import type { NetSkill_T, NetObject_T } from "./network-actors";
+import type { Vector3Arr } from "@l2js/engine";
 import SystemMessage_T from "../nwindow/system-message";
 import { ActionType_T } from "@chronicle/network/command-parser";
 import { getProperty, type ScriptHost_T } from "../ue-script/vm";
@@ -89,11 +90,11 @@ export class NetworkCombat {
         attacker.destination = null;
         attacker.pendingFly = null;
         attacker.pendingVehicleMove = null;
-        if (attacker.actor) attacker.actor.stopMoving(position);
+        if (attacker.actor) this.network.movement.stopActor(attacker.actor, position);
         this.stopSkill(attacker.objectId);
 
         if (!attacker.actor || !hits[0].actionTarget) {
-            attacker.pendingAttack = { hits, position: { x: position.x, y: position.y, z: position.z } };
+            attacker.pendingAttack = this.network.actors.hasServerObject(hits[0].targetObjectId) ? { hits, position: { x: position.x, y: position.y, z: position.z } } : null; // no swing at an unknown target, C4 0x10474664
             return;
         }
 
@@ -139,6 +140,7 @@ export class NetworkCombat {
         caster.pendingAttack = null;
         this.stopSkill(casterId);
         if (!this.network.ui.getStrings().skillRecords[`${id}:${level}`]) return;
+        if (controller) caster.actor.stopMove();
         this.startServerSkill(caster, targetObjectId, id, level, remaining, null, false, this.network.getParent().getCurrentTime()); // SetMagicInfo 0x79b469..0x79b47b stores remainSec, discards its fourth argument.
     }
 
@@ -157,6 +159,8 @@ export class NetworkCombat {
         attacker.destination = null;
         attacker.pendingFly = null;
         attacker.pendingVehicleMove = null;
+        attacker.isInCombat = true; // OnAttack 0x10474664
+        this.setIdleAnimation(attacker, false);
         attacker.actor.getComponent<PawnAttackComponent>("pawnAttack").attackFromServer(hits);
         if (!attacker.isDead)
             for (const hit of hits) {
@@ -181,6 +185,13 @@ export class NetworkCombat {
         }
     }
 
+    protected readSkillEffects(packet: PacketReader): Required<Pick<NetSkill_T, "effectIds" | "locList">> { // C4 0x10417901..0x104179f2
+        const effectIds = Array.from({ length: packet.h() }, () => packet.h());
+        const locationCount = packet.getRemaining() ? packet.h() : 0; // Some servers end landed blows after the effect IDs
+
+        return { effectIds, locList: Array.from({ length: locationCount }, (): Vector3Arr => [packet.d(), packet.d(), packet.d()]) };
+    }
+
     public onMagicSkillUse(packet: PacketReader) {
         const receivedTime = this.network.getParent().getCurrentTime();
         const caster = this.network.actors.objects.get(packet.d());
@@ -189,48 +200,53 @@ export class NetworkCombat {
 
         const reuseDelay = packet.d();
         const position = this.network.movement.readLocation(packet);
-
-        packet.d();
+        const { effectIds, locList } = this.readSkillEffects(packet);
 
         if (caster && caster.isDead) return;
         if (caster && this.isHostileSkill(caster, id, level)) this.recordIncomingAttack(caster, [targetObjectId]);
 
         if (caster && caster.objectId === this.network.actors.userId) {
-            this.network.ui.setSkillCoolTime(id, Math.trunc(reuseDelay / 1000), Math.trunc(reuseDelay / 1000)); // OnReceiveMagicSkillUse 0x7505a2 / 0x750690.
+            const duration = Math.trunc(reuseDelay / 1000);
+            this.network.ui.setSkillCoolTime(id, duration, duration); // OnReceiveMagicSkillUse 0x7505a2 / 0x750690.
             this.network.plugins.onSkillReuse(id, reuseDelay);
             if (id !== FISHING) this.network.plugins.onSkillConfirmed(id);
         }
 
-        const isTransient = CUBIC_SKILLS.has(id) || this.network.ui.getStrings().skillCastStyles[`${id}:${level}`] === 0;
-
         if (!caster) return;
+
+        const strings = this.network.ui.getStrings(), key = `${id}:${level}`;
+
+        if (caster.kind !== "npc" && !strings.skillRecords[key]) return; // OnReceiveMagicSkillUse C4 0x1048065a
+
+        const isTransient = CUBIC_SKILLS.has(id) || strings.skillCastStyles[key] === 0;
+
         if (!isTransient) {
             caster.pendingAttack = null;
             caster.destination = null;
             caster.pendingFly = null;
             caster.pendingVehicleMove = null;
-            if (caster.actor) caster.actor.stopMoving(position);
+            if (caster.actor) this.network.movement.stopActor(caster.actor, position);
         }
 
-        if (caster.actor === this.network.getParent().getComponent("render").player && !caster.isDead && targetActor && this.network.ui.getStrings().skillInfos[`${id}:${level}`])
+        if (caster.actor === this.network.getParent().getComponent("render").player && !caster.isDead && targetActor && strings.skillInfos[key])
             this.network.macroExecutor.notifySkill(id, hitTime);
 
         if (!caster.actor || !target && !targetActor) {
             if (!isTransient) this.stopSkill(caster.objectId);
-            const pending = { targetObjectId, id, level, hitTime: hitTime / 1000, receivedTime, position: { x: position.x, y: position.y, z: position.z }, isTransient, associatedObjectIds: [] as number[] };
+            const pending = { targetObjectId, id, level, hitTime: hitTime / 1000, receivedTime, position: { x: position.x, y: position.y, z: position.z }, isTransient, associatedObjectIds: [] as number[], locList, effectIds };
 
             if (isTransient) caster.pendingTransientSkills.push(pending);
             else caster.pendingSkill = pending;
             return;
         }
 
-        this.startServerSkill(caster, targetObjectId, id, level, hitTime / 1000, position, isTransient, receivedTime);
+        this.startServerSkill(caster, targetObjectId, id, level, hitTime / 1000, position, isTransient, receivedTime, [], locList, effectIds);
     }
 
-    public startServerSkill(caster: NetObject_T, targetObjectId: number, id: number, level: number, hitTime: number, position: GamePackets.Location_T, isTransient: boolean, receivedTime: number, associatedObjectIds: readonly number[] = []) {
+    public startServerSkill(caster: NetObject_T, targetObjectId: number, id: number, level: number, hitTime: number, position: GamePackets.Location_T, isTransient: boolean, receivedTime: number, associatedObjectIds: readonly number[] = [], locList: readonly Vector3Arr[] = [], effectIds: readonly number[] = []) {
         if (caster.isDead) return;
 
-        const skill: NetSkill_T = { id, level, hitTime, receivedTime, associatedActors: [], associatedObjectIds: [...associatedObjectIds] }; // OnReceiveMagicSkillUse 0x7507f7..0x750831.
+        const skill: NetSkill_T = { id, level, hitTime, receivedTime, associatedActors: [], associatedObjectIds: [...associatedObjectIds], locList, effectIds }; // OnReceiveMagicSkillUse 0x7507f7..0x750831.
 
         for (const objectId of skill.associatedObjectIds) {
             const actor = this.network.actors.getActionTarget(objectId);
@@ -260,11 +276,12 @@ export class NetworkCombat {
         const attack = actor.getComponent<PawnAttackComponent>("pawnAttack");
         const visual = skill.visual, request = asset.getPawnSkillRequest(actor);
 
+        skill.effectIds = cast.effectIds;
         if (!targetActor) skill.visual = null;
 
         if (!isTransient && caster.skill !== cast || caster.isRemoved || target?.isRemoved) return;
 
-        attack.castFromServer(targetActor, skill, cast.hitTime, cast.associatedActors, cast.associatedActors.length > 0, (this.network.getParent().getCurrentTime() - cast.receivedTime) / 1000);
+        attack.castFromServer(targetActor, skill, cast.hitTime, cast.associatedActors, cast.associatedActors.length > 0, (this.network.getParent().getCurrentTime() - cast.receivedTime) / 1000, cast.locList);
         if (isTransient && visual?.transientRejected) this.stopSkill(caster.objectId);
 
         if (!skill.visual) {
@@ -282,9 +299,8 @@ export class NetworkCombat {
 
             Object.assign(skill, { visual: loaded.visual, flyingTime: loaded.flyingTime, sounds: loaded.sounds, assets: loaded.assets });
             attack.setSkillTargets(cast.id, cast.associatedActors, loadedTarget);
-            attack.attachSkillVisual(skill, loadedTarget, cast.hitTime, cast.associatedActors, (this.network.getParent().getCurrentTime() - cast.receivedTime) / 1000);
+            attack.attachSkillVisual(skill, loadedTarget, cast.hitTime, cast.associatedActors, (this.network.getParent().getCurrentTime() - cast.receivedTime) / 1000, cast.locList);
         }
-        if (target?.actor) this.network.ui.notifyOlympiadSkill(caster.objectId, cast.id);
     }
 
     public onMagicSkillLaunched(packet: PacketReader) {
@@ -308,7 +324,7 @@ export class NetworkCombat {
             pending.associatedObjectIds.push(...objectIds);
             break;
         }
-        if (!caster.skill || caster.skill.id !== skillId || caster.skill.level !== level) return;
+        if (!caster.skill || caster.skill.id !== skillId) return;
 
         caster.skill.associatedObjectIds.push(...objectIds);
         if (caster.actor) this.applySkillTargets(caster);
@@ -325,7 +341,7 @@ export class NetworkCombat {
 
                 if (target || this.network.actors.getActionTarget(pending.targetObjectId)) {
                     caster.pendingSkill = null;
-                    this.startServerSkill(caster, pending.targetObjectId, pending.id, pending.level, pending.hitTime, pending.position, pending.isTransient, pending.receivedTime, pending.associatedObjectIds);
+                    this.startServerSkill(caster, pending.targetObjectId, pending.id, pending.level, pending.hitTime, pending.position, pending.isTransient, pending.receivedTime, pending.associatedObjectIds, pending.locList, pending.effectIds);
                 }
             }
 
@@ -335,7 +351,7 @@ export class NetworkCombat {
                 if (!target && !this.network.actors.getActionTarget(pending.targetObjectId) || targetObjectId !== undefined && pending.targetObjectId !== targetObjectId) { i++; continue; }
 
                 caster.pendingTransientSkills.splice(i, 1);
-                this.startServerSkill(caster, pending.targetObjectId, pending.id, pending.level, pending.hitTime, pending.position, true, pending.receivedTime, pending.associatedObjectIds);
+                this.startServerSkill(caster, pending.targetObjectId, pending.id, pending.level, pending.hitTime, pending.position, true, pending.receivedTime, pending.associatedObjectIds, pending.locList, pending.effectIds);
             }
         }
     }
@@ -402,22 +418,16 @@ export class NetworkCombat {
         this.stopSkill(objectId);
         object.pendingTeam = null;
         this.updateAppendixState(object, 0);
+        this.updateAbnormalState(object, 0); // OnDie calls APawn::DeleteAllAbnormalState, C4 0x104929d0
 
         if (object.actor) {
             object.actor.playDeathAnimation(() => { });
-            if (isSweepable) {
-                const actor = object.actor;
-                const lights = actor.findComponent<NPawnLightComponent>("nPawnLight") || actor.addComponent(new NPawnLightComponent());
-
-                // UGameEngine::OnDie 0x744fd6..0x7450be: world-space blue pulse, period 25, phase 192.
-                tmpSpoilLightPosition.fromArray(actor.getUnrealScriptProperty("Location") as number[]);
-                tmpSpoilLightPosition.z += 2 * actor.getCollisionHeight();
-                lights.setPulse(lights.add(null, [0, 0, 1], 30, 10, tmpSpoilLightPosition), 25, 192);
-            }
+            if (isSweepable) this.showSweepEffect(object.actor);
         }
         if (object.kind !== "user") return;
 
         this.updateTarget();
+        this.network.cancelTarget(); // C4 0x1006fe67
         this.network.ui.showDeath(options);
     }
 
@@ -1052,6 +1062,8 @@ export class NetworkCombat {
         }
     }
 
+    protected showFishing(state: GamePackets.FishingState_T): void { this.network.ui.updateFishing(state.fishHp, state.time, state.isGoodUse, state.mode, state.animation, state.penalty); }
+
     public onFishingHpRegen(packet: PacketReader) {
         const object = this.network.actors.objects.get(packet.d());
         const time = packet.d(), fishHp = packet.d(), mode = packet.c() as GamePackets.FishingMode_T, isGoodUse = packet.c() !== 0, animation = packet.c() as GamePackets.FishingAnimation_T, penalty = packet.d();
@@ -1065,7 +1077,7 @@ export class NetworkCombat {
         const component = object.actor.findComponent<PawnFishingComponent>("pawnFishing");
 
         if (component) component.updateCombat(mode, animation);
-        if (component && component.getFloat() && object.actor === this.network.getParent().getComponent("render").player) this.network.ui.updateFishing(fishHp, time, isGoodUse, mode, animation, penalty);
+        if (component && component.getFloat() && object.actor === this.network.getParent().getComponent("render").player) this.showFishing(object.fishing);
     }
 }
 

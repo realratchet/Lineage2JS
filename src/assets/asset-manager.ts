@@ -706,6 +706,7 @@ export class AssetManager implements IEngineComponent<GameManager> {
         if (!classId) throw new Error(`Character class '${classPath}' was not decoded.`);
 
         mergePawnLibrary(characterLibrary, scriptLibrary);
+        if (request !== null) await this.waitForActionEnd(actor);
         if (request !== null && (this.characterLoads.get(actor) !== request || actor.isPendingKill())) {
             for (const sound of characterLibrary.soundBlobCache.values())
                 revokeSoundUri(sound);
@@ -821,12 +822,20 @@ export class AssetManager implements IEngineComponent<GameManager> {
 
     public clearReducedModels() { this.reducedModels.clear(); }
 
+    protected waitForActionEnd(actor: BaseActor): Promise<void> {
+        const attack = actor.findComponent<PawnAttackComponent>("pawnAttack");
+
+        return new Promise(resolve => attack ? attack.runAfterAction(resolve) : resolve());
+    }
+
     public async loadCharacterEquipment(renderManager: RenderManager, actor: BaseActor, charIndex: number, hairVariant: number, equipment: ICharacterEquipment) { // UGameEngine::OnEquipItem 0x7456d0 queues a ChangeItemAction on a loaded pawn instead of User::SetPawnResource.
         const request = (this.characterLoads.get(actor) || 0) + 1;
 
         this.characterLoads.set(actor, request);
 
         const library = await this.decodeWorker.decodeCharacterEquipment(this.loadSettings, charIndex, hairVariant, equipment);
+
+        await this.waitForActionEnd(actor);
         const pawnLibrary = this.pawnLibraries.get(actor);
 
         if (this.characterLoads.get(actor) !== request || actor.isPendingKill()) {

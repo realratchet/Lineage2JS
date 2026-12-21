@@ -2,6 +2,7 @@ import waitForAreaLoad from "./world-loading";
 import PawnHeroComponent from "../objects/components/pawn-hero-component";
 import { setLoadingProgress, loadingTexts } from "../loading-progress";
 import type NetworkManager from "./network-manager";
+import type { Vector3Arr } from "@l2js/engine";
 import { Vector3, type Object3D } from "three";
 import BaseActor from "@chronicle/base-actor";
 import type { NAttackActionParam_T, AttackTarget_T } from "../objects/components/pawn-attack-component";
@@ -30,11 +31,11 @@ const arrGameActions = [EL2GameAction_T.LGA_SaintConsensusClosed, EL2GameAction_
 type NetObjectKind_T = "user" | "player" | "npc";
 type DoorState_T = { objectId: number, canBeAttacked: boolean, damageGrades: number[] };
 
-export type NetSkill_T = { id: number, level: number, hitTime: number, receivedTime: number, associatedActors: AttackTarget_T[], associatedObjectIds: number[] };
+export type NetSkill_T = { locList?: readonly Vector3Arr[], effectIds?: readonly number[], id: number, level: number, hitTime: number, receivedTime: number, associatedActors: AttackTarget_T[], associatedObjectIds: number[] };
 
 type PendingAttack_T = { hits: readonly NAttackActionParam_T[], position: GamePackets.Location_T };
 
-type PendingSkill_T = { targetObjectId: number, id: number, level: number, hitTime: number, receivedTime: number, position: GamePackets.Location_T, isTransient: boolean, associatedObjectIds: number[] };
+type PendingSkill_T = { locList?: readonly Vector3Arr[], effectIds?: readonly number[], targetObjectId: number, id: number, level: number, hitTime: number, receivedTime: number, position: GamePackets.Location_T, isTransient: boolean, associatedObjectIds: number[] };
 
 export type NetObject_T = {
     objectId: number;

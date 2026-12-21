@@ -304,8 +304,10 @@ export class BaseActor extends GameObject implements ICollidable {
 
         this.isPendingDelete = true;
         this.renderManager.replaceRetainedSkillTargets(this, null);
-        for (const movement of this.renderManager.getPhysicsManager().getPhysicsComponents<PawnMovementComponent>("pawnMovement"))
+        for (const movement of this.renderManager.getPhysicsManager().getPhysicsComponents<PawnMovementComponent>("pawnMovement")) {
             movement.replaceTarget(this, null);
+            movement.getParent().findComponent<PawnAttackComponent>("pawnAttack")?.releaseTarget(this);
+        }
         for (const projectile of this.renderManager.getPhysicsManager().getPhysicsComponents<NProjectileComponent>("nProjectile"))
             projectile.removeTarget(this);
         this.renderManager.getPhysicsManager().setPawnLevel(this, null);
