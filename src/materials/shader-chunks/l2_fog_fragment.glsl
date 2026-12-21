@@ -3,6 +3,13 @@
         float fogFactor = 1.0 - exp( - fogDensity * fogDensity * vFogDepth * vFogDepth );
     #else
         float fogFactor = clamp( ( vFogDepth - fogNear ) / ( fogFar - fogNear ), 0.0, 1.0 );
+        #if defined(USE_ENHANCED_FOG) && defined(USE_LIT_ATTRIBUTES)
+            if (vHazeDensity > 0.0 && terrainHaze > 0.0) {
+                float depth = getHazeDepth(vFogDepth, fogNear, fogFar);
+                float haze = 1.0 - exp(-vHazeDensity * depth);
+                fogFactor = mix(fogFactor, haze, terrainHaze * smoothstep(0.35, 0.9, fogFactor));
+            }
+        #endif
     #endif
 
     #ifdef USE_MODULATED_FOG

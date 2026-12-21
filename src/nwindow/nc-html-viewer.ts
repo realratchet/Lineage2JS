@@ -45,11 +45,11 @@ const VALIGN_CSS = ["top", "middle", "top", "bottom"];
 type HtmlSegment_T = { text: string, color: number };
 type HtmlWord_T = { element: HTMLSpanElement, segments: HtmlSegment_T[], space: Text, last: HTMLDivElement, advance: number };
 type HtmlToken_T = { tag: string, isOpen: boolean, attrs: Record<string, string>, segments: HtmlSegment_T[] };
-type HtmlBlock_T = { element: HTMLElement, paragraph: HTMLDivElement, paragraphAlign: number, width: number, textWidth: number, minimumWidth: number, tables: HtmlTable_T[] };
+type HtmlBlock_T = { element: HTMLElement, paragraph: HTMLDivElement, paragraphAlign: number, width: number, textWidth: number, minimumWidth: number, tables: HtmlTable_T[], parent: HtmlBlock_T, verticalOffset: number };
 type HtmlCell_T = { element: HTMLTableCellElement, block: HtmlBlock_T, fixedWidth: number };
 type HtmlTable_T = { table: HTMLTableElement, frame: SVGSVGElement, row: HTMLTableRowElement, cell: HTMLTableCellElement, border: number, padding: number, spacing: number, width: number, height: number, isPercentage: boolean, rows: HtmlCell_T[][], columns: number[], naturalWidth: number, minimumWidth: number };
 type HtmlLink_T = { target: string, isUnderlined: boolean, msg: string };
-type HtmlVariable_T = { name: string, isMultiline: boolean, edit: { getValue(): string, setValue(value: string): void } };
+type HtmlVariable_T = { name: string, isMultiline: boolean, edit: { getValue(): string, setValue(value: string): void }, holder: HTMLElement, block: HtmlBlock_T };
 
 function measureHtmlTable(table: HtmlTable_T) { // NWindow 0x1003e2e2..0x1003e477.
     const minimums: number[] = [];
@@ -140,6 +140,7 @@ function layoutHtmlTableHeight(table: HtmlTable_T) { // NWindow 0x1003d098..0x10
         const contentHeight = inner.offsetHeight + (parseFloat(inner.style.marginBottom) || 0);
         const offset = align === "middle" ? Math.trunc(height / 2) - Math.trunc(contentHeight / 2) : align === "bottom" ? height - contentHeight : 0;
 
+        cell.block.verticalOffset = offset;
         inner.style.transform = `translateY(${offset}px)`;
     }
 }
@@ -214,6 +215,10 @@ function parseColor(value: string) { // 0x1003b980: "LEVEL", else wcstoul("0xff"
 }
 
 function cssColor(color: number) { return `rgba(${(color >>> 16) & 0xff}, ${(color >>> 8) & 0xff}, ${color & 0xff}, ${((color >>> 24) & 0xff) / 255})`; }
+
+function cssRectColor(color: number) { // UCanvas::DrawRect 0x10517ea8 passes byte RGB to FColor(FPlane), with opacity 128.
+    return cssColor(0x80000000 | (color & 0xff0000 ? 0xff0000 : 0) | (color & 0xff00 ? 0xff00 : 0) | (color & 0xff ? 0xff : 0));
+}
 
 function skipSpaces(html: string, i: number) {
     while (i < html.length && isSpace(html[i])) i++;
@@ -489,8 +494,7 @@ export class NCHtmlViewer { // NCHtmlViewer (vtable 0x101a8a18) on NCScrollWnd: 
         new ResizeObserver(() => { // Content laid out while hidden measures 0 tall; re-measure once it is shown.
             setTimeout(() => {
                 this.arrTextLayouts = this.arrTextLayouts.filter(layout => !layout());
-                for (let i = this.arrTables.length - 1; i >= 0; i--) layoutHtmlTableHeight(this.arrTables[i]);
-                this.arrTables.forEach(drawHtmlTableFrame);
+                this.layoutTableHeights();
                 this.contentHeight = this.content.offsetHeight;
                 this.setScroll(this.scroll);
             }, 0);
@@ -601,7 +605,7 @@ export class NCHtmlViewer { // NCHtmlViewer (vtable 0x101a8a18) on NCScrollWnd: 
     }
 
     protected build(tokens: HtmlToken_T[]) {
-        const blocks: HtmlBlock_T[] = [{ element: this.content, paragraph: null, paragraphAlign: 0, width: 0, textWidth: 0, minimumWidth: 0, tables: [] }];
+        const blocks: HtmlBlock_T[] = [{ element: this.content, paragraph: null, paragraphAlign: 0, width: 0, textWidth: 0, minimumWidth: 0, tables: [], parent: null, verticalOffset: 0 }];
         const aligns: number[] = [];
         const tables: HtmlTable_T[] = [], root = blocks[0];
         this.arrTextLayouts = [];
@@ -706,7 +710,7 @@ export class NCHtmlViewer { // NCHtmlViewer (vtable 0x101a8a18) on NCScrollWnd: 
                     const holder = addHolder(row, width, height);
                     const edit = this.layer.edit(holder, 0, 0, width, height, attrs.TYPE === "password", atoi(attrs.LENGTH));
 
-                    this.variables.push({ name: attrs.VAR, isMultiline: false, edit });
+                    this.variables.push({ name: attrs.VAR, isMultiline: false, edit, holder, block: getBlock() });
                     break;
                 }
                 case "MULTIEDIT": { // 0x10040b7e: defaults 50x40, HEIGHT+6 layout.
@@ -718,7 +722,7 @@ export class NCHtmlViewer { // NCHtmlViewer (vtable 0x101a8a18) on NCScrollWnd: 
 
                     edit.input.setAttribute("aria-label", attrs.VAR || "");
                     this.arrMultiEdits.push(edit);
-                    this.variables.push({ name: attrs.VAR, isMultiline: true, edit });
+                    this.variables.push({ name: attrs.VAR, isMultiline: true, edit, holder, block: getBlock() });
                     break;
                 }
                 case "TABLE": { // TABLE 0x1003e110: border 0, cellpadding 1, cellspacing 2 by default (ctor 0x1003dfb0); "ALIGN," never matches.
@@ -751,7 +755,7 @@ export class NCHtmlViewer { // NCHtmlViewer (vtable 0x101a8a18) on NCScrollWnd: 
                         table.appendChild(frame);
                     }
 
-                    if ("BGCOLOR" in attrs) table.style.backgroundColor = cssColor(parseColor(attrs.BGCOLOR));
+                    if ("BGCOLOR" in attrs) table.style.backgroundColor = cssRectColor(parseColor(attrs.BGCOLOR));
 
                     addRow().appendChild(table);
                     const entry: HtmlTable_T = { table, frame, row: null, cell: null, border: atoi(attrs.BORDER), padding: "CELLPADDING" in attrs ? atoi(attrs.CELLPADDING) : 1, spacing, width: atoi(attrs.WIDTH), height: atoi(attrs.HEIGHT), isPercentage: !!attrs.WIDTH && attrs.WIDTH.endsWith("%"), rows: [], columns: [], naturalWidth: 0, minimumWidth: 0 };
@@ -807,7 +811,7 @@ export class NCHtmlViewer { // NCHtmlViewer (vtable 0x101a8a18) on NCScrollWnd: 
 
                     cell.appendChild(inner);
                     table.cell = cell;
-                    const block: HtmlBlock_T = { element: inner, paragraph: null, paragraphAlign: 0, width: attrs.WIDTH && !attrs.WIDTH.endsWith("%") ? Math.max(0, atoi(attrs.WIDTH)) : 0, textWidth: 0, minimumWidth: 0, tables: [] };
+                    const block: HtmlBlock_T = { element: inner, paragraph: null, paragraphAlign: 0, width: attrs.WIDTH && !attrs.WIDTH.endsWith("%") ? Math.max(0, atoi(attrs.WIDTH)) : 0, textWidth: 0, minimumWidth: 0, tables: [], parent: getBlock(), verticalOffset: 0 };
 
                     table.rows[table.rows.length - 1].push({ element: cell, block, fixedWidth: atoi(attrs.FIXWIDTH) });
                     blocks.push(block);
@@ -827,13 +831,11 @@ export class NCHtmlViewer { // NCHtmlViewer (vtable 0x101a8a18) on NCScrollWnd: 
             return true;
         });
         this.arrTextLayouts = this.arrTextLayouts.filter(layout => !layout());
-        for (let i = this.arrTables.length - 1; i >= 0; i--) layoutHtmlTableHeight(this.arrTables[i]);
-        this.arrTables.forEach(drawHtmlTableFrame);
+        this.layoutTableHeights();
         if (this.arrTextLayouts.length > 0)
             setTimeout(() => {
                 this.arrTextLayouts = this.arrTextLayouts.filter(layout => !layout());
-                for (let i = this.arrTables.length - 1; i >= 0; i--) layoutHtmlTableHeight(this.arrTables[i]);
-                this.arrTables.forEach(drawHtmlTableFrame);
+                this.layoutTableHeights();
             }, 0);
 
         if (backgroundPath && this.layer.hasTexture(backgroundPath)) {
@@ -844,14 +846,29 @@ export class NCHtmlViewer { // NCHtmlViewer (vtable 0x101a8a18) on NCScrollWnd: 
         }
     }
 
+    protected layoutTableHeights() {
+        for (let i = this.arrTables.length - 1; i >= 0; i--) layoutHtmlTableHeight(this.arrTables[i]);
+        this.arrTables.forEach(drawHtmlTableFrame);
+
+        for (const { holder, block } of this.variables) { // EDIT / MULTIEDIT GetPosition 0x1003b930 ignores cell +0x48.
+            let offset = 0;
+
+            for (let parent = block; parent; parent = parent.parent) offset += parent.verticalOffset;
+
+            holder.style.transform = offset ? `translateY(${-offset}px)` : "";
+        }
+    }
+
     protected addTextRun(block: HtmlBlock_T, align: number, segments: HtmlSegment_T[], link: HtmlLink_T) { // Text element 0x1003cc90: line pitch is glyph height + 6; adjacent runs continue on the same line (0x1003bc77).
+        const spaceWidth = Math.trunc(this.layer.measureText(" "));
+
         if (!block.paragraph || block.paragraphAlign !== align || align === 1) { // NWindow 0x1003bbcf..0x1003bc88: centered text runs do not share a line.
             const paragraph = document.createElement("div");
 
             paragraph.style.textAlign = ALIGN_CSS[align];
             paragraph.style.fontSize = "0";
             paragraph.style.lineHeight = "0";
-            paragraph.style.wordSpacing = `${this.layer.measureText(" ")}px`;
+            paragraph.style.wordSpacing = `${spaceWidth}px`;
             paragraph.style.minWidth = `${this.layer.measureText("A")}px`;
             block.element.appendChild(paragraph);
             block.paragraph = paragraph;
@@ -954,7 +971,7 @@ export class NCHtmlViewer { // NCHtmlViewer (vtable 0x101a8a18) on NCScrollWnd: 
             const alignment = paragraph.style.textAlign;
             paragraph.style.textAlign = "left";
             const bounds = paragraph.getBoundingClientRect(), scale = bounds.width / width;
-            const lines = new Map<number, { end: number, spaces: HtmlWord_T[] }>(), spaceWidth = layer.measureText(" ");
+            const lines = new Map<number, { end: number, spaces: HtmlWord_T[] }>();
             let lastLine = -Infinity;
 
             for (const text of arrTexts) {

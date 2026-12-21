@@ -42,7 +42,7 @@ class NCManorInfoDownWnd { // NCManorInfoDownWnd: OnCreate 0x10136960, paint 0x1
         layer.tile(this.element, 0, 0, WIDTH, PAGE_HEIGHT, 0, 0, WIDTH, PAGE_HEIGHT, TEX_DOWN_BACK);
         this.content = layer.createWindow(0, 0, WIDTH, PAGE_HEIGHT, this.element);
         this.content.style.pointerEvents = "none";
-        this.list = new NCListCtrl(layer, this.element, 7, 42, 586, 199, columns);
+        this.list = new NCListCtrl(layer, this.element, 7, 42, 586, 199, columns, 18, 10); // 0x101369cc
     }
 
     public hide() { this.list.hide(); }

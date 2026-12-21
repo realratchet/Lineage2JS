@@ -89,6 +89,7 @@ void main() {
 
     #include <alphatest_fragment>
     #ifdef USE_PROJECTOR_RECEIVER
+        if (vRangeAlpha <= ditherNoise) discard;
         gl_FragColor = getProjectorShadow();
         return;
     #endif
@@ -116,7 +117,7 @@ void main() {
         float rangeFog = vRangeAlpha <= ditherNoise ? 1.0 : fog; // stays opaque so it still occludes bIgnoredRange meshes
         if (terrainHaze > 0.0) {
             float density = mix(1.7, 1.05, smoothstep(-750.0, 2700.0, vElevation));
-            float distanceFog = 1.0 - exp(-density * max(vFogDepth - fogNear, 0.0) / (fogFar - fogNear));
+            float distanceFog = 1.0 - exp(-density * getHazeDepth(vFogDepth, fogNear, fogFar));
             rangeFog = mix(rangeFog, distanceFog, terrainHaze * smoothstep(0.2, 0.8, fog));
         }
         gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, rangeFog);

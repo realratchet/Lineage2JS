@@ -39,5 +39,8 @@ vec4 getProjectorShadow() {
     #ifdef USE_EXTENDED_SHADOWS
     alpha *= shadowOpacity;
     #endif
+    #ifdef USE_FOG
+    alpha *= getShadowVisibility();
+    #endif
     return vec4(0.0, 0.0, 0.0, alpha * shadowDarkness);
 }

@@ -45,7 +45,7 @@ export class NCManorCropSellChangeWnd { // NCManorCropSellChangeWnd: NConsole 0x
         this.countEdit = layer.edit(this.element, 123, 241, 68, 17, false, 10, true);
         this.element.focus = () => this.countEdit.focus();
         this.manorCombo = new NCComboBox(layer, this.element, 123, 216, 138, 17);
-        this.list = new NCListCtrl(layer, this.element, 7, 92, 322, 109, [{ width: 115, label: SysString_T.Territory, numeric: false }, { width: 70, label: SysString_T.Remaining, numeric: true }, { width: 70, label: SysString_T.BuyPrice, numeric: true }, { width: 67, label: SysString_T.Reward, numeric: false }]);
+        this.list = new NCListCtrl(layer, this.element, 7, 92, 322, 109, [{ width: 115, label: SysString_T.Territory, numeric: false }, { width: 70, label: SysString_T.Remaining, numeric: true }, { width: 70, label: SysString_T.BuyPrice, numeric: true }, { width: 67, label: SysString_T.Reward, numeric: false }], 18, 5); // 0x10134210
         this.paint();
     }
 
@@ -120,7 +120,7 @@ export class NCManorCropSellWnd { // NCManorCropSellWnd: NConsole 0x10063dfb (W*
         this.element.hidden = true;
         NCFrameCtrl.createDOM(layer, this.element, WIDTH, manager.getSysString(SysString_T.CropSale), false, () => this.setVisible(false));
         layer.tile(this.element, 0, 20, WIDTH, HEIGHT - 20, 0, 0, WIDTH, HEIGHT - 20, TEX_SELL_BACK); // NCManorInfoSettingWnd 0x10136ce0, paint 0x10136be0
-        this.list = new NCListCtrl(layer, this.element, 7, 73, 586, 199, [{ width: 149, label: SysString_T.CropName, numeric: false }, { width: 70, label: SysString_T.Territory, numeric: false }, { width: 70, label: SysString_T.Remaining, numeric: true }, { width: 70, label: SysString_T.BuyPrice, numeric: true }, { width: 70, label: SysString_T.Reward, numeric: false }, { width: 70, label: SysString_T.MyCrops, numeric: true }, { width: 87, label: SysString_T.CropSalesAmount, numeric: true }]);
+        this.list = new NCListCtrl(layer, this.element, 7, 73, 586, 199, [{ width: 149, label: SysString_T.CropName, numeric: false }, { width: 70, label: SysString_T.Territory, numeric: false }, { width: 70, label: SysString_T.Remaining, numeric: true }, { width: 70, label: SysString_T.BuyPrice, numeric: true }, { width: 70, label: SysString_T.Reward, numeric: false }, { width: 70, label: SysString_T.MyCrops, numeric: true }, { width: 87, label: SysString_T.CropSalesAmount, numeric: true }], 18, 10); // 0x10136df8
         createTextButton(layer, this.element, 8, 297, SysString_T.EditSales, () => this.onChange());
         createTextButton(layer, this.element, 438, 297, SysString_T.Sale, () => this.onSell());
         createTextButton(layer, this.element, 518, 297, SysString_T.Cancel, () => this.setVisible(false));

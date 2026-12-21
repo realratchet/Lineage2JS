@@ -1140,7 +1140,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
         switched.shaderSwitches = switches; // alpha core and fringe share one defines object, so the defines alone cannot tell who is stale
         if (!defines) return;
 
-        const hasFog = defines.USE_FOG !== undefined && defines.USE_PROJECTOR_RECEIVER === undefined;
+        const hasFog = defines.USE_FOG !== undefined;
         const hasSkillLights = (switched.isStaticMeshMaterial || switched.isTerrainMaterial) && defines.USE_ACTOR_LIGHTS === undefined;
         if (!hasFog && !hasSkillLights && defines.USE_WORLD_SKILL_LIGHTS === undefined && defines.USE_ENHANCED_FOG === undefined) return;
 

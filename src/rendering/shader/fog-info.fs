@@ -5,6 +5,7 @@ varying vec3 vRay;
 flat varying vec4 vSphere;
 flat varying vec4 vColor;
 flat varying float vDepth;
+flat varying int vSky;
 
 float noiseAt(vec3 p) {
     vec3 t = fract(p);
@@ -25,6 +26,13 @@ void main() {
     // Integral of 1 - r²/R² along the visible part of the chord.
     float depth = (b - a) * (chordSq - (a * a + a * b + b * b) / 3.0) / radiusSq;
     if (depth <= 0.0) discard;
+
+    if (vSky != 0) {
+        float elevation = dot(direction, viewMatrix[2].xyz);
+        float haze = smoothstep(-0.02, 0.20, elevation) * (1.0 - smoothstep(0.25, 0.85, elevation));
+        depth *= haze * smoothstep(0.0, vSphere.w * 0.6, along);
+        if (depth <= 0.0) discard;
+    }
 
     vec3 p = cameraPosition + (direction * along) * mat3(viewMatrix);
     p.xy -= vec2(16.0, 7.0) * globalTimeSeconds;
