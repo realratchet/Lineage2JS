@@ -160,12 +160,14 @@ export type INpcBowDecodeInfo = {
     curvature: number;
     attackRange: number;
     ammo: number;
+    projectile?: string;
 };
 
 export type INpcEquipment = {
     rightHand: number;
     leftHand?: number;
     chest?: number;
+    enchantLevel?: number;
     attackRange: number;
 };
 

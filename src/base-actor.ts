@@ -361,6 +361,7 @@ export class BaseActor extends GameObject implements ICollidable {
     public copyMovement(actor: BaseActor): void { this.movementComponent.copyMovement(actor.movementComponent); }
     public moveInDirection(direction: Vector3, faceMovement: boolean = true): void { this.movementComponent.moveInDirection(direction, faceMovement); }
     public faceActor(actor: Object3D | null): void { this.movementComponent.faceActor(actor); }
+    public turnToActor(actor: Object3D): void { this.movementComponent.turnToActor(actor); }
     public stopMove(): void { this.movementComponent.stopMove(); }
     public stopPlayerMove(): void { this.movementComponent.stopPlayerMove(); }
     public stopMoving(position?: THREE.Vector3Like): void { this.movementComponent.stopMoving(position); }

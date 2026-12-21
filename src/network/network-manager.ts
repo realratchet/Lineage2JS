@@ -91,6 +91,12 @@ export class NetworkManager implements IEngineComponent<GameManager> {
         return user ? user.selectedId : 0;
     }
 
+    public getSelectedActorOf(actor: BaseActor) {
+        const object = this.actors.findObjectByActor(actor);
+
+        return object && object.selectedId ? this.actors.getActionTarget(object.selectedId) : null;
+    }
+
     public getSelectedActor() {
         const id = this.getTargetId();
 

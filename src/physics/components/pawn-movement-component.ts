@@ -1819,6 +1819,16 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
         this.actorState.desired.faceTarget = actor;
     }
 
+    public turnToActor(actor: Object3D) {
+        if (!this.isInteractive()) return;
+
+        const position = this.getPosition();
+
+        this.actorState.desired.faceTarget = null;
+        actor.getWorldPosition(tmpMovement);
+        this.setDesiredHeading(tmpMovement.x - position.x, tmpMovement.y - position.y);
+    }
+
     public stopMove() {
         this.vehicleId = 0;
         this.stopNMover();

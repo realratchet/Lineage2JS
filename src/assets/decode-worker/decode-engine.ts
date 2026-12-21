@@ -127,6 +127,8 @@ export function copyLibraryAssets(target: DecodeLibrary, source: DecodeLibrary):
         if (!target.soundBlobCache.has(name)) target.soundBlobCache.set(name, Object.assign({}, sound));
 }
 
+function isThrownWeapon(weapon: Record<string, any>): boolean { return weapon.handness === WeaponType.WT_THROW && !!weapon.projectile; }
+
 function characterBundleCacheName(charIndex: number, name: string): string {
     return `character_${charIndex}_${name}`.replace(/[^\w.-]/g, "_");
 }
@@ -3684,23 +3686,23 @@ export class DecodeEngine {
             const dual = right.handness === WeaponType.WT_DUAL || right.handness === WeaponType.WT_DUALFIST;
             const bones = dual ? ["RightHandBone", "LeftHandBone"] : [right.handness === WeaponType.WT_BOW ? "LeftHandBone" : right.handness === WeaponType.WT_HAND ? "RightArmBone" : "RightHandBone"];
 
-            if (right.wpn_mesh.length !== bones.length) throw new Error(`Weapon '${right.id}' has ${right.wpn_mesh.length} meshes for ${bones.length} attachments.`);
-
             // User::GetPcMeshName 0x738171..0x738282: dual weapons split mesh and texture indices.
             for (let i = 0; i < bones.length; i++) {
-                const item: IPawnEquipmentDecodeInfo["items"][number] = { mesh: right.wpn_mesh[i], skins: dual ? [right.wpn_tex[i]] : right.wpn_tex.slice(), bone: bones[i], extraMesh: !!right.add_bone };
+                if (!await this.hasWeaponMesh(right.wpn_mesh[i], builder)) continue;
+
+                const skins = await this.getWeaponSkins(dual ? [right.wpn_tex[i]] : right.wpn_tex, builder);
+                const item: IPawnEquipmentDecodeInfo["items"][number] = { mesh: right.wpn_mesh[i], skins, bone: bones[i], extraMesh: !!right.add_bone };
 
                 await this.pullWeaponEnchant(library, builder, right, equipment.enchantLevel || 0, i, item);
                 info.items.push(item);
             }
             info.weaponType = right.handness === WeaponType.WT_HAND ? WeaponType.WT_1HS : right.handness;
-            if (right.handness === WeaponType.WT_BOW) await this.pullNpcEquipment(library, builder, { rightHand: right.id, attackRange: 2000 });
+            if (right.handness === WeaponType.WT_BOW || isThrownWeapon(right)) await this.pullNpcEquipment(library, builder, { rightHand: right.id, attackRange: 2000 });
         }
 
         if (left && left.id !== equipment.rightHand) {
-            if (left.wpn_mesh.length !== 1) throw new Error(`Left-hand item '${left.id}' has ${left.wpn_mesh.length} meshes.`);
-
-            info.items.push({ mesh: left.wpn_mesh[0], skins: left.wpn_tex.slice(), bone: left.handness === WeaponType.WT_HAND ? "LeftArmBone" : "LeftHandBone", extraMesh: !!left.add_bone });
+            if (await this.hasWeaponMesh(left.wpn_mesh[0], builder))
+                info.items.push({ mesh: left.wpn_mesh[0], skins: await this.getWeaponSkins(left.wpn_tex, builder), bone: left.handness === WeaponType.WT_HAND ? "LeftArmBone" : "LeftHandBone", extraMesh: !!left.add_bone });
             if (!right) info.weaponType = WeaponType.WT_1HS;
         } else if (equipment.leftHand && !left) {
             if (!(await this.decodeEtcItemGrp()).some(row => row.id === equipment.leftHand)) throw new Error(`Missing left-hand equipment '${equipment.leftHand}'.`);
@@ -3711,7 +3713,7 @@ export class DecodeEngine {
         if (headId) {
             const head = (await this.decodeArmorGrp()).find(row => row.id === headId);
 
-            for (const [mesh, texture] of getCharacterArmorPaths(row, head)) info.items.push({ mesh, skins: [texture], bone: "HeadBone" });
+            for (const [mesh, texture] of getCharacterArmorPaths(row, head)) info.items.push({ mesh, skins: await this.getWeaponSkins([texture], builder), bone: "HeadBone" }); // GetSubMaterial 0x1067ea80 keeps the mesh material for a missing texture
         }
 
         if (equipment.back) {
@@ -3721,7 +3723,7 @@ export class DecodeEngine {
                 throw new Error(`Armor '${equipment.back}' does not fit 'back'.`);
 
             // NCCloakSimul::SetUserForce 0x77e04e resolves cape_bone on the pawn.
-            for (const [mesh, texture] of getCharacterArmorPaths(row, back)) info.items.push({ mesh, skins: [texture], bone: "cape_bone" });
+            for (const [mesh, texture] of getCharacterArmorPaths(row, back)) info.items.push({ mesh, skins: await this.getWeaponSkins([texture], builder), bone: "cape_bone" });
         }
 
         // The cloak's rigid LOD omits the cloth weights stored in its base mesh.
@@ -3823,29 +3825,29 @@ export class DecodeEngine {
         const left = equipment.leftHand ? rows.find(row => row.id === equipment.leftHand) : null;
         const armor = equipment.chest ? (await this.decodeArmorGrp()).find(row => row.id === equipment.chest) : null;
 
-        if (equipment.rightHand && !right) throw new Error(`NPC equipment references missing weapon '${equipment.rightHand}'.`);
-        if (equipment.leftHand && !left) throw new Error(`NPC equipment references missing weapon '${equipment.leftHand}'.`);
-        if (equipment.chest && !armor) throw new Error(`NPC equipment references missing armor '${equipment.chest}'.`);
-
-        const info: IPawnEquipmentDecodeInfo = { weaponType: WeaponType.WT_HAND, items: [] };
+        const info: IPawnEquipmentDecodeInfo = { weaponType: WeaponType.WT_HAND, items: [] }; // User::SetPawnResource, client 656 0x1046bb07, 0x1046bbd0 and 0x1046be16 skip an id without a row
         const bow = right && right.handness === WeaponType.WT_BOW;
 
         if (right) {
             const dual = right.handness === WeaponType.WT_DUAL || right.handness === WeaponType.WT_DUALFIST;
             const bones = dual ? ["RightHandBone", "LeftHandBone"] : [right.handness === WeaponType.WT_BOW ? "LeftHandBone" : right.handness === WeaponType.WT_HAND ? "RightArmBone" : "RightHandBone"];
 
-            if (right.wpn_mesh.length !== bones.length) throw new Error(`Weapon '${right.id}' has ${right.wpn_mesh.length} meshes for ${bones.length} attachments.`);
+            for (let i = 0; i < bones.length; i++) {
+                if (!await this.hasWeaponMesh(right.wpn_mesh[i], builder)) continue;
 
-            for (let i = 0; i < bones.length; i++)
-                info.items.push({ mesh: right.wpn_mesh[i], skins: dual ? [right.wpn_tex[i]] : right.wpn_tex.slice(), bone: bones[i] });
+                const skins = await this.getWeaponSkins(dual ? [right.wpn_tex[i]] : right.wpn_tex, builder);
+                const item = { mesh: right.wpn_mesh[i], skins, bone: bones[i] };
+
+                if (equipment.enchantLevel) await this.pullWeaponEnchant(library, builder, right, equipment.enchantLevel, i, item, false);
+                info.items.push(item);
+            }
 
             info.weaponType = right.handness === WeaponType.WT_HAND ? WeaponType.WT_1HS : right.handness;
         }
 
         if (left && left.id !== equipment.rightHand) {
-            if (left.wpn_mesh.length !== 1) throw new Error(`Left-hand item '${left.id}' has ${left.wpn_mesh.length} meshes.`);
-
-            info.items.push({ mesh: left.wpn_mesh[0], skins: left.wpn_tex.slice(), bone: left.handness === WeaponType.WT_HAND ? "LeftArmBone" : "LeftHandBone" });
+            if (await this.hasWeaponMesh(left.wpn_mesh[0], builder))
+                info.items.push({ mesh: left.wpn_mesh[0], skins: await this.getWeaponSkins(left.wpn_tex, builder), bone: left.handness === WeaponType.WT_HAND ? "LeftArmBone" : "LeftHandBone" });
             if (!right) info.weaponType = WeaponType.WT_1HS;
         }
 
@@ -3858,7 +3860,8 @@ export class DecodeEngine {
         }
 
         for (const item of info.items) await this.pullScriptAssets(library, builder, null, { Mesh: item.mesh, Skins: item.skins });
-        if (info.items.length) library.pawnEquipment = info;
+        if (right || left || info.items.length) library.pawnEquipment = info;
+        if (right && isThrownWeapon(right)) return this.pullThrownWeapon(library, builder, right, equipment.attackRange);
         if (!bow) return;
 
         const weapon = right;
@@ -3881,6 +3884,20 @@ export class DecodeEngine {
         await this.pullScriptAssets(library, builder, template.scriptClassId, template.scriptProperties);
         await this.pullScriptAssets(library, builder, null, { Mesh: weapon.wpn_mesh[0], Skins: weapon.wpn_tex });
         library.npcBow = { weaponMesh: weapon.wpn_mesh[0], weaponSkins: weapon.wpn_tex.slice(), curvature: weapon.curvature, attackRange: equipment.attackRange, ammo };
+    }
+
+    protected async pullThrownWeapon(library: DecodeLibrary, builder: DecodeLibraryBuilder, weapon: Record<string, any>, attackRange: number): Promise<void> { // ThrowAttackProcess C4 0x105f53e3..0x105f55ba
+        const weaponMesh = weapon.wpn_mesh[0], weaponSkins = weapon.wpn_tex.slice();
+
+        await this.pullEffectTemplate(library, builder, weapon.projectile, true);
+        const template = library.effectTemplates[weapon.projectile];
+
+        if (template.scriptProperties.DrawType === 2) {
+            template.scriptProperties.Mesh = weaponMesh;
+            template.scriptProperties.Skins = weaponSkins.slice();
+            await this.pullScriptAssets(library, builder, template.scriptClassId, template.scriptProperties);
+        }
+        library.npcBow = { weaponMesh, weaponSkins, curvature: weapon.curvature, attackRange, ammo: weapon.id, projectile: weapon.projectile };
     }
 
     protected async getMusicInfoRows(): Promise<Record<string, any>[]> {
