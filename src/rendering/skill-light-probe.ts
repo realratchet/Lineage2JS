@@ -1,4 +1,4 @@
-import { Color, type Material, type Object3D, ShaderMaterial, type Sphere, type Texture, Vector3, type WebGLRenderer, WebGLRenderTarget, NoBlending } from "three";
+import { Color, type Object3D, ShaderMaterial, type Sphere, type Texture, Vector3, type WebGLRenderer, WebGLRenderTarget, NoBlending } from "three";
 import { FullScreenQuad } from "three/examples/jsm/postprocessing/Pass";
 import type BaseActor from "../base-actor";
 import type BaseEmitter from "../objects/emitters/base-emitter";
@@ -16,14 +16,12 @@ const tmpLightColor = new Color();
 const arrWhite = [1, 1, 1];
 
 type EffectLight_T = { emitters: BaseEmitter[], position: Vector3, color: Color, radius: number, distance: number };
-type SwitchedMaterial_T = ShaderMaterial & { shaderSwitches?: number, isStaticMeshMaterial?: boolean, isTerrainMaterial?: boolean };
 
 export class SkillLightProbe {
     public mode: SkillEffectLighting_T = "pawnOnly";
     public version = 0;
     public hasLights = false;
     protected readonly focus = new Vector3();
-    protected worldShaderSwitch = 0;
     protected lastTime = 0;
     protected readonly effects = new Map<Object3D, EffectLight_T>();
     protected readonly arrLights: EffectLight_T[] = [];
@@ -48,27 +46,6 @@ export class SkillLightProbe {
     }
 
     public remove(effect: Object3D): void { this.effects.delete(effect); }
-
-    public beginRender(): void { this.worldShaderSwitch = this.mode === "all" ? 1 : 0; }
-
-    public applyWorldShaderSwitch(material: Material | Material[]): void {
-        if (Array.isArray(material)) {
-            for (const value of material) this.applyWorldShaderSwitch(value);
-            return;
-        }
-
-        const switched = material as SwitchedMaterial_T, defines = switched.defines;
-        if (switched.shaderSwitches === this.worldShaderSwitch) return;
-
-        switched.shaderSwitches = this.worldShaderSwitch; // alpha core and fringe share one defines object, so the defines alone cannot tell who is stale
-        if (!defines) return;
-
-        const hasSkillLights = (switched.isStaticMeshMaterial || switched.isTerrainMaterial) && defines.USE_ACTOR_LIGHTS === undefined;
-        if (!hasSkillLights && defines.USE_WORLD_SKILL_LIGHTS === undefined) return;
-        if (hasSkillLights && this.worldShaderSwitch) defines.USE_WORLD_SKILL_LIGHTS = "";
-        else delete defines.USE_WORLD_SKILL_LIGHTS;
-        material.needsUpdate = true;
-    }
 
     public update(renderer: WebGLRenderer, view: Object3D): void {
         view.getWorldPosition(this.focus);

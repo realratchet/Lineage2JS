@@ -4,6 +4,9 @@ export const NUM_SKILL_LIGHTS = 8;
 
 export const GLOBAL_UNIFORMS = Object.freeze(UniformsUtils.merge([
     UniformsLib.fog, {
+        terrainHaze: new Uniform(0),
+        fogInfoMap: new Uniform(null),
+        fogInfoTexel: new Uniform(new Vector4(0, 0, 0, 0)),
         globalTimeSeconds: new Uniform(0),
         levelTimeSeconds: new Uniform(0),
         staticMeshSunAmbient: new Uniform(new Vector3()),

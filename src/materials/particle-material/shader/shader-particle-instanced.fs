@@ -15,6 +15,7 @@ flat varying float vRangeFade;
 uniform float rangeFade;
 #endif
 #include <fog_pars_fragment>
+#include <fog_info>
 #include <logdepthbuf_pars_fragment>
 #include <clipping_planes_pars_fragment>
 

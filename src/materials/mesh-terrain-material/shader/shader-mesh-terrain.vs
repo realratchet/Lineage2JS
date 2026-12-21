@@ -15,6 +15,9 @@ varying vec3 vSkillLightNormal;
 #include <color_pars_vertex>
 #include <fog_pars_vertex>
 varying float vRangeAlpha;
+#ifdef USE_ENHANCED_FOG
+varying float vElevation;
+#endif
 uniform vec4 clippingSphere;
 uniform float clippingFade;
 attribute float sectorFade;
@@ -172,6 +175,9 @@ void main() {
     #include <worldpos_vertex>
     #include <envmap_vertex>
     #include <fog_vertex>
+    #ifdef USE_ENHANCED_FOG
+        vElevation = dot(viewMatrix[2].xyz, mvPosition.xyz);
+    #endif
     vRangeAlpha = (clippingSphere.w - length((vec4(mvPosition.xyz - (viewMatrix * vec4(clippingSphere.xyz, 1.0)).xyz, 0.0) * viewMatrix).xy)) / clippingFade;
     vSectorFade = sectorFade;
 

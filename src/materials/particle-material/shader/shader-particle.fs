@@ -13,6 +13,7 @@ uniform sampler2D map;
 #include <alphatest_pars_fragment>
 uniform float rangeFade;
 #include <fog_pars_fragment>
+#include <fog_info>
 #include <logdepthbuf_pars_fragment>
 #include <clipping_planes_pars_fragment>
 

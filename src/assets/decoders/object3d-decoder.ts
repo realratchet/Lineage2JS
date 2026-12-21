@@ -789,10 +789,19 @@ function* decodeTerrainInfoSteps(library: DecodeLibrary, info: IBaseObjectDecode
 
     const sectorsByUuid = new Map<string, Terrain>();
     sectors.forEach(sector => sectorsByUuid.set(sector.terrainSegmentUuid, sector));
+    let layer: Object3D;
     decorations.forEach(decoration => {
         const terrain = sectorsByUuid.get(decoration.terrainSegment);
         if (!terrain) throw new Error(`Terrain segment '${decoration.terrainSegment}' not found for decoration '${decoration.name}'`);
         decoration.setTerrain(terrain);
+
+        if (!layer || layer.children.length === 32) {
+            layer = new Object3D();
+            (layer as any).isTerrainDecorationGroup = true;
+            layer.visible = false;
+            group.add(layer);
+        }
+        layer.add(decoration);
     });
 
     yield;

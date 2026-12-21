@@ -12,6 +12,7 @@ varying vec4 vInstanceTint;
 #include <color_pars_fragment>
 #include <uv_pars_fragment>
 #include <fog_pars_fragment>
+#include <fog_info>
 #include <logdepthbuf_pars_fragment>
 #include <clipping_planes_pars_fragment>
 

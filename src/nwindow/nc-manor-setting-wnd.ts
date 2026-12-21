@@ -151,7 +151,7 @@ class NCManorInfoSettingWnd { // NCManorInfoSettingWnd: OnCreate 0x10136ce0, pai
         layer.tile(this.element, 0, 20, WIDTH, HEIGHT - 20, 0, 0, WIDTH, HEIGHT - 20, TEX_SETTING_BACK);
         this.content = layer.createWindow(0, 0, WIDTH, HEIGHT, this.element);
         this.content.style.pointerEvents = "none";
-        this.list = new NCListCtrl(layer, this.element, 7, 73, 586, 199, columns);
+        this.list = new NCListCtrl(layer, this.element, 7, 73, 586, 199, columns, 18, 10); // 0x10136df8
         this.list.onDoubleClick = () => this.onChangeClick(); // OnListCtrl
         arrButtons.forEach(([x, label, onPress]) => createTextButton(layer, this.element, x, 297, label, onPress));
     }

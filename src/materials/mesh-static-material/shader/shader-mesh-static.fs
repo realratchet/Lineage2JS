@@ -67,6 +67,7 @@ uniform float opacity;
 #include <envmap_pars_fragment>
 #include <cube_uv_reflection_fragment>
 #include <fog_pars_fragment>
+#include <fog_info>
 // #include <specularmap_pars_fragment>
 #include <logdepthbuf_pars_fragment>
 #include <clipping_planes_pars_fragment>

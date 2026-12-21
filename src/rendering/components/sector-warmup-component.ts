@@ -226,8 +226,8 @@ export class SectorWarmupComponent {
         }
     }
 
-    public update(environment: L2Environment, worldLoading: boolean): void {
-        this.programVariants.update(worldLoading);
+    public update(environment: L2Environment, worldLoading: boolean, enhancedFog: boolean): void {
+        this.programVariants.update(worldLoading, enhancedFog);
         this.processSectorWarmups(environment);
         for (const root of this.pendingShaderCompiles) {
             if (!root.parent) continue;

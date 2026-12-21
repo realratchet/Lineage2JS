@@ -1,5 +1,6 @@
-import { Box3, Matrix4, NormalBlending, Quaternion, Vector3 } from "three";
+import { Box3, DoubleSide, Matrix4, NormalBlending, Quaternion, Vector3 } from "three";
 import TranslucentDrawList from "./translucent-draw-list";
+import type MeshBounds from "./mesh-bounds";
 import { PolyFlags_T } from "@l2js/engine/contracts/zone";
 import { getBatchBounds, type SectorObject } from "../objects/zone-object";
 
@@ -47,6 +48,7 @@ export class TranslucentRenderList {
     protected readonly arrStates: State_T[] = [];
     protected readonly arrParts: Part_T[] = [];
     protected readonly arrOutput: any[] = [];
+    protected readonly arrScreenBounds: Box3[] = [];
     protected readonly arrDeferred: DynamicOwner_T[] = [];
     protected readonly arrSortedDeferred: DynamicOwner_T[] = [];
     protected readonly arrNameplates: any[] = [];
@@ -385,6 +387,53 @@ export class TranslucentRenderList {
             part.item = part.state = part.actor = part.emitter = part.bounds = null;
         }
         this.previousOutputCount = count;
+    }
+
+    public mergeBatches(items: any[], camera: THREE.PerspectiveCamera, bounds: MeshBounds) {
+        if (!camera.isPerspectiveCamera || items.length < 3) return;
+
+        tmpMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+        const view = camera.matrixWorldInverse.elements;
+        let count = 0, start = 0;
+        for (const item of items) {
+            const { object, material, group } = item;
+            if (!object.isBatch || !group || !group.position || !material.isStaticMeshMaterial || material.depthWrite || !("NO_SHADOW_RECEIVE" in material.defines) ||
+                material.side === DoubleSide && !material.forceSinglePass || this.cacheObjects.get(object).sector.projectors.length || !bounds.getBounds(item, tmpBounds)) {
+                items[count++] = item;
+                start = count;
+                continue;
+            }
+
+            const { min, max } = tmpBounds.expandByScalar(1);
+            const z = view[2] * (view[2] > 0 ? max.x : min.x) + view[6] * (view[6] > 0 ? max.y : min.y) + view[10] * (view[10] > 0 ? max.z : min.z) + view[14];
+            if (z >= -camera.near) {
+                items[count++] = item;
+                start = count;
+                continue;
+            }
+            tmpBounds.applyMatrix4(tmpMatrix).expandByScalar(0.002);
+
+            // Contiguous index ranges can cross intervening draws only when their screen bounds don't overlap.
+            let merged = false;
+            for (let i = count - 1, limit = Math.max(start, count - 16); i >= limit; i--) {
+                const other = items[i], screen = this.arrScreenBounds[i];
+                if (other.object === object && other.material === material && other.materialVariant === item.materialVariant && other.groupOrder === item.groupOrder && other.renderOrder === item.renderOrder && other.group.start + other.group.count === group.start) {
+                    other.group.count += group.count;
+                    other.group.bounds.union(group.bounds);
+                    other.group.boundsCount = other.group.count;
+                    screen.union(tmpBounds);
+                    merged = true;
+                    break;
+                }
+                if (screen.min.x <= max.x && screen.max.x >= min.x && screen.min.y <= max.y && screen.max.y >= min.y) break;
+            }
+            if (merged) continue;
+
+            const screen = this.arrScreenBounds[count] || (this.arrScreenBounds[count] = new Box3());
+            screen.copy(tmpBounds);
+            items[count++] = item;
+        }
+        items.length = count;
     }
 
     protected sortDeferred(): void {

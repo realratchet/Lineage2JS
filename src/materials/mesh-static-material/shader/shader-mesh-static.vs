@@ -432,6 +432,9 @@ varying vec3 vSkillLightNormal;
     attribute float sunAffected;
     attribute float hardwareSun;
     attribute float actorRangeIgnored;
+    #ifdef USE_ENHANCED_FOG
+        varying float vHazeDensity;
+    #endif
     uniform vec3 staticMeshSunAmbient;
     uniform vec3 staticMeshHardwareSunColor;
     uniform vec3 staticMeshHardwareSunDirection;
@@ -1173,6 +1176,14 @@ void main() {
     // #endif
 
     #include <fog_vertex>
+    #if defined(USE_ENHANCED_FOG) && defined(USE_LIT_ATTRIBUTES)
+        vHazeDensity = 0.0;
+        if (actorRangeIgnored > 0.0) {
+            // Mean density along the sightline through exponentially thinning haze.
+            float height = max(dot(viewMatrix[2].xyz, mvPosition.xyz) / 1300.0, 0.001);
+            vHazeDensity = 1.6 * (1.0 - exp(-height)) / height;
+        }
+    #endif
     #ifdef USE_RANGE_FADE
         #ifdef USE_RANGE_FADE_FRAGMENT
             vRangeOffset = (vec4(mvPosition.xyz - (viewMatrix * vec4(clippingSphere.xyz, 1.0)).xyz, 0.0) * viewMatrix).xy;
