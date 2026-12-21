@@ -129,7 +129,7 @@ export class EffectsComponent extends ObjectComponent<BaseActor> {
         effect.traverse((emitter: any) => {
             if (!emitter.particlePool) return;
             emitter.scale.setScalar(info.drawScale > 0 ? 1 / info.drawScale : 1);
-            emitter.setSizeScale(info.effectScale * drawScale);
+            if (info.effectScale !== null) emitter.setSizeScale(info.effectScale * drawScale);
         });
 
         if (info.attach && info.bone.toLowerCase() !== "none") {

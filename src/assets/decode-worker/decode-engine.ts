@@ -27,6 +27,7 @@ import DecodeLibraryBuilder from "@chronicle/assets/unreal/decode-library-builde
 import getNpcBundleName, { isNpcMeshPackage } from "@chronicle/assets/decode-worker/npc-bundle";
 import UConfigAudio, { SwimSoundSet_T } from "@l2js/engine/conf-files/un-conf-audio";
 import decodeSkillVisuals, { applyEffectSkinDefaults, getSkillVisualCacheKey, validatePlayerSkillSource } from "../unreal/skills/skill-visual-decoder";
+import { attackImpactEffects } from "@chronicle/assets/unreal/skills/attack-impact-effects";
 import mobSkillTable from "@chronicle/assets/decode-worker/mob-skill-table";
 import { WeaponType, PawnMeshType_T, type UPawn } from "@l2js/engine/un-pawn";
 import UConfigHair from "@l2js/engine/conf-files/un-conf-hair";
@@ -1508,7 +1509,7 @@ export class DecodeEngine {
             classes.push(cls);
 
             const pawn = pkg.newObject<UPawn>(cls);
-            const effectSpawnBoneIndex = pawn.effectSpawnBoneIndex;
+            const effectSpawnBoneIndex = this.getPawnEffectSpawnBoneIndex(pawn, npc.className);
             const damageEffect = pawn.damageEffect;
 
             if (!Number.isInteger(effectSpawnBoneIndex)) throw new Error(`Pawn '${npc.className}' has no effect target bone index.`);
@@ -2063,7 +2064,8 @@ export class DecodeEngine {
         for (const path of staticMeshPaths) {
             const [packageName, objectName] = splitObjectPath(path);
             const pkg = await this.usingDecodePackage(this.assetLoader.getPackage(packageName, "StaticMesh"));
-            const entry = pkg.exports.find(entry => objectName.includes(".") ? pkg.getObjectPath(entry).toLowerCase() === path.toLowerCase() : entry.objectName.toLowerCase() === objectName.toLowerCase());
+            const entry = pkg.exports.find(entry => pkg.getPackageName(entry.idClass)?.toLowerCase() === "staticmesh"
+                && (objectName.includes(".") ? pkg.getObjectPath(entry).toLowerCase() === path.toLowerCase() : entry.objectName.toLowerCase() === objectName.toLowerCase()));
 
             if (!entry) throw new Error(`Static mesh '${path}' does not exist.`);
 
@@ -3009,15 +3011,22 @@ export class DecodeEngine {
         library.damageEffect = effects.damageEffect;
     }
 
+    protected getPawnEffectSpawnBoneIndex(pawn: UPawn, classPath: string): number | null {
+        const index = pawn.effectSpawnBoneIndex;
+
+        if (!Number.isInteger(index)) throw new Error(`Pawn '${classPath}' has no effect target bone index.`);
+
+        return index;
+    }
+
     protected async pullPawnEffects(library: DecodeLibrary, builder: DecodeLibraryBuilder, classPath: string): Promise<void> {
         const [pkg, cls] = await this.fetchScriptClass(classPath);
         const [, controller] = await this.fetchScriptClass("Engine.Controller");
         builder.pullScriptClasses([controller]);
         const pawn = pkg.newObject<UPawn>(cls);
-        const index = pawn.effectSpawnBoneIndex;
+        const index = this.getPawnEffectSpawnBoneIndex(pawn, classPath);
         const damageEffect = pawn.damageEffect;
 
-        if (!Number.isInteger(index)) throw new Error(`Pawn '${classPath}' has no effect target bone index.`);
         if (damageEffect === undefined) throw new Error(`Pawn '${classPath}' has no DamageEffect default.`);
 
         library.effectSpawnBoneIndex = index;
@@ -3067,9 +3076,8 @@ export class DecodeEngine {
     }
 
     protected async pullAttackImpactEffects(library: DecodeLibrary, builder: DecodeLibraryBuilder): Promise<void> { // SkillEffectPlacement.addAttackImpact spawns these from the attacker's own library
-        await this.pullEffectTemplate(library, builder, "LineageEffect.p_u004_a", true);
-        for (let grade = 505; grade <= 510; grade++)
-            for (const suffix of ["c", "d", "e"]) await this.pullEffectTemplate(library, builder, `LineageEffect.e_u${grade}_${suffix}`, true);
+        for (const effect of attackImpactEffects)
+            await this.pullEffectTemplate(library, builder, effect, true);
     }
 
     protected async applyCharacterHairConfig(infos: ISkinnedMeshObjectDecodeInfo[], meshPaths: string[]): Promise<void> {

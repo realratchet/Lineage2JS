@@ -39,6 +39,8 @@ type TargetRestore_T = { targetId: number, previousId: number, expires: number }
 
 type FishingRequest_T = { owner: symbol, cancel: boolean, timeout: number, expired: boolean, ambiguous: boolean };
 
+export type SocialEffect_T = { path: string, skillId: number };
+
 export class NetworkCombat {
     protected readonly incomingAttacks = new Map<number, IncomingAttack_T>();
     protected servitorAttackRequest: ServitorAttackRequest_T = null;
@@ -419,6 +421,15 @@ export class NetworkCombat {
         this.network.ui.showDeath(options);
     }
 
+    protected showSweepEffect(actor: BaseActor) {
+        const lights = actor.findComponent<NPawnLightComponent>("nPawnLight") || actor.addComponent(new NPawnLightComponent());
+
+        // UGameEngine::OnDie 0x744fd6..0x7450be: world-space blue pulse, period 25, phase 192.
+        tmpSpoilLightPosition.fromArray(actor.getUnrealScriptProperty("Location") as number[]);
+        tmpSpoilLightPosition.z += 2 * actor.getCollisionHeight();
+        lights.setPulse(lights.add(null, [0, 0, 1], 30, 10, tmpSpoilLightPosition), 25, 192);
+    }
+
     public onRevive(objectId: number) {
         const object = this.network.actors.objects.get(objectId);
 
@@ -591,11 +602,18 @@ export class NetworkCombat {
         this.playSocialAction(object.actor, actionId, object.kind === "npc");
     }
 
+    protected getSocialEffect(actionId: number, isNpc: boolean): SocialEffect_T { // OnSocialAction 0x1046db47 -> SpawnNTransientEffect 0x4E22 / 0x4E24
+        if (actionId === 15) return { path: "LineageEffect.e_u004_a", skillId: 20002 };
+        return actionId === 16 && !isNpc ? { path: "LineageEffect.e_u091_a", skillId: 20004 } : null;
+    }
+
     public playSocialAction(actor: BaseActor, actionId: number, isNpc = false) {
-        if (actionId === 15 || (actionId === 16 && !isNpc)) {
-            void this.spawnSocialEffect(actor, actionId === 15 ? "LineageEffect.e_u004_a" : "LineageEffect.e_u091_a", actionId === 15 ? 20002 : 20004);
+        const effect = this.getSocialEffect(actionId, isNpc);
+
+        if (effect) {
+            void this.spawnSocialEffect(actor, effect.path, effect.skillId);
             return;
-        } // OnSocialAction 0x1046db47 -> SpawnNTransientEffect 0x4E22 / 0x4E24
+        }
         const prefix = isNpc ? "NpcSocial" : "PcSocial";
         const index = isNpc ? actionId - 1 : actionId;
         const names = actor.getUnrealScriptProperty(`${prefix}AnimName`) as string[];
@@ -605,6 +623,10 @@ export class NetworkCombat {
         const animation = names[index];
 
         actor.playAnimation(animation, isNpc ? 0.1 : 0.3, actor.getUnrealScriptProperty("NonAttackSpeedRate") as number, false, true); // OnSocialAction 0x73dbbc / 0x73dc4a.
+        this.hideSocialWeapons(actor, animation, prefix, index);
+    }
+
+    protected hideSocialWeapons(actor: BaseActor, animation: string, prefix: "NpcSocial" | "PcSocial", index: number) {
         const equipment = actor.findComponent<PawnEquipmentComponent>("pawnEquipment");
 
         if (equipment)
@@ -630,7 +652,7 @@ export class NetworkCombat {
         for (const sound of this.network.ui.getStrings().socialSounds[skillId] || []) {
             const uri = await asset.loadSound(sound.sound);
 
-            void this.network.getParent().getComponent("audio").playOneShotSound(uri, actor.position, sound.volume / 255, 1, sound.radius, sound.radius * 100);
+            void this.network.getParent().getComponent("audio").playOneShotSound(uri, actor.getWorldPosition(tmpSoundPosition).setZ(tmpSoundPosition.z + actor.getCollisionHeight()), sound.volume / 255, 1, sound.radius, sound.radius * 100, true, undefined, false, actor, sound.sound);
         }
     }
 
@@ -644,7 +666,7 @@ export class NetworkCombat {
 
         effect.position.copy(actor.position);
         render.addTransientEffect(effect, actor);
-        void this.network.getParent().getComponent("audio").playOneShotSound(uri, actor.position, 1, 1, 300, 300 * 100);
+        void this.network.getParent().getComponent("audio").playOneShotSound(uri, actor.getWorldPosition(tmpSoundPosition).setZ(tmpSoundPosition.z + actor.getCollisionHeight()), 1, 1, 300, 300 * 100, true, undefined, false, actor, "ItemSound2.race_end");
     }
 
     public async onPlaySound(packet: PacketReader) {

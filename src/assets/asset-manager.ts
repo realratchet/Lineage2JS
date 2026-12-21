@@ -38,6 +38,10 @@ import TransformComponent from "@chronicle/objects/components/transform-componen
 import HairSimulationComponent from "../objects/components/hair-simulation-component";
 import SkinNotifyComponent from "../objects/components/skin-notify-component";
 import NpcLifecycleComponent from "@chronicle/objects/components/npc-lifecycle-component";
+import { SHOT_ATTACK_EFFECT, MOVER_IMPACT_EFFECTS } from "@l2js/engine/skills/attack-impact-effects";
+import { APPENDIX_EFFECTS } from "../objects/components/pawn-appendix-component";
+import { CUBIC_EFFECTS } from "../objects/components/pawn-cubic-component";
+import { ABNORMAL_EFFECTS } from "../objects/components/pawn-abnormal-component";
 import PawnAttackComponent from "@chronicle/objects/components/pawn-attack-component";
 import PawnEquipmentComponent from "@chronicle/objects/components/pawn-equipment-component";
 import PawnRenderableComponent from "@chronicle/rendering/components/pawn-renderable-component";
@@ -71,12 +75,10 @@ const SECTOR_PREFETCH_MAX_DISTANCE = SECTOR_WORLD_SIZE;
 const BIND_POSE_EPSILON = 1e-3;
 const NPC_SPAWN_FLOOR_DISTANCE = 2000;
 const LANDMARK_EFFECTS = ["LineageEffect.e_u093_a", "LineageEffect.e_u093_b"];
-const UNDERWATER_EFFECTS = ["LineageEffect.e_u061_cam", "LineageEffect.e_u061_beam"];
+const UNDERWATER_EFFECTS = ["LineageEffect.e_u061_cam", "LineageEffect.e_u061_beam"] as const;
 const SOCIAL_EFFECTS = ["LineageEffect.e_u004_a", "LineageEffect.e_u091_a"];
-const APPENDIX_EFFECTS = ["LineageEffect.e_u520_identifier_r", "LineageEffect.e_u520_identifier_b"];
 export const RACE_WINNER_EFFECT = "LineageEffect.s_u007_b";
-const CUBIC_EFFECTS = ["a", "b", "c", "d", "e"].map(name => `LineageEffect.s_u013_${name}`);
-const ABNORMAL_EFFECTS = ["000", "001", "002", "004", "005", "006", "007", "008"].map(id => `LineageEffect.a_u${id}_a`);
+const PAWN_EFFECTS = [...SOCIAL_EFFECTS, ...APPENDIX_EFFECTS, ...CUBIC_EFFECTS, ...ABNORMAL_EFFECTS, ...MOVER_IMPACT_EFFECTS, SHOT_ATTACK_EFFECT, RACE_WINNER_EFFECT];
 const PLAYER_CONTROLLER_CLASS = "Engine.LineagePlayerController";
 
 const tmpPrefetchPosition = new Vector3();
@@ -429,9 +431,9 @@ export class AssetManager implements IEngineComponent<GameManager> {
 
         return this.decodeWorker.decodeEffectTemplates(
             this.loadSettings,
-            [...LANDMARK_EFFECTS, ...UNDERWATER_EFFECTS, ...SOCIAL_EFFECTS, ...APPENDIX_EFFECTS, ...CUBIC_EFFECTS, ...ABNORMAL_EFFECTS, RACE_WINNER_EFFECT, "LineageEffect.e_u056_a", "LineageEffect.e_u056_b", "LineageEffect.e_u088_a", "LineageEffect.e_u088_b", "LineageEffect.e_u091_aura", "LineageEffect.e_u061_bubble", "LineageEffect.e_u061_breath"],
+            [...LANDMARK_EFFECTS, ...UNDERWATER_EFFECTS, ...PAWN_EFFECTS, "LineageEffect.e_u056_a", "LineageEffect.e_u056_b", "LineageEffect.e_u088_a", "LineageEffect.e_u088_b", "LineageEffect.e_u091_aura", "LineageEffect.e_u061_bubble", "LineageEffect.e_u061_breath"],
             [controller.getUnderWaterLoopSound()],
-            [...SOCIAL_EFFECTS, ...APPENDIX_EFFECTS, ...CUBIC_EFFECTS, ...ABNORMAL_EFFECTS, RACE_WINNER_EFFECT, "LineageEffect.e_u091_aura"]
+            [...PAWN_EFFECTS, "LineageEffect.e_u091_aura"]
         );
     }
 
@@ -465,6 +467,7 @@ export class AssetManager implements IEngineComponent<GameManager> {
 
         this.effectLibrary = effectLibrary;
         this.gameManager.getComponent("script").registerLibrary(effectLibrary);
+
         manRender.getWaterEffects().underWaterEffect.setEffects(this.createEffect(UNDERWATER_EFFECTS[0]), this.createEffect(UNDERWATER_EFFECTS[1]));
         manRender.audioManager.setUnderwaterLoopSound(underwaterSound.uri);
     }
@@ -1402,9 +1405,9 @@ export class AssetManager implements IEngineComponent<GameManager> {
         sector.traverse(object => { objects.push(object); });
         for (const object of objects) {
             if (object.isBSPCollider && !object.isVolume) object.levelInfoActor = sector.levelInfoActor;
-            if (object.isTerrain) object.terrainInfoActor = sector.getTerrainInfoActor(object.terrainInfoUuid);
+            if (object.isTerrain) object.setTerrainInfo(sector);
             if (object.isTerrainBatch)
-                for (const terrain of object.sectors) terrain.terrainInfoActor = sector.getTerrainInfoActor(terrain.terrainInfoUuid);
+                for (const terrain of object.sectors) terrain.setTerrainInfo(sector);
 
             if (!object.isVolume && !object.isStaticMeshActor) continue;
 
