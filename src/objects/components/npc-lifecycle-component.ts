@@ -122,12 +122,27 @@ export class NpcLifecycleComponent extends ObjectComponent<BaseActor> {
             if (script.hasFunction("NotifyDie")) script.call("NotifyDie");
         }
 
-        this.getComponent<AnimationComponent>("animation").playDeath();
+        this.getComponent<AnimationComponent>("animation").playDeath(this.getStateDeathAnimation());
 
         if (parent.ridePawn && parent.rideType === MountType_T.WYVERN) {
             this.deathSkyAnimation = parent.getAnimationAction().getClip().name.toLowerCase();
             this.isDeathFalling = true;
         }
+    }
+
+    public getStateDeathAnimation(): string | undefined { // GetDeathAnimName 0x105dd750: swimming, then sitting, then the usual one.
+        const parent = this.getParent();
+
+        if (!parent.scriptClassId) return undefined;
+
+        const weapon = parent.getUnrealScriptProperty("CurWeaponType") as number;
+        const swim = this.getComponent<PawnMovementComponent>("pawnMovement").getPhysicsMode() === "swimming" ? (parent.getUnrealScriptProperty("SwimDeathAnimName") as string[])[weapon] : "None";
+
+        if (swim.toLowerCase() !== "none") return swim;
+
+        const sit = getProperty(this.initializeController(), "WaitType") === 0 ? (parent.getUnrealScriptProperty("SitDeathAnimName") as string[])[weapon] : "None";
+
+        return sit.toLowerCase() !== "none" ? sit : undefined;
     }
 
     public resetDeath(): void {

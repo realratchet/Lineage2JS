@@ -8,7 +8,7 @@ import { deserializeLibraryAsync } from "./library-serializer";
 import { hasCachedLibrary } from "./decode-cache";
 import { isCacheEnabled } from "./cache-storage";
 import { refreshSoundBlobUris } from "../sound-uris";
-import getNpcBundleName from "@chronicle/assets/decode-worker/npc-bundle";
+import getNpcBundleName, { isNpcMeshPackage } from "@chronicle/assets/decode-worker/npc-bundle";
 import requestWebLock from "../web-lock";
 import { getAssetSourceId, getAssetFiles, getServedAssets } from "../asset-source";
 import { beginLoadingProfile, assignLoadingProfile, updateLoadingProfile, finishLoadingProfile, printLoadingProfile } from "../../loading-profile";
@@ -240,6 +240,7 @@ export class DecodeWorkerClient {
     protected characterAnimationSets = new Map<number, CharacterAnimationSet_T>();
     protected npcAnimationSets = new Set<string>();
     protected readonly cacheNpcDefinitions = new Map<number, INpcDefinition>();
+    protected cacheNpcList: INpcDefinition[] = null;
     protected cacheScriptLocalizations: Map<string, Map<string, LocalizationProperty_T[]>> = null;
     protected readonly binaryDecodeQueue: BinaryDecodeRequest_T[] = [];
     protected isDecodingBinary = false;
@@ -846,6 +847,7 @@ export class DecodeWorkerClient {
     }
 
     public async listNpcs(settings: LoadSettings_T): Promise<INpcDefinition[]> {
+        if (this.cacheNpcList) return this.cacheNpcList;
         let npcs: INpcDefinition[];
 
         if (this.mainThreadEngine) npcs = await this.mainThreadEngine.listNpcs(settings);
@@ -860,6 +862,7 @@ export class DecodeWorkerClient {
         for (const npc of npcs)
             if (!this.cacheNpcDefinitions.has(npc.id)) this.cacheNpcDefinitions.set(npc.id, npc);
 
+        this.cacheNpcList = npcs;
         return npcs;
     }
 
@@ -882,10 +885,17 @@ export class DecodeWorkerClient {
         const bundleName = getNpcBundleName(packageName);
         if (await hasCachedLibrary(bundleName, settings)) return;
 
-        await this.precacheAssets(async worker => {
-            const paths = bundleName === "npc_monsters" ? ["system/LineageMonster.u", "system/LineageMonster2.u"] : ["system/LineageNpc.u", "system/LineageDeco.u"];
+        const packages = new Set<string>();
+        for (const npc of await this.listNpcs(settings)) {
+            const meshPackage = npc.mesh.split(".")[0];
+            if (!isNpcMeshPackage(meshPackage) || getNpcBundleName(meshPackage) !== bundleName) continue;
 
-            await Promise.all(paths.map(path => worker.preparePackageDependencies({ type: "packageDependencies", path, settings }, settings)));
+            const classPackage = npc.className.split(".")[0].toLowerCase();
+            if (npc.className.includes(".")) packages.add(`system/${classPackage}.u`);
+        }
+
+        await this.precacheAssets(async worker => {
+            await Promise.all([...packages].map(path => worker.preparePackageDependencies({ type: "packageDependencies", path, settings }, settings)));
             await worker.queueSector({ type: "precacheNpcBundle", settings, packageName }, false);
         });
     }

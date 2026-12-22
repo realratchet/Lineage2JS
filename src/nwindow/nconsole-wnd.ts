@@ -53,7 +53,8 @@ import { CommandType_T } from "@chronicle/network/command-parser";
 import { EInputKey_T, EInputAction_T } from "@l2js/engine/contracts/input";
 import NWindowStyle from "./nwindow-style";
 
-export type Nameplate_T = { actor: BaseActor, name: string, title: string, isNpc: boolean, hasQuestMark: boolean, isSummon: boolean, isAttackable: boolean, isSelf: boolean, isPartyMember: boolean, isPledgeMember: boolean, isDead: boolean, isSitting: boolean, isChairSitting: boolean, abnormalState: number, karma: number, pvpFlag: GamePackets.PvpFlag_T, recommendations: number, nameColor: number, titleColor: number, clanCrestId: number, allyCrestId: number, isTarget: boolean, isMouseTarget: boolean, isChatRange: boolean, privateStoreType: GamePackets.PrivateStoreType_T, matchedStoreType: GamePackets.PrivateStoreType_T, storeMessage: string, chatMessage: string };
+export type Nameplate_T = { actor: BaseActor, name: string, title: string, isNpc: boolean, questMarkType: number, isSummon: boolean, isAttackable: boolean, isSelf: boolean, isPartyMember: boolean, isPledgeMember: boolean, isDead: boolean, isSitting: boolean, isChairSitting: boolean, abnormalState: number, karma: number, pvpFlag: GamePackets.PvpFlag_T, relation: number, recommendations: number, nameColor: number, titleColor: number, isLookingForParty: boolean, clanCrestId: number, allyCrestId: number, isTarget: boolean, isMouseTarget: boolean, isChatRange: boolean, privateStoreType: GamePackets.PrivateStoreType_T, matchedStoreType: GamePackets.PrivateStoreType_T, storeMessage: string, chatMessage: string };
+export type PlateText_T = { title: string, titleColor: number, notice: string };
 
 const TEX_TARGET_BRACKET = "L2ui.NWindow.target";
 const TEX_MOUSE_TARGET_BRACKET = "L2ui.NWindow.normal"; // UCanvas::Init 0x7f0769, TargetRenderType 1
@@ -2075,7 +2076,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
                 nameplate.position.copy(tmpNameplateAnchor.unproject(camera));
                 nameplate.scale.set(nameplate.width * scale, nameplate.height * scale, 1);
                 nameplate.visible = true;
-                if (plate.hasQuestMark) {
+                if (plate.questMarkType >= 0) {
                     tmpAlarmPosition.copy(plate.actor.position);
                     tmpAlarmPosition.z += 50;
                     tmpAlarmDelta.subVectors(tmpAlarmPosition, camera.position);
@@ -2412,10 +2413,13 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.chatWnd.setPledgeChat(clanId, allyId);
     }
 
-    public setRunning(isRunning: boolean) {
+    public updatePledge() { this.mainWnd.detailStatusWnd.setStatus(this.statusInfo); }
+
+    public setRunning(isRunning: boolean, environment?: number) {
         if (!this.statusInfo) return;
 
         this.statusInfo.isRunning = isRunning;
+        this.statusInfo.environment = environment;
         this.mainWnd.detailStatusWnd.setStatus(this.statusInfo);
     }
 

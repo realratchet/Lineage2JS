@@ -25,6 +25,7 @@ export enum OlympiadSide_T { None = 0, PlayerOne = 1, PlayerTwo = 2 }
 export enum OlympiadMode_T { None = 0, PlayerOne = 1, PlayerTwo = 2, Observer = 3 }
 export enum AquireSkillMode_T { Class = 0, Fishing = 1 }
 export enum ClanRelation_T { None = 0, PledgeMaster = 0x40 } // User::IsPledgeMaster 0x10352f50.
+export enum UserRelation_T { None = 0, OwnLeader = 0x40, OwnSiege = 0x80, OwnAttacker = 0x100, Leader = 0x80, Siege = 0x200, Attacker = 0x400, Ally = 0x800, Enemy = 0x1000, MutualWar = 0x8000, War = 0x10000 } // DrawTargetName 0x1051df34: UserInfo bits for the own pawn, RelationChanged bits for others.
 export enum PvpFlag_T { None = 0, Flagged = 1, Expiring = 2 }
 export enum GMCommand_T { Character = 1, Pledge = 2, Skill = 3, Quest = 4, Inventory = 5, Warehouse = 6 }
 export enum RestartPointType_T { Village = 0, Hideaway = 1, Castle = 2, SiegeHQ = 3, Fixed = 4 }
@@ -665,9 +666,9 @@ export function readInventoryItem(packet: PacketReader): InventoryItem_T {
     return { type1: packet.h(), objectId: packet.d(), itemId: packet.d(), count: packet.d(), type2: packet.h(), customType1: packet.h(), isEquipped: packet.h() !== 0, bodyPart: packet.d(), enchantLevel: packet.h(), customType2: packet.h() };
 }
 
-export type Speeds_T = { runSpd: number, walkSpd: number, swimRunSpd: number, swimWalkSpd: number, airRunSpd?: number, airWalkSpd?: number, moveMultiplier: number, attackSpeedMultiplier: number, collisionRadius: number, collisionHeight: number, originalCollisionRadius?: number, originalCollisionHeight?: number };
+export type Speeds_T = { runSpd: number, walkSpd: number, swimRunSpd: number, swimWalkSpd: number, airRunSpd?: number, airWalkSpd?: number, castSpd?: number, atkSpd?: number, moveMultiplier: number, attackSpeedMultiplier: number, collisionRadius: number, collisionHeight: number, originalCollisionRadius?: number, originalCollisionHeight?: number };
 
-export type Appearance_T = { race: Race_T, sex: number, classId: number, hairStyle: number, hairColor: number, face: number, paperdoll: number[], enchantLevel: number };
+export type Appearance_T = { race: Race_T, sex: number, classId: number, baseClassId?: number, hairStyle: number, hairColor: number, face: number, paperdoll: number[], enchantLevel: number };
 
 export type CharSelectEntry_T = Appearance_T & {
     slot: number;
@@ -693,11 +694,11 @@ export type CharSelected_T = Location_T & { name: string, charId: number, title:
 
 export type CreatureInfo_T = Location_T & Speeds_T & { objectId: number, heading: number, name: string, title: string, isRunning: boolean, isInCombat: boolean, isAlikeDead: boolean, karma: number, pvpFlag: PvpFlag_T, recommendations: number, nameColor: number, abnormalState: number };
 
-export type UserInfo_T = CreatureInfo_T & Appearance_T & { level: number, exp: number, str: number, dex: number, con: number, int: number, wit: number, men: number, sp: number, curLoad: number, maxLoad: number, pAtk: number, atkSpd: number, pDef: number, evasion: number, accuracy: number, critical: number, mAtk: number, castSpd: number, mDef: number, maxHp: number, curHp: number, maxMp: number, curMp: number, maxCp: number, curCp: number, clanId: number, clanCrestId: number, allyId: number, allyCrestId: number, largeCrestId: number, clanRelation: ClanRelation_T, pledgePrivileges: Uint8Array, mountType: number, mountNpcId: number, privateStoreType: PrivateStoreType_T, hasDwarvenCraft: boolean, pkKills: number, pvpKills: number, recommendationsLeft: number, isNoble: boolean, isHero: boolean, gmLevel: number, isGM: boolean, paperdollObjects: number[], cubics: number[], team: number };
+export type UserInfo_T = CreatureInfo_T & Appearance_T & { isLookingForParty?: boolean, environment?: number, level: number, exp: number, str: number, dex: number, con: number, int: number, wit: number, men: number, sp: number, curLoad: number, maxLoad: number, pAtk: number, atkSpd: number, pDef: number, evasion: number, accuracy: number, critical: number, mAtk: number, castSpd: number, mDef: number, maxHp: number, curHp: number, maxMp: number, curMp: number, maxCp: number, curCp: number, clanId: number, clanCrestId: number, allyId: number, allyCrestId: number, largeCrestId: number, clanRelation: ClanRelation_T, pledgePrivileges: Uint8Array, mountType: number, mountNpcId: number, privateStoreType: PrivateStoreType_T, hasDwarvenCraft: boolean, pkKills: number, pvpKills: number, recommendationsLeft: number, inventoryLimit: number, isNoble: boolean, isHero: boolean, gmLevel: number, isGM: boolean, paperdollObjects: number[], cubics: number[], team: number };
 
-export type CharInfo_T = CreatureInfo_T & Appearance_T & { isHero: boolean, clanId: number, clanCrestId: number, allyId: number, allyCrestId: number, clanRelation: ClanRelation_T, largeCrestId: number, isSitting: boolean, isInvisible: boolean, mountType: number, mountNpcId: number, privateStoreType: PrivateStoreType_T, cubics: number[], team: number };
+export type CharInfo_T = CreatureInfo_T & Appearance_T & { isLookingForParty?: boolean, isHero: boolean, clanId: number, clanCrestId: number, allyId: number, allyCrestId: number, clanRelation: ClanRelation_T, largeCrestId: number, isSitting: boolean, isInvisible: boolean, mountType: number, mountNpcId: number, privateStoreType: PrivateStoreType_T, cubics: number[], team: number };
 
-export type NpcInfo_T = CreatureInfo_T & { npcId: number, isAttackable: boolean, rightHand: number, chest: number, leftHand: number, spawnType: number, isSummon: boolean };
+export type NpcInfo_T = CreatureInfo_T & { npcId: number, isAttackable: boolean, rightHand: number, chest: number, leftHand: number, enchantLevel?: number, spawnType: number, isSummon: boolean };
 export type ServerObjectInfo_T = NpcInfo_T & { curHp: number, maxHp: number, objectType: number, state: number };
 
 export type CharTemplate_T = { race: Race_T, classId: number, STR: number, DEX: number, CON: number, INT: number, WIT: number, MEN: number };
@@ -791,6 +792,13 @@ export function readCharSelected(packet: PacketReader): CharSelected_T {
     return { name, charId, title, sex, race, classId, x, y, z, curHp, curMp, level, gameTime };
 }
 
+function readPlayerColor(packet: PacketReader): number { // C4 0x10422956 ignores the alpha byte
+    const red = packet.c(), green = packet.c(), blue = packet.c();
+
+    packet.skip(1);
+    return (0xff000000 | red << 16 | green << 8 | blue) >>> 0;
+}
+
 export function readUserInfo(packet: PacketReader): UserInfo_T {
     const info = { x: packet.d(), y: packet.d(), z: packet.d(), heading: packet.d() & 0xffff, objectId: packet.d(), name: packet.S(), race: packet.d() as Race_T, sex: packet.d(), classId: packet.d(), level: packet.d(), exp: packet.d() } as UserInfo_T;
 
@@ -848,7 +856,7 @@ export function readUserInfo(packet: PacketReader): UserInfo_T {
     info.pkKills = packet.d();
     info.pvpKills = packet.d();
     info.cubics = readCubics(packet);
-    packet.skip(1);
+    info.isLookingForParty = packet.c() === 1;
     info.abnormalState = packet.d();
     packet.skip(1);
     info.pledgePrivileges = packet.b(32);
@@ -857,7 +865,8 @@ export function readUserInfo(packet: PacketReader): UserInfo_T {
     info.recommendations = packet.h();
 
     info.mountNpcId = packet.d() - NPC_ID_OFFSET;
-    packet.skip(2);
+    info.inventoryLimit = packet.h();
+    info.baseClassId = info.classId; // User::GetMeshType uses the first class in UserInfo (User+0x54).
     info.classId = packet.d();
     packet.d();
 
@@ -870,7 +879,7 @@ export function readUserInfo(packet: PacketReader): UserInfo_T {
     info.isNoble = packet.c() !== 0;
     info.isHero = packet.c() !== 0;
     packet.skip(1 + 3 * 4);
-    info.nameColor = packet.d() >>> 0;
+    info.nameColor = readPlayerColor(packet);
 
     return info;
 }
@@ -889,7 +898,8 @@ export function readCharInfo(packet: PacketReader): CharInfo_T {
     info.pvpFlag = packet.d() as PvpFlag_T;
     info.karma = packet.d();
 
-    packet.skip(4 * 4);
+    info.castSpd = packet.d();
+    packet.skip(3 * 4);
     readSpeeds(packet, info);
 
     info.hairStyle = packet.d();
@@ -912,7 +922,7 @@ export function readCharInfo(packet: PacketReader): CharInfo_T {
     info.mountType = packet.c();
     info.privateStoreType = packet.c();
     info.cubics = readCubics(packet);
-    packet.skip(1);
+    info.isLookingForParty = packet.c() === 1;
     info.abnormalState = packet.d();
     packet.skip(1);
 
@@ -927,7 +937,7 @@ export function readCharInfo(packet: PacketReader): CharInfo_T {
     info.isHero = packet.c() !== 0;
     packet.skip(1 + 3 * 4);
 
-    info.nameColor = packet.d() >>> 0;
+    info.nameColor = readPlayerColor(packet);
 
     return info;
 }
@@ -935,7 +945,9 @@ export function readCharInfo(packet: PacketReader): CharInfo_T {
 export function readNpcInfo(packet: PacketReader): NpcInfo_T {
     const info = { objectId: packet.d(), npcId: packet.d() - NPC_ID_OFFSET, isAttackable: packet.d() !== 0, x: packet.d(), y: packet.d(), z: packet.d(), heading: packet.d() & 0xffff } as NpcInfo_T;
 
-    packet.skip(3 * 4);
+    packet.skip(4);
+    info.castSpd = packet.d();
+    info.atkSpd = packet.d();
     readSpeeds(packet, info);
 
     info.rightHand = packet.d();

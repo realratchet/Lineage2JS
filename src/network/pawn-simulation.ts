@@ -1,4 +1,5 @@
 import { Vector3 } from "three";
+import { CHARACTER_FULL_ARMOR_SLOT } from "@chronicle/assets/unreal/contracts/pawn";
 import { Paperdoll_T, type CharInfo_T } from "@chronicle/network/game-packets";
 import type { NetObject_T } from "./network-actors";
 import type NetworkManager from "./network-manager";
@@ -54,7 +55,7 @@ export class PawnSimulation {
             if (generation !== this.generation) return;
 
             const pools: Record<string, number[]> = { weapon: [], weapon2h: [], shield: [], chest: [], full: [], legs: [], gloves: [], feet: [], head: [] };
-            const armorSlots: Record<number, string> = { 6: "head", 9: "gloves", 10: "chest", 11: "legs", 12: "feet", 15: "full" };
+            const armorSlots: Record<number, string> = { 6: "head", 9: "gloves", 10: "chest", 11: "legs", 12: "feet", [CHARACTER_FULL_ARMOR_SLOT]: "full" };
             for (const key of Object.keys(strings.itemInfos)) {
                 const id = Number(key), info = strings.itemInfos[id];
                 if (info.templateClass === "armor" && armorSlots[info.bodyPart]) pools[armorSlots[info.bodyPart]].push(id);

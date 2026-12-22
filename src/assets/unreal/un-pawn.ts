@@ -20,6 +20,7 @@ export type INpcDefinition = {
     enterEvent: INpcEnterEvent | null;
     questMark: { minLevel: number; maxLevel: number; classIds: number[] } | null;
     sounds: IPawnSoundsDecodeInfo;
+    isMissingClass?: boolean;
 };
 
 export type NpcSkillAttack_T = {

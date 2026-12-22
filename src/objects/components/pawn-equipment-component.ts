@@ -9,7 +9,7 @@ import type RenderManager from "../../rendering/render-manager";
 import { AnimationComponent, ExtraMeshAnimationComponent } from "./animation-component";
 import type LitSkinnedMesh from "../lit-skinned-mesh";
 import type MeshStaticMaterial from "../../materials/mesh-static-material/mesh-static-material";
-import type { IWeaponEnchantEffect, IWeaponEnchantMesh } from "@l2js/engine/contracts/pawn";
+import { WeaponType, type IWeaponEnchantEffect, type IWeaponEnchantMesh } from "@l2js/engine/contracts/pawn";
 import { EQUIPMENT_MESHES_CHANGED_EVENT } from "../../rendering/components/pawn-renderable-component";
 import { PAWN_TELEPORTED_EVENT } from "../../physics/components/pawn-movement-component";
 import CloakSimulation from "../cloak-simulation";
@@ -52,7 +52,7 @@ export class PawnEquipmentComponent extends ObjectComponent<BaseActor> {
     public readonly componentName = "pawnEquipment";
     protected library: DecodeLibrary;
     protected readonly renderManager: RenderManager;
-    protected readonly items: { object: GameObject; bone: string | number; mesh?: LitSkinnedMesh; animation?: ExtraMeshAnimationComponent; cloak?: CloakSimulation }[] = [];
+    protected readonly items: { object: GameObject; bone: string | number; mesh?: LitSkinnedMesh; animation?: ExtraMeshAnimationComponent; cloak?: CloakSimulation; enchant?: IWeaponEnchantMesh }[] = [];
     protected hiddenAnimation: string = null;
     protected weaponScale: number = null;
 
@@ -157,7 +157,7 @@ export class PawnEquipmentComponent extends ObjectComponent<BaseActor> {
 
         item.scriptProperties.set("bActorShadows", false);
         item.scale.fromArray(info.scale);
-        item.position.fromArray(info.offset).multiply(item.scale);
+        this.items[this.items.length - 1].enchant = info;
         item.traverse((object: any) => {
             if (!object.isMesh) return;
 
@@ -274,8 +274,35 @@ export class PawnEquipmentComponent extends ObjectComponent<BaseActor> {
         if (scale === this.weaponScale) return;
 
         for (const item of this.items)
-            if ((item.object as any).isAttachedMesh) item.mesh.scale.setScalar(scale);
+            if (item.enchant) {
+                item.mesh.scale.setScalar(scale);
+                item.object.position.fromArray(item.enchant.offset).multiply(item.object.scale).multiplyScalar(scale); // EnchantedWeaponMeshToWorld C4 0x106806af
+            } else if ((item.object as any).isAttachedMesh) this.setWeaponTransform(item.mesh, item.bone, scale);
         this.weaponScale = scale;
+    }
+
+    protected setWeaponTransform(mesh: LitSkinnedMesh, bone: string | number, scale: number): void {
+        // AttachedMeshToWorld C4 0x1067fa90 uses the hand axes without the weapon's RotOrigin.
+        mesh.quaternion.identity();
+
+        if (this.library.pawnEquipment?.weaponType === WeaponType.WT_DUALFIST) {
+            const meshes = this.getComponent<AnimationComponent>("animation").getMeshes() as readonly LitSkinnedMesh[];
+
+            for (const glove of meshes) {
+                const index = glove.tagAliases.findIndex(alias => alias.toLowerCase() === "e_hand");
+                if (index < 0) continue;
+
+                const [offset, size] = glove.tagOrigins[index];
+
+                if (bone === "LeftHandBone") mesh.quaternion.set(0, 1, 0, 0);
+                mesh.position.x = mesh.meshOrigin.x - offset;
+                if (!this.getParent().getUnrealScriptProperty("WeaponScale"))
+                    scale = Math.fround(size * 0.3448275625705719) || 1; // 0x105d6a43
+                break;
+            }
+        }
+
+        mesh.scale.setScalar(scale);
     }
 
     public onDetach(): void {

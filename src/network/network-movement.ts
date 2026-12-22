@@ -49,6 +49,7 @@ export class NetworkMovement {
     public readonly vehicles = new Map<number, NetVehicle_T>();
     protected isVehicleStarted = false;
     public readonly mounts = new Map<number, GamePackets.Ride_T>();
+    protected readonly pendingMounts = new WeakSet<GamePackets.Ride_T>();
     public readonly riders = new Map<number, BaseActor>();
     public observation: GamePackets.Location_T = null;
     public specialCamera: GamePackets.SpecialCamera_T = null;
@@ -493,7 +494,7 @@ export class NetworkMovement {
         object.environment = environment;
         if (object.kind === "user") {
             this.isRunning = isRunning;
-            this.network.ui.setRunning(isRunning);
+            this.network.ui.setRunning(isRunning, environment);
         }
         if (object.actor) {
             object.actor.setUnrealScriptProperty("Environment", environment);
@@ -923,8 +924,11 @@ export class NetworkMovement {
             return;
         }
 
-        if (previous && previous.mountType === ride.mountType && previous.npcId === ride.npcId) return;
-        if (ride.npcId <= 0) throw new Error(`Mounted pawn '${ride.objectId}' has no NPC class.`);
+        if (previous && previous.mountType === ride.mountType) {
+            if (previous.npcId <= 0 && ride.npcId > 0) previous.npcId = ride.npcId;
+            return;
+        }
+        if (ride.mountType !== GamePackets.MountType_T.STRIDER && ride.mountType !== GamePackets.MountType_T.WYVERN) throw new Error(`Unsupported mount type '${ride.mountType}'.`);
 
         this.endRide(ride.objectId);
         this.mounts.set(ride.objectId, ride);
@@ -934,22 +938,30 @@ export class NetworkMovement {
     public async enterRide(ride: GamePackets.Ride_T): Promise<void> {
         const object = this.network.actors.objects.get(ride.objectId);
 
-        if (!object || !object.actor) return;
+        if (!object?.actor || this.mounts.get(ride.objectId) !== ride || this.pendingMounts.has(ride) || this.riders.has(ride.objectId)) return;
 
+        this.pendingMounts.add(ride);
+        try { await this.attachMount(ride, object); }
+        finally { this.pendingMounts.delete(ride); }
+    }
+
+    protected async attachMount(ride: GamePackets.Ride_T, object: NetObject_T): Promise<void> {
         const render = this.network.getParent().getComponent("render"), physics = this.network.getParent().getComponent("physics");
         const rider = object.actor;
 
         await this.network.actors.appearanceLoads.get(rider);
         if (this.mounts.get(ride.objectId) !== ride || object.isRemoved) return;
 
-        const mount = await this.network.getParent().getComponent("asset").spawnNpc(render, ride.npcId, rider.position.clone(), null, false, object.kind === "user" ? new Player(render) : new BaseActor(render), false);
+        const className = ride.mountType === GamePackets.MountType_T.STRIDER ? "LineageMonster.strider" : "LineageMonster.wyvern"; // RiderEnter 0x105efadd
+        const mount = await this.network.getParent().getComponent("asset").spawnPawnClass(render, className, rider.position.clone(), object.kind === "user" ? new Player(render) : new BaseActor(render), ride.npcId);
 
         if (this.mounts.get(ride.objectId) !== ride || object.isRemoved) {
             render.removePawn(mount);
             return;
         }
 
-        mount.teleportTo(rider.position, true);
+        const isFlying = ride.mountType === GamePackets.MountType_T.WYVERN;
+        mount.teleportTo(rider.position.clone(), true);
 
         if (!mount.attachObjectToBone(rider, "Bone15")) {
             render.removePawn(mount);
@@ -967,11 +979,12 @@ export class NetworkMovement {
         for (const child of rider.children) physics.registerSimulationObjects(child);
         rider.setUnrealScriptProperty("bRide", true);
         rider.setUnrealScriptProperty("CurRideType", ride.mountType);
+        mount.setUnrealScriptProperty("bCanBeBaseForPawns", true); // RiderEnter C4 0x105efc4b
         mount.ridePawn = rider;
         mount.rideType = ride.mountType;
         mount.name = object.name;
-        mount.setRotationYaw(object.heading);
-        mount.setFlying(ride.mountType === GamePackets.MountType_T.WYVERN);
+        mount.copyRotation(rider);
+        mount.setFlying(isFlying);
         this.riders.set(ride.objectId, rider);
         object.actor = mount;
         object.appendixState = 0;
@@ -998,7 +1011,7 @@ export class NetworkMovement {
         if (!rider || !object) return;
 
         const render = this.network.getParent().getComponent("render"), mount = object.actor;
-        const position = mount.position.clone(), heading = mount.getRotationYaw();
+        const position = mount.position.clone();
 
         mount.getComponent<PawnAttackComponent>("pawnAttack").detachSkillVisuals();
         mount.detachBoneObject(rider);
@@ -1015,10 +1028,10 @@ export class NetworkMovement {
         this.network.community.applySpeeds(rider, object.speeds, object.isRunning);
         if (object.environment !== null) rider.setUnrealScriptProperty("Environment", object.environment);
         rider.teleportTo(position, true);
-        rider.setRotationYaw(heading);
+        rider.copyRotation(mount);
+        if (!object.isDead) rider.getComponent<NpcLifecycleComponent>("npcLifecycle").resetDeath(); // RiderEnd plays only GetCurWaitAnimName, C4 0x105e44f1
         this.network.combat.setIdleAnimation(object);
         if (object.isDead) rider.playDeathAnimation(() => { });
-        else if (rider.getComponent<NpcLifecycleComponent>("npcLifecycle").isDead()) rider.revive();
         if (!object.isDead) rider.copyMovement(mount);
         for (const movement of this.network.getParent().getComponent("physics").getPhysicsComponents<PawnMovementComponent>("pawnMovement")) {
             movement.replaceTarget(mount, rider);

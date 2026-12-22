@@ -475,6 +475,13 @@ function decodeTextureRGBA(info: ITextureDecodeInfo, useIntrinsicAlpha: Intrinsi
     return { width, height, buffer };
 }
 
+function createMissingNpc(id: number): INpcDefinition {
+    return {
+        id, name: "", movementAnimationRate: 1, skillAttacks: [], enterEvent: null, questMark: null, ...MISSING_NPC_CLASS,
+        sounds: { defense: { sounds: [], volume: 0, radius: 0 }, damage: { sounds: [], volume: 0, radius: 0, random: 0 }, item: null }
+    };
+}
+
 function getLanguageValue(localization: UConfigLocalization, key: string): string {
     const languageSet = localization.getProperties("LanguageSet");
     const language = languageSet.find(property => property.name === languageSet.find(property => property.name === "Language").value).value;
@@ -500,6 +507,9 @@ function decodePetitionCategories(localization: UConfigLocalization): GameString
         return { titleId: Number(title.value), link: link.value };
     });
 }
+
+// OnNpcInfo loads this class for an NPC without its own (C4 0x10473875).
+export const MISSING_NPC_CLASS = { className: "LineageMonster.Rabbit", mesh: "LineageMonsters.rabbit_m00", textures: ["LineageMonstersTex.rabbit_t00"], alternateTextures: [] as string[], isMissingClass: true };
 
 export class DecodeEngine {
     protected assetLoader: AssetLoader = null;
@@ -1450,9 +1460,24 @@ export class DecodeEngine {
         for (const path of paths) await this.pullEffectTemplate(library, builder, path, true);
     }
 
+    protected async pullNpcSkins(builder: DecodeLibraryBuilder, textures: string[], materialNames: string[], textureIds: Map<string, string>): Promise<void> {
+        for (let i = 0; i < textures.length; i++) {
+            const path = textures[i];
+            const key = path.toLowerCase();
+            let material = textureIds.get(key);
+
+            if (!material) {
+                material = builder.pullMaterial(await this.fetchCharacterMaterial(path, builder));
+                textureIds.set(key, material);
+            }
+
+            materialNames[i] = material;
+        }
+    }
+
     protected async buildNpcBundle(settings: LoadSettings_T, bundleName: string, npcId: number = null): Promise<DecodeLibrary> {
-        const definitions = (await this.decodeNpcDefinitions(settings)).filter(npc => {
-            if (!npc.mesh.includes(".") || npcId !== null && npc.id !== npcId) return false;
+        const definitions = (npcId === null ? await this.decodeNpcDefinitions(settings) : [await this.resolveNpc(npcId, settings)]).filter(npc => {
+            if (!npc.mesh.includes(".")) return false;
 
             const [packageName] = splitObjectPath(npc.mesh);
 
@@ -1480,6 +1505,8 @@ export class DecodeEngine {
 
             try {
                 info = builder.pullSkeletalMesh(mesh, true);
+                library.scriptObjects[meshPath] = dumpObjectClass(mesh);
+                mesh.exp.object = null; // the parsed source is far larger than its decode info
             } catch (e) {
                 throw new Error(`NPC mesh '${npc.mesh}' failed to decode: ${(e as Error).message}`);
             }
@@ -1514,7 +1541,6 @@ export class DecodeEngine {
             const effectSpawnBoneIndex = this.getPawnEffectSpawnBoneIndex(pawn, npc.className);
             const damageEffect = pawn.damageEffect;
 
-            if (!Number.isInteger(effectSpawnBoneIndex)) throw new Error(`Pawn '${npc.className}' has no effect target bone index.`);
             if (damageEffect === undefined) throw new Error(`Pawn '${npc.className}' has no DamageEffect default.`);
 
             pawnDefaults.set(classPath, { effectSpawnBoneIndex, damageEffect: damageEffect ? damageEffect.name : null });
@@ -1535,18 +1561,7 @@ export class DecodeEngine {
                     // USkeletalMeshInstance::GetMaterial (retail 0x949851): absent nonzero skins retain mesh Materials[index].
                     const materialNames = (library.materials[meshInfo.materials] as IMaterialGroupDecodeInfo).materials.slice();
 
-                    for (let i = 0; i < npc.textures.length; i++) {
-                        const path = npc.textures[i];
-                        const key = path.toLowerCase();
-                        let material = textureIds.get(key);
-
-                        if (!material) {
-                            material = builder.pullMaterial(await this.fetchCharacterMaterial(path, builder));
-                            textureIds.set(key, material);
-                        }
-
-                        materialNames[i] = material;
-                    }
+                    await this.pullNpcSkins(builder, npc.textures, materialNames, textureIds);
 
                     materials = `${bundleName}.materials.${materialKey}`;
                     materialIds.set(materialKey, materials);
@@ -1569,7 +1584,7 @@ export class DecodeEngine {
 
     public async precacheNpcBundle(settings: LoadSettings_T, packageName: string): Promise<void> {
         this.setLoadSettings(settings);
-        await this.getNpcBundle(settings, packageName);
+        if (!isStorageFull()) await this.getNpcBundle(settings, packageName);
     }
 
     protected async getNpcBundle(settings: LoadSettings_T, packageName: string, npcId: number = null): Promise<CachedBundle_T> {
@@ -1647,14 +1662,7 @@ export class DecodeEngine {
         const defaults = await this.getStoredAssets("npc_runtime", "default-material", settings, async () => {
             const library = new DecodeLibrary();
             const builder = this.createDecodeBuilder(library, settings);
-            const [, cls] = await this.fetchScriptClass("Engine.Material");
-
-            (cls as any).loadDefaults();
-            const material = (cls as any).propertyDict.get("DefaultMaterial") as UMaterial;
-
-            if (!material) throw new Error(`Engine.Material has no DefaultMaterial.`);
-
-            library.scriptMaterials.defaultMaterial = builder.pullMaterial(material);
+            library.scriptMaterials.defaultMaterial = builder.pullMaterial(await this.getDefaultMaterial());
             prepareLibraryForTransfer(library, this.collectPackageBuffers(), SCRIPT_KEYS.map(key => library[key]));
             if (settings.rgbaTextures !== false) convertDDSMaterialsToRGBA(library);
             return library;
@@ -1700,6 +1708,11 @@ export class DecodeEngine {
 
         library.name = `${npc.id}_${npc.name}`;
         library.geometries[info.geometry] = bundle.geometries[info.geometry];
+        const meshPath = npc.mesh.toLowerCase(), meshObject = bundle.scriptObjects[meshPath];
+
+        if (!meshObject) throw new Error(`NPC bundle '${bundle.name}' has no script object '${npc.mesh}'.`);
+
+        library.scriptObjects[meshPath] = meshObject;
         copyCharacterMaterial(library, bundle, info.materials);
         await copyAnimationSounds(library, bundle, sourceInfo.animationNotifies, cached.seekable);
         copyScriptClass(library, bundle, entry.scriptClassId);
@@ -1710,6 +1723,7 @@ export class DecodeEngine {
         library.damageEffect = entry.damageEffect;
         await this.pullPawnCombatEffects(library, settings);
         await this.pullAnimationNotifyEffects(builder, sourceInfo.animationNotifies);
+        await this.pullScriptAssets(library, builder, entry.scriptClassId, {});
         await this.pullScriptEffectTemplates(library, builder);
         await this.pullScriptActorTemplates(library, builder);
         library.npcSkillAttacks.push(...npc.skillAttacks.map(attack => Object.assign({}, attack, { sounds: attack.sounds.slice() })));
@@ -1764,6 +1778,14 @@ export class DecodeEngine {
     public async decodeSkeletalMesh(settings: LoadSettings_T, packageName: string, meshName: string, scriptClassPath: string = null, texturePaths: string[] = [], npcId: number = null, includeAnimations: boolean = true, equipment: INpcEquipment | null = null): Promise<DecodeLibrary> {
         this.setLoadSettings(settings);
         if (npcId !== null) return this.decodeNpc(settings, npcId, includeAnimations, equipment);
+
+        if (!packageName && scriptClassPath) {
+            const [, cls] = await this.fetchScriptClass(scriptClassPath);
+            const meshPath = dumpObjectScriptProperties(cls).Mesh;
+
+            if (typeof meshPath !== "string" || meshPath.toLowerCase() === "none") throw new Error(`Pawn '${scriptClassPath}' has no skeletal mesh default.`);
+            [packageName, meshName] = splitObjectPath(meshPath);
+        }
 
         const library = new DecodeLibrary();
         const builder = this.createDecodeBuilder(library, settings);
@@ -3923,11 +3945,7 @@ export class DecodeEngine {
         const definitions = await this.decodeNpcDefinitions(settings);
 
         if (typeof selector === "number") {
-            const npc = definitions.find(npc => npc.id === selector);
-
-            if (!npc) throw new Error(`NPC ID '${selector}' does not exist.`);
-
-            return npc;
+            return definitions.find(npc => npc.id === selector) || createMissingNpc(selector);
         }
 
         const name = selector.trim().toLowerCase();
