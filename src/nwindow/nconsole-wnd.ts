@@ -1710,6 +1710,10 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
     public isLobbyVisible() { return this.screen === "lobby"; }
     public getScreen() { return this.screen; }
     public getScreenCanvas() { return this.nwindow.canvas; }
+    public async createPluginPanel(title: string, width: number, icon: string, iconSize: number, onCommand: (command: string) => void) {
+        await this.layer.loadTextures([icon]);
+        return this.skin.createPluginPanel(this.layer, title, width, icon, iconSize, onCommand);
+    }
     public isMouseOver(x: number, y: number) { return !!document.elementFromPoint(x, y)?.closest(".ndom-layer") || document.documentElement.classList.contains("nwindow-cursor"); }
 
     public showCreateCharacter(templates: GamePackets.CharTemplate_T[]) {
@@ -3393,7 +3397,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
             case GamePackets.ShortCutType_T.TYPE_ACTION: {
                 const action = strings.actions[shortcut.id];
 
-                entry = { icon: action.icon, label: action.command, tooltip: action.command };
+                entry = { icon: action.icon, label: action.command, tooltip: action.command, isPluginActive: this.manNetwork.plugins.isArmed(shortcut.id, true) };
                 break;
             }
             case GamePackets.ShortCutType_T.TYPE_MACRO:

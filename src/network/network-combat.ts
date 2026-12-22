@@ -16,6 +16,7 @@ import PacketReader from "./packet-reader";
 import NPawnLightComponent from "../rendering/components/pawn-light-component";
 import type { NetSkill_T, NetObject_T } from "./network-actors";
 import SystemMessage_T from "../nwindow/system-message";
+import { ActionType_T } from "./command-parser";
 
 const CUBIC_SKILLS = new Set([4049, 4050, 4051, 4052, 4053, 4054, 4055, 4164, 4165, 4166]);
 const FERRY_SOUNDS = new Set(["itemsound.ship_arrival_departure", "itemsound.ship_5min", "itemsound.ship_1min"]);
@@ -32,9 +33,18 @@ const tmpEarthquakeRotationVelocity = new Vector3(0, 1000, 0);
 
 const tmpEarthquakePositionAmplitude = new Vector3();
 
+type IncomingAttack_T = { objectId: number, targetIds: number[], time: number };
+type ServitorAttackRequest_T = { owner: symbol, action: ActionType_T, targetId: number, previousId: number, servitorId: number, timeout: number, selected: boolean };
+type TargetRestore_T = { targetId: number, previousId: number, expires: number };
+
 type FishingRequest_T = { owner: symbol, cancel: boolean, timeout: number, expired: boolean, ambiguous: boolean };
 
 export class NetworkCombat {
+    protected readonly incomingAttacks = new Map<number, IncomingAttack_T>();
+    protected servitorAttackRequest: ServitorAttackRequest_T = null;
+    protected targetRestore: TargetRestore_T = null;
+    protected servitorRequestTime = -Infinity;
+    protected servitorTarget = { objectId: 0, targetId: 0, time: 0 };
     protected fishingRequest: FishingRequest_T = null;
     protected fishingOwner: symbol = null;
 
@@ -47,6 +57,7 @@ export class NetworkCombat {
     }
 
     public requestManualSkill(id: number, ctrl: boolean, shift: boolean) {
+        this.cancelPluginServitorSelection(true);
         this.network.plugins.onManualSkill(id);
         if (id === FISHING) {
             this.clearFishingRequest();
@@ -66,6 +77,10 @@ export class NetworkCombat {
 
         for (let i = 0; i < count; i++) hits.push(this.readAttackHit(packet));
 
+        if (attacker) {
+            this.onPawnActionTarget(attacker.objectId, hits[0].targetObjectId);
+            this.recordIncomingAttack(attacker, hits.map(hit => hit.targetObjectId));
+        }
         if (hits.some(hit => hit.targetObjectId === this.network.actors.userId)) this.network.plugins.publishEvent("playerAttacked");
         if (!attacker || attacker.isDead || hits[0].targetObjectId === attacker.objectId) return;
 
@@ -145,6 +160,7 @@ export class NetworkCombat {
         packet.d();
 
         if (caster && caster.isDead) return;
+        if (caster && this.isHostileSkill(caster, id, level)) this.recordIncomingAttack(caster, [targetObjectId]);
 
         if (caster && caster.objectId === this.network.actors.userId) {
             this.network.ui.setSkillCoolTime(id, Math.trunc(reuseDelay / 1000), Math.trunc(reuseDelay / 1000)); // OnReceiveMagicSkillUse 0x7505a2 / 0x750690.
@@ -249,6 +265,7 @@ export class NetworkCombat {
         for (let i = 0; i < count; i++) objectIds.push(packet.d());
 
         if (!caster) return;
+        if (objectIds.length && this.isHostileSkill(caster, skillId, level)) this.recordIncomingAttack(caster, objectIds);
 
         if (caster.pendingSkill && caster.pendingSkill.id === skillId && caster.pendingSkill.level === level) caster.pendingSkill.associatedObjectIds.push(...objectIds);
         for (let i = caster.pendingTransientSkills.length - 1; i >= 0; i--) {
@@ -336,7 +353,11 @@ export class NetworkCombat {
         if (!object) return;
 
         object.isDead = true;
-        if (objectId === this.network.actors.userId) this.network.plugins.stop(false);
+        this.incomingAttacks.delete(objectId);
+        if (objectId === this.network.actors.userId) {
+            this.cancelPluginServitorSelection(false);
+            this.network.plugins.stop(false);
+        }
         object.pendingRotation = null;
         object.pendingAttack = null;
         object.pendingTransientSkills.length = 0;
@@ -643,7 +664,15 @@ export class NetworkCombat {
     public setTarget(objectId: number, levelDifference: number = 0) {
         const user = this.network.actors.objects.get(this.network.actors.userId);
 
-        if (!user) return;
+        if (!user) return false;
+        if (this.confirmPluginServitorSelection(objectId)) return false;
+
+        const restore = this.getTargetRestore();
+        if (restore && objectId === restore.targetId) return false;
+        if (restore && objectId === restore.previousId) {
+            this.targetRestore = null;
+            return false;
+        }
 
         this.setSelectedActor(user, objectId);
 
@@ -652,6 +681,7 @@ export class NetworkCombat {
         if (object) object.levelDifference = levelDifference;
 
         this.updateTarget();
+        return true;
     }
 
     protected setSelectedActor(object: NetObject_T, objectId: number) {
@@ -666,6 +696,15 @@ export class NetworkCombat {
         if (!object) return;
 
         this.network.movement.adjustPawnLocation(object, position);
+        if (objectId === this.network.actors.userId) {
+            const request = this.servitorAttackRequest, restore = this.getTargetRestore();
+            if (isSelected && request?.targetId === selectedId) {
+                request.selected = true;
+                return;
+            }
+            if (restore && isSelected && restore.targetId === selectedId) return;
+            if (restore && !isSelected && !restore.previousId) this.targetRestore = null;
+        }
         // OnTargetSelected 0x745910 / OnTargetUnselected 0x745b10: SelectedActor, independent of the current action.
         if (isSelected) this.setSelectedActor(object, selectedId);
         else object.selectedId = 0;
@@ -686,6 +725,125 @@ export class NetworkCombat {
         const showHp = isNpc && !object.isSummon && object.isAttackable || object.kind === "user" || object.isSummon && object.objectId === this.network.actors.petInfo.objectId || isNpc && this.network.ui.getStrings().npcHpShowable[object.npcId]; // NCTargetStatusWnd paint 0x10113600; npcgrp hpshowable 0x1009d850.
 
         this.network.ui.setTarget({ npcId: object.npcId, name: object.name, curHp: object.curHp, maxHp: object.maxHp, curMp: object.curMp, maxMp: object.maxMp, showHp, showMp: !isNpc || object.isSummon || !object.isAttackable, levelDifference: object.levelDifference }); // 0x101137a3: no MP bar for attackable npcs.
+    }
+
+    public onPawnActionTarget(objectId: number, targetId: number) {
+        if (objectId === this.network.actors.petInfo.objectId)
+            this.servitorTarget = { objectId, targetId, time: performance.now() };
+    }
+
+    protected isHostileSkill(caster: NetObject_T, id: number, level: number) {
+        return caster.kind === "npc" && caster.isAttackable || !!this.network.ui.getStrings().skillInfos[`${id}:${level}`]?.isDebuff;
+    }
+
+    protected recordIncomingAttack(attacker: NetObject_T, targetIds: number[]) {
+        const { userId, petInfo } = this.network.actors;
+
+        if (attacker.isDead || attacker.objectId === userId || attacker.objectId === petInfo.objectId) return;
+
+        const targets = targetIds.filter(id => id === userId || id === petInfo.objectId);
+
+        if (!targets.length) {
+            this.incomingAttacks.delete(attacker.objectId);
+            return;
+        }
+
+        this.incomingAttacks.set(attacker.objectId, { objectId: attacker.objectId, targetIds: targets, time: performance.now() });
+        this.pruneIncomingAttacks();
+    }
+
+    protected pruneIncomingAttacks() {
+        const now = performance.now();
+        for (const [id, attack] of this.incomingAttacks) {
+            const object = this.network.actors.objects.get(id);
+            if (!object || object.isDead || object.isRemoved || now - attack.time > 15000) this.incomingAttacks.delete(id);
+        }
+    }
+
+    public getServitorCombatState() {
+        const { petInfo, userId, objects } = this.network.actors;
+        const pet = objects.get(petInfo.objectId);
+        this.pruneIncomingAttacks();
+        const pursuit = this.servitorTarget;
+
+        return {
+            masterId: userId,
+            objectId: petInfo.objectId,
+            statusType: petInfo.statusType,
+            alive: !!pet && !pet.isDead && !pet.isRemoved && petInfo.curHp > 0,
+            targetId: pursuit.objectId === petInfo.objectId && performance.now() - pursuit.time < 10000 ? pursuit.targetId : 0,
+            attackers: [...this.incomingAttacks.values()].filter(attack => attack.targetIds.includes(userId) || attack.targetIds.includes(petInfo.objectId))
+        };
+    }
+
+    public requestPluginServitorAttack(action: number, targetId: number, owner: symbol) {
+        const { petInfo, objects } = this.network.actors;
+        const pet = objects.get(petInfo.objectId), target = objects.get(targetId);
+        const attackAction = petInfo.statusType === GamePackets.PetStatusType_T.Summon ? ActionType_T.summonattack : ActionType_T.petattack;
+        const game = this.network.session.game;
+        this.pruneIncomingAttacks();
+        const attack = this.incomingAttacks.get(targetId);
+
+        if (action !== ActionType_T.summonattack && action !== ActionType_T.petattack || action !== attackAction) return;
+        if (!game?.isConnected() || !pet || pet.isDead || petInfo.curHp <= 0 || !target || target.isDead) return;
+        if (!attack?.targetIds.some(id => id === this.network.actors.userId || id === petInfo.objectId)) return;
+        if (this.servitorAttackRequest || this.getTargetRestore() || performance.now() - this.servitorRequestTime < 500) return;
+
+        const previousId = this.network.getTargetId();
+        this.servitorRequestTime = performance.now();
+        if (previousId === targetId) {
+            game.requestActionUse(action, false, false);
+            return;
+        }
+
+        const request: ServitorAttackRequest_T = { owner, action, targetId, previousId, servitorId: petInfo.objectId, timeout: 0, selected: false };
+        this.servitorAttackRequest = request;
+        request.timeout = window.setTimeout(() => this.cancelPluginServitorSelection(request.selected), 1000);
+        game.action(targetId, this.network.getPlayerLocation(), false, false);
+    }
+
+    protected confirmPluginServitorSelection(targetId: number) {
+        const request = this.servitorAttackRequest;
+
+        if (!request || targetId !== request.targetId) return false;
+
+        const target = this.network.actors.objects.get(targetId), petInfo = this.network.actors.petInfo;
+        const pet = this.network.actors.objects.get(petInfo.objectId);
+        if (target && !target.isDead && !target.isRemoved && this.incomingAttacks.has(targetId) && petInfo.objectId === request.servitorId && pet && !pet.isDead && petInfo.curHp > 0)
+            this.network.session.game.requestActionUse(request.action, false, false);
+
+        this.cancelPluginServitorSelection(true);
+        return true;
+    }
+
+    protected getTargetRestore() {
+        if (this.targetRestore && this.targetRestore.expires <= performance.now()) this.targetRestore = null;
+        return this.targetRestore;
+    }
+
+    public onManualTargetRequest() {
+        this.servitorRequestTime = performance.now();
+        this.targetRestore = null;
+        this.cancelPluginServitorSelection(false);
+    }
+
+    public cancelPluginServitorSelection(restore: boolean) {
+        const request = this.servitorAttackRequest;
+        if (!request) return;
+
+        this.servitorAttackRequest = null;
+        window.clearTimeout(request.timeout);
+        if (!restore || !this.network.isInWorld() || !this.network.session.game?.isConnected()) return;
+
+        const game = this.network.session.game;
+        const previousId = this.network.actors.hasServerObject(request.previousId) ? request.previousId : 0;
+        this.targetRestore = { targetId: request.targetId, previousId, expires: performance.now() + 2000 };
+        if (previousId) game.action(previousId, this.network.getPlayerLocation(), false, false);
+        else game.requestTargetCanceld(false);
+    }
+
+    public releasePluginServitorAttack(owner: symbol) {
+        if (this.servitorAttackRequest?.owner === owner) this.cancelPluginServitorSelection(true);
     }
 
     public canUsePluginSkill(id: number) {
@@ -721,6 +879,11 @@ export class NetworkCombat {
     }
 
     public leaveWorld() {
+        this.cancelPluginServitorSelection(false);
+        this.incomingAttacks.clear();
+        this.targetRestore = null;
+        this.servitorRequestTime = -Infinity;
+        this.servitorTarget = { objectId: 0, targetId: 0, time: 0 };
         this.clearFishingRequest();
         this.fishingOwner = null;
     }

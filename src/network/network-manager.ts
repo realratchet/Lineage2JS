@@ -29,6 +29,7 @@ import type MovableObject from "../objects/movable-object";
 import type { ICollidable } from "../objects/objects";
 import { getDistance } from "./network-location";
 import SystemMessage_T from "../nwindow/system-message";
+import { ActionCategory_T } from "../assets/decode-worker/decode-protocol";
 import { EInputKey_T, EInputAction_T } from "@l2js/engine/contracts/input";
 
 const TARGET_COMMAND_DELAY = Math.fround(0.001);
@@ -859,9 +860,10 @@ export class NetworkManager implements IEngineComponent<GameManager> {
             case GamePackets.GameServerPacket_T.MyTargetSelected: {
                 const targetId = packet.d(), levelDifference = (packet.h() << 16) >> 16;
 
-                this.nextTargetLock = false;
-                this.combat.setTarget(targetId, levelDifference);
-                this.macroExecutor.notifyCommand([CommandType_T.target, CommandType_T.targetnext, CommandType_T.assist], TARGET_COMMAND_DELAY);
+                if (this.combat.setTarget(targetId, levelDifference)) {
+                    this.nextTargetLock = false;
+                    this.macroExecutor.notifyCommand([CommandType_T.target, CommandType_T.targetnext, CommandType_T.assist], TARGET_COMMAND_DELAY);
+                }
                 break;
             }
             case GamePackets.GameServerPacket_T.PartyMemberPosition: this.community.onPartyMemberPosition(packet); break;
@@ -1097,6 +1099,20 @@ export class NetworkManager implements IEngineComponent<GameManager> {
             case GamePackets.GameServerPacket_T.Snoop: this.community.onSnoop(packet); break;
             case GamePackets.GameServerPacket_T.Extended:
                 switch (packet.h()) {
+                    case GamePackets.GameServerExPacket_T.ExPluginEvent: {
+                        const topic = packet.S(), json = packet.S();
+
+                        if (packet.getRemaining() || json.length > 32768 || !/^[a-z][a-zA-Z0-9]{0,31}$/.test(topic)) break;
+                        try {
+                            const data = JSON.parse(json);
+
+                            if (topic === "requiredPlugin") {
+                                if (typeof data?.id === "string" && /^[a-z0-9][a-z0-9.-]{0,63}$/.test(data.id) && typeof data.source === "string" && data.source.length <= 30000)
+                                    this.plugins.onServerPlugin(data.id, data.source);
+                            } else this.plugins.onServerEvent(topic, data);
+                        } catch {}
+                        break;
+                    }
                     case GamePackets.GameServerExPacket_T.ExRegMax: packet.d(); this.ui.setRegenStatus(packet.d(), packet.d(), packet.f()); break; // Engine 0x1040b0e0: "dddf", first value unused by NWindow 0x1006cab0.
                     case GamePackets.GameServerExPacket_T.ExAutoSoulShot: this.items.onAutoSoulShot(packet); break;
                     case GamePackets.GameServerExPacket_T.ExStorageMaxCount: this.items.onStorageMaxCount(packet); break;
@@ -1201,6 +1217,10 @@ export class NetworkManager implements IEngineComponent<GameManager> {
 
     public useAction(id: ActionType_T, ctrl: boolean = false, shift: boolean = false) {
         if (!this.actors.inWorld) return;
+
+        const category = this.ui.getStrings().actions[id]?.category;
+        if (category === ActionCategory_T.Pet || category === ActionCategory_T.Summon) this.plugins.publishEvent("servitorCommand", undefined, false);
+        else this.combat.cancelPluginServitorSelection(true);
 
         switch (id) {
             case ActionType_T.attack: {
@@ -1327,6 +1347,7 @@ export class NetworkManager implements IEngineComponent<GameManager> {
 
         if (shortcut?.type === GamePackets.ShortCutType_T.TYPE_SKILL && shortcut.characterType !== 2)
             this.plugins.toggleShortcut(shortcut.id);
+        else if (shortcut?.type === GamePackets.ShortCutType_T.TYPE_ACTION) this.plugins.toggleShortcut(shortcut.id, true);
         else if (!item || !this.plugins.toggleItem(item.itemId)) this.items.toggleAutoSoulShot(page, slot);
     }
     public registerSkillShortCut(id: number, page: number, slot: number) { return this.items.registerSkillShortCut(id, page, slot); }

@@ -135,6 +135,8 @@ export class NetworkSession {
             this.network.ui.setCrestServer(server.id);
             const game = this.game = new GameClient();
 
+            game.onTargetRequest = () => this.network.combat.onManualTargetRequest();
+            game.clipMove = (target, origin) => this.network.plugins.clipMove(target, origin);
             game.onPacket = (opcode, packet) => { if (this.game === game) this.network.onPacket(opcode, packet); };
             game.onClose = (code, reason) => { if (this.game === game) void this.onDisconnected(`Game server closed the connection (${code}${reason ? ` ${reason}` : ""}).`); };
 

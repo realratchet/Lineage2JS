@@ -443,6 +443,24 @@ export class NDomLayer {
         return wnd;
     }
 
+    public removeWindow(element: HTMLElement) {
+        const parent = element.parentElement;
+
+        if (!parent) return;
+
+        if (this.activeWindow === element) {
+            this.cancelDrag();
+            this.activeWindow = null;
+        }
+        element.remove();
+        this.windowNames.delete(element);
+        this.windowPositions.delete(element);
+        this.orderWindows(parent, null);
+        if (parent !== this.root) this.orderWindows(this.root, null);
+        this.activeConsoleWindow = this.windowOrder.get(this.consoleRoot)?.[0] || null;
+        this.updateTransparency();
+    }
+
     public place(element: HTMLElement, x: number, y: number, width: number = null, height: number = null) {
         element.style.left = `${x}px`;
         element.style.top = `${y}px`;

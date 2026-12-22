@@ -197,6 +197,7 @@ export class NetworkMovement {
 
         if (!object) return;
         if (object.kind === "user") this.network.plugins.publishEvent("playerMove");
+        this.network.combat.onPawnActionTarget(objectId, targetId);
 
         setVector(object.position, position);
         object.moveTime = this.network.getParent().getCurrentTime();

@@ -1,8 +1,8 @@
 import { SKIN_SLOTS, type SkinDefinition_T } from "../nwindow/skin-textures";
 import { probePlugin } from "./plugin-worker";
-import autoFishingSource from "!!raw-loader!./auto-fishing.l2plugin.js";
+declare const require: { context(path: string, recursive: boolean, match: RegExp): { keys(): string[], (key: string): { default: string } } };
 
-export type ScriptPlugin_T = { id: string, name: string, version: 1, kind: "script", source: string, shortcut?: number, skills?: number[], items?: number[], events?: string[], systemMessages?: number[], stopOn?: string[] };
+export type ScriptPlugin_T = { id: string, name: string, version: 1, kind: "script", source: string, shortcut?: number, actionShortcut?: number, skills?: number[], items?: number[], events?: string[], systemMessages?: number[], stopOn?: string[], presentation?: true, defaultEnabled?: boolean };
 export type SkinPlugin_T = { id: string, name: string, version: 1, kind: "skin", source?: string, textures?: SkinDefinition_T["textures"], slots?: SkinDefinition_T["slots"] };
 export type InstalledPlugin_T = { plugin: ScriptPlugin_T | SkinPlugin_T, enabled: boolean };
 
@@ -23,9 +23,13 @@ export function parsePlugin(data: any): InstalledPlugin_T["plugin"] {
         throw new Error("Expected a JavaScript module up to 128 KiB.");
 
     if (data.kind === "script") {
-        const { shortcut, skills, items, events, systemMessages, stopOn } = data;
+        const { shortcut, actionShortcut, skills, items, events, systemMessages, stopOn, presentation, defaultEnabled } = data;
+        if (presentation !== undefined && presentation !== true) throw new Error("Expected presentation permission.");
+        if (defaultEnabled !== undefined && typeof defaultEnabled !== "boolean") throw new Error("Expected defaultEnabled to be a boolean.");
         if (shortcut !== undefined && !isId(shortcut) || skills !== undefined && (!Array.isArray(skills) || skills.length > 32 || !skills.every(isId) || !shortcut))
             throw new Error("Expected skill IDs and a quick-bar shortcut for skill access.");
+        if (actionShortcut !== undefined && (!Number.isSafeInteger(actionShortcut) || actionShortcut < 0 || actionShortcut > 0x7fffffff || shortcut !== undefined))
+            throw new Error("Expected a quick-bar action ID.");
         if (items !== undefined && (!Array.isArray(items) || items.length > 32 || !items.every(isId)))
             throw new Error("Expected up to 32 item IDs.");
         if (events !== undefined && !isEventList(events))
@@ -35,7 +39,7 @@ export function parsePlugin(data: any): InstalledPlugin_T["plugin"] {
         if (stopOn !== undefined && !isEventList(stopOn))
             throw new Error("Expected up to 32 shortcut interruption event names.");
 
-        return { id, name, version, kind: "script", source, shortcut, skills, items, events, systemMessages, stopOn };
+        return { id, name, version, kind: "script", source, shortcut, actionShortcut, skills, items, events, systemMessages, stopOn, presentation, defaultEnabled };
     }
     if (data.kind === "skin") {
         for (const [entries, slots] of [[data.slots, true], [data.textures, false]]) {
@@ -65,7 +69,8 @@ export async function importPlugin(text: string) {
 export const builtInPlugins: InstalledPlugin_T["plugin"][] = [];
 
 export async function loadBuiltInPlugins(reportError: (text: string) => void) {
-    const results = await Promise.allSettled([autoFishingSource].map(importPlugin));
+    const sources = require.context("!!raw-loader!.", false, /\.l2plugin\.js$/);
+    const results = await Promise.allSettled(sources.keys().map(key => importPlugin(sources(key).default)));
 
     for (const result of results) {
         if (result.status === "fulfilled") builtInPlugins.push(result.value);

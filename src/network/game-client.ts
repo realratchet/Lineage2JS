@@ -29,6 +29,8 @@ export class GameClient {
     protected packetLogIndex = 0;
 
     public onPacket: GamePacketHandler_T = null;
+    public onTargetRequest: () => void = null;
+    public clipMove: (target: GamePackets.Location_T, origin: GamePackets.Location_T) => GamePackets.Location_T = null;
     public onClose: (code: number, reason: string) => void = null;
     public onReplayCamera: (instruction: ReplayCameraInstruction_T) => void = null;
 
@@ -270,7 +272,7 @@ export class GameClient {
     public logout() { this.send(this.write(GamePackets.GameClientPacket_T.Logout)); }
     public requestRestart() { this.send(this.write(GamePackets.GameClientPacket_T.RequestRestart)); }
     public requestRestartPoint(type: GamePackets.RestartPointType_T) { this.send(this.write(GamePackets.GameClientPacket_T.RequestRestartPoint).d(type)); }
-    public requestTargetCanceld() { this.send(this.write(GamePackets.GameClientPacket_T.RequestTargetCanceld).h(0)); }
+    public requestTargetCanceld(notify = true) { if (notify) this.onTargetRequest?.(); this.send(this.write(GamePackets.GameClientPacket_T.RequestTargetCanceld).h(0)); }
     public changeMoveType(isRunning: boolean) { this.send(this.write(GamePackets.GameClientPacket_T.ChangeMoveType2).d(isRunning ? 1 : 0)); }
     public changeWaitType(isStanding: boolean) { this.send(this.write(GamePackets.GameClientPacket_T.ChangeWaitType2).d(isStanding ? 1 : 0)); }
     public requestSocialAction(actionId: number) { this.send(this.write(GamePackets.GameClientPacket_T.RequestSocialAction).d(actionId)); }
@@ -307,6 +309,7 @@ export class GameClient {
     }
 
     public moveBackwardToLocation(target: GamePackets.Location_T, origin: GamePackets.Location_T, isKeyboard = false) { // Omitting moveType flags the client as L2Walker.
+        if (this.clipMove) target = this.clipMove(target, origin);
         this.send(this.write(GamePackets.GameClientPacket_T.MoveBackwardToLocation)
             .d(Math.round(target.x))
             .d(Math.round(target.y))
@@ -325,8 +328,9 @@ export class GameClient {
         this.send(this.write(GamePackets.GameClientPacket_T.CannotMoveAnymore).d(Math.round(position.x)).d(Math.round(position.y)).d(Math.round(position.z)).d(heading));
     }
 
-    public action(objectId: number, origin: GamePackets.Location_T, isShift: boolean) {
+    public action(objectId: number, origin: GamePackets.Location_T, isShift: boolean, notify = true) {
         if (objectId <= 0) return;
+        if (notify) this.onTargetRequest?.();
 
         this.send(this.write(GamePackets.GameClientPacket_T.Action)
             .d(objectId)
@@ -338,6 +342,7 @@ export class GameClient {
 
     public attackRequest(objectId: number, origin: GamePackets.Location_T, isShift: boolean) {
         if (objectId <= 0) return;
+        this.onTargetRequest?.();
 
         this.send(this.write(GamePackets.GameClientPacket_T.AttackRequest)
             .d(objectId)

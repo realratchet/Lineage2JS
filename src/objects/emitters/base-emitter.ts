@@ -595,7 +595,7 @@ export abstract class BaseEmitter extends Object3D {
 
         this.maxAbsVelocity = vec3(this.maxAbsVelocity) ?? new Vector3();
         this.meshNormal = vec3(this.meshNormal) ?? new Vector3(0, 0, 1);
-        this.rotationNormal = vec3(this.rotationNormal);
+        this.rotationNormal = vec3(this.rotationNormal) ?? new Vector3();
         this.clockwiseSpinChance = vec3(this.clockwiseSpinChance) ?? new Vector3();
         this.skeletalScale = vec3(this.skeletalScale);
         this.scaleSizeByVelocityMultiplier = vec3(this.scaleSizeByVelocityMultiplier) ?? new Vector3(1, 1, 1);
@@ -921,16 +921,16 @@ export abstract class BaseEmitter extends Object3D {
                 // Particle.Location = Particle.Location.TransformVectorBy(GMath.UnitCoords*RotationOffset);
                 particle.position.applyQuaternion(this.rotationOffset);
                 break;
-            case "normal":
-                __break__();
-                // {
-                //     let Rotator = this.rotationNormal.Rotation();
-                //     // Map Z to -X if effect was created along the Z axis instead of negative X
-                //     if (this.effectAxis === "positiveZ")
-                //         Rotator.Pitch -= 16384;
-                //     particle.position.copy(particle.position.TransformVectorBy(GMath.UnitCoords * Rotator));
-                // }
+            case "normal": {
+                // Engine.dll 0x105cec15: positive-Z effects subtract a quarter turn from the normal's pitch.
+                const { x, y, z } = this.rotationNormal;
+                const unit = 65535 / (2 * Math.PI);
+                const pitch = Math.trunc(Math.atan2(z, Math.hypot(x, y)) * unit);
+                const yaw = Math.trunc(Math.atan2(y, x) * unit);
+                tmpParticleRotator.set(pitch - (this.effectAxis === "positiveZ" ? 16384 : 0), yaw, 0).toQuaternion(tmpParticleQuaternion);
+                particle.position.applyQuaternion(tmpParticleQuaternion);
                 break;
+            }
         }
 
         randVector(particle.revolutionCenter, this.revolutionCenterOffsetRange.min, this.revolutionCenterOffsetRange.max);
@@ -980,10 +980,14 @@ export abstract class BaseEmitter extends Object3D {
                 // particle.velocity = particle.velocity.TransformVectorBy(GMath.UnitCoords*RotationOffset);
                 particle.velocity.applyQuaternion(this.rotationOffset);
                 break;
-            case "normal":
-                __break__();
-                // particle.velocity.copy(particle.velocity.TransformVectorBy(GMath.UnitCoords * this.rotationNormal.Rotation()));
+            case "normal": {
+                // Engine.dll 0x105cf100: velocity uses the unadjusted normal rotation.
+                const { x, y, z } = this.rotationNormal;
+                const unit = 65535 / (2 * Math.PI);
+                tmpParticleRotator.set(Math.trunc(Math.atan2(z, Math.hypot(x, y)) * unit), Math.trunc(Math.atan2(y, x) * unit), 0).toQuaternion(tmpParticleQuaternion);
+                particle.velocity.applyQuaternion(tmpParticleQuaternion);
                 break;
+            }
         }
 
         // Engine.dll SpawnParticle 0x89f3ce / UpdateParticles 0x8a18f4: PTCS_Spray particles stay in world space after birth.

@@ -288,7 +288,8 @@ export enum GameServerExPacket_T {
     ExOlympiadMatchEnd = 0x2c,
     ExMailArrived = 0x2d,
     ExStorageMaxCount = 0x2e,
-    ExMultiPartyCommandChannelInfo = 0x30
+    ExMultiPartyCommandChannelInfo = 0x30,
+    ExPluginEvent = 0x7f01
 }
 export enum GameClientExPacket_T {
     RequestOustFromPartyRoom = 0x01,

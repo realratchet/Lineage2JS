@@ -873,7 +873,10 @@ export class NetworkItems {
 
         switch (shortcut.type) {
             case GamePackets.ShortCutType_T.TYPE_SKILL:
-                if (shortcut.characterType === 2) this.network.session.game.requestMagicSkillUse(shortcut.id, ctrl, shift);
+                if (shortcut.characterType === 2) {
+                    this.network.plugins.publishEvent("servitorCommand", undefined, false);
+                    this.network.session.game.requestMagicSkillUse(shortcut.id, ctrl, shift);
+                }
                 else this.network.combat.requestManualSkill(shortcut.id, ctrl, shift);
                 break;
             case GamePackets.ShortCutType_T.TYPE_ACTION: this.network.useAction(shortcut.id, ctrl, shift); break;
@@ -1041,9 +1044,17 @@ export class NetworkItems {
 
     public getItemFromPet(objectId: number, count: number) { if (this.network.actors.inWorld) this.network.session.game.requestGetItemFromPet(objectId, count); }
 
-    public usePetItem(objectId: number) { if (this.network.actors.inWorld) this.network.session.game.requestPetUseItem(objectId); }
+    public usePetItem(objectId: number) {
+        if (!this.network.actors.inWorld) return;
+        this.network.plugins.publishEvent("servitorCommand", undefined, false);
+        this.network.session.game.requestPetUseItem(objectId);
+    }
 
-    public petPickup(objectId: number) { if (this.network.actors.inWorld && this.network.actors.pickups.has(objectId)) this.network.session.game.requestPetGetItem(objectId); }
+    public petPickup(objectId: number) {
+        if (!this.network.actors.inWorld || !this.network.actors.pickups.has(objectId)) return;
+        this.network.plugins.publishEvent("servitorCommand", undefined, false);
+        this.network.session.game.requestPetGetItem(objectId);
+    }
 
     public changePetName(name: string) { if (this.network.actors.inWorld) this.network.session.game.requestChangePetName(name); }
 

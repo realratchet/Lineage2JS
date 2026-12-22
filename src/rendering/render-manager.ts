@@ -2030,7 +2030,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
         const timeScale = this.environment.getTimeScale();
 
         if (timeScale !== 0) {
-            const t = this.environment.getTimeOfDay();
+            const t = this.environment.getWorldTimeOfDay();
             const dt = deltaTime / 1e5 * timeScale;
 
             const nt = (t + dt) % 24;
