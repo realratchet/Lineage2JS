@@ -628,7 +628,7 @@ export class NCInventoryWnd { // NCConsole 0x10060bc2, NCInventoryWnd::OnCreate 
         const arrItems = [...this.items.filter(item => item.slot >= 0), ...this.arrBagOrder.flat().map(objectId => cacheItems.get(objectId)!)];
 
         for (const item of arrItems) {
-            if (item.isMoney) money += item.count;
+            if (item.slot < 0 && !item.isQuest && item.itemId === 57) money += item.count;
             if (!this.layer.hasTexture(item.icon)) continue;
 
             if (item.slot >= 0) {
