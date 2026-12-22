@@ -18,7 +18,7 @@ import type GroundPickup from "../objects/ground-pickup";
 import type CollidingMesh from "../objects/colliding-mesh";
 import type StaticMeshActor from "../objects/static-mesh-actor";
 import { EActorViewType_T } from "@l2js/engine/contracts/actor";
-import type { CollisionQuery_T } from "../physics/collision-world";
+import type { CollisionQuery_T, RayCheckResult_T } from "../physics/collision-world";
 import SpecialView from "../rendering/camera/special-view";
 import VolumeCamera from "../rendering/camera/volume-camera";
 import BehindViewCamera from "../rendering/camera/behind-view-camera";
@@ -107,7 +107,7 @@ function getBatchIntersectionActor(intersection: THREE.Intersection): { actorInd
     return null;
 }
 
-function isLandmarkSurface(actor: ICollidable | null): boolean {
+export function isLandmarkSurface(actor: ICollidable | null): boolean {
     if (!actor) return false;
     if ((actor as any).isTerrain || (actor as any).isStaticMeshActor || (actor as any).isVehicle) return true;
 
@@ -117,6 +117,7 @@ function isLandmarkSurface(actor: ICollidable | null): boolean {
 }
 
 const HALF_PI = Math.PI / 2;
+const MIN_CAMERA_PITCH = -15000; // CalcBehindView 0x105381bb
 const MAX_ORBIT_PITCH = Math.PI / 2 - 1e-6;
 const MAX_ACTOR_DELTA = Math.fround(0.4);
 const MIN_ACTOR_DELTA = Math.fround(0.0005);
@@ -133,7 +134,7 @@ const arrCameraZoomCommands = ["ZoomInPress", "ZoomOutPress"];
 const arrInputButtons = ["Button", "Pulse", "Toggle", "Count"];
 const keyboardKeyNames: Record<string, string> = {
     ControlLeft: "Ctrl", ControlRight: "Ctrl", ShiftLeft: "Shift", ShiftRight: "Shift", AltLeft: "Alt", AltRight: "Alt",
-    ArrowLeft: "Left", ArrowUp: "Up", ArrowRight: "Right", ArrowDown: "Down", PrintScreen: "PrintScrn",
+    ArrowLeft: "Left", ArrowUp: "Up", ArrowRight: "Right", ArrowDown: "Down",
     NumpadMultiply: "GreyStar", NumpadAdd: "GreyPlus", NumpadSubtract: "GreyMinus", NumpadDivide: "GreySlash", NumpadDecimal: "NumPadPeriod", NumpadEnter: "Enter",
     Backquote: "Tilde", BracketLeft: "LeftBracket", BracketRight: "RightBracket", Quote: "SingleQuote", Equal: "Equals", NumpadComma: "Separator"
 };
@@ -200,6 +201,7 @@ export class InputManager implements IEngineComponent<GameManager> {
     protected isFreeCamera = false;
     protected isPawnFreeCamera = false;
     protected isCameraHeightAdjusted = false;
+    protected readonly maxCameraPitch: number = 16384;
     protected replayCameraState: ReplayCameraState_T = null;
     protected readonly specialView = new SpecialView(this);
     protected volumeCamera: VolumeCamera;
@@ -367,6 +369,8 @@ export class InputManager implements IEngineComponent<GameManager> {
 
         this.followPlayer = follow;
         this.controls.orbit.setNativeLikeControls(follow);
+        this.controls.orbit.minPolarAngle = follow ? HALF_PI + MIN_CAMERA_PITCH * Math.PI / 32768 : 0;
+        this.controls.orbit.maxPolarAngle = follow ? HALF_PI + this.maxCameraPitch * Math.PI / 32768 : Math.PI;
         this.renderManager.onFollowPlayerChanged(follow);
     }
 
@@ -582,6 +586,8 @@ export class InputManager implements IEngineComponent<GameManager> {
             game.recordCameraKey(key, action, amount);
     }
 
+    public get executeCommand(): InputCommandExecutor_T { return this.inputCommandExecutor; }
+
     protected executeInputCommand(command: string, action: EInputAction_T, amount: number, viewport: boolean): boolean {
         let rest: string | null;
 
@@ -794,14 +800,13 @@ export class InputManager implements IEngineComponent<GameManager> {
 
             const game = this.manGame.getComponent("network").getGameClient();
 
-            if (!game.isPlayingReplay()) {
-                const origin = pawn.getUnrealScriptProperty("Location") as Vector3Arr;
-
-                tmpKeyboardOrigin.set(Math.trunc(origin[0]), Math.trunc(origin[1]), Math.trunc(origin[2]));
-                game.cannotMoveAnymore(tmpKeyboardOrigin, (pawn.getUnrealScriptProperty("Rotation") as Vector3Arr)[1]);
-            }
+            if (!game.isPlayingReplay()) this.sendKeyboardDirection(pawn, null);
         }
     }
+
+    protected sendKeyboardMove(destination: Vector3, origin: Vector3): void { this.manGame.getComponent("network").getGameClient().moveBackwardToLocation(destination, origin, true); }
+
+    protected sendKeyboardStop(origin: Vector3, yaw: number): void { this.manGame.getComponent("network").getGameClient().cannotMoveAnymore(origin, yaw); }
 
     protected applyKeyboardTurning(left: boolean, action: EInputAction_T): void {
         const properties = this.manGame.getComponent("asset").playerController.scriptProperties,
@@ -844,15 +849,19 @@ export class InputManager implements IEngineComponent<GameManager> {
     protected resetKeyboardMoving(direction: number, pressed: boolean, quickRelease = false): void {
         const controller = this.manGame.getComponent("asset").playerController,
             pawn = controller.scriptProperties.get("Pawn") as BaseActor;
-        const destination = controller.resetKeyboardMoving(direction, pressed, quickRelease),
-            origin = pawn.getUnrealScriptProperty("Location") as Vector3Arr;
-        const game = this.manGame.getComponent("network").getGameClient();
+        const destination = controller.resetKeyboardMoving(direction, pressed, quickRelease);
+
+        if (destination !== undefined) this.sendKeyboardDirection(pawn, destination);
+    }
+
+    public sendKeyboardDirection(pawn: BaseActor, destination: Vector3Arr | null) {
+        const origin = pawn.getUnrealScriptProperty("Location") as Vector3Arr;
 
         tmpKeyboardOrigin.set(Math.trunc(origin[0]), Math.trunc(origin[1]), Math.trunc(origin[2]));
         if (destination) {
             tmpKeyboardDestination.set(Math.trunc(destination[0]), Math.trunc(destination[1]), Math.trunc(destination[2]));
-            game.moveBackwardToLocation(tmpKeyboardDestination, tmpKeyboardOrigin, true);
-        } else if (destination === null) game.cannotMoveAnymore(tmpKeyboardOrigin, (pawn.getUnrealScriptProperty("Rotation") as Vector3Arr)[1]);
+            this.sendKeyboardMove(tmpKeyboardDestination, tmpKeyboardOrigin);
+        } else if (destination === null) this.sendKeyboardStop(tmpKeyboardOrigin, (pawn.getUnrealScriptProperty("Rotation") as Vector3Arr)[1]);
     }
 
     public isRenderingWide() { return this.specialView.isWide(); }
@@ -903,15 +912,8 @@ export class InputManager implements IEngineComponent<GameManager> {
                 if (destination) {
                     const pawn = controller.scriptProperties.get("Pawn") as BaseActor;
 
-                    tmpKeyboardDestination.fromArray(destination);
-                    if (game.isPlayingReplay()) pawn.goTo(tmpKeyboardDestination);
-                    else {
-                        const origin = pawn.getUnrealScriptProperty("Location") as Vector3Arr;
-
-                        tmpKeyboardDestination.set(Math.trunc(destination[0]), Math.trunc(destination[1]), Math.trunc(destination[2]));
-                        tmpKeyboardOrigin.set(Math.trunc(origin[0]), Math.trunc(origin[1]), Math.trunc(origin[2]));
-                        game.moveBackwardToLocation(tmpKeyboardDestination, tmpKeyboardOrigin, true);
-                    }
+                    if (game.isPlayingReplay()) pawn.goTo(tmpKeyboardDestination.fromArray(destination));
+                    else this.sendKeyboardDirection(pawn, destination);
                 }
             }
         }
@@ -947,7 +949,7 @@ export class InputManager implements IEngineComponent<GameManager> {
                     cameraPitch = Math.round((orbit.getPolarAngle() - HALF_PI) * 32768 / Math.PI);
                 // Engine.dll 105381bb: signed rotator normalization, pitch limits -15000/16384.
                 const nextYaw = ((Math.trunc(cameraYaw + yaw) + 32767) & 65535) - 32767;
-                const nextPitch = Math.max(-15000, Math.min(16384, ((Math.trunc(cameraPitch + pitch) + 32767) & 65535) - 32767));
+                const nextPitch = Math.max(MIN_CAMERA_PITCH, Math.min(this.maxCameraPitch, ((Math.trunc(cameraPitch + pitch) + 32767) & 65535) - 32767));
 
                 orbit.rotate((nextYaw - cameraYaw) * Math.PI / 32768, (nextPitch - cameraPitch) * Math.PI / 32768);
                 properties.set("ManuallyCameraYaw", 0);
@@ -1101,7 +1103,7 @@ export class InputManager implements IEngineComponent<GameManager> {
         if (game && game.isConnected() && !game.isPlayingReplay()) network.checkTutorialClientEvent(16); // UInput::Exec 0x8497be..0x8497d9
     }
 
-    protected setFixedDefaultCamera(direction: number): void { // UInput::Exec 0x10579555..0x105796c2.
+    public setFixedDefaultCamera(direction: number): void { // UInput::Exec 0x10579555..0x105796c2.
         const network = this.manGame.getComponent("network"), controller = this.manGame.getComponent("asset").playerController;
 
         if (!network.isInWorld() || !this.followPlayer || !this.isOrbitControls || this.isCameraLocked) return;
@@ -1544,39 +1546,56 @@ export class InputManager implements IEngineComponent<GameManager> {
         const physicsIntersection = this.traceMouse(inWorld && network.ui.isCorpseSelect());
         const pickDistance = this.mousePickDistance;
 
-        renderManager.player.deleteLandmark(true);
-
         if (inWorld) {
             const [isCtrl, isShift] = network.ui.getInputModifiers();
+            const properties = this.manGame.getComponent("asset").playerController.scriptProperties;
 
-            if (network.requestPickup(this.raycaster, physicsIntersection ? physicsIntersection.distance : pickDistance, isShift)) return;
-            if (physicsIntersection && network.requestAction(physicsIntersection.actor, isShift, isCtrl)) return;
+            if (properties.get("bDead")) return; // UInput::Exec PlayerPawnMoveTo 0x1057b20f
 
-            if (physicsIntersection) {
-                tmpMouseIntersection.copy(physicsIntersection.location);
-                network.requestMoveTo(tmpMouseIntersection, physicsIntersection.actor);
-                if (isLandmarkSurface(physicsIntersection.actor)) renderManager.player.addLandmark(
-                    tmpMouseIntersection,
-                    physicsIntersection.normal,
-                    (physicsIntersection.actor as any).isVehicle ? physicsIntersection.actor as unknown as THREE.Object3D : null
-                );
-            } else if (pickDistance > 0 && (renderManager.player.isSwimmingMovement() || renderManager.player.isFlyingMovement())) {
-                tmpMouseIntersection.copy(this.raycaster.ray.direction).multiplyScalar(pickDistance).add(this.raycaster.ray.origin);
-                network.requestMoveTo(tmpMouseIntersection);
+            renderManager.player.cancelLandmark();
+
+            const pickup = network.getPickup(this.raycaster, physicsIntersection ? physicsIntersection.distance : pickDistance);
+
+            if (!pickup && physicsIntersection && isLandmarkSurface(physicsIntersection.actor) && !network.getActorObjectId(physicsIntersection.actor as any))
+                renderManager.player.addLandmark(physicsIntersection.location, physicsIntersection.normal, physicsIntersection.actor);
+            if (this.isWorldClickBlocked()) return;
+            properties.set("bDesiredKeyboardMovingPermanently", false);
+
+            if (properties.get("bCameraWalking")) { // 0x1057b54e
+                this.clickFreeCamera(physicsIntersection, pickDistance);
+                return;
             }
+
+            const canMove = this.canClickMove();
+
+            if (pickup) {
+                if (!isCtrl || canMove) network.requestPickup(pickup, isShift, isCtrl);
+                return;
+            }
+
+            const targetId = physicsIntersection ? network.getActorObjectId(physicsIntersection.actor as any) : 0;
+
+            if (targetId) {
+                if (!isCtrl || canMove || network.actors.hasStaticObject(targetId)) network.requestAction(physicsIntersection.actor as any, isShift, isCtrl); // 0x1057b750
+                return;
+            }
+            if (isShift || !canMove) return; // 0x1057b897, 0x1057b8a2
+
+            properties.set("bKeyboardMovingPermanently", false);
+            if (physicsIntersection) tmpMouseIntersection.copy(physicsIntersection.location);
+            else tmpMouseIntersection.copy(this.raycaster.ray.direction).multiplyScalar(pickDistance).add(this.raycaster.ray.origin);
+            network.requestMoveTo(tmpMouseIntersection, physicsIntersection ? physicsIntersection.actor : null);
 
             return;
         }
+
+        renderManager.player.cancelLandmark();
 
         if (physicsIntersection) {
             tmpMouseIntersection.copy(physicsIntersection.location);
             tmpMouseIntersection.z += renderManager.player.getCollisionHeight();
             renderManager.player.goTo(tmpMouseIntersection);
-            if (isLandmarkSurface(physicsIntersection.actor)) renderManager.player.addLandmark(
-                physicsIntersection.location,
-                physicsIntersection.normal,
-                (physicsIntersection.actor as any).isVehicle ? physicsIntersection.actor as unknown as THREE.Object3D : null
-            );
+            if (isLandmarkSurface(physicsIntersection.actor)) renderManager.player.addLandmark(physicsIntersection.location, physicsIntersection.normal, physicsIntersection.actor);
         } else if (pickDistance > 0) {
             tmpMouseIntersection.copy(this.raycaster.ray.direction).multiplyScalar(pickDistance).add(this.raycaster.ray.origin);
             tmpMouseIntersection.z += renderManager.player.getCollisionHeight();
@@ -1654,19 +1673,48 @@ export class InputManager implements IEngineComponent<GameManager> {
     public getMouseTarget(): ICollidable { return this.mouseTarget; }
     public getMousePickup(): GroundPickup { return this.mousePickup; }
 
-    public traceScreenPoint(clientX: number, clientY: number, target: Vector3): boolean {
+    protected traceScreen(clientX: number, clientY: number): RayCheckResult_T | null {
         const bounds = this.renderManager.renderer.domElement.getBoundingClientRect();
 
         tmpScreenPosition.set((clientX - bounds.left) / bounds.width * 2 - 1, 1 - (clientY - bounds.top) / bounds.height * 2);
         this.raycaster.setFromCamera(tmpScreenPosition, this.renderManager.camera);
 
-        const hit = this.traceMouse();
+        return this.traceMouse();
+    }
+
+    public traceScreenActor(clientX: number, clientY: number): ICollidable { return this.traceScreen(clientX, clientY)?.actor || null; }
+
+    public traceScreenPoint(clientX: number, clientY: number, target: Vector3): boolean {
+        const hit = this.traceScreen(clientX, clientY);
 
         if (!hit) return false;
 
         target.copy(hit.location);
         return true;
     }
+
+    protected isWorldClickBlocked(): boolean { // UInput::Exec PlayerPawnMoveTo 0x1057b50f..0x1057b53f
+        const properties = this.manGame.getComponent("asset").playerController.scriptProperties;
+
+        return !!(properties.get("bCameraSpecialMove") || properties.get("bCameraMovingToSpecial") || properties.get("bKeyboardMoving") || properties.get("bDesiredKeyboardMoving"));
+    }
+
+    protected clickFreeCamera(hit: RayCheckResult_T | null, distance: number): void {
+        const object = hit ? this.manGame.getComponent("network").actors.findObjectByActor(hit.actor as any) : null;
+
+        if (object) {
+            this.manGame.getComponent("asset").playerController.scriptProperties.set("CameraModeTarget", object.actor);
+            return;
+        }
+
+        if (hit) tmpMouseIntersection.copy(hit.location);
+        else tmpMouseIntersection.copy(this.raycaster.ray.direction).multiplyScalar(distance).add(this.raycaster.ray.origin);
+        this.renderManager.player.goTo(tmpMouseIntersection);
+    }
+
+    protected canClickMove(): boolean { return this.manGame.getComponent("asset").playerController.scriptProperties.get("WaitType") === PStopType_T.STP_STAND; }
+
+    protected getWorldCursor(actor: ICollidable, pickup: GroundPickup): number { return pickup ? 3 : this.manGame.getComponent("network").getMouseCursor(actor as any); }
 
     public updateMouseTarget(): void { // UGameEngine::FindMouseTargetObject 0x829bc0 retraces every frame, a full-length ray here costs ~0.5ms so it runs at 20Hz
         const now = performance.now();
@@ -1694,7 +1742,8 @@ export class InputManager implements IEngineComponent<GameManager> {
             pickup = network.getPickup(this.raycaster, hit ? hit.distance : this.mousePickDistance);
             if (!pickup && hit && hit.actor !== this.renderManager.player as ICollidable && network.getActorObjectId(hit.actor)) actor = hit.actor;
 
-            cursor = pickup ? 3 : network.getMouseCursor(actor);
+            cursor = this.getWorldCursor(actor, pickup);
+            if ((actor as CollidingMesh)?.isStaticMeshActor && !(actor as CollidingMesh | StaticMeshActor).isWarm()) actor = null;
         }
 
         if (actor === this.mouseTarget && pickup === this.mousePickup && cursor === this.mouseCursor) return;
@@ -1715,7 +1764,7 @@ export class InputManager implements IEngineComponent<GameManager> {
         const player = this.renderManager.player;
 
         // UGameEngine::FindMouseTargetObject 0x10559f0b..0x10559fd7: normalized view ray * 10000.
-        if (player.isSwimmingMovement() || player.isFlyingMovement()) return 10000;
+        if (this.manGame.getComponent("network").isInWorld() || player.isSwimmingMovement() || player.isFlyingMovement()) return 10000;
 
         const sectorBounds = this.renderManager.getSectorBounds();
 

@@ -32,6 +32,7 @@ import { getDistance } from "./network-location";
 import SystemMessage_T from "../nwindow/system-message";
 import { ActionCategory_T } from "../assets/decode-worker/decode-protocol";
 import { EInputKey_T, EInputAction_T } from "@l2js/engine/contracts/input";
+import { minChronicle } from "../chronicle-range";
 
 const TARGET_COMMAND_DELAY = Math.fround(0.001);
 const tmpPlayerLocation = new Vector3();
@@ -412,21 +413,31 @@ export class NetworkManager implements IEngineComponent<GameManager> {
         const objectId = this.getActorObjectId(actor);
         if (!objectId) return false;
 
-        if (isCtrl && !this.actors.objects.get(objectId)?.isDead) this.session.game.attackRequest(objectId, this.getPlayerLocation(), isShift);
+        if (isCtrl && !this.actors.objects.get(objectId)?.isDead && !this.actors.hasStaticObject(objectId)) this.session.game.attackRequest(objectId, this.getPlayerLocation(), isShift); // 0x1057b655
         else this.session.game.action(objectId, this.getPlayerLocation(), isShift);
 
         return true;
     }
 
     public requestPartyMemberAction(objectId: number, isShift: boolean, isCtrl: boolean) { // NWindow 0x1010daa0 -> 0x10071c00 / 0x100718b0
+        if (isCtrl && this.nextTargetLock) return;
+
         if (isCtrl) this.session.game.attackRequest(objectId, this.getPlayerLocation(), isShift);
         else this.session.game.action(objectId, this.getPlayerLocation(), isShift);
     }
 
-    public requestPartyMemberTarget(objectId: number) { // NWindow 0x1010db60 -> 0x10071a60: the member's own selected target
-        const member = this.actors.objects.get(objectId), target = member && this.actors.objects.get(member.selectedId);
+    public requestPartyMemberTarget(objectId: number, isShift = false) { // NWindow 0x1010db60 -> 0x10071a60: the member's own selected target
+        const member = this.actors.objects.get(objectId);
 
-        if (target) this.session.game.action(target.objectId, this.getPlayerLocation(), false);
+        if (!member || objectId <= 0 || member.selectedId <= 0) return;
+
+        if (this.actors.objects.has(member.selectedId)) this.session.game.action(member.selectedId, this.getPlayerLocation(), isShift);
+        else this.requestPartyStaticTarget(member.selectedId, isShift);
+    }
+
+    @minChronicle("C2")
+    protected requestPartyStaticTarget(objectId: number, isShift: boolean) { // C4 0x10071b2d
+        if (this.actors.hasStaticObject(objectId)) this.session.game.action(objectId, this.getPlayerLocation(), isShift);
     }
 
     public requestPetAction(objectId: number, isShift: boolean) {
@@ -463,7 +474,6 @@ export class NetworkManager implements IEngineComponent<GameManager> {
         if (this.ui.getInputModifiers()[0] && !object?.isDead) return 1;
         if (!object || object.objectId !== this.getTargetId()) return 0;
 
-        // shortcut: target relationship cursor overrides are not applied, add after tracing NWindow 0x1007d998..0x1007d9e1.
         if (!object.isDead && object.isAttackable) return 1;
         if (!object.isDead && object.kind === "npc") return 2;
 
@@ -476,14 +486,13 @@ export class NetworkManager implements IEngineComponent<GameManager> {
         }
     }
 
-    public requestPickup(raycaster: Raycaster, maxDistance: number, isShift: boolean = false): boolean {
-        const nearest = this.getPickup(raycaster, maxDistance);
-
-        if (!nearest) return false;
-
-        this.session.game.action(nearest.objectId, this.getPlayerLocation(), isShift);
-        return true;
+    public requestPickup(pickup: GroundPickup, isShift: boolean = false, isCtrl: boolean = false): void { // Ctrl attacks an item too, 0x1057b79f
+        if (isCtrl) this.session.game.attackRequest(pickup.objectId, this.getPlayerLocation(), isShift);
+        else this.session.game.action(pickup.objectId, this.getPlayerLocation(), isShift);
     }
+
+    @minChronicle("C3")
+    protected lockNextTarget() { this.nextTargetLock = true; }
 
     public getNextEnemy(radius: number, excluded: number): NetObject_T { // Engine 0x10421350.
         const player = this.actors.objects.get(this.actors.userId);
@@ -1351,7 +1360,7 @@ export class NetworkManager implements IEngineComponent<GameManager> {
     public useAction(id: ActionType_T, ctrl: boolean = false, shift: boolean = false) {
         if (!this.actors.inWorld) return;
 
-        const category = this.ui.getStrings().actions[id]?.category;
+        const action = this.ui.getStrings().actions[id], category = action?.category;
         if (category === ActionCategory_T.Pet || category === ActionCategory_T.Summon) this.plugins.publishEvent("servitorCommand", undefined, false);
         else this.combat.cancelPluginServitorSelection(true);
 
@@ -1378,7 +1387,7 @@ export class NetworkManager implements IEngineComponent<GameManager> {
                 const next = this.getNextEnemy(200, selected && selected.actor ? selected.objectId : -1);
 
                 if (next) {
-                    this.nextTargetLock = true;
+                    this.lockNextTarget();
                     this.session.game.action(next.objectId, this.getPlayerLocation(), shift);
                 }
                 break;
@@ -1452,13 +1461,10 @@ export class NetworkManager implements IEngineComponent<GameManager> {
                 }
                 break;
             }
-            default: {
-                const type = this.ui.getStrings().actions[id].type;
-
-                if (type >= 2) this.session.game.requestSocialAction(type);
-                else this.session.game.requestActionUse(id, ctrl, shift);
+            default:
+                if (action && action.type >= 2) this.session.game.requestSocialAction(action.type);
+                else this.session.game.requestActionUse(id, ctrl, shift); // Native default dispatch passes the ID even without an icon.
                 break;
-            }
         }
     }
 

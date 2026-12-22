@@ -5,6 +5,7 @@ import { EventDispatcher, MOUSE, Quaternion, Spherical, TOUCH, Vector2, Vector3,
 const _changeEvent = { type: "change" as const };
 const _startEvent = { type: "start" as const };
 const _endEvent = { type: "end" as const };
+const NATIVE_ROTATE_UNITS = 36; // UInput::Exec CAMERAYAW 0x105804cc: pixels * Speed=3600 of User.ini * 0.01, at any screen size
 
 export class ZUpOrbitControls extends EventDispatcher<{ change: {}, start: {}, end: {} }> {
     public target: Vector3;
@@ -555,14 +556,14 @@ export class ZUpOrbitControls extends EventDispatcher<{ change: {}, start: {}, e
 
             rotateDelta.subVectors(rotateEnd, rotateStart).multiplyScalar(scope.rotateSpeed);
 
-            const element = scope.domElement;
+            const units = scope.nativeLike ? NATIVE_ROTATE_UNITS : 65536 / scope.domElement.clientHeight;
 
             // Negated horizontal term: see pan() comment above for why.
-            rotateLeft(-2 * Math.PI * rotateDelta.x / element.clientHeight); // yes, height
+            rotateLeft(-rotateDelta.x * units * Math.PI / 32768);
 
-            rotateUp(2 * Math.PI * rotateDelta.y / element.clientHeight);
+            rotateUp(rotateDelta.y * units * Math.PI / 32768);
 
-            scope.onCameraInput?.("axis", rotateDelta.x * 65536 / element.clientHeight, -rotateDelta.y * 65536 / element.clientHeight);
+            scope.onCameraInput?.("axis", rotateDelta.x * units, -rotateDelta.y * units);
 
             rotateStart.copy(rotateEnd);
 

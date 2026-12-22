@@ -142,8 +142,10 @@ export class NetworkActors {
 
     public constructor(protected readonly network: NetworkManager) {}
 
-    public hasServerObject(objectId: number): boolean {
-        if (this.objects.has(objectId) || this.pickups.has(objectId) || this.doors.has(objectId)) return true;
+    public hasServerObject(objectId: number): boolean { return this.objects.has(objectId) || this.pickups.has(objectId) || this.hasStaticObject(objectId); }
+
+    public hasStaticObject(objectId: number): boolean {
+        if (this.doors.has(objectId)) return true;
         for (const id of this.staticObjects.values()) if (id === objectId) return true;
 
         return false;
@@ -172,6 +174,10 @@ export class NetworkActors {
 
         if (object) return object.actor;
 
+        return this.findDoor(objectId);
+    }
+
+    protected findDoor(objectId: number): MovableObject | null {
         const doorId = this.doors.get(objectId);
 
         return doorId ? this.network.getParent().getComponent("render").findMovableByRealId(doorId) : null;

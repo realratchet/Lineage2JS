@@ -22,7 +22,8 @@ export class Player extends BaseActor {
         return target;
     }
 
-    public addLandmark(position: Vector3, normal: Vector3, base: Object3D = null): void { this.getComponent<LandmarkComponent>("landmark").addLandmark(position, normal, base); }
+    public addLandmark(position: Vector3, normal: Vector3, surface: Object3D = null): void { this.getComponent<LandmarkComponent>("landmark").addLandmark(position, normal, surface); }
+    public cancelLandmark(): void { this.getComponent<LandmarkComponent>("landmark").cancelLandmark(); }
     public deleteLandmark(immediate: boolean = true): void { this.getComponent<LandmarkComponent>("landmark").deleteLandmark(immediate); }
 }
 
