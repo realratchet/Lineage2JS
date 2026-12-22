@@ -10,6 +10,7 @@ import type { DecodeLibrary } from "@l2js/engine";
 import type { IStaticMeshObjectDecodeInfo } from "@l2js/engine/contracts/mesh";
 
 const tmpQuaternion: [number, number, number, number] = [0, 0, 0, 1];
+const tmpTarget = new Vector3();
 
 class VehicleMast extends LitActorMesh {
     public readonly isVehicleMesh = true;
@@ -65,10 +66,13 @@ export class Vehicle extends CollidingMesh {
     public tick(deltaTime: number): void { this.scriptComponent.tick(deltaTime); }
 
     public startTrip(destination: Vector3, moveSpeed: number, rotationSpeed: number): void {
+        tmpTarget.copy(destination);
+        tmpTarget.z += this.getUnrealScriptProperty("fOldHeight") as number; // PassengerShip.Tick arrives within MoveSpeed * DeltaTime in 3D, the wave height alone exceeds that.
+
         this.setUnrealScriptProperty("bTrip", true);
         this.setUnrealScriptProperty("MoveSpeed", Math.fround(moveSpeed));
         this.setUnrealScriptProperty("RotationSpeed", rotationSpeed);
-        this.setUnrealScriptProperty("TripTarget", destination.toArray());
+        this.setUnrealScriptProperty("TripTarget", tmpTarget.toArray());
     }
 
     public getLocalLocation(location: Vector3, target: Vector3): Vector3 {

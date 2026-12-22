@@ -1350,7 +1350,7 @@ export type VehicleRiderMove_T = { objectId: number, vehicleId: number, destinat
 export type Ride_T = { objectId: number, isMounted: boolean, mountType: MountType_T, npcId: number };
 export type FlyToLocation_T = { objectId: number, destination: Location_T, origin: Location_T };
 export type SpecialCamera_T = { objectId: number, distance: number, yaw: number, pitch: number, time: number, duration: number, turn: number, rise: number, wideScreen: number, isRelative: boolean };
-export type ObservationMode_T = Location_T & { modeBytes: number[] };
+export type ObservationMode_T = Location_T & { modeBytes?: number[], heading?: number };
 export type RadarControl_T = Location_T & { action: number, type: number };
 export type TownMap_T = { texture: string, x: number, y: number };
 export type MonRaceRunner_T = { objectId: number, npcId: number, origin: Location_T, destination: Location_T, collisionHeight: number, collisionRadius: number, unknown: number, speeds: number[], trailer: number };
@@ -1374,7 +1374,7 @@ export type SiegeClanList_T = { castleId: number, unknown: number[], totalCount:
 
 export function readPoint(packet: PacketReader): Location_T { return { x: packet.d(), y: packet.d(), z: packet.d() }; }
 
-export function readVehicleLocation(packet: PacketReader): VehicleLocation_T { // VehicleInfo and OnVehicleCheckLocation share d id, d x, d y, d z, d heading.
+export function readVehicleLocation(packet: PacketReader): VehicleLocation_T {
     return { objectId: packet.d(), x: packet.d(), y: packet.d(), z: packet.d(), heading: packet.d() & 0xffff };
 }
 
@@ -1416,7 +1416,14 @@ export function readSpecialCamera(packet: PacketReader): SpecialCamera_T { // En
 }
 
 export function readObservationMode(packet: PacketReader): ObservationMode_T {
-    return { x: packet.d(), y: packet.d(), z: packet.d(), modeBytes: [packet.c(), packet.c(), packet.c()] };
+    const position = readPoint(packet);
+
+    if (packet.getRemaining() !== 8) return { ...position, modeBytes: [packet.c(), packet.c(), packet.c()] }; // L2J and Mobius dddccc
+
+    const heading = packet.d() & 0xffff; // Engine 0x10408610 reads ddddd.
+
+    packet.d();
+    return { ...position, heading };
 }
 
 export function readRadarControl(packet: PacketReader): RadarControl_T {

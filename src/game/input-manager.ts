@@ -343,9 +343,9 @@ export class InputManager implements IEngineComponent<GameManager> {
         }
     }
 
-    public resetFollowCamera(): void {
+    public resetFollowCamera(heading = this.renderManager.player.getRotationYaw()): void {
         const renderManager = this.renderManager;
-        const yaw = renderManager.player.getRotationYaw() * Math.PI / 32768;
+        const yaw = heading * Math.PI / 32768;
 
         renderManager.player.getCameraTargetPosition(this.controls.orbit.target);
         renderManager.camera.position.set(-Math.cos(yaw) * FOLLOW_CAMERA_DISTANCE, -Math.sin(yaw) * FOLLOW_CAMERA_DISTANCE, FOLLOW_CAMERA_HEIGHT).add(this.controls.orbit.target);
