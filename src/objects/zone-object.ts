@@ -1037,6 +1037,11 @@ export class SectorObject extends GameObject {
         return terrains[keys[0] & 0xffff].getDecoLayerAlpha(location, radius);
     }
 
+    public getLevelActorByUuid(uuid: string): ScriptHost_T | null {
+        const index = this.cacheLevelActorIndices.get(uuid);
+        return index === undefined || !this.staticMeshGroup ? null : this.getLevelActor(index);
+    }
+
     public getTerrainInfoActor(uuid: string): ScriptHost_T {
         const index = this.cacheLevelActorIndices.get(uuid);
 

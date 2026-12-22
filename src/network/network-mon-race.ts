@@ -52,9 +52,16 @@ export class NetworkMonRace { // race manager singleton 0x10ac419c: SetTime 0x10
 
         if (!this.arrRacers.length || this.time < 0) return;
 
-        if (this.hasEndTime && this.endTime <= this.time) {
-            debugger; // controller vtable +0x318 on every racer; Lisvus clears the end time with its (13765, -1) packet before it can elapse
-            throw new Error("Monster race end-time cutoff is not implemented.");
+        if (this.hasEndTime && this.endTime < this.time) { // FNMonsterRaceMgr::Tick 0x76af55..0x76af9a.
+            for (const racer of this.arrRacers) {
+                const object = this.network.actors.objects.get(racer.objectId);
+
+                if (!object || !object.actor) continue;
+                object.destination = null;
+                object.actor.stopMoving();
+            }
+            if (this.isRaceFinished()) this.finishRace();
+            return;
         }
 
         for (const racer of this.arrRacers) {

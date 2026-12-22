@@ -34,6 +34,11 @@ export abstract class UBeamEmitter extends UParticleEmitter {
     declare protected dynamicHFNoisePointsRange: FRange;
     declare protected dynamicTimeBetweenNoiseRange: FRange;
     declare protected isUsingBranching: boolean;
+    declare protected branchProbability: FRange;
+    declare protected branchHFPointsRange: FRange;
+    declare protected branchEmitter: number;
+    declare protected branchSpawnAmountRange: FRange;
+    declare protected linkupLifetime: boolean;
 
     public getPropertyMap(): Record<string, string> {
         return Object.assign({}, super.getPropertyMap(), {
@@ -59,11 +64,11 @@ export abstract class UBeamEmitter extends UParticleEmitter {
             "DynamicHFNoisePointsRange": "dynamicHFNoisePointsRange",
             "DynamicTimeBetweenNoiseRange": "dynamicTimeBetweenNoiseRange",
             "UseBranching": "isUsingBranching",
-            "BranchProbability": "_branchProbability",
-            "BranchHFPointsRange": "_branchHFPointsRange",
-            "BranchEmitter": "_branchEmitter",
-            "BranchSpawnAmountRange": "_branchSpawnAmountRange",
-            "LinkupLifetime": "_linkupLifetime",
+            "BranchProbability": "branchProbability",
+            "BranchHFPointsRange": "branchHFPointsRange",
+            "BranchEmitter": "branchEmitter",
+            "BranchSpawnAmountRange": "branchSpawnAmountRange",
+            "LinkupLifetime": "linkupLifetime",
             "SheetsUsed": "_sheetsUsed",
             "VerticesPerParticle": "_verticesPerParticle",
             "IndicesPerParticle": "_indicesPerParticle",
@@ -79,13 +84,16 @@ export abstract class UBeamEmitter extends UParticleEmitter {
     public getDecodeInfo(builder: DecodeLibraryBuilder) {
         const library = builder.library;
 
-        if (this.isUsingBranching)
-            console.warn(`BeamEmitter '${this.objectName}': branching is not implemented`);
-
         return Object.assign(super.getDecodeInfo(builder), {
             type: "BeamEmitter",
             texture: builder.pullMaterial(this.texture),
             beam: {
+                useBranching: !!this.isUsingBranching,
+                branchProbability: this.branchProbability?.loadSelf().getDecodeInfo(library) ?? [0, 0],
+                branchHFPointsRange: this.branchHFPointsRange?.loadSelf().getDecodeInfo(library) ?? [0, 0],
+                branchEmitter: this.branchEmitter ?? -1,
+                branchSpawnAmountRange: this.branchSpawnAmountRange?.loadSelf().getDecodeInfo(library) ?? [0, 0],
+                linkupLifetime: !!this.linkupLifetime,
                 distanceRange: this.beamDistanceRange?.loadSelf().getDecodeInfo(library) ?? [0, 0],
                 endPoints: (this.beamEndPoints ?? []).filter(p => p).map(p => ({
                     offset: p.offset?.loadSelf().getDecodeInfo(library) ?? { min: [0, 0, 0], max: [0, 0, 0] },

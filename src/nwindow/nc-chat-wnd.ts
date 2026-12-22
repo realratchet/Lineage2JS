@@ -79,6 +79,7 @@ export class NCChatWnd { // NCChatWnd (vtable 0x101acbc8): NCConsole 0x10062948 
     public onCommand: (command: string, isShift: boolean) => void = null;
     public onExpandText: (text: string) => string = null;
     public onHideOptions: () => void = null;
+    public onFriends: () => void = null;
     public onOptions: (index: number) => void = null;
 
     public constructor(protected readonly layer: NDomLayer, protected readonly filterWindow: HTMLElement) {
@@ -124,9 +125,8 @@ export class NCChatWnd { // NCChatWnd (vtable 0x101acbc8): NCConsole 0x10062948 
         });
 
         this.optionButton = layer.button(this.element, 5, 0, 15, 15, TEX_OPTION1, TEX_OPTION2, null, null, () => { if (this.onOptions) this.onOptions(this.selected); });
-        this.messengerButton = layer.button(this.element, 5, 0, 15, 15, TEX_MSN1, TEX_MSN2, null, null, null);
-        this.messengerButton.setEnabled(false);
-        this.messengerButton.setAttribute("aria-disabled", "true");
+        this.messengerButton = layer.button(this.element, 5, 0, 15, 15, TEX_MSN1, TEX_MSN2, null, null, () => { if (this.onFriends) this.onFriends(); });
+        this.messengerButton.setAttribute("aria-label", manager.getSysString(SysString_T.Friends));
         this.editBox = layer.edit(this.element, 39, 0, 303, 16);
         this.bindChatLength();
         this.editBox.input.addEventListener("keydown", event => {

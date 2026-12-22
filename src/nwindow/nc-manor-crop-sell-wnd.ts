@@ -39,7 +39,7 @@ export class NCManorCropSellChangeWnd { // NCManorCropSellChangeWnd: NConsole 0x
         layer.tile(this.element, 0, 20, CHANGE_WIDTH, CHANGE_HEIGHT - 20, 0, 0, CHANGE_WIDTH, CHANGE_HEIGHT - 20, TEX_CHANGE_BACK);
         this.content = layer.createWindow(0, 0, CHANGE_WIDTH, CHANGE_HEIGHT, this.element);
         this.content.style.pointerEvents = "none";
-        layer.button(this.element, 196, 240, 66, 21, TEX_SMALL_BUTTON, TEX_SMALL_BUTTON_DOWN, null, manager.getSysString(SysString_T.MaximumPrice), () => this.onMax());
+        layer.button(this.element, 196, 240, 86, 21, TEX_SMALL_BUTTON, TEX_SMALL_BUTTON_DOWN, null, manager.getSysString(SysString_T.MaximumPrice), () => this.onMax(), null, 66);
         createTextButton(layer, this.element, 91, 277, SysString_T.OK, () => this.onOk());
         createTextButton(layer, this.element, 171, 277, SysString_T.Cancel, () => this.setVisible(false));
         this.countEdit = layer.edit(this.element, 123, 241, 68, 17, false, 10, true);

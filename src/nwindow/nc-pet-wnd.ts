@@ -42,7 +42,7 @@ export class NCPetWnd {
     public onGetItem: (item: InventoryEntry_T) => void = null;
     public onRename: () => void = null;
     public onAction: (id: number, ctrl: boolean, shift: boolean) => void = null;
-    public onDropItem: (objectId: number, clientX: number, clientY: number) => boolean = null;
+    public onDropItem: (objectId: number, clientX: number, clientY: number, item: InventoryEntry_T) => boolean = null;
     public onHideBag: (owner: HTMLElement) => void = null;
     protected readonly folded: HTMLDivElement;
     protected readonly caption: HTMLDivElement;
@@ -96,7 +96,7 @@ export class NCPetWnd {
 
             layer.tile(pane, 0, 0, 256, 91, 0, 0, 256, 91, `${TEX_BACK}${31 + index}`);
             this.panes.push(pane);
-            this.tabs.push(layer.tab(this.element, 12 + index * 74, 115, 74, 23, TEX_TAB, TEX_TAB_SELECTED, manager.getSysString(SysString_T.Information + index), null, () => this.selectTab(index as PetTab_T)));
+            this.tabs.push(layer.tab(this.element, 12 + index * 75, 115, 74, 23, TEX_TAB, TEX_TAB_SELECTED, manager.getSysString(SysString_T.Information + index), null, () => this.selectTab(index as PetTab_T)));
         }
         this.stats = this.createValues(this.panes[PetTab_T.Information], 256, 91);
         this.actionGrid = layer.createWindow(18, 9, 219, 69, this.panes[PetTab_T.Actions]);
@@ -449,7 +449,7 @@ export class NCPetWnd {
             if (this.onGetItem) this.onGetItem(item);
             return;
         }
-        if (this.onDropItem && this.onDropItem(item.objectId, event.clientX, event.clientY)) this.selectItem(-1);
+        if (this.onDropItem && this.onDropItem(item.objectId, event.clientX, event.clientY, item)) this.selectItem(-1);
     }
 }
 

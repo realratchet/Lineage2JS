@@ -22,7 +22,7 @@ const TEX_FOLDED = "L2UI_CH3.Msn.msnminiicon5";
 const arrFriendErrors: Record<number, string> = { 145: "The contact you chose to chat with is not currently logged in. ", 147: "You are not allowed to chat with your contact while you are blocked from chatting.", 620: "You have been blocked from the contact you selected.", 1079: "The contact you chose to chat with is currently blocked from chatting." };
 
 export class MessengerWnd {
-    public static getTextures() { return [TEX_BACK, TEX_FRIENDS, TEX_LOGIN, TEX_LOGO, TEX_TAB, TEX_SELECTED, TEX_SMALL, `${TEX_SMALL}_down`, TEX_BIG, `${TEX_BIG}_down`, TEX_BACK_BUTTON, `${TEX_BACK_BUTTON}_down`, TEX_FOLDED, ...NCFrameCtrl.getTextures(), ...L2FriendTree.getTextures(), ...L2ChatWnd.getTextures(), ...L2TaskWnd.getTextures()]; }
+    public static getTextures(friendsOnly = false) { return [TEX_BACK, TEX_FRIENDS, TEX_SELECTED, TEX_FOLDED, ...(friendsOnly ? [] : [TEX_LOGIN, TEX_LOGO, TEX_TAB, TEX_SMALL, `${TEX_SMALL}_down`, TEX_BIG, `${TEX_BIG}_down`, TEX_BACK_BUTTON, `${TEX_BACK_BUTTON}_down`]), ...NCFrameCtrl.getTextures(), ...L2FriendTree.getTextures(), ...L2ChatWnd.getTextures(), ...L2TaskWnd.getTextures()]; }
     public readonly element: HTMLDivElement;
     public readonly folded: HTMLDivElement;
     public onSend: (peer: string, message: string) => void = null;
@@ -43,7 +43,7 @@ export class MessengerWnd {
     protected selected = 0;
     protected isFoldedHeld = false;
 
-    public constructor(protected readonly layer: NDomLayer) {
+    public constructor(protected readonly layer: NDomLayer, protected readonly friendsOnly = false) {
         const manager = layer.getManager();
 
         this.element = layer.createWindow(384, 180, 256, 401);
@@ -56,48 +56,55 @@ export class MessengerWnd {
         layer.tile(this.friends, 0, 0, 256, 353, 0, 0, 256, 353, TEX_FRIENDS);
         this.tree = new L2FriendTree(layer, this.friends);
         this.tree.onDoubleClick = friend => this.openConversation(friend);
-        this.login = layer.createWindow(0, 0, 256, 353, this.msn);
-        layer.tile(this.login, 0, 0, 256, 353, 0, 0, 256, 353, TEX_LOGIN);
-        layer.tile(this.login, 95, 278, 142, 23, 0, 0, 142, 23, TEX_LOGO);
-        const label = manager.getSysString(SysString_T.LogInToNETPassport);
+        if (friendsOnly) {
+            this.msn.hidden = true;
+            this.selected = 1;
+            layer.tile(this.element, 127, 25, 114, 23, 245, 5, 6, 23, TEX_BACK);
+            this.arrTabs.push(layer.tab(this.element, 12, 25, 114, 23, TEX_SELECTED, TEX_SELECTED, manager.getSysString(SysString_T.Friends), null, () => {}));
+        } else {
+            this.login = layer.createWindow(0, 0, 256, 353, this.msn);
+            layer.tile(this.login, 0, 0, 256, 353, 0, 0, 256, 353, TEX_LOGIN);
+            layer.tile(this.login, 95, 278, 142, 23, 0, 0, 142, 23, TEX_LOGO);
+            const label = manager.getSysString(SysString_T.LogInToNETPassport);
 
-        layer.text(this.login, label, NWindowStyle.DEFAULT_COLOR, undefined, Math.trunc((256 - layer.measureText(label)) / 2), 109);
-        layer.text(this.login, manager.getSysString(SysString_T.EMail), NWindowStyle.DEFAULT_COLOR, undefined, 16, 134);
-        layer.text(this.login, manager.getSysString(SysString_T.MessengerPassword), NWindowStyle.DEFAULT_COLOR, undefined, 16, 155);
-        this.email = layer.edit(this.login, 92, 131, 151, 17, false, 100);
-        this.password = layer.edit(this.login, 92, 151, 151, 17, true, 16);
-        this.email.input.setAttribute("aria-label", manager.getSysString(SysString_T.EMail));
-        this.password.input.setAttribute("aria-label", manager.getSysString(SysString_T.MessengerPassword));
-        this.password.input.addEventListener("keydown", event => {
-            if (event.key !== "Enter") return;
+            layer.text(this.login, label, NWindowStyle.DEFAULT_COLOR, undefined, Math.trunc((256 - layer.measureText(label)) / 2), 109);
+            layer.text(this.login, manager.getSysString(SysString_T.EMail), NWindowStyle.DEFAULT_COLOR, undefined, 16, 134);
+            layer.text(this.login, manager.getSysString(SysString_T.MessengerPassword), NWindowStyle.DEFAULT_COLOR, undefined, 16, 155);
+            this.email = layer.edit(this.login, 92, 131, 151, 17, false, 100);
+            this.password = layer.edit(this.login, 92, 151, 151, 17, true, 16);
+            this.email.input.setAttribute("aria-label", manager.getSysString(SysString_T.EMail));
+            this.password.input.setAttribute("aria-label", manager.getSysString(SysString_T.MessengerPassword));
+            this.password.input.addEventListener("keydown", event => {
+                if (event.key !== "Enter") return;
 
-            event.preventDefault();
-            this.submit();
-        });
-        layer.button(this.login, 72, 176, 66, 21, TEX_SMALL, `${TEX_SMALL}_down`, null, manager.getSysString(SysString_T.OK), () => this.submit());
-        layer.button(this.login, 142, 176, 66, 21, TEX_SMALL, `${TEX_SMALL}_down`, null, manager.getSysString(SysString_T.Cancel), () => this.clearLogin());
-        layer.button(this.login, 72, 204, 134, 23, TEX_BIG, `${TEX_BIG}_down`, null, manager.getSysString(SysString_T.MSNMessengerInfo), () => {
-            this.login.hidden = true;
-            this.info.hidden = false;
-        });
-        this.info = layer.createWindow(0, 0, 256, 353, this.msn);
-        this.info.hidden = true;
-        layer.tile(this.info, 0, 0, 256, 353, 0, 0, 256, 353, TEX_LOGIN);
-        // NWindow 0x10156720: English strings at global string-table +0x8186c/+0x8189c/+0x818cc.
-        layer.wrappedText(
-            this.info,
-            18,
-            44,
-            NWindowStyle.DEFAULT_COLOR,
-            "For full functionality, the latest version of MSN Messenger client must be installed on the user's computer.\n\n\nPrevious versions of MSN Messenger only provide the basic features to chat in the game. Add/Delete Contacts and other options aren't available.\n\n\nThe latest version of MSN Messenger may be obtained from the MSN web site (http://messenger.msn.com).",
-            220
-        );
-        layer.button(this.info, 79, 274, 96, 23, TEX_BACK_BUTTON, `${TEX_BACK_BUTTON}_down`, null, manager.getSysString(SysString_T.BackToFriends), () => {
+                event.preventDefault();
+                this.submit();
+            });
+            layer.button(this.login, 72, 176, 66, 21, TEX_SMALL, `${TEX_SMALL}_down`, null, manager.getSysString(SysString_T.OK), () => this.submit());
+            layer.button(this.login, 142, 176, 66, 21, TEX_SMALL, `${TEX_SMALL}_down`, null, manager.getSysString(SysString_T.Cancel), () => this.clearLogin());
+            layer.button(this.login, 72, 204, 134, 23, TEX_BIG, `${TEX_BIG}_down`, null, manager.getSysString(SysString_T.MSNMessengerInfo), () => {
+                this.login.hidden = true;
+                this.info.hidden = false;
+            });
+            this.info = layer.createWindow(0, 0, 256, 353, this.msn);
             this.info.hidden = true;
-            this.login.hidden = false;
-        });
-        for (let i = 0; i < 2; i++) this.arrTabs.push(layer.tab(this.element, 12 + i * 115, 25, 114, 23, i ? TEX_TAB : TEX_SELECTED, TEX_SELECTED, manager.getSysString(SysString_T.MSNMessenger + i), null, () => this.select(i)));
-        this.friends.hidden = true;
+            layer.tile(this.info, 0, 0, 256, 353, 0, 0, 256, 353, TEX_LOGIN);
+            // NWindow 0x10156720: English strings at global string-table +0x8186c/+0x8189c/+0x818cc.
+            layer.wrappedText(
+                this.info,
+                18,
+                44,
+                NWindowStyle.DEFAULT_COLOR,
+                "For full functionality, the latest version of MSN Messenger client must be installed on the user's computer.\n\n\nPrevious versions of MSN Messenger only provide the basic features to chat in the game. Add/Delete Contacts and other options aren't available.\n\n\nThe latest version of MSN Messenger may be obtained from the MSN web site (http://messenger.msn.com).",
+                220
+            );
+            layer.button(this.info, 79, 274, 96, 23, TEX_BACK_BUTTON, `${TEX_BACK_BUTTON}_down`, null, manager.getSysString(SysString_T.BackToFriends), () => {
+                this.info.hidden = true;
+                this.login.hidden = false;
+            });
+            for (let i = 0; i < 2; i++) this.arrTabs.push(layer.tab(this.element, 12 + i * 115, 25, 114, 23, i ? TEX_TAB : TEX_SELECTED, TEX_SELECTED, manager.getSysString(SysString_T.MSNMessenger + i), null, () => this.select(i)));
+            this.friends.hidden = true;
+        }
         this.folded = layer.createWindow(384, 180, 32, 32);
         this.folded.hidden = true;
         this.folded.setAttribute("aria-label", manager.getSysString(SysString_T.Lineage2MessengerAltY));
@@ -125,7 +132,7 @@ export class MessengerWnd {
 
     public placeOnScreen(_width: number, _height: number) { this.layer.place(this.element, 384, 180); }
     public isVisible() { return !this.element.hidden; }
-    public setFriends(friends: FriendEntry_T[]) { this.arrFriends = friends; this.tree.setFriends(friends); }
+    public setFriends(friends: FriendEntry_T[], reset = false) { this.arrFriends = friends; this.tree.setFriends(friends, reset); }
     public setPlayerName(name: string) { this.playerName = name; }
     public setChildVisible(element: HTMLElement, isVisible: boolean) {
         if (this.task && this.task.element === element) { this.task.setVisible(isVisible); return true; }
@@ -143,8 +150,8 @@ export class MessengerWnd {
     public reset() {
         this.setVisible(false);
         this.setFoldedVisible(false);
-        this.clearLogin();
-        this.setFriends([]);
+        if (!this.friendsOnly) this.clearLogin();
+        this.setFriends([], true);
         for (const chat of this.arrChats) chat.reset();
         this.conversations.clear();
         this.arrPooled.length = 0;
@@ -157,8 +164,10 @@ export class MessengerWnd {
         if (isVisible) {
             if (!this.folded.hidden) this.layer.place(this.element, this.folded.offsetLeft, this.folded.offsetTop);
             this.setFoldedVisible(false);
-            this.login.hidden = false;
-            this.info.hidden = true;
+            if (!this.friendsOnly) {
+                this.login.hidden = false;
+                this.info.hidden = true;
+            }
         }
         this.element.hidden = !isVisible;
         if (isVisible) {

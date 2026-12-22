@@ -23,7 +23,7 @@ type Movement_T = { planes: Vector3_T[], padding: number };
 type PluginEnvironment_T = EnvironmentPresentation_T & { transitionMs?: number };
 type Presentation_T = { mesh?: Mesh_T, overlay?: Overlay_T, panel?: Panel_T, movement?: Movement_T, environment?: PluginEnvironment_T };
 
-const STYLE_PROPERTIES = new Set(["position", "left", "right", "top", "bottom", "transform", "zIndex", "padding", "margin", "minWidth", "maxWidth", "background", "color", "border", "borderRadius", "boxShadow", "textAlign", "fontFamily", "fontSize", "fontWeight", "lineHeight", "whiteSpace", "opacity"]);
+const STYLE_PROPERTIES = ["position", "left", "right", "top", "bottom", "transform", "zIndex", "padding", "margin", "minWidth", "maxWidth", "background", "color", "border", "borderRadius", "boxShadow", "textAlign", "fontFamily", "fontSize", "fontWeight", "lineHeight", "whiteSpace", "opacity"] as const;
 
 function isVector3(value: unknown): value is Vector3_T {
     return Array.isArray(value) && value.length === 3 && value.every(n => Number.isFinite(n) && Math.abs(n) <= 1000000);
@@ -35,10 +35,15 @@ function isUniformName(value: unknown): value is string {
 
 function applyStyle(element: HTMLElement, style: Record<string, string>) {
     element.removeAttribute("style");
-    for (const [key, value] of Object.entries(style ?? {}))
-        if (STYLE_PROPERTIES.has(key) && typeof value === "string" && value.length <= 256 && !/url\s*\(|image-set\s*\(|[\\@]/i.test(value))
-            element.style[key] = value;
     element.style.pointerEvents = "none";
+    if (!style) return;
+
+    for (const key of STYLE_PROPERTIES) {
+        if (!Object.hasOwn(style, key)) continue;
+        const value = style[key];
+        if (typeof value === "string" && value.length <= 256 && !/url\s*\(|image-set\s*\(|[\\@]/i.test(value))
+            element.style[key] = value;
+    }
 }
 
 export class PluginPresentation {

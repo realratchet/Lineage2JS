@@ -16,7 +16,7 @@ import { PropertyFlags_T } from "@l2js/core";
 
 const DEFAULT_CHAR_INDEX = 1;
 import { WebGLCapabilities } from "three/src/renderers/webgl/WebGLCapabilities";
-import { createSectorStaticMeshDecodeJob, decodeAnimations, decodeObject3D, decodePackage, decodeSectorCoreSteps, stepSectorStaticMeshDecodeJob } from "./decoders/object3d-decoder";
+import { createSectorStaticMeshDecodeJob, decodeAnimations, decodeObject3D, decodePackage, decodeSectorCoreSteps, decodeSpawnableStaticMesh, stepSectorStaticMeshDecodeJob } from "./decoders/object3d-decoder";
 import decodeEnv from "./decoders/env-decoder";
 import DecodeWorkerClient from "./decode-worker/decode-worker-client";
 import type { ClientConfig_T, GameStrings_T, MatineeScene_T, PlayerSkillInfo_T, UITexture_T } from "./decode-worker/decode-protocol";
@@ -648,6 +648,15 @@ export class AssetManager implements IEngineComponent<GameManager> {
         if (!sound || !sound.uri) throw new Error(`Sound '${path}' has no decoded audio.`);
 
         return sound.uri;
+    }
+
+    public async loadStaticMeshes(paths: string[]) {
+        const library = await this.decodeWorker.decodeEffectTemplates(this.loadSettings, [], [], [], true, paths);
+        return library.leafActors.flat().map(info => () => decodeSpawnableStaticMesh(library, info as any));
+    }
+
+    public async loadEffectTemplates(paths: string[]): Promise<DecodeLibrary> {
+        return await this.decodeWorker.decodeEffectTemplates(this.loadSettings, paths, [], paths);
     }
 
     public createLandmarkEffect(classPath: string): THREE.Object3D {

@@ -602,6 +602,15 @@ export class NDomLayer {
         return element;
     }
 
+    public fitText(element: HTMLElement, width: number) {
+        const textWidth = parseFloat(element.style.width);
+
+        element.style.transformOrigin = "left";
+        element.style.transform = textWidth > width ? `scaleX(${width / textWidth})` : "";
+
+        return Math.min(textWidth, width);
+    }
+
     public wrappedText(parent: HTMLElement, x: number, y: number, color: number, text: string, width: number, lineSpacing = 0, font: FontType_T = FontType_T.SMALL) {
         this.manager.canvas.layoutWrappedText(x, y, text, width, lineSpacing, font, (penX, penY, part) => this.text(parent, part, color, font, Math.trunc(penX), Math.trunc(penY)));
     }
@@ -627,7 +636,9 @@ export class NDomLayer {
             if (!text) return;
 
             this.renderText(caption, text, isEnabled ? LABEL_ENABLED : LABEL_DISABLED);
-            caption.style.left = `${Math.trunc(w * 0.5 - Math.trunc(this.measureText(text) / 2))}px`;
+            const width = this.fitText(caption, Math.max(1, w - 4));
+
+            caption.style.left = `${Math.trunc(w * 0.5 - Math.trunc(width / 2))}px`;
             caption.style.top = `${Math.trunc(h * 0.5 - Math.trunc(this.manager.canvas.getLineHeight() / 2))}px`;
         };
 

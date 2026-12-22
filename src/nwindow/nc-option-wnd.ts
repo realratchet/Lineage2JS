@@ -403,7 +403,7 @@ export class NCOptionWnd {
         const lootLabel = manager.getSysString(SysString_T.PartyLoot);
 
         const lootText = layer.text(game, lootLabel, NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 79 - layer.measureText(lootLabel), 377);
-        this.partyLooting = new NCComboBox(layer, game, 87, 374, 125, 17);
+        this.partyLooting = new NCComboBox(layer, game, 87, 374, 140, 17);
         this.partyLooting.setItems([SysString_T.FindersKeepers, SysString_T.Random, SysString_T.RandomIncludingSpoil, SysString_T.ByTurn, SysString_T.ByTurnIncludingSpoil].map(id => manager.getSysString(id)));
         this.partyLooting.onChange = index => { this.lootType = index as PartyLootType_T; };
         this.partyLooting.element.tabIndex = 0;

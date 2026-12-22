@@ -63,7 +63,7 @@ export class NCSummonedWnd {
 
             layer.tile(pane, 0, 0, 256, 91, 0, 0, 256, 91, `${TEX_BACK}${31 + index}`);
             this.panes.push(pane);
-            this.tabs.push(layer.tab(this.element, 12 + index * 74, 87, 74, 23, TEX_TAB, TEX_TAB_SELECTED, manager.getSysString(SysString_T.Information + index), null, () => this.selectTab(index)));
+            this.tabs.push(layer.tab(this.element, 12 + index * 75, 87, 74, 23, TEX_TAB, TEX_TAB_SELECTED, manager.getSysString(SysString_T.Information + index), null, () => this.selectTab(index)));
         }
         this.stats = this.createValues(this.panes[0], 256, 91);
         this.actionGrid = layer.createWindow(18, 9, 219, 69, this.panes[1]);

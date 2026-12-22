@@ -1,5 +1,5 @@
 import { NativeFunctionIndex_T } from "../../ue-script/native-function-index";
-import { AnimationAction, AnimationClip, AnimationMixer, LoopOnce, LoopRepeat, Matrix4, Material, Mesh, Skeleton, Texture, Vector3, Bone } from "three";
+import { AnimationAction, AnimationClip, AnimationMixer, KeyframeTrack, LoopOnce, LoopRepeat, Matrix4, Material, Mesh, Skeleton, Texture, Vector3, Quaternion, Bone } from "three";
 import { COMPONENT_EVENT_NOT_HANDLED, ComponentEventResult_T, ObjectComponent } from "../../game/components";
 import { SCRIPT_NATIVE_EVENT, ScriptComponent } from "../../game/script-component";
 import { ANIMATION_NOTIFY_EVENT } from "../../audio/components/sound-component";
@@ -21,6 +21,7 @@ export const MESH_SCALE_CHANGED_EVENT = "meshScaleChanged";
 const MOVEMENT_TWEEN_TIME = 0.1;
 const IDLE_TWEEN_TIME = MOVEMENT_TWEEN_TIME * 2;
 const cacheOnceAnimations = new WeakMap<AnimationClip, AnimationClip>();
+const tmpBlendPosition = new Vector3(), tmpBlendPreviousPosition = new Vector3(), tmpBlendQuaternion = new Quaternion(), tmpBlendParent = new Quaternion(), tmpBlendAncestor = new Quaternion();
 const cacheTweenTwins = new WeakMap<AnimationClip, AnimationClip[]>();
 
 function getTweenTwin(clip: AnimationClip, mixer: AnimationMixer, mesh: Mesh): AnimationClip { // A restart cannot reset an action that is still fading.
@@ -121,6 +122,12 @@ export class AnimationComponent extends ObjectComponent<BaseActor> {
     protected actorAnimations: Record<string, AnimationClip> = {};
     protected readonly cacheAnimationNames = new Map<string, string>();
     protected animationNotifyAction: AnimationAction = null;
+    protected readonly animChannels = new Map<number, AnimChannel_T>();
+    protected readonly animBlends = new Map<number, AnimBlend_T>();
+    protected readonly animPose = new Map<Bone, { position: Vector3, quaternion: Quaternion }>();
+    protected readonly cacheAnimPose = new WeakMap<Bone, { position: Vector3, quaternion: Quaternion }>();
+    protected readonly arrAnimChannels: number[] = [];
+    protected readonly cacheAnimInterpolants = new WeakMap<AnimationClip, Map<string, any>>();
     protected animationNotifyTime = 0;
     protected animationTweenEndTime = 0;
     protected simulationSuspendedAt: number = null;
@@ -176,6 +183,7 @@ export class AnimationComponent extends ObjectComponent<BaseActor> {
     }
 
     public onUpdate(_currentTime: number, _deltaTime: number): void {
+        if (this.animChannels.size) this.updateAnimChannels(_deltaTime);
         const action = this.animationNotifyAction;
 
         if (!action) return;
@@ -190,7 +198,7 @@ export class AnimationComponent extends ObjectComponent<BaseActor> {
         const duration = action.getClip().duration;
         const notifications = (action.getClip() as any).animationNotifies as IAnimationNotifyDecodeInfo[];
 
-        if (!notifications || notifications.length === 0 || duration <= 0) return;
+        if (!notifications || notifications.length === 0 || duration <= 0 || this.animBlends.get(0)?.notify === false) return;
 
         const oldFrame = oldTime / duration;
         const frame = time / duration;
@@ -216,6 +224,7 @@ export class AnimationComponent extends ObjectComponent<BaseActor> {
             this.simulationSuspendedAt = null;
         } else this.simulationSuspendedAt = this.mixer.time;
         this.updateTweenRegistration();
+        if (enabled && this.animBlends.size) this.updateAnimOverlay();
     }
 
     public onEvent(type: string, data: unknown): ComponentEventResult_T<ScriptValue_T | void> {
@@ -231,15 +240,47 @@ export class AnimationComponent extends ObjectComponent<BaseActor> {
         const context = call.context as any;
         const name = call.name.toLowerCase();
 
+        if (name === "enablechannelnotify") {
+            const blend = this.getAnimBlend(Number(call.args[0]));
+
+            if (blend) blend.notify = !!call.args[1];
+            return;
+        }
+
+        if (name === "animblendparams") {
+            const channel = Number(call.args[0]), blend = channel > 0 && this.getAnimBlend(channel);
+
+            if (blend) {
+                blend.alpha = Number(call.args[1] ?? 0);
+                blend.inTime = Math.min(1, Number(call.args[2] ?? 0));
+                blend.bone = (call.args[4] as string) ?? "None";
+                blend.globalPose = !!call.args[5];
+                blend.interval = 0;
+                this.updateAnimOverlay();
+            }
+            return;
+        }
+
+        if (name === "animblendtoalpha") {
+            const blend = this.animBlends.get(Number(call.args[0]));
+
+            if (blend) {
+                blend.targetAlpha = Number(call.args[1]);
+                blend.interval = Number(call.args[2]);
+                if (!(blend.interval > 0)) blend.alpha = blend.targetAlpha;
+                this.updateAnimOverlay();
+            }
+            return;
+        }
+
         if (name === "animisingroup") {
             if (context !== this.getParent()) throw new Error(`'${context.scriptClassId}' cannot use '${this.getParent().type}' animation.`);
             const channel = Number(call.args[0]);
 
-            if (channel !== 0) throw new Error(`UnrealScript AnimIsInGroup channel '${channel}' is not implemented for '${context.scriptClassId}'.`);
-            const action = this.animationNotifyAction;
+            const sequence = channel === 0 ? this.animationNotifyAction?.getClip().name : this.animChannels.get(channel)?.clip.name;
 
-            if (!action || action.getClip().name.toLowerCase() === "none") return false;
-            const clip = this.getAnimationClip(action.getClip().name);
+            if (!sequence || sequence.toLowerCase() === "none") return false;
+            const clip = this.getAnimationClip(sequence);
 
             if (!clip) return false;
             const groups = (clip as any).groupNames as string[], group = (call.args[1] as string).toLowerCase();
@@ -256,12 +297,15 @@ export class AnimationComponent extends ObjectComponent<BaseActor> {
             const tweenTime = call.args[3] === undefined ? 0 : Number(call.args[3]);
             const channel = call.args[4] === undefined ? 0 : Number(call.args[4]);
 
-            if (channel !== 0) throw new Error(`UnrealScript PlayAnimUM channel '${channel}' is not implemented for '${context.scriptClassId}'.`);
             if (sequence.toLowerCase() === "none") return;
 
             context.setUnrealScriptProperty("UpdateMovementAnimType", updateMovement & 255);
             context.setUnrealScriptProperty("bUpdateMovementAnim", updateMovement !== 0);
-            this.play(sequence, tweenTime, rate, false, true);
+            if (channel === 0) this.play(sequence, tweenTime, rate, false, true);
+            else if (!this.playAnimChannel(channel, sequence, rate, tweenTime, false)) {
+                context.setUnrealScriptProperty("UpdateMovementAnimType", 0);
+                context.setUnrealScriptProperty("bUpdateMovementAnim", false);
+            }
             return;
         }
 
@@ -272,20 +316,18 @@ export class AnimationComponent extends ObjectComponent<BaseActor> {
             const channel = call.args.length > 3 ? Number(call.args[3]) : 0;
             const loop = call.index === NativeFunctionIndex_T.LoopAnim || name === "loopanim";
 
-            if (channel !== 0) throw new Error(`UnrealScript ${call.name} channel '${channel}' is not implemented for '${context.scriptClassId}'.`);
             if (sequence === "None") return;
             if (context !== this.getParent()) throw new Error(`'${context.scriptClassId}' cannot use '${this.getParent().type}' animation.`);
 
-            this.play(sequence, tweenTime, rate, loop, true);
+            if (channel === 0) this.play(sequence, tweenTime, rate, loop, true);
+            else this.playAnimChannel(channel, sequence, rate, tweenTime, loop);
             return;
         }
 
         if (call.index === NativeFunctionIndex_T.IsAnimating || name === "isanimating") {
             const channel = call.args.length > 0 ? Number(call.args[0]) : 0;
 
-            if (channel !== 0) throw new Error(`UnrealScript IsAnimating channel '${channel}' is not implemented for '${context.scriptClassId}'.`);
-
-            return this.isAnimating();
+            return this.isAnimating(channel);
         }
 
         if (call.index !== 0 || name !== "getanimparams") return COMPONENT_EVENT_NOT_HANDLED;
@@ -293,8 +335,16 @@ export class AnimationComponent extends ObjectComponent<BaseActor> {
         const channel = Number(call.args[0]);
         const outName = call.args[1], outFrame = call.args[2], outRate = call.args[3];
 
-        if (channel !== 0) throw new Error(`UnrealScript GetAnimParams channel '${channel}' is not implemented for '${context.scriptClassId}'.`);
         if (!isScriptSlot(outName) || !isScriptSlot(outFrame) || !isScriptSlot(outRate)) throw new Error("UnrealScript GetAnimParams requires out parameters.");
+
+        if (channel !== 0) {
+            const blend = this.animChannels.get(channel);
+
+            outName.set(blend ? blend.clip.name : "None");
+            outFrame.set(blend ? blend.frame : 0);
+            outRate.set(blend ? blend.rate : 0);
+            return;
+        }
 
         const action = this.animationNotifyAction;
         const duration = action ? action.getClip().duration : 0;
@@ -314,10 +364,233 @@ export class AnimationComponent extends ObjectComponent<BaseActor> {
             this.cacheAnimationNames.set(lowerName, Object.keys(this.actorAnimations).find(key => key.toLowerCase() === lowerName));
         return this.cacheAnimationNames.get(lowerName);
     }
-    public isAnimating(): boolean {
+    public isAnimating(channel: number = 0): boolean {
+        if (channel !== 0) {
+            const blend = this.animChannels.get(channel);
+
+            return !!blend && (blend.frame < 0 ? blend.tweenRate !== 0 : blend.rate !== 0);
+        }
+
         const action = this.animationNotifyAction;
 
         return !!action && (action.isRunning() || action.isScheduled() && action.enabled && this.mixer.time < this.animationTweenEndTime);
+    }
+
+    protected playAnimChannel(channel: number, sequence: string, rate: number, tweenTime: number, loop: boolean): boolean {
+        if (channel < 1 || channel > 256 || !this.isAnimationsInit || !loop && rate < 0) return false; // USkeletalMeshInstance::ValidateAnimChannel 0x9430b0
+        const clip = this.getAnimationClip(sequence);
+
+        if (!clip || !(clip.duration > 0)) return false;
+        this.getAnimBlend(channel);
+
+        const frameCount = Math.max(1, Math.round(clip.duration * (clip as any).framerate));
+        const previous = this.animChannels.get(channel);
+        let animRate = Math.fround(rate / clip.duration);
+
+        if (loop && previous && previous.clip === clip && previous.loop && this.isAnimating(channel)) {
+            previous.rate = previous.oldRate = animRate;
+            return true;
+        }
+
+        if (!loop && !previous && rate > 0) tweenTime = 0;
+        const lastFrame = rate === 0 && !loop ? 0 : 1 - 1 / frameCount;
+        let tweenRate = 0;
+        if (lastFrame === 0 && rate !== 0) {
+            tweenRate = tweenTime > 0 ? 1 / tweenTime : 10;
+            animRate = 0;
+        } else if (tweenTime > 0) tweenRate = 1 / (tweenTime * frameCount);
+        else if (tweenTime === -1 && rate !== 0) {
+            const oldRate = previous ? previous.oldRate : 0;
+
+            if (oldRate > 0) tweenRate = oldRate;
+            else if (oldRate < 0) {
+                const velocity = this.getParent().getUnrealScriptProperty("Velocity") as Vector3Arr;
+                tweenRate = Math.max(0.5 * animRate, Math.hypot(velocity[0], velocity[1], velocity[2]) * -oldRate);
+            } else tweenRate = 1 / (0.025 * frameCount);
+        }
+        const frame = tweenRate > 0 ? -1 / frameCount : rate === 0 ? 0 : loop ? 0.0001 : 0.001;
+
+        // ValidateAnimChannel zeroes BlendAlpha; newly allocated secondary channels have no pose weight.
+        if (!previous) {
+            this.arrAnimChannels.push(channel);
+            this.arrAnimChannels.sort((a, b) => a - b);
+        }
+        this.animChannels.set(channel, {
+            clip, loop, lastFrame, rate: animRate, oldRate: animRate, frame, tweenRate,
+            tweenStart: frame, previousClip: previous ? previous.clip : null, previousFrame: previous ? Math.max(0, previous.frame) : 0
+        });
+        this.updateAnimOverlay();
+        const script = this.findComponent<ScriptComponent<BaseActor>>("script");
+        if (script?.hasFunction("AnimBegin")) script.call("AnimBegin", [clip.name]);
+
+        return true;
+    }
+
+    protected getAnimBlend(channel: number): AnimBlend_T {
+        if (channel < 0 || channel > 256) return null;
+        let blend = this.animBlends.get(channel);
+
+        if (!blend) this.animBlends.set(channel, blend = { alpha: 0, targetAlpha: 0, interval: 0, inTime: 0, bone: "None", globalPose: false, notify: true });
+
+        return blend;
+    }
+
+    protected updateAnimOverlay(): void {
+        let enabled = false;
+
+        for (const [channel, blend] of this.animBlends)
+            if (channel > 0 && this.animChannels.has(channel) && (blend.alpha > 0 || blend.interval > 0)) { enabled = true; break; }
+
+        this.mixer.setOverlay(this, enabled);
+    }
+
+    public restoreAnimPose(): void {
+        if (this.simulationSuspendedAt !== null) return;
+
+        for (const [bone, pose] of this.animPose) {
+            bone.position.copy(pose.position);
+            bone.quaternion.copy(pose.quaternion);
+        }
+        this.animPose.clear();
+    }
+
+    public applyAnimPose(): void {
+        if (this.simulationSuspendedAt !== null) return;
+
+        for (const mesh of this.meshes as LitSkinnedMesh[]) {
+            if (!mesh.skeleton || (mesh as any).isBoneAttachment || (mesh as any).sharesSkeleton) continue;
+            evaluateDeferredPose(mesh, true);
+            mesh.skeleton.clearClipPose();
+            for (const channel of this.arrAnimChannels) {
+                const animation = this.animChannels.get(channel), blend = this.animBlends.get(channel);
+                let alpha = blend.alpha;
+                if (blend.inTime > 0 && animation.frame < blend.inTime) alpha *= Math.max(0, animation.frame / blend.inTime);
+                const tweenProgress = animation.frame < 0 ? 1 - animation.frame / animation.tweenStart : 1;
+                if (!animation.previousClip) alpha *= tweenProgress;
+                if (!(alpha > 0)) continue;
+                alpha = Math.min(1, alpha);
+
+                const clip = mesh.skeleton.rootBoneSource
+                    ? (mesh as any).meshAnimations[animation.clip.name]
+                    : animation.clip;
+                if (!clip) continue;
+                let interpolants = this.cacheAnimInterpolants.get(clip);
+
+                if (!interpolants) {
+                    interpolants = new Map(clip.tracks.map((track: KeyframeTrack) => [track.name, (track as any).createInterpolant()]));
+                    this.cacheAnimInterpolants.set(clip, interpolants);
+                }
+
+                const bones = mesh.skeleton.bones, pivot = bones[Math.max(0, mesh.skeleton.matchRefBone(blend.bone))];
+                const time = Math.max(0, animation.frame) * clip.duration;
+                let previousInterpolants: Map<string, any> = null;
+
+                if (tweenProgress < 1 && animation.previousClip) {
+                    const previousClip = mesh.skeleton.rootBoneSource
+                        ? (mesh as any).meshAnimations[animation.previousClip.name]
+                        : animation.previousClip;
+                    if (previousClip) {
+                        previousInterpolants = this.cacheAnimInterpolants.get(previousClip);
+                        if (!previousInterpolants) {
+                            previousInterpolants = new Map(previousClip.tracks.map((track: KeyframeTrack) => [track.name, (track as any).createInterpolant()]));
+                            this.cacheAnimInterpolants.set(previousClip, previousInterpolants);
+                        }
+                    }
+                }
+                const previousTime = animation.previousClip ? animation.previousFrame * animation.previousClip.duration : 0;
+
+                for (const bone of bones) {
+                    let parent = bone;
+                    while (parent && parent !== pivot && parent.isBone) parent = parent.parent as Bone;
+                    if (parent !== pivot) continue;
+
+                    const pos = interpolants.get(bone.name + ".position"), rot = interpolants.get(bone.name + ".quaternion");
+                    if (!pos && !rot) continue;
+                    if (!this.animPose.has(bone)) {
+                        let pose = this.cacheAnimPose.get(bone);
+                        if (!pose) this.cacheAnimPose.set(bone, pose = { position: new Vector3(), quaternion: new Quaternion() });
+                        pose.position.copy(bone.position);
+                        pose.quaternion.copy(bone.quaternion);
+                        this.animPose.set(bone, pose);
+                    }
+                    if (pos && !(blend.globalPose && bone === pivot && bone !== bones[0])) {
+                        tmpBlendPosition.fromArray(pos.evaluate(time));
+                        const previous = previousInterpolants?.get(bone.name + ".position");
+                        if (previous) tmpBlendPosition.lerp(tmpBlendPreviousPosition.fromArray(previous.evaluate(previousTime)), 1 - tweenProgress);
+                        bone.position.lerp(tmpBlendPosition, alpha);
+                    }
+                    if (rot) {
+                        tmpBlendQuaternion.fromArray(rot.evaluate(time));
+                        const previous = previousInterpolants?.get(bone.name + ".quaternion");
+                        if (previous) tmpBlendQuaternion.slerp(tmpBlendAncestor.fromArray(previous.evaluate(previousTime)), 1 - tweenProgress);
+                        if (blend.globalPose && bone === pivot) {
+                            tmpBlendParent.identity();
+                            for (let ancestor = bone.parent as Bone; ancestor && ancestor.isBone; ancestor = ancestor.parent as Bone) {
+                                const rotation = interpolants.get(ancestor.name + ".quaternion");
+                                if (rotation) tmpBlendQuaternion.premultiply(tmpBlendAncestor.fromArray(rotation.evaluate(time)));
+                                tmpBlendParent.premultiply(ancestor.quaternion);
+                            }
+                            tmpBlendQuaternion.premultiply(tmpBlendParent.invert());
+                        }
+                        bone.quaternion.slerp(tmpBlendQuaternion, alpha);
+                    }
+                }
+            }
+        }
+    }
+
+    protected updateAnimChannels(deltaTime: number): void {
+        if (!(deltaTime > 0) || this.simulationSuspendedAt !== null) return;
+
+        for (const [channel, blend] of this.animChannels) {
+            const params = this.animBlends.get(channel);
+            if (params.interval > 0) {
+                params.alpha += (params.targetAlpha - params.alpha) * Math.min(1, deltaTime / params.interval);
+                params.interval = Math.max(0, params.interval - deltaTime);
+            }
+            if (!this.isAnimating(channel)) continue;
+
+            let seconds = deltaTime;
+
+            if (blend.frame < 0) {
+                const remaining = -blend.frame / blend.tweenRate;
+
+                if (seconds < remaining) {
+                    blend.frame = Math.fround(blend.frame + blend.tweenRate * seconds);
+                    continue;
+                }
+
+                seconds -= remaining;
+                blend.frame = 0;
+            }
+
+            const script = this.findComponent<ScriptComponent<BaseActor>>("script");
+            if (blend.rate === 0) {
+                if (script && params.notify) script.call("AnimEnd", [channel]);
+                continue;
+            }
+
+            let rate = blend.rate;
+            if (rate < 0) {
+                const velocity = this.getParent().getUnrealScriptProperty("Velocity") as Vector3Arr;
+                rate = Math.max(0.3, Math.hypot(velocity[0], velocity[1], velocity[2]) * -rate);
+            }
+            const oldFrame = blend.frame, frame = oldFrame + rate * seconds;
+
+            if (blend.loop) blend.frame = Math.fround(frame % 1);
+            else {
+                blend.frame = Math.fround(Math.min(frame, blend.lastFrame));
+                if (frame >= blend.lastFrame) blend.rate = 0;
+            }
+            if (params.notify) {
+                const notifications = (blend.clip as any).animationNotifies as IAnimationNotifyDecodeInfo[];
+                if (notifications)
+                    for (const notify of notifications)
+                        if (oldFrame < notify.time && frame >= notify.time) this.dispatchEvent(ANIMATION_NOTIFY_EVENT, notify);
+                if (oldFrame < blend.lastFrame && frame >= blend.lastFrame && script) script.call("AnimEnd", [channel]);
+            }
+        }
+        if (this.animBlends.size) this.updateAnimOverlay();
     }
 
     public setBoneScale(name: string | number, scale: number): void {
@@ -363,6 +636,7 @@ export class AnimationComponent extends ObjectComponent<BaseActor> {
         const wasSuspended = this.simulationSuspendedAt !== null;
 
         this.setSimulationEnabled(true);
+        this.restoreAnimPose();
         if (preserveAnimation) this.replaceMeshActions(meshes);
         else this.stop();
 
@@ -654,7 +928,7 @@ export class AnimationComponent extends ObjectComponent<BaseActor> {
 
         const script = this.findComponent<ScriptComponent<BaseActor>>("script");
 
-        if (script) {
+        if (script && this.animBlends.get(0)?.notify !== false) {
             script.call("AnimEnd", [0]);
 
             if (this.animationNotifyAction !== action) return true;
@@ -786,6 +1060,14 @@ export class AnimationComponent extends ObjectComponent<BaseActor> {
             if (this.currAnimations.has(mesh)) this.currAnimations.get(mesh).stop();
         }
 
+        const suspendedAt = this.simulationSuspendedAt;
+        this.simulationSuspendedAt = null;
+        this.mixer.setOverlay(this, false);
+        this.simulationSuspendedAt = suspendedAt;
+        this.animPose.clear();
+        this.animChannels.clear();
+        this.animBlends.clear();
+        this.arrAnimChannels.length = 0;
         this.animationNotifyAction = null;
         this.animationNotifyTime = 0;
         this.animationTweenEndTime = 0;
@@ -807,6 +1089,8 @@ export class AnimationComponent extends ObjectComponent<BaseActor> {
     }
 }
 
+type AnimBlend_T = { alpha: number, targetAlpha: number, interval: number, inTime: number, bone: string, globalPose: boolean, notify: boolean };
+type AnimChannel_T = { clip: AnimationClip, loop: boolean, lastFrame: number, rate: number, oldRate: number, frame: number, tweenRate: number, tweenStart: number, previousClip: AnimationClip, previousFrame: number };
 type BoneScaler_T = { scale: number, bones: Map<Bone, Vector3> };
 type BasicActorAnimations_T = Record<PawnMovementState_T, string>;
 

@@ -714,9 +714,9 @@ export class DecodeWorkerClient {
         return this.dispatch(workerIndex, { type: "decodeVehicle", settings });
     }
 
-    public async decodeEffectTemplates(settings: LoadSettings_T, classPaths: string[], soundPaths: string[] = [], scriptClassPaths: string[] = [], requiredSounds: boolean = true): Promise<DecodeLibrary> {
+    public async decodeEffectTemplates(settings: LoadSettings_T, classPaths: string[], soundPaths: string[] = [], scriptClassPaths: string[] = [], requiredSounds: boolean = true, staticMeshPaths: string[] = []): Promise<DecodeLibrary> {
         if (this.mainThreadEngine) {
-            const library = await this.mainThreadEngine.decodeEffectTemplates(settings, classPaths, soundPaths, scriptClassPaths, requiredSounds);
+            const library = await this.mainThreadEngine.decodeEffectTemplates(settings, classPaths, soundPaths, scriptClassPaths, requiredSounds, staticMeshPaths);
 
             return Object.setPrototypeOf(library, DecodeLibrary.prototype) as DecodeLibrary;
         }
@@ -725,7 +725,7 @@ export class DecodeWorkerClient {
 
         if (workerIndex < 0) throw new Error("Decode worker is dead");
 
-        return this.dispatch(workerIndex, { type: "decodeEffectTemplates", settings, classPaths, soundPaths, scriptClassPaths, requiredSounds });
+        return this.dispatch(workerIndex, { type: "decodeEffectTemplates", settings, classPaths, soundPaths, scriptClassPaths, requiredSounds, staticMeshPaths });
     }
 
     public decodeScriptClass(settings: LoadSettings_T, classPath: string): Promise<DecodeLibrary> {

@@ -65,7 +65,7 @@ async function buildIndex(files: AssetFiles_T) {
 }
 
 function getServedPath(key: string) {
-    if (servedFallbacks.has(key) && assetIndex?.has(key)) return;
+    if (servedFallbacks.has(key) && assetIndex?.has(key)) return undefined;
     return servedAssets.files[key];
 }
 

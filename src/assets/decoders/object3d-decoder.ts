@@ -243,6 +243,12 @@ function decodeStaticMeshData(library: DecodeLibrary, info: IStaticMeshObjectDec
     return { geometry, materials };
 }
 
+export function decodeSpawnableStaticMesh(library: DecodeLibrary, info: IStaticMeshObjectDecodeInfo) {
+    const { geometry, materials } = decodeStaticMeshData(library, info);
+    const data = library.geometries[info.geometry];
+    return new CollidingMesh({ geometry, materials, lightInfo: null, scaledGlow: 1, isSunAffected: false, colliderIndices: data.colliderIndices, staticMeshCollision: data.staticMeshCollision, collisionIndex: (data as any).collisionIndex, collision: { collideActors: true, collideWorld: true, blockActors: true, blockPlayers: true, blockZeroExtent: true, blockNonZeroExtent: true, worldGeometry: true, useCylinderCollision: false, collisionRadius: 0, collisionHeight: 0 } });
+}
+
 function decodeStaticMeshWrapped(library: DecodeLibrary, info: IStaticMeshObjectDecodeInfo): THREE.Object3D {
     const obj = new Object3D();
     const { geometry, materials } = decodeStaticMeshData(library, info);
@@ -1060,7 +1066,7 @@ export function decodeSkinnedMesh(library: DecodeLibrary, info: ISkinnedMeshObje
     return mesh;
 }
 
-function decodeEmitterConfig(info: IEmitterDecodeInfo) {
+function decodeEmitterConfig(info: IEmitterDecodeInfo, library: DecodeLibrary) {
     return {
         acceleration: info.acceleration,
         lifetime: info.lifetime,
@@ -1096,6 +1102,7 @@ function decodeEmitterConfig(info: IEmitterDecodeInfo) {
         forcedLifeTime: info.forcedLifeTime,
         forcedFade: info.forcedFade,
         forcedMaxParticles: info.forcedMaxParticles,
+        sounds: info.sounds?.map(sound => ({ ...sound, dataUri: library.soundBlobCache.get(sound.soundName)?.uri })),
         settings: info.settings
     };
 }
@@ -1112,7 +1119,7 @@ function decodeMeshEmitter(library: DecodeLibrary, info: IMeshEmitterDecodeInfo)
         blendingMode: info.blendingMode
     } as IParticleMaterialDecodeInfo) as any as ParticleMaterialInitSettings_T | ParticleMaterialInitSettings_T[];
 
-    const emitter = new MeshEmitter(Object.assign(decodeEmitterConfig(info), { geometry, materials, useMeshBlendMode: info.useMeshBlendMode, renderTwoSided: info.renderTwoSided, useParticleColor: info.useParticleColor }));
+    const emitter = new MeshEmitter(Object.assign(decodeEmitterConfig(info, library), { geometry, materials, useMeshBlendMode: info.useMeshBlendMode, renderTwoSided: info.renderTwoSided, useParticleColor: info.useParticleColor }));
 
     applySimpleProperties(library, emitter, info);
 
@@ -1134,7 +1141,7 @@ function decodeVertMeshEmitter(library: DecodeLibrary, info: any) {
         ? decodeMaterial(library, library.materials[material])
         : decodeMaterial(library, { materialType: "particle", material, opacity: info.opacity, blendingMode: info.blendingMode } as IParticleMaterialDecodeInfo)) : [];
     const emitter = new VertMeshEmitter(Object.assign(
-        decodeEmitterConfig(info),
+        decodeEmitterConfig(info, library),
         { geometry, materials, framerate: info.mesh ? info.mesh.framerate : 0, useMeshBlendMode: info.useMeshBlendMode, renderTwoSided: info.renderTwoSided, useParticleColor: info.useParticleColor }
     ));
 
@@ -1156,7 +1163,7 @@ function decodeSpriteEmitter(library: DecodeLibrary, info: ISpriteEmitterDecodeI
 
     // debugger;
 
-    const emitter = new SpriteEmitter(Object.assign(decodeEmitterConfig(info), {
+    const emitter = new SpriteEmitter(Object.assign(decodeEmitterConfig(info, library), {
         material,
         refractionScale: info.refractionScale,
         spriteDirection: info.spriteDirection,
@@ -1176,7 +1183,7 @@ function decodeBeamEmitter(library: DecodeLibrary, info: any) {
         blendingMode: info.blendingMode
     } as IParticleMaterialDecodeInfo) as any as ParticleMaterialInitSettings_T;
 
-    const emitter = new BeamEmitter(Object.assign(decodeEmitterConfig(info), {
+    const emitter = new BeamEmitter(Object.assign(decodeEmitterConfig(info, library), {
         material,
         beam: info.beam
     }));
@@ -1188,7 +1195,7 @@ function decodeBeamEmitter(library: DecodeLibrary, info: any) {
 
 function decodeRibbonEmitter(library: DecodeLibrary, info: any) {
     const material = decodeMaterial(library, { materialType: "particle", material: info.texture, opacity: info.opacity, blendingMode: info.blendingMode } as IParticleMaterialDecodeInfo) as any as ParticleMaterialInitSettings_T;
-    const emitter = new RibbonEmitter(Object.assign(decodeEmitterConfig(info), { material, ribbon: info.ribbon }));
+    const emitter = new RibbonEmitter(Object.assign(decodeEmitterConfig(info, library), { material, ribbon: info.ribbon }));
     applySimpleProperties(library, emitter, info);
     return emitter;
 }

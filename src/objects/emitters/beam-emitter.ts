@@ -11,6 +11,12 @@ type BeamRangeVec_T = { min: [number, number, number], max: [number, number, num
 type BeamScale_T = { frequencyScale: [number, number, number], relativeLength: number };
 
 type BeamSettings_T = {
+    useBranching: boolean,
+    branchProbability: [number, number],
+    branchHFPointsRange: [number, number],
+    branchEmitter: number,
+    branchSpawnAmountRange: [number, number],
+    linkupLifetime: boolean,
     distanceRange: [number, number],
     endPoints: { offset: BeamRangeVec_T, weight: number }[],
     determineEndPointBy: number,
@@ -222,6 +228,7 @@ export class BeamEmitter extends BaseEmitter {
         const hfT: Float32Array = (particle as any).beamT ?? new Float32Array(hf);
         const rhf = 1 / (hf - 1), rlf = 1 / (lf - 1);
         let th = rhf, lfIndex = 0;
+        const branch = beam.useBranching && beam.branchEmitter >= 0 ? this.parent?.children[beam.branchEmitter] as BaseEmitter : null;
 
         hfPoints[0] = lfPoints[0].x; hfPoints[1] = lfPoints[0].y; hfPoints[2] = lfPoints[0].z;
         hfT[0] = 0;
@@ -240,19 +247,33 @@ export class BeamEmitter extends BaseEmitter {
             hfPoints[i * 3 + 2] = (1 - tl) * a.z + tl * b.z + tmpBeamNoise.z;
             hfT[i] = i * rhf;
 
+            // Engine.dll 0x7d5608..0x7d573b branches before correcting the final endpoint.
+            if (branch && branch !== this && !this.spawningBranches && i > beam.branchHFPointsRange[0] && i <= beam.branchHFPointsRange[1] && Math.random() <= randRange(...beam.branchProbability)) {
+                const amount = Math.trunc(randRange(...beam.branchSpawnAmountRange));
+                const position = this.childSpawnPosition.fromArray(hfPoints, i * 3);
+                this.spawningBranches = true;
+                try {
+                    for (let n = 0; n < amount; n++)
+                        branch.spawnChildParticle(position, spawnTime, beam.linkupLifetime ? sim : undefined);
+                } finally {
+                    this.spawningBranches = false;
+                }
+            }
+
             th += rhf;
             if (th >= rlf) { th -= rlf; lfIndex++; }
         }
 
         if (setEndPoint) {
-            hfPoints[(hf - 1) * 3 + 0] = tmpBeamEndPoint.x;
-            hfPoints[(hf - 1) * 3 + 1] = tmpBeamEndPoint.y;
-            hfPoints[(hf - 1) * 3 + 2] = tmpBeamEndPoint.z;
+            hfPoints[(hf - 1) * 3 + 0] = lfPoints[lf - 1].x;
+            hfPoints[(hf - 1) * 3 + 1] = lfPoints[lf - 1].y;
+            hfPoints[(hf - 1) * 3 + 2] = lfPoints[lf - 1].z;
         }
 
         (particle as any).beamPoints = hfPoints;
         (particle as any).beamT = hfT;
         (particle as any).beamDirty = true;
+
     }
 
     protected updateParticle(_deltaTime: number, index: number): void {

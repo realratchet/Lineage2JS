@@ -45,22 +45,22 @@ export class NCMatchWnd {
         layer.tile(this.element, 0, 20, 600, 411, 0, 0, 600, 411, TEX_BACK);
         this.minimized = new NCMinimizedWnd(layer, this.element, () => this.setVisible(true));
         NCFrameCtrl.createDOM(layer, this.element, 600, manager.getSysString(SysString_T.PartyMatching), true, () => this.setVisible(false), null, () => { this.table.hide(); this.minimized.minimize(); });
-        [[SysString_T.LocCondition, 80, 54], [SysString_T.LevelCondition, 260, 54]].forEach(([id, x, y]) => {
+        [[SysString_T.LocCondition, 80, 54], [SysString_T.LevelCondition, 272, 54]].forEach(([id, x, y]) => {
             const text = manager.getSysString(id);
 
             layer.text(this.element, text, NWindowStyle.DEFAULT_COLOR, undefined, x - layer.measureText(text), y);
         });
-        this.location = new NCComboBox(layer, this.element, 84, 52, 90, 17);
+        this.location = new NCComboBox(layer, this.element, 84, 52, 102, 17);
         this.location.setItems(arrLocationLabels.map(id => manager.getSysString(id)));
         this.location.setSelected(1);
         this.location.onChange = index => { this.locationIndex = index; };
-        this.level = new NCComboBox(layer, this.element, 264, 52, 90, 17);
+        this.level = new NCComboBox(layer, this.element, 276, 52, 102, 17);
         this.level.setItems([manager.getSysString(SysString_T.MyLevelRange), manager.getSysString(SysString_T.AllLocations)]);
         this.level.setSelected(1);
         this.level.onChange = index => { this.levelIndex = index; };
         this.table = new NCListCtrl(layer, this.element, 7, 83, 585, 273, [{ width: 34, label: SysString_T.Number, numeric: true }, { width: 240, label: SysString_T.RoomTitle, numeric: false }, { width: 100, label: SysString_T.PartyLeader, numeric: false }, { width: 98, label: SysString_T.Location, numeric: false }, { width: 72, label: SysString_T.LevelLimit, numeric: false }, { width: 41, label: SysString_T.PartySize, numeric: true }]);
         this.table.onDoubleClick = row => { if (this.onJoin) this.onJoin(Number(row.id), 0); };
-        this.requestButtons.push(layer.button(this.element, 369, 50, 76, 23, TEX_BUTTON, TEX_BUTTON_DOWN, null, manager.getSysString(SysString_T.ListUpdate), () => this.request(1)));
+        this.requestButtons.push(layer.button(this.element, 393, 50, 76, 23, TEX_BUTTON, TEX_BUTTON_DOWN, null, manager.getSysString(SysString_T.ListUpdate), () => this.request(1)));
         this.requestButtons.push(layer.button(this.element, 233, 366, 64, 21, TEX_SMALL, TEX_SMALL_DOWN, null, manager.getSysString(SysString_T.PreviousPage), () => this.request(Math.max(1, this.page - 1))));
         this.requestButtons.push(layer.button(this.element, 303, 366, 64, 21, TEX_SMALL, TEX_SMALL_DOWN, null, manager.getSysString(SysString_T.NextPage), () => this.request(this.page + 1)));
         layer.button(this.element, 448, 402, 76, 23, TEX_BUTTON, TEX_BUTTON_DOWN, null, manager.getSysString(SysString_T.CreateRoom), () => { if (this.onCreate) this.onCreate(); });

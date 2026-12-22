@@ -3,6 +3,10 @@ import { clamp, lerp, mapLinear } from "three/src/math/MathUtils";
 import { SpriteParticles } from "three-wasm/Particles";
 import { bindSpriteParticle } from "./sprite-particle-state";
 import InstancedSpriteMesh from "./instanced-sprite-mesh";
+import type EmitterActor from "../emitter-actor";
+import type { SectorObject } from "../zone-object";
+import type { CollisionQuery_T } from "../../physics/collision-world";
+import type { LocalSpaceSkeleton } from "../local-space-skeleton";
 import type InstancedMeshParticles from "./instanced-mesh-particles";
 import { isOrderIndependentAdditive } from "../../materials/particle-blending";
 import Rotator from "../../utils/rotator";
@@ -22,6 +26,14 @@ const AXIS_Z = new Vector3(0, 0, 1);
 const ZERO_VECTOR3 = new Vector3();
 const ONE_VECTOR3 = new Vector3(1, 1, 1);
 const WHITE_COLOR = new Vector4(255, 255, 255, 255);
+const tmpCollisionQuery: CollisionQuery_T = { location: new Vector3(), delta: new Vector3(), extent: new Vector3(), sourceIsPlayer: false, traceWorld: true, traceMovers: false, onlyWorldGeometry: true, ignorePawns: true, zeroExtent: true };
+const tmpCollisionNormal = new Vector3();
+const tmpCollisionOffset = new Vector3();
+const tmpCollisionPosition = new Vector3();
+const tmpCollisionMatrix = new Matrix4();
+const tmpCollisionNormalMatrix = new Matrix3();
+const tmpBoneMatrix = new Matrix4();
+const tmpEmitterInverse = new Matrix4();
 const tmpPhysicsVector = new Vector3();
 const tmpPhysicsVector2 = new Vector3();
 const tmpCurrentAcceleration = new Vector3();
@@ -156,7 +168,7 @@ export abstract class BaseEmitter extends Object3D {
     protected rotationOffset = new Quaternion();
     protected rotationNormal: THREE.Vector3;
 
-    protected skeletalMeshActor: any; // UE Actor reference, never resolved by the decoder
+    protected skeletalMeshActor: string | Object3D;
     protected useSkeletalLocationAs: SkeletalLocationUse_T;
 
     protected oldOwnerLocation: THREE.Vector3;
@@ -249,20 +261,20 @@ export abstract class BaseEmitter extends Object3D {
     protected spawningSoundProbability: Range_T;
     protected isDisabled: boolean;
 
-    protected realExtentMultiplier: any; // unused - never populated from decode data, no shape to confirm
+    protected extentMultiplier: Vector3;
     protected collisionPlanes: THREE.Vector4[];
     protected collisionSound: CollisionSound_T;
-    protected currentCollisionSoundIndex: number;
+    protected currentCollisionSoundIndex: number = 0;
     protected collisionSoundIndex: Range_T;
     protected spawnAmount: number;
     protected sounds: IParticleSoundDecodeInfo[];
     protected collisionSoundProbability: Range_T;
     protected isUsingSpawnedVelocityScale: boolean;
     protected spawnedVelocityScaleRange: Range3_T;
-    protected useMaxCollisions: boolean;
+    protected isUsingMaxCollisions: boolean;
     protected maxCollisions: Range_T;
     protected dampingFactorRange: Range3_T;
-    protected dampRotation: boolean;
+    protected isDampingRotation: boolean;
     protected rotationDampingFactorRange: Range3_T;
     protected useAbsoluteTimeForSizeScale: boolean;
     protected sizeScaleRepeats: number;
@@ -341,6 +353,7 @@ export abstract class BaseEmitter extends Object3D {
             return;
         }
 
+        if (name === "skeletalmeshactor") this.skeletalMeshActor = value as string | Object3D;
         this.scriptProperties.set(findScriptPropertyKey(this.scriptProperties, name) ?? id.slice(id.lastIndexOf(".") + 1), value);
     }
 
@@ -597,7 +610,17 @@ export abstract class BaseEmitter extends Object3D {
         this.meshNormal = vec3(this.meshNormal) ?? new Vector3(0, 0, 1);
         this.rotationNormal = vec3(this.rotationNormal) ?? new Vector3();
         this.clockwiseSpinChance = vec3(this.clockwiseSpinChance) ?? new Vector3();
-        this.skeletalScale = vec3(this.skeletalScale);
+        this.skeletalScale = vec3(this.skeletalScale) ?? new Vector3(1, 1, 1);
+        this.relativeBoneIndexRange = range(this.relativeBoneIndexRange) ?? { min: 0, max: 1 };
+        this.extentMultiplier = vec3(this.extentMultiplier) ?? new Vector3();
+        this.collisionPlanes = (this.collisionPlanes ?? []).map(vec4);
+        this.collisionSound = this.collisionSound ?? "none";
+        this.collisionSoundIndex = range(this.collisionSoundIndex) ?? { min: 0, max: 0 };
+        this.collisionSoundProbability = range(this.collisionSoundProbability) ?? { min: 1, max: 1 };
+        this.maxCollisions = range(this.maxCollisions);
+        this.dampingFactorRange = rangeVec3(this.dampingFactorRange);
+        this.rotationDampingFactorRange = rangeVec3(this.rotationDampingFactorRange);
+        this.spawnedVelocityScaleRange = rangeVec3(this.spawnedVelocityScaleRange);
         this.scaleSizeByVelocityMultiplier = vec3(this.scaleSizeByVelocityMultiplier) ?? new Vector3(1, 1, 1);
         this.spawningSoundIndex = range(this.spawningSoundIndex) ?? { min: 0, max: 0 };
         this.spawningSoundProbability = range(this.spawningSoundProbability) ?? { min: 1, max: 1 };
@@ -878,26 +901,14 @@ export abstract class BaseEmitter extends Object3D {
 
         // debugger;
 
-        if (this.useSkeletalLocationAs && this.useSkeletalLocationAs !== "none" &&
-            this.meshVertsAndNormals && this.meshVertsAndNormals.length > 0 &&
-            this.relativeBoneIndexRange && this.skeletalScale) {
+        particle.boneIndex = -1;
+        if (this.useSkeletalLocationAs !== "none" && this.meshVertsAndNormals.length) {
             const numBones = this.meshVertsAndNormals.length;
-            const rangeMin = Array.isArray(this.relativeBoneIndexRange) ? this.relativeBoneIndexRange[0] : 0;
-            const rangeMax = Array.isArray(this.relativeBoneIndexRange) ? this.relativeBoneIndexRange[1] : 1;
-            const randValue = rangeMin + (rangeMax - rangeMin) * Math.random();
-            const boneIndexFloat = randValue * numBones;
-            particle.boneIndex = clamp(Math.trunc(boneIndexFloat), 0, numBones - 1);
-            
-            const vertexIndex = particle.boneIndex & ~1;
-            if (vertexIndex < this.meshVertsAndNormals.length) {
-                const scaleVec = Array.isArray(this.skeletalScale) 
-                    ? new Vector3().fromArray(this.skeletalScale) 
-                    : this.skeletalScale;
-                particle.oldMeshLocation.copy(this.meshVertsAndNormals[vertexIndex].clone().multiply(scaleVec));
-                particle.position.add(particle.oldMeshLocation);
-            }
+            const relativeIndex = randRange(this.relativeBoneIndexRange.min, this.relativeBoneIndexRange.max);
+            particle.boneIndex = clamp(Math.trunc(relativeIndex * numBones), 0, numBones - 1);
+            particle.oldMeshLocation.copy(this.meshVertsAndNormals[particle.boneIndex]).multiply(this.skeletalScale);
+            particle.position.add(particle.oldMeshLocation);
         }
-
 
         this.otherIndex++;
         if (this.addLocationFromOtherEmitter >= 0) {
@@ -1087,7 +1098,7 @@ export abstract class BaseEmitter extends Object3D {
                 const refDistance = randRange(sound.radius[0], sound.radius[1]);
 
                 this.pendingSounds.push({
-                    soundName: sound.soundName,
+                    soundName: sound.soundName, dataUri: sound.dataUri,
                     position: [tmpSoundWorldPos.x, tmpSoundWorldPos.y, tmpSoundWorldPos.z],
                     volume: randRange(sound.volume[0], sound.volume[1]), // UE2 also factors in owner.TransientSoundVolume, not tracked here
                     pitch: randRange(sound.pitch[0], sound.pitch[1]),
@@ -1098,6 +1109,171 @@ export abstract class BaseEmitter extends Object3D {
         }
 
         this.allParticlesDead = false;
+    }
+
+    protected getLevel(): SectorObject {
+        for (let object = this.parent; object; object = object.parent)
+            if ((object as any).isSectorObject) return object as SectorObject;
+        return null;
+    }
+
+    protected updateMeshJointsAndNormals(): number {
+        if (!this.skeletalMeshActor || this.useSkeletalLocationAs === "none") {
+            this.meshVertsAndNormals.length = 0;
+            return 0;
+        }
+
+        const level = this.getLevel() ?? (this.parent as EmitterActor)?.physicsManager?.getParent().getComponent("render").getLevel();
+        const actor = typeof this.skeletalMeshActor === "string" ? level?.getLevelActorByUuid(this.skeletalMeshActor) as unknown as Object3D : this.skeletalMeshActor;
+        if (!actor?.traverse || (actor as any).isPendingKill?.()) {
+            this.meshVertsAndNormals.length = 0;
+            return 0;
+        }
+
+        let skeleton: LocalSpaceSkeleton;
+        actor.traverse(object => {
+            if (!skeleton && (object as any).isSkinnedMesh) skeleton = (object as any).skeleton;
+        });
+        if (!skeleton?.getBoneWorldMatrix) {
+            this.meshVertsAndNormals.length = 0;
+            return 0;
+        }
+
+        this.updateWorldMatrix(true, false);
+        tmpEmitterInverse.copy(this.matrixWorld).invert();
+        const start = skeleton.bones.length > 1 ? 1 : 0;
+        const count = skeleton.bones.length - start;
+        const vectors = this.meshVertsAndNormals;
+        while (vectors.length < count * 2) vectors.push(new Vector3());
+        vectors.length = count * 2;
+        // Engine.dll GetMeshJointsAndNormals 0x94ab51 stores each joint followed by its parent direction.
+        for (let i = 0; i < count; i++) {
+            const index = i + start;
+            skeleton.getBoneWorldMatrix(index, tmpBoneMatrix);
+            vectors[i * 2].setFromMatrixPosition(tmpBoneMatrix.premultiply(tmpEmitterInverse));
+            const parent = skeleton.bones.indexOf(skeleton.bones[index].parent as any);
+            if (parent >= 0 && parent !== index) {
+                skeleton.getBoneWorldMatrix(parent, tmpBoneMatrix);
+                vectors[i * 2 + 1].setFromMatrixPosition(tmpBoneMatrix.premultiply(tmpEmitterInverse)).sub(vectors[i * 2]).normalize();
+            } else vectors[i * 2 + 1].set(1, 0, 0);
+        }
+        return vectors.length;
+    }
+
+    protected collideParticle(particle: Particle_T, index: number, deltaTime: number): boolean {
+        this.updateWorldMatrix(true, false);
+        const query = tmpCollisionQuery;
+        query.location.copy(particle.oldLocation).applyMatrix4(this.matrixWorld);
+        query.delta.copy(particle.position).applyMatrix4(this.matrixWorld).sub(query.location);
+        if (!query.delta.lengthSq()) return false;
+
+        const normal = tmpCollisionNormal;
+        const position = tmpCollisionPosition;
+        const offset = tmpCollisionOffset.copy(query.delta).normalize().multiply(this.extentMultiplier).multiply(particle.scale);
+        const physics = (this.parent as EmitterActor)?.physicsManager ?? this.getLevel()?.physicsManager;
+        let collided = false;
+        if (this.isUsingCollision && physics) {
+            query.delta.add(offset);
+            const hit = physics.singleLineCheck(query);
+            if (hit) {
+                normal.copy(hit.normal);
+                position.copy(hit.location).sub(offset);
+                collided = true;
+            }
+        }
+
+        if (!collided && this.isUsingCollisionPlanes) {
+            query.delta.copy(particle.position).applyMatrix4(this.matrixWorld).sub(query.location);
+            for (const plane of this.collisionPlanes) {
+                normal.set(plane.x, plane.y, plane.z);
+                const start = normal.dot(query.location) - plane.w;
+                const end = start + normal.dot(query.delta);
+                if (Math.sign(start) === Math.sign(end) || start === end) continue;
+                position.copy(query.location).addScaledVector(query.delta, start / (start - end));
+                collided = true;
+                break;
+            }
+        }
+        if (!collided) return false;
+
+        if (this.collisionSound !== "none" && this.sounds.length) {
+            let soundIndex = 0;
+            switch (this.collisionSound) {
+                case "linearGlobal": soundIndex = this.currentCollisionSoundIndex++; break;
+                case "linearLocal": soundIndex = particle.hitCount; break;
+                case "random": soundIndex = Math.trunc(Math.random() * 1000); break;
+            }
+            const range = this.collisionSoundIndex;
+            soundIndex %= Math.trunc(range.max !== range.min ? range.max - range.min + 1 : this.sounds.length);
+            soundIndex = clamp(soundIndex + Math.trunc(range.min), 0, this.sounds.length - 1);
+
+            const sound = this.sounds[soundIndex];
+            if (Math.random() <= randRange(sound.probability[0], sound.probability[1]) * randRange(this.collisionSoundProbability.min, this.collisionSoundProbability.max)) {
+                const radius = randRange(sound.radius[0], sound.radius[1]);
+                this.pendingSounds.push({ soundName: sound.soundName, dataUri: sound.dataUri, position: position.toArray(), volume: randRange(sound.volume[0], sound.volume[1]), pitch: randRange(sound.pitch[0], sound.pitch[1]), refDistance: radius, maxDistance: radius * 100 });
+            }
+        }
+
+        particle.hitCount++;
+        if (this.isUsingMaxCollisions && particle.hitCount >= Math.floor(randRange(this.maxCollisions.min, this.maxCollisions.max))) {
+            if (!this.isRespawningDeadParticles) {
+                particle.flags &= ~EParticleFlags_T.PTF_Active;
+                return true;
+            }
+            this.spawnParticle(index, deltaTime * 0.5);
+            return true;
+        }
+
+        tmpCollisionMatrix.copy(this.matrixWorld).invert();
+        position.addScaledVector(normal, 0.01);
+        normal.applyMatrix3(tmpCollisionNormalMatrix.getNormalMatrix(tmpCollisionMatrix)).normalize();
+        particle.velocity.addScaledVector(this.updateAcceleration, -0.5).reflect(normal);
+        if (this.dampingFactorRange) particle.velocity.multiply(randVector(this.tmpVec, this.dampingFactorRange.min, this.dampingFactorRange.max));
+        if (this.isDampingRotation && this.rotationDampingFactorRange)
+            particle.spinsPerSecond.multiply(randVector(this.tmpVec, this.rotationDampingFactorRange.min, this.rotationDampingFactorRange.max));
+
+        particle.position.copy(position).applyMatrix4(tmpCollisionMatrix);
+        particle.oldLocation.copy(particle.position);
+
+        const target = this.parent?.children[this.spawnFromOtherEmitter] as BaseEmitter;
+        if (target && target !== this && this.spawnAmount) {
+            const spawnPosition = this.childSpawnPosition.copy(particle.position);
+            const spawnNormal = this.childSpawnNormal.copy(normal);
+            for (let i = 0; i < this.spawnAmount; i++) {
+                const child = target.spawnChildParticle(spawnPosition, deltaTime);
+                if (child && this.isUsingSpawnedVelocityScale && this.spawnedVelocityScaleRange)
+                    child.velocity.add(this.tmpVec.copy(spawnNormal).multiply(randVector(tmpPhysicsVector2, this.spawnedVelocityScaleRange.min, this.spawnedVelocityScaleRange.max)));
+            }
+        }
+        return true;
+    }
+
+    protected readonly childSpawnPosition = new Vector3();
+    protected readonly childSpawnNormal = new Vector3();
+    protected readonly updateAcceleration = new Vector3();
+    protected spawningChild = false;
+    protected spawningBranches = false;
+
+    public spawnChildParticle(position: Vector3, time: number, linked?: Particle_T) {
+        if (this.spawningChild || this.spawningBranches || !this.maxActiveParticles || this.killPending) return null;
+
+        this.spawningChild = true;
+        try {
+            const index = this.particleIndex;
+            const active = this.particles[index].flags & EParticleFlags_T.PTF_Active;
+            this.spawnParticle(index, time, 0, EParticleSpawnFlags_T.PSF_NoGlobalOffset | EParticleSpawnFlags_T.PSF_NoOwnerLocation, position);
+            const particle = this.particles[index];
+            if (linked) {
+                particle.time = linked.time;
+                particle.maxLifetime = linked.maxLifetime;
+            }
+            if (!active && particle.flags & EParticleFlags_T.PTF_Active) this.activeCount++;
+            this.activeParticles = Math.max(this.activeParticles, index + 1);
+            this.particleIndex = (index + 1) % this.maxActiveParticles;
+            return particle;
+        } finally {
+            this.spawningChild = false;
+        }
     }
 
     protected spawnParticles(oldLeftover: number, rate: number, deltaTime: number) {
@@ -1146,7 +1322,7 @@ export abstract class BaseEmitter extends Object3D {
     protected initSpriteParticles() {
         this.spriteParticles = null;
         if (!this.isSpriteEmitter || !this.instancedMesh
-            || this.skeletalMeshActor || this.isUsingCollision || this.isUsingRevolution || this.isUsingRevolutionScale
+            || this.useSkeletalLocationAs !== "none" || this.isUsingCollision || this.isUsingCollisionPlanes || this.isUsingRevolution || this.isUsingRevolutionScale
             || this.isUsingVelocityScale || this.scaleSizeXByVelocity || this.scaleSizeYByVelocity || this.scaleSizeZByVelocity
             || (this.isFadingIn && !this.fadeInFactor) || (this.isFadingOut && !this.fadeOutFactor))
             return;
@@ -1255,14 +1431,7 @@ export abstract class BaseEmitter extends Object3D {
             this.realVelocityLossRange.max.copy(tmpVelocityLossRange.max);
         }
 
-        let numBones = 0;
-        if (this.skeletalMeshActor && __break__() && this.useSkeletalLocationAs !== "none") {
-            if (!this.skeletalMeshActor.bDeleteMe && this.skeletalMeshActor.Mesh && this.skeletalMeshActor.Mesh.IsA("USkeletalMesh")) {
-                const SkeletalMeshInstance = this.skeletalMeshActor.Mesh.MeshGetInstance(this.skeletalMeshActor);
-                if (SkeletalMeshInstance)
-                    numBones = SkeletalMeshInstance.GetMeshJointsAndNormals(this.skeletalMeshActor, this.meshVertsAndNormals);
-            }
-        }
+        const numBones = this.updateMeshJointsAndNormals();
 
         let rate;
         // UE2 logic: Use initial/automatic rate while filling up to the TARGET count, then switch to PPS.
@@ -1330,7 +1499,7 @@ export abstract class BaseEmitter extends Object3D {
         let maxVelocityScale = 1;
         let oneOverDeltaTime = 1 / clamp(deltaTime, 0.001, 0.15);
         const coordinateSystem = this.coordinateSystem;
-        const currentAcceleration = tmpCurrentAcceleration.copy(this.acceleration);
+        const currentAcceleration = this.updateAcceleration.copy(this.acceleration);
         const ownerOffset = tmpOwnerOffset.copy(owner.position).sub(this.oldOwnerLocation);
 
         if (coordinateSystem === "independent") {
@@ -1415,8 +1584,8 @@ export abstract class BaseEmitter extends Object3D {
                 particle.oldLocation.copy(particle.position);
                 particle.position.add(tmpPhysicsVector.copy(particle.velocity).multiply(particle.velocityMultiplier).multiplyScalar(deltaTime));
 
-                if (numBones && this.useSkeletalLocationAs === "location") {
-                    const newMeshLocation = tmpPhysicsVector.copy(this.meshVertsAndNormals[particle.boneIndex * 2]).multiply(this.skeletalScale);
+                if (particle.boneIndex >= 0 && particle.boneIndex < numBones && this.useSkeletalLocationAs === "location") {
+                    const newMeshLocation = tmpPhysicsVector.copy(this.meshVertsAndNormals[particle.boneIndex]).multiply(this.skeletalScale);
                     particle.position.add(tmpPhysicsVector2.copy(newMeshLocation).sub(particle.oldMeshLocation));
                     particle.oldMeshLocation.copy(newMeshLocation);
                 }
@@ -1436,15 +1605,13 @@ export abstract class BaseEmitter extends Object3D {
             }
 
             let collided = false;
-
-            if (tickParticle && (coordinateSystem !== "relative")) {
-                if (isUsingCollision) {
-                    __break__();
+            if (tickParticle && coordinateSystem !== "relative" && (isUsingCollision || this.isUsingCollisionPlanes)) {
+                collided = this.collideParticle(particle, index, deltaTime);
+                if (!(particle.flags & EParticleFlags_T.PTF_Active)) {
+                    deadParticles++;
+                    this.activeCount--;
+                    continue;
                 }
-            }
-
-            if (collided) {
-                __break__();
             }
 
             let relativeTime;

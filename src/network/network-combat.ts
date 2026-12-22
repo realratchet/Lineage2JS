@@ -17,6 +17,7 @@ import NPawnLightComponent from "../rendering/components/pawn-light-component";
 import type { NetSkill_T, NetObject_T } from "./network-actors";
 import SystemMessage_T from "../nwindow/system-message";
 import { ActionType_T } from "./command-parser";
+import { getProperty, type ScriptHost_T } from "../ue-script/vm";
 
 const CUBIC_SKILLS = new Set([4049, 4050, 4051, 4052, 4053, 4054, 4055, 4164, 4165, 4166]);
 const FERRY_SOUNDS = new Set(["itemsound.ship_arrival_departure", "itemsound.ship_5min", "itemsound.ship_1min"]);
@@ -107,6 +108,37 @@ export class NetworkCombat {
         object.pendingAttack = null;
         object.pendingSkill = null;
         object.pendingTransientSkills.length = 0;
+    }
+
+    public onAttackRejected(packet: PacketReader) {
+        if (packet.getRemaining()) throw new Error("Invalid attack rejection payload.");
+
+        const object = this.network.actors.objects.get(this.network.actors.userId);
+
+        if (object) object.pendingAttack = null;
+    }
+
+    public onSkillRemainSec(packet: PacketReader) {
+        const casterId = packet.d(), targetId = packet.d(), id = packet.d(), level = packet.d();
+
+        packet.d();
+        packet.d();
+        const remaining = packet.d();
+
+        if (packet.getRemaining()) throw new Error("Invalid SkillRemainSec payload.");
+
+        const caster = this.network.actors.objects.get(casterId), targetObjectId = this.network.actors.objects.has(targetId) ? targetId : casterId;
+
+        if (!caster || !caster.actor || caster.isDead || !this.network.actors.objects.get(targetObjectId)?.actor) return;
+
+        const controller = caster.actor.getUnrealScriptProperty("Controller") as ScriptHost_T;
+        if (controller && getProperty(controller, "bDead")) return;
+
+        caster.actor.stopMoving();
+        caster.pendingAttack = null;
+        this.stopSkill(casterId);
+        if (!this.network.ui.getStrings().skillRecords[`${id}:${level}`]) return;
+        this.startServerSkill(caster, targetObjectId, id, level, remaining, null, false, this.network.getParent().getCurrentTime()); // SetMagicInfo 0x79b469..0x79b47b stores remainSec, discards its fourth argument.
     }
 
     protected readAttackHit(packet: PacketReader): NAttackActionParam_T {
@@ -205,7 +237,7 @@ export class NetworkCombat {
             if (actor) skill.associatedActors.push(actor);
         }
 
-        this.network.movement.adjustPawnLocation(caster, position);
+        if (position) this.network.movement.adjustPawnLocation(caster, position);
 
         if (!isTransient) {
             caster.destination = null;
