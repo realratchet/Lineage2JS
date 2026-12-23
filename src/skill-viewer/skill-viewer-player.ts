@@ -27,9 +27,16 @@ export class PlayerSkillViewerStage extends SkillViewerStage {
     public getNpcs(): readonly INpcDefinition[] { return []; }
     public preload(_definitions: readonly INpcDefinition[]): void { }
 
+    protected async getTargetNpc(): Promise<number> {
+        const gremlin = (await this.assetManager.listNpcs()).filter(npc => npc.mesh && npc.name.toLowerCase() === "gremlin").sort((a, b) => a.id - b.id)[0];
+
+        if (!gremlin) throw new Error(`No Gremlin in the NPC catalog.`);
+        return gremlin.id;
+    }
+
     protected async loadPawns(): Promise<void> {
         await this.assetManager.loadCharacter(this.renderManager, 1, 0, 0, 0, { chest: 0, legs: 0, gloves: 0, boots: 0 });
-        this.target = await this.renderManager.spawnNpc(1, tmpPosition.set(0, TARGET_DISTANCE, 0));
+        this.target = await this.renderManager.spawnNpc(await this.getTargetNpc(), tmpPosition.set(0, TARGET_DISTANCE, 0));
         const player = this.renderManager.player;
 
         player.teleportTo(tmpPosition.set(0, 0, 0));
@@ -64,7 +71,13 @@ export class PlayerSkillViewerStage extends SkillViewerStage {
         await this.assetManager.castPlayerSkill(this.renderManager, skill.id, skill.level, this.target, TARGET_DISTANCE);
         if (request !== this.castRequest) return [];
 
-        const attack = this.renderManager.player.getNpcAttacks().find(attack => attack.skill?.id === skill.id);
+        const player = this.renderManager.player;
+        const attack = player.getNpcAttacks().find(attack => attack.skill?.id === skill.id && attack.skill.level === skill.level);
+
+        if (!attack) throw new Error(`Player skill '${skill.id}:${skill.level}' has no attack record.`);
+        if (attack.skill.castStyle === 0 && attack.skill.visual.transientRejected) return [player.name];
+        if (attack.skill.castStyle !== 0 && !attack.skill.animation && !attack.skill.animationCategory) return [player.name];
+
         this.selectWeapon(attack.skill);
         return [];
     }

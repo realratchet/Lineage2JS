@@ -1,5 +1,6 @@
 import { AnimationClip, Object3D, Vector3, WebGLCoordinateSystem } from "three";
 import RenderManager, { type HTMLViewportElement_T } from "@chronicle/rendering/render-manager";
+import { setReversedDepth } from "../rendering/components/sector-warmup-component";
 import GLOBAL_UNIFORMS from "../materials/global-uniforms";
 import { ColorByte } from "../utils/color-byte";
 import type { NPawnLightComponent } from "@chronicle/rendering/components/pawn-light-component";
@@ -29,6 +30,9 @@ export class SkillViewerRenderManager extends RenderManager {
         (GLOBAL_UNIFORMS.staticMeshSunAmbient.value as Vector3).set(0.5, 0.5, 0.5);
     }
 
+    // The viewer never runs the sector queue, which would retain actors across pages.
+    public queueShaderCompile(_root: Object3D): void {}
+
     protected updatePawnPresentation(currentTime: number, deltaTime: number): void {
         for (const component of this.pawnRenderables) {
             component.tickActorView(deltaTime / 1000);
@@ -47,7 +51,7 @@ export class SkillViewerRenderManager extends RenderManager {
     }
 
     public onBeforeEngineTick(currentTime: number, deltaTime: number): void {
-        this.isRenderingFrame = this.isRendering;
+        this.isRenderingFrame = this.isRendering && !this.renderer.getContext().isContextLost();
 
         if (!this.isRenderingFrame) return;
 
@@ -194,6 +198,7 @@ export class SkillViewerRenderManager extends RenderManager {
         const viewShakeActive = this.viewShake.apply();
 
         this.renderer.autoClear = false;
+        setReversedDepth(this.renderer, this.camera.reversedDepth); // the light probe quad leaves standard depth behind
         this.renderer.clear();
         this.scene.traverseVisible(object => { if ((object as any).particlePool) (object as any).onRender(); });
         this.renderer.render(this.scene, this.camera);
