@@ -27,7 +27,7 @@ export class NCReplayWnd {
         this.element.setAttribute("aria-label", manager.getSysString(SysString_T.Replay));
         this.element.title = "Drop .l2r files here, or press Ctrl+O to import replay files into this browser.";
         layer.tile(this.element, 0, 0, 316, 350, 0, 0, 316, 350, TEX_BACK);
-        this.list = new NCListCtrl(layer, this.element, 8, 11, 300, 273, [{ width: 32, label: SysString_T.Number, numeric: true }, { width: 268, label: SysString_T.ReplayFileName, numeric: false }], 17, 15);
+        this.list = new NCListCtrl(layer, this.element, 8, 11, 300, 273, [{ width: 32, label: SysString_T.Number, numeric: false }, { width: 268, label: SysString_T.ReplayFileName, numeric: false }], 17, 15);
         this.list.onDoubleClick = () => this.play();
         this.lockCamera = layer.checkbox(this.element, 11, 295, 140, 16, manager.getSysString(SysString_T.LockCamera));
         this.showChat = layer.checkbox(this.element, 161, 295, 140, 16, manager.getSysString(SysString_T.ViewTheChatWindow));
@@ -86,7 +86,7 @@ export class NCReplayWnd {
         });
     }
 
-    public placeOnScreen(width: number, height: number) { this.layer.place(this.element, Math.trunc(width * 0.5 - 158), Math.trunc((height - 52) * 0.5 - 175)); }
+    public placeOnScreen(width: number, height: number) { this.layer.place(this.element, Math.trunc(width * 0.5 - 158), Math.trunc(height * 0.5 - 175)); }
     public setVisible(visible: boolean) { this.element.hidden = !visible; if (!visible) this.list.hide(); }
     public setFiles(names: string[]) { this.list.setRows(names.map((name, index) => ({ id: name, cells: [String(index), name.replace(/\.l2r$/i, "")] })), true); }
     public focus() { this.element.focus(); }

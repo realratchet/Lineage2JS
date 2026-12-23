@@ -1676,6 +1676,10 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         if (this.screen !== "login" && this.screen !== "servers") return;
         this.replayRequest++;
         this.manNetwork.cancelLogin();
+        await this.openReplayList();
+    }
+
+    protected async openReplayList() {
         this.messageWnd.hide();
         this.show("replay");
         this.replayWnd.focus();

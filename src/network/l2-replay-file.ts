@@ -1,5 +1,6 @@
 import PacketReader from "@chronicle/network/packet-reader";
 import PacketWriter from "./packet-writer";
+import { PROTOCOL_REVISION } from "@chronicle/network/game-packets";
 
 const SIGNATURE = "LineageII Replay File ";
 const LEGACY_SIGNATURE = "LineageII Replay File";
@@ -75,7 +76,7 @@ function checkTime(value: number): void {
 }
 
 export class L2ReplayFile {
-    public version = 660;
+    public version = PROTOCOL_REVISION;
     public format = 1;
     public header: Uint8Array = new Uint8Array(62);
     public arrPackets: ReplayPacket_T[] = [];
@@ -155,7 +156,7 @@ export class L2ReplayFile {
         if (!legacy && signature !== SIGNATURE) throw new Error(`Invalid replay signature '${signature}'.`);
         const format = legacy ? 0 : reader.d(), version = reader.d();
 
-        if (version > 660) throw new Error(`Unsupported replay version '${version}'.`);
+        if (version > PROTOCOL_REVISION) throw new Error(`Unsupported replay version '${version}'.`);
         const header = reader.b(62), arrPackets: ReplayPacket_T[] = [], arrCameraInstructions: ReplayCameraInstruction_T[] = [], arrUserIds: number[] = [];
 
         // FL2ReplayManager packet serializer 0x754ad0 writes payload size plus one byte.
@@ -193,7 +194,7 @@ export class L2ReplayFile {
     public toBytes(): Uint8Array {
         const writer = new ReplayWriter(), signature = this.legacy ? LEGACY_SIGNATURE : SIGNATURE;
 
-        checkInteger(this.version, -0x80000000, 660);
+        checkInteger(this.version, -0x80000000, PROTOCOL_REVISION);
         checkInteger(this.format, -0x80000000, 0x7fffffff);
         if (this.legacy && this.format !== 0) throw new Error(`Legacy replay cannot store format '${this.format}'.`);
         if (this.header.length !== 62) throw new Error(`Invalid replay scene header length '${this.header.length}'.`);

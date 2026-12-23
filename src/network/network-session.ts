@@ -450,7 +450,6 @@ export class NetworkSession {
         const game = this.game;
 
         if (!game || !game.isPlayingReplay()) return;
-        if (this.network.actors.inWorld) this.network.getParent().getComponent("render").player.setUnrealScriptProperty("bGetOnVehicle", false);
         this.network.leaveWorld();
         game.close();
         this.game = null;
@@ -532,15 +531,22 @@ export class NetworkSession {
         }
         this.game.startRecording(file, arrPackets);
         this.network.ui.setReplayRecording(true);
-        this.network.ui.addSystemMessage(this.network.ui.getSystemMessage(SystemMessage_T.ReplayRecordingStarted), this.network.ui.getStrings().systemMessageColors[SystemMessage_T.ReplayRecordingStarted]);
+        this.network.community.showSystemMessage(SystemMessage_T.ReplayRecordingStarted);
     }
 
     public async stopReplayRecording(): Promise<void> {
         if (!this.game || !this.game.isRecording()) return;
-        const file = this.game.stopRecording(), bytes = file.toBytes();
+        const file = this.game.stopRecording();
+
         this.network.ui.setReplayRecording(false);
-        const name = await saveReplayFile(bytes);
-        this.network.ui.addSystemMessage(this.network.ui.getSystemMessage(SystemMessage_T.ReplayFileStored).replace("$s1", name), this.network.ui.getStrings().systemMessageColors[SystemMessage_T.ReplayFileStored]);
+        try {
+            const name = await saveReplayFile(file.toBytes());
+
+            this.network.community.showSystemMessage(SystemMessage_T.ReplayFileStored, this.network.ui.getSystemMessage(SystemMessage_T.ReplayFileStored).replace("$s1", name.replace(/\.l2r$/i, ""))); // OnSaveStop 0x1048f2a0 passes the bare name.
+        } catch (error) {
+            console.error("[network] Could not save the replay file:", error);
+            this.network.community.showSystemMessage(SystemMessage_T.ReplayRecordingFailed);
+        }
     }
 
     public getReplayRecordingTime() { return this.game ? this.game.getRecordingTime() : null; }
