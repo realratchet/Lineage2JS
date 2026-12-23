@@ -1,4 +1,5 @@
-const SummonAttack = 22, SummonStatus = 1;
+const PetAttack = 16, SummonAttack = 22;
+const SummonStatus = 1, PetStatus = 2;
 
 export default function main() {
     let servitorId = 0, targetId = 0, requestedAt = 0;
@@ -7,7 +8,7 @@ export default function main() {
         id: "servitor-auto-retaliate",
         name: "Servitor Auto-Retaliate",
         version: 1,
-        actionShortcut: SummonAttack,
+        actionShortcut: [PetAttack, SummonAttack],
         stopOn: ["servitorCommand"],
         handle(event, state, api) {
             if (!state.armed) {
@@ -16,7 +17,8 @@ export default function main() {
             }
 
             const servitor = state.servitor;
-            if (!servitor.alive || servitor.statusType !== SummonStatus || servitorId && servitorId !== servitor.objectId) {
+            const status = state.actionShortcut === PetAttack ? PetStatus : SummonStatus;
+            if (!servitor.alive || servitor.statusType !== status || servitorId && servitorId !== servitor.objectId) {
                 api.stop("", false);
                 return;
             }

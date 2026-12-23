@@ -2,7 +2,7 @@ import { SKIN_SLOTS, type SkinDefinition_T } from "../nwindow/skin-textures";
 import { probePlugin } from "./plugin-worker";
 declare const require: { context(path: string, recursive: boolean, match: RegExp): { keys(): string[], (key: string): { default: string } } };
 
-export type ScriptPlugin_T = { id: string, name: string, version: 1, kind: "script", source: string, shortcut?: number, actionShortcut?: number, skills?: number[], items?: number[], events?: string[], systemMessages?: number[], stopOn?: string[], presentation?: true, defaultEnabled?: boolean };
+export type ScriptPlugin_T = { id: string, name: string, version: 1, kind: "script", source: string, shortcut?: number, actionShortcut?: number[], skills?: number[], items?: number[], events?: string[], systemMessages?: number[], stopOn?: string[], presentation?: true, defaultEnabled?: boolean };
 export type SkinPlugin_T = { id: string, name: string, version: 1, kind: "skin", source?: string, textures?: SkinDefinition_T["textures"], slots?: SkinDefinition_T["slots"] };
 export type InstalledPlugin_T = { plugin: ScriptPlugin_T | SkinPlugin_T, enabled: boolean };
 
@@ -23,13 +23,14 @@ export function parsePlugin(data: any): InstalledPlugin_T["plugin"] {
         throw new Error("Expected a JavaScript module up to 128 KiB.");
 
     if (data.kind === "script") {
-        const { shortcut, actionShortcut, skills, items, events, systemMessages, stopOn, presentation, defaultEnabled } = data;
+        const { shortcut, skills, items, events, systemMessages, stopOn, presentation, defaultEnabled } = data;
+        const actionShortcut = typeof data.actionShortcut === "number" ? [data.actionShortcut] : data.actionShortcut;
         if (presentation !== undefined && presentation !== true) throw new Error("Expected presentation permission.");
         if (defaultEnabled !== undefined && typeof defaultEnabled !== "boolean") throw new Error("Expected defaultEnabled to be a boolean.");
         if (shortcut !== undefined && !isId(shortcut) || skills !== undefined && (!Array.isArray(skills) || skills.length > 32 || !skills.every(isId) || !shortcut))
             throw new Error("Expected skill IDs and a quick-bar shortcut for skill access.");
-        if (actionShortcut !== undefined && (!Number.isSafeInteger(actionShortcut) || actionShortcut < 0 || actionShortcut > 0x7fffffff || shortcut !== undefined))
-            throw new Error("Expected a quick-bar action ID.");
+        if (actionShortcut !== undefined && (!Array.isArray(actionShortcut) || !actionShortcut.length || actionShortcut.length > 32 || !actionShortcut.every(id => id === 0 || isId(id)) || shortcut !== undefined))
+            throw new Error("Expected 1 to 32 quick-bar action IDs.");
         if (items !== undefined && (!Array.isArray(items) || items.length > 32 || !items.every(isId)))
             throw new Error("Expected up to 32 item IDs.");
         if (events !== undefined && !isEventList(events))

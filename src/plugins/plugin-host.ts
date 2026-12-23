@@ -26,6 +26,7 @@ export class PluginHost {
     protected readonly mapState = new Map<string, unknown>();
     protected readonly mapToggledItems = new Map<number, RunningPlugin_T>();
     protected armed: RunningPlugin_T = null;
+    protected armedAction: number = undefined;
     protected activationOwner: symbol = null;
     protected pendingSkill = 0;
     protected skillTimeout = 0;
@@ -108,18 +109,19 @@ export class PluginHost {
         this.onChange?.();
     }
 
-    public isArmed(id: number, isAction = false) { return this.armed?.plugin[isAction ? "actionShortcut" : "shortcut"] === id; }
+    public isArmed(id: number, isAction = false) { return (isAction ? this.armedAction : this.armed?.plugin.shortcut) === id; }
 
     public toggleShortcut(id: number, isAction = false) {
         if (!this.canAct()) return;
 
         for (const running of this.running.values()) {
-            if (!running.ready || running.plugin[isAction ? "actionShortcut" : "shortcut"] !== id) continue;
+            if (!running.ready || !(isAction ? running.plugin.actionShortcut?.includes(id) : running.plugin.shortcut === id)) continue;
 
-            if (this.armed === running) this.stop();
+            if (this.armed === running && this.isArmed(id, isAction)) this.stop();
             else {
                 this.stop();
                 this.armed = running;
+                if (isAction) this.armedAction = id;
                 this.activationOwner = Symbol();
                 running.activation++;
                 this.publish("shortcut", running);
@@ -148,6 +150,7 @@ export class PluginHost {
         const owner = this.activationOwner;
 
         this.armed = null;
+        this.armedAction = undefined;
         this.activationOwner = null;
         this.clearPendingSkill();
         window.clearTimeout(running.timer);
@@ -292,7 +295,7 @@ export class PluginHost {
     }
 
     protected hasConflict(plugin: InstalledPlugin_T["plugin"], plugins: readonly InstalledPlugin_T[]) {
-        return plugin.kind === "script" && plugins.some(({ plugin: other, enabled }) => enabled && other.kind === "script" && (!!plugin.shortcut && other.shortcut === plugin.shortcut || plugin.actionShortcut !== undefined && other.actionShortcut === plugin.actionShortcut || !!plugin.items?.some(id => other.items?.includes(id))));
+        return plugin.kind === "script" && plugins.some(({ plugin: other, enabled }) => enabled && other.kind === "script" && (!!plugin.shortcut && other.shortcut === plugin.shortcut || plugin.actionShortcut?.some(id => other.actionShortcut?.includes(id)) || !!plugin.items?.some(id => other.items?.includes(id))));
     }
 
     protected findItem(id: number) {
@@ -370,7 +373,7 @@ export class PluginHost {
             ...Object.fromEntries(this.mapState),
             ...(plugin.presentation ? { presentationMesh: running.presentation?.getMeshKey() ?? null } : {}),
             armed,
-            ...(plugin.actionShortcut !== undefined ? { servitor: this.network.combat.getServitorCombatState() } : {}),
+            ...(plugin.actionShortcut !== undefined ? { actionShortcut: armed ? this.armedAction : undefined, servitor: this.network.combat.getServitorCombatState() } : {}),
             pendingSkill,
             knownSkills: skills.filter(id => this.network.items.skills.has(id)),
             readySkills: armed && !pendingSkill ? skills.filter(id => this.isReady(id)) : [],
@@ -450,8 +453,8 @@ export class PluginHost {
             return;
         }
 
-        if (typeof action.servitorTarget === "number" && running.plugin.actionShortcut !== undefined && this.canAct())
-            this.network.combat.requestPluginServitorAttack(running.plugin.actionShortcut, action.servitorTarget, this.activationOwner);
+        if (typeof action.servitorTarget === "number" && this.armedAction !== undefined && this.canAct())
+            this.network.combat.requestPluginServitorAttack(this.armedAction, action.servitorTarget, this.activationOwner);
 
         const id = action.skill;
 
