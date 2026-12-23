@@ -304,7 +304,7 @@ async function handleMessage(msg: MainToWorkerMessage_T) {
         }
         case "decodeEffectTemplates": {
             try {
-                const buffer = await engine.decodeEffectTemplatesBinary(msg.settings, msg.classPaths, msg.soundPaths, msg.scriptClassPaths, msg.requiredSounds);
+                const buffer = await engine.decodeEffectTemplatesBinary(msg.settings, msg.classPaths, msg.soundPaths, msg.scriptClassPaths, msg.requiredSounds, msg.staticMeshPaths);
 
                 post({ type: "decoded", requestId: msg.requestId, buffer }, [buffer]);
             } catch (e) {

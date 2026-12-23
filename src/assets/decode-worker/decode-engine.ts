@@ -2015,13 +2015,13 @@ export class DecodeEngine {
         return this.serializeTransfer(await this.decodeVehicle(settings));
     }
 
-    public decodeEffectTemplates(settings: LoadSettings_T, classPaths: string[], soundPaths: string[] = [], scriptClassPaths: string[] = [], requiredSounds: boolean = true): Promise<DecodeLibrary> {
-        const key = JSON.stringify(requiredSounds ? [classPaths, soundPaths, scriptClassPaths] : [classPaths, soundPaths, scriptClassPaths, false]);
+    public decodeEffectTemplates(settings: LoadSettings_T, classPaths: string[], soundPaths: string[] = [], scriptClassPaths: string[] = [], requiredSounds: boolean = true, staticMeshPaths: string[] = []): Promise<DecodeLibrary> {
+        const key = JSON.stringify(staticMeshPaths.length ? [classPaths, soundPaths, scriptClassPaths, requiredSounds, staticMeshPaths] : requiredSounds ? [classPaths, soundPaths, scriptClassPaths] : [classPaths, soundPaths, scriptClassPaths, false]);
 
-        return this.getStoredAssets("effect_templates", key, settings, () => this.decodeEffectTemplateAssets(settings, classPaths, soundPaths, scriptClassPaths, requiredSounds));
+        return this.getStoredAssets("effect_templates", key, settings, () => this.decodeEffectTemplateAssets(settings, classPaths, soundPaths, scriptClassPaths, requiredSounds, staticMeshPaths));
     }
 
-    protected async decodeEffectTemplateAssets(settings: LoadSettings_T, classPaths: string[], soundPaths: string[], scriptClassPaths: string[], requiredSounds: boolean): Promise<DecodeLibrary> {
+    protected async decodeEffectTemplateAssets(settings: LoadSettings_T, classPaths: string[], soundPaths: string[], scriptClassPaths: string[], requiredSounds: boolean, staticMeshPaths: string[]): Promise<DecodeLibrary> {
         const library = new DecodeLibrary();
         const builder = this.createDecodeBuilder(library, settings);
 
@@ -2030,6 +2030,17 @@ export class DecodeEngine {
         for (const path of classPaths) await this.pullEffectTemplate(library, builder, path, scriptClassPaths.includes(path));
         if (classPaths.some(path => path.toLowerCase() === "lineageeffect.e_u091_aura")) await this.pullHeroMesh(library, builder);
         for (const path of soundPaths) library.sounds[path] = await this.pullSoundPath(builder, path, requiredSounds);
+        for (const path of staticMeshPaths) {
+            const [packageName, objectName] = splitObjectPath(path);
+            const pkg = await this.usingDecodePackage(this.assetLoader.getPackage(packageName, "StaticMesh"));
+            const entry = pkg.exports.find(entry => objectName.includes(".") ? pkg.getObjectPath(entry).toLowerCase() === path.toLowerCase() : entry.objectName.toLowerCase() === objectName.toLowerCase());
+
+            if (!entry) throw new Error(`Static mesh '${path}' does not exist.`);
+
+            await builder.preparePackageCache(pkg);
+            const mesh = builder.pullStaticMesh(pkg.fetchObject<UStaticMesh>(pkg.exports.indexOf(entry) + 1));
+            library.leafActors.push([{ ...mesh, name: path }]);
+        }
         for (const path of scriptClassPaths) {
             if (classPaths.includes(path)) continue;
             const [, cls] = await this.fetchScriptClass(path);
@@ -3234,9 +3245,9 @@ export class DecodeEngine {
         return this.serializeTransfer(await this.decodeSkeletalMesh(settings, packageName, meshName, scriptClassPath, texturePaths, npcId, includeAnimations, equipment));
     }
 
-    public async decodeEffectTemplatesBinary(settings: LoadSettings_T, classPaths: string[], soundPaths: string[] = [], scriptClassPaths: string[] = [], requiredSounds: boolean = true): Promise<ArrayBuffer> {
+    public async decodeEffectTemplatesBinary(settings: LoadSettings_T, classPaths: string[], soundPaths: string[] = [], scriptClassPaths: string[] = [], requiredSounds: boolean = true, staticMeshPaths: string[] = []): Promise<ArrayBuffer> {
         this.setLoadSettings(settings);
-        return this.serializeTransfer(await this.decodeEffectTemplates(settings, classPaths, soundPaths, scriptClassPaths, requiredSounds));
+        return this.serializeTransfer(await this.decodeEffectTemplates(settings, classPaths, soundPaths, scriptClassPaths, requiredSounds, staticMeshPaths));
     }
 
     public async decodeSkillBinary(settings: LoadSettings_T, id: number, level: number, urgent: boolean = false, record: NpcSkillAttack_T = null): Promise<ArrayBuffer> {

@@ -183,7 +183,7 @@ export class MovableObject extends CollidingMesh {
     public isServerControlled(): boolean { return (this.getUnrealScriptProperty("L2ServerObjectRealID") as number) > 0; }
 
     public initializeMover(): void {
-        this.scriptComponent.beginPlay(() => this.scriptComponent.call("BeginPlay"));
+        this.scriptComponent.beginPlay();
         this.freezeMover();
     }
 

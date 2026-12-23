@@ -96,6 +96,9 @@ export class MoverComponent extends PhysicsComponent<MovableObject & IObject> {
 
         this.uiManager = manager.getParent().getComponent("ui");
         this.areDoorsOpen = this.uiManager.areDoorsOpen;
+    }
+
+    public initializeMover(manager: PhysicsManager): void {
         this.getParent().initializeMover();
 
         const doorPosition = manager.getParent().getComponent("network").getDoorPosition(this.getParent());

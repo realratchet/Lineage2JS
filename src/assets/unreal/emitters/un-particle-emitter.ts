@@ -52,6 +52,7 @@ export type IEmitterDecodeInfo = IBaseObjectDecodeInfo & {
     forcedLifeTime?: boolean,
     forcedFade?: boolean,
     forcedMaxParticles?: boolean,
+    sounds?: IParticleSoundDecodeInfo[],
     settings: any // whitelisted plain emitter properties (see UParticleEmitter.getSettingsSnapshot)
 };
 
@@ -120,7 +121,8 @@ export type EmitterConfig_T = {
 
 export type Fade_T = { time: number, color: ColorArr };
 export type IParticleSoundDecodeInfo = {
-    soundName: string, // resolved against the sector's soundBlobCache, see SectorObject.getSoundUri
+    soundName: string,
+    dataUri?: string,
     radius: [number, number],
     pitch: [number, number],
     volume: [number, number],
@@ -606,7 +608,11 @@ export abstract class UParticleEmitter extends UObject {
                 } : null
             },
             sounds: (this.sounds?.map(s => s.getDecodeInfo(builder)).filter(s => s) as IParticleSoundDecodeInfo[]) ?? [],
-            settings: this.getSettingsSnapshot(library)
+            settings: {
+                ...this.getSettingsSnapshot(library),
+                skeletalMeshActor: this.skeletalMeshActor?.uuid,
+                collisionPlanes: this.collisionPlanes?.map(p => p.getDecodeInfo(library))
+            }
         };
     }
 
@@ -638,7 +644,7 @@ const REQUIRED_SETTINGS = [
     "initialDelayRange", "startVelocityRadialRange", "isIndependentSprayAccel",
     "isDisabled", "isFadingIn", "isFadingOut", "isResetOnTrigger", "isRespawningDeadParticles", "isTriggerDisabled", "isBlendBetweenSubdivisions", "isDepthTesting", "isDepthWriting",
     "isScaleSizeRegular", "isSpawningTowardsNormal", "isSpinning", "isUniformScale",
-    "isUsingCollision", "isUsingColorFromMesh", "isUsingColorScale", "isUsingRandomSubdiv",
+    "isUsingCollision", "isUsingCollisionPlanes", "isUsingMaxCollisions", "maxCollisions", "extentMultiplier", "dampingFactorRange", "isDampingRotation", "rotationDampingFactorRange", "spawnAmount", "isUsingSpawnedVelocityScale", "spawnedVelocityScaleRange", "collisionSound", "collisionSoundIndex", "collisionSoundProbability", "relativeBoneIndexRange", "isUsingColorFromMesh", "isUsingColorScale", "isUsingRandomSubdiv",
     "isUsingRevolution", "isUsingRevolutionScale", "isUsingSizeScale", "isUsingVelocityScale",
     "isVelocityFromMesh", "maxAbsVelocity", "meshNormal", "meshScaleRange", "meshSpawning",
     "rotateVelocityLossRange", "rotationNormal", "rotationSource", "sizeScaleRepeats",
@@ -929,6 +935,12 @@ const ENUM_SETTING_NAMES: Record<string, Record<number, string>> = {
         [EParticleStartLocationShape_T.PTLS_All]: "all"
     },
     drawStyle: blendingNames,
+    collisionSound: {
+        [EParticleCollisionSound_T.PTSC_None]: "none",
+        [EParticleCollisionSound_T.PTSC_LinearGlobal]: "linearGlobal",
+        [EParticleCollisionSound_T.PTSC_LinearLocal]: "linearLocal",
+        [EParticleCollisionSound_T.PTSC_Random]: "random"
+    },
     spawningSound: {
         [EParticleCollisionSound_T.PTSC_None]: "none",
         [EParticleCollisionSound_T.PTSC_LinearGlobal]: "linearGlobal",

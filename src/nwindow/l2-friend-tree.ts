@@ -66,13 +66,22 @@ export class L2FriendTree {
         this.paint();
     }
 
-    public setFriends(friends: FriendEntry_T[]) {
+    public setFriends(friends: FriendEntry_T[], reset = false) {
+        const selected = this.selected;
+
         this.arrFriends = [friends.filter(friend => friend.isOnline).sort(compareFriendNames), friends.filter(friend => !friend.isOnline).sort(compareFriendNames)];
-        this.arrExpanded = [false, false];
-        this.selected = null;
-        this.element.setScroll(0);
-        this.origin = 0;
+        if (reset) {
+            this.arrExpanded = [false, false];
+            this.selected = null;
+            this.element.setScroll(0);
+            this.origin = 0;
+        } else if (selected && typeof selected !== "number") this.selected = friends.find(friend => friend.name.toLowerCase() === selected.name.toLowerCase()) ?? null;
         this.paint();
+        if (!reset) {
+            this.element.setScroll(Math.max(0, Math.min(this.origin, this.contentHeight - 270)));
+            this.origin = this.element.getScroll();
+            this.element.content.style.top = `${-this.origin}px`;
+        }
     }
 
     protected hit(clientX: number, clientY: number) {

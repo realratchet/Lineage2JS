@@ -103,6 +103,7 @@ export type DecodeEffectTemplatesMessage_T = {
     soundPaths: string[];
     scriptClassPaths: string[];
     requiredSounds: boolean;
+    staticMeshPaths?: string[];
 };
 
 export type CharGroupsMessage_T = { type: "charGroups"; requestId: number; settings: LoadSettings_T; names?: string[]; };

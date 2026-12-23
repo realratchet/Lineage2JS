@@ -57,6 +57,8 @@ export enum NativeFunctionIndex_T {
     SubtractEqual_RotatorRotator = 319,
     FinishRotation = 508,
     MakeNoise = 512,
+    AddController = 529,
+    RemoveController = 530,
     SaveConfig = 536,
     SetPhysics = 3970,
 }

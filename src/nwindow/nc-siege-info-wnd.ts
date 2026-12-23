@@ -1,4 +1,5 @@
 import NCFrameCtrl from "./nc-frame-ctrl";
+import NCComboBox from "./nc-combo-box";
 import NCListCtrl, { type ListRow_T } from "./nc-list-ctrl";
 import type { default as NDomLayer, NDomButton_T } from "./ndom";
 import { SiegeClanType_T, type SiegeInfo_T, type SiegeClan_T } from "../network/game-packets";
@@ -73,15 +74,19 @@ class SiegeListCtrl extends NCListCtrl { // vtable 0x101cc1f8, paint 0x1010a400
 class NCSiegeDateInfoWnd { // NCSiegeDateInfoWnd: OnCreate 0x1010c160, paint 0x1010b240
     public readonly element: HTMLDivElement;
     protected readonly content: HTMLDivElement;
+    protected readonly choice: NCComboBox;
+    public onSetTime: (time: number, label: string) => void = null;
 
     public constructor(protected readonly layer: NDomLayer, parent: HTMLElement) {
         this.element = layer.createWindow(0, 148, WIDTH, PAGE_HEIGHT, parent);
         layer.tile(this.element, 0, 0, WIDTH, PAGE_HEIGHT, 0, 0, WIDTH, PAGE_HEIGHT, TEX_DATE_BACK);
         this.content = layer.createWindow(0, 0, WIDTH, PAGE_HEIGHT, this.element);
         this.content.style.pointerEvents = "none";
+        this.choice = new NCComboBox(layer, this.element, 80, 60, 126, 15);
+        this.choice.element.hidden = true;
     }
 
-    public setTimes(serverTime: number, siegeTime: number, isOwner: boolean) { // 0x1010b600
+    public setTimes(serverTime: number, siegeTime: number, isOwner: boolean, choices: number[] = []) { // 0x1010b600
         const layer = this.layer, manager = layer.getManager();
 
         this.content.replaceChildren();
@@ -89,8 +94,13 @@ class NCSiegeDateInfoWnd { // NCSiegeDateInfoWnd: OnCreate 0x1010c160, paint 0x1
         layer.text(this.content, formatTime(manager, serverTime), NWindowStyle.DEFAULT_COLOR, undefined, 80, 30);
         layer.text(this.content, manager.getSysString(SysString_T.SiegeDate), NWindowStyle.DEFAULT_COLOR, undefined, 10, 50);
         if (siegeTime > 0) layer.text(this.content, formatTime(manager, siegeTime), NWindowStyle.DEFAULT_COLOR, undefined, 80, 50);
-        else if (siegeTime === 0 && !isOwner) layer.text(this.content, manager.getSysString(SysString_T.Undecided), NWindowStyle.DEFAULT_COLOR, undefined, 80, 50);
-        // TODO: owner siege-time choice control (80,60,126,15) has no Lisvus request to drive it.
+        else if (siegeTime === 0 && (!isOwner || !choices.length)) layer.text(this.content, manager.getSysString(SysString_T.Undecided), NWindowStyle.DEFAULT_COLOR, undefined, 80, 50);
+
+        this.choice.setOpen(false);
+        this.choice.element.hidden = siegeTime !== 0 || !isOwner || !choices.length;
+        const labels = choices.map(time => formatTime(manager, time));
+        this.choice.setItems(labels);
+        this.choice.onChange = index => { if (this.onSetTime) this.onSetTime(choices[index], labels[index]); };
     }
 }
 
@@ -116,8 +126,8 @@ class NCSiegePartInfoWnd { // NCSiegePartInfoWnd: OnCreate 0x1010c610, paint 0x1
         this.header = layer.createWindow(0, 0, WIDTH, 18, this.element);
         this.header.style.pointerEvents = "none";
         this.list = new SiegeListCtrl(layer, this.element, isDefender);
-        this.arrButtons = ([[158, SysString_T.Participate, () => this.onParticipate && this.onParticipate()], [158, SysString_T.CancelApplication, () => this.onCancelApplication && this.onCancelApplication()], [80, SysString_T.Approve, () => this.approve()], [158, SysString_T.CancelSiege, () => this.refuse()]] as [number, number, () => void][])
-            .map(([x, label, onClick]) => layer.button(this.element, x, 224, 76, 23, TEX_BUTTON, TEX_BUTTON_DOWN, null, manager.getSysString(label), onClick));
+        this.arrButtons = ([[158, SysString_T.Participate, () => this.onParticipate && this.onParticipate()], [130, SysString_T.CancelApplication, () => this.onCancelApplication && this.onCancelApplication()], [80, SysString_T.Approve, () => this.approve()], [158, SysString_T.CancelSiege, () => this.refuse()]] as [number, number, () => void][])
+            .map(([x, label, onClick]) => layer.button(this.element, x, 224, label === SysString_T.CancelApplication ? 104 : 76, 23, TEX_BUTTON, TEX_BUTTON_DOWN, null, manager.getSysString(label), onClick, null, 76));
         this.reset();
     }
 
@@ -189,9 +199,10 @@ class NCSiegePartInfoWnd { // NCSiegePartInfoWnd: OnCreate 0x1010c610, paint 0x1
 }
 
 export class NCSiegeInfoMainWnd { // NCSiegeInfoMainWnd: NConsole 0x100635a0 (0, H*0.5-252, 256x401, sys593), OnCreate 0x1010cc00, paint 0x1010b790
-    public static getTextures(): string[] { return [...NCFrameCtrl.getTextures(), ...NCListCtrl.getTextures(), TEX_BACK1, TEX_BACK2, TEX_DATE_BACK, TEX_PART_BACK, TEX_TAB, ...arrTabsSelected, TEX_BUTTON, TEX_BUTTON_DOWN]; }
+    public static getTextures(): string[] { return [...NCFrameCtrl.getTextures(), ...NCListCtrl.getTextures(), ...NCComboBox.getTextures(), TEX_BACK1, TEX_BACK2, TEX_DATE_BACK, TEX_PART_BACK, TEX_TAB, ...arrTabsSelected, TEX_BUTTON, TEX_BUTTON_DOWN]; }
 
     public readonly element: HTMLDivElement;
+    public onSetTime: (castleId: number, time: number, label: string) => void = null;
     public onRequestList: (castleId: number, isDefender: boolean) => void = null;
     public onParticipate: (castleId: number, isDefender: boolean) => void = null;
     public onCancelApplication: (castleId: number, isDefender: boolean) => void = null;
@@ -217,6 +228,7 @@ export class NCSiegeInfoMainWnd { // NCSiegeInfoMainWnd: NConsole 0x100635a0 (0,
         this.content.style.pointerEvents = "none";
 
         this.dateWnd = new NCSiegeDateInfoWnd(layer, this.element);
+        this.dateWnd.onSetTime = (time, label) => { if (this.onSetTime && this.info) this.onSetTime(this.info.castleId, time, label); };
         this.arrPartWnds = [false, true].map(isDefender => {
             const wnd = new NCSiegePartInfoWnd(layer, this.element, isDefender);
 
@@ -247,7 +259,7 @@ export class NCSiegeInfoMainWnd { // NCSiegeInfoMainWnd: NConsole 0x100635a0 (0,
         this.setVisible(true);
         this.info = info;
         this.userClanId = userClanId;
-        this.dateWnd.setTimes(info.serverTime, info.siegeTime, this.isOwner());
+        this.dateWnd.setTimes(info.serverTime, info.siegeTime, info.ownerPrivileges === 1, info.siegeTimeChoices);
         this.paint();
     }
 
@@ -276,7 +288,7 @@ export class NCSiegeInfoMainWnd { // NCSiegeInfoMainWnd: NConsole 0x100635a0 (0,
             if (!wnd.isRequested && this.info && this.onRequestList) this.onRequestList(this.info.castleId, i === 1);
             wnd.updateButtons(this.isOwner());
         });
-        if (index === 0 && this.info) this.dateWnd.setTimes(this.info.serverTime, this.info.siegeTime, this.isOwner());
+        if (index === 0 && this.info) this.dateWnd.setTimes(this.info.serverTime, this.info.siegeTime, this.info.ownerPrivileges === 1, this.info.siegeTimeChoices);
     }
 
     protected paint() {

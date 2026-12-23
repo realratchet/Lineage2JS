@@ -122,15 +122,22 @@ export class NCPluginsWnd {
 
             element.className = "ndom-plugins-row";
             name.textContent = row.name;
-            status.textContent = row.kind === "skin" ? `${row.fullAccess ? "GUI module · Full client access" : "Skin"} · ${state}` : state;
+            status.textContent = row.required ? "Required by server · Enabled" : row.blocked ? "Conflicts with required server plugin" : row.kind === "skin" ? `${row.fullAccess ? "GUI module · Full client access" : "Skin"} · ${state}` : state;
             details.append(name, status);
             element.appendChild(details);
 
-            const toggle = this.button(element, label, () => this.change(() => this.host.setEnabled(row.id, !row.enabled)));
+            const toggle = this.button(element, label, () => {
+                if (!row.required && !row.blocked) this.change(() => this.host.setEnabled(row.id, !row.enabled));
+            });
             toggle.dataset.pluginAction = `${row.id}:toggle`;
             toggle.setAttribute("aria-label", `${label} ${row.name}`);
+            if (row.required || row.blocked) {
+                toggle.setEnabled(false);
+                toggle.setAttribute("aria-disabled", "true");
+                toggle.tabIndex = -1;
+            }
 
-            if (!row.builtIn) {
+            if (!row.builtIn && !row.required) {
                 const remove = this.button(element, "Remove", () => this.change(() => this.host.remove(row.id)));
 
                 remove.dataset.pluginAction = `${row.id}:remove`;

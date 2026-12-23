@@ -19,10 +19,11 @@ export class FireCrackerAction {
     protected lastTime: number;
     protected elapsed = 0;
 
-    public constructor(protected readonly host: SkillEffectHost_T, protected readonly caster: SkillActor_T, protected readonly skill: NpcSkillAttack_T, protected readonly type: 1 | 2 | 3, currentTime: number) {
+    public constructor(protected readonly host: SkillEffectHost_T, protected readonly caster: SkillActor_T, protected readonly skill: NpcSkillAttack_T, protected readonly type: 0 | 1 | 2 | 3, currentTime: number) {
         this.lastTime = currentTime;
 
-        for (let i = 0; i < (type === 3 ? 8 : type); i++) {
+        const count = type === 0 ? 3 + random(3) : type === 3 ? 8 : type;
+        for (let i = 0; i < count; i++) {
             const cracker: FireCracker_T = {
                 delay: random(5) * 0.4,
                 velocity: 200 + random(50),
@@ -35,11 +36,13 @@ export class FireCrackerAction {
                 finished: false
             };
 
-            cracker.delay = type === 3 ? arrDelays[i] : 0;
-            cracker.height = (type === 3 ? arrHeights[i] : i ? 30 : 20) + random(10);
-            cracker.velocity = (type === 3 ? arrVelocities[i] : i ? 170 : 140) + random(10);
-            cracker.color = type === 3 ? arrColors[i] : i ? 2 : 0;
-            if (type !== 3) cracker.offset = [0, 0, 0];
+            if (type !== 0) {
+                cracker.delay = type === 3 ? arrDelays[i] : 0;
+                cracker.height = (type === 3 ? arrHeights[i] : i ? 30 : 20) + random(10);
+                cracker.velocity = (type === 3 ? arrVelocities[i] : i ? 170 : 140) + random(10);
+                cracker.color = type === 3 ? arrColors[i] : i ? 2 : 0;
+                if (type !== 3) cracker.offset = [0, 0, 0];
+            }
             this.crackers.push(cracker);
         }
         if (type === 3) {

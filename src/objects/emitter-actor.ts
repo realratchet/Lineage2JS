@@ -5,6 +5,7 @@ import { findScriptPropertyKey, getScriptPropertyName } from "../ue-script/scrip
 import type { ScriptNativeCall_T, ScriptValue_T } from "../ue-script/vm";
 import ActorOwnershipComponent from "./components/actor-ownership-component";
 import { setScriptObjectProperty } from "./actor-properties";
+import type PhysicsManager from "../physics/physics-manager";
 import type { BaseEmitter } from "./emitters/base-emitter";
 import Rotator from "../utils/rotator";
 import { ENetRole_T } from "@l2js/engine/contracts/actor";
@@ -17,6 +18,7 @@ type EmitterSpawnSound_T = IEmitterSpawnSoundDecodeInfo & { dataUri: string };
 
 export class EmitterActor extends GameObject {
     public actorUuid: string;
+    public physicsManager: PhysicsManager;
     public scriptClassId: string;
     public scriptProperties: Map<string, ScriptValue_T>;
     public spawnSound: EmitterSpawnSound_T = null;
@@ -119,7 +121,8 @@ export class EmitterActor extends GameObject {
 
     public isInactive(): boolean { return (this.scriptProperties.get("Emitters") as unknown as BaseEmitter[]).every(emitter => emitter.isInactive()); }
 
-    public updateEmitters(currentTime: number, deltaTime: number): boolean {
+    public updateEmitters(currentTime: number, deltaTime: number, physicsManager?: PhysicsManager): boolean {
+        this.physicsManager = physicsManager;
         const properties = this.scriptProperties;
         const emitters = properties.get("Emitters") as unknown as BaseEmitter[];
 

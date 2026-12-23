@@ -1,5 +1,6 @@
 import { AnimationMixer, AnimationAction, KeyframeTrack, Object3D, NormalAnimationBlendMode, AdditiveAnimationBlendMode, InterpolateLinear, LinearInterpolant, Quaternion, QuaternionLinearInterpolant } from "three";
 
+type Overlay_T = { restoreAnimPose(): void, applyAnimPose(): void };
 type Tweening_T = { releaseTween(time: number): void };
 type RootState_T = { object: Object3D, skeleton: ClipPosed_T, poseRequirements: PoseRequirements_T, frame: number, count: number, checkedFrame: number, deferredFrame: number, appliedFrame: number, activeBindings: number, constantState: ActionState_T, constantFrame: number, constantVersion: number, fastActions: any[], fastTimes: number[], slowActions: any[], bindingCount: number, bindingVersion: number, bindings: any[], bindingStates: BindingState_T[], lazyFrame: number, lazyActions: ActionState_T[], lazyTimes: number[], lazySlowActions: any[], lazySlowTimes: number[], lazySlowWeights: number[] };
 type PoseRequirements_T = { version: number };
@@ -114,6 +115,7 @@ function isLazy(binding: any, state: BindingState_T, frame: number): boolean { /
 export class SkeletalAnimationMixer extends AnimationMixer {
     protected readonly suspendedRoots = new WeakMap<Object3D, number>();
     protected readonly tweening = new Set<Tweening_T>();
+    protected readonly overlays = new Set<Overlay_T>();
     protected readonly rootStates = new WeakMap<Object3D, RootState_T>();
     protected readonly actionStates = new WeakMap<AnimationAction, ActionState_T>();
     protected readonly bindingStates = new WeakMap<object, BindingState_T>();
@@ -139,6 +141,11 @@ export class SkeletalAnimationMixer extends AnimationMixer {
     public setTweening(component: Tweening_T, tweening: boolean): void {
         if (tweening) this.tweening.add(component);
         else this.tweening.delete(component);
+    }
+
+    public setOverlay(component: Overlay_T, enabled: boolean): void {
+        if (enabled) this.overlays.add(component);
+        else if (this.overlays.delete(component)) component.restoreAnimPose();
     }
 
     public setRootEnabled(root: Object3D, enabled: boolean): void {
@@ -273,6 +280,8 @@ export class SkeletalAnimationMixer extends AnimationMixer {
         if (this.tweening.size)
             for (const component of this.tweening) component.releaseTween(time);
 
+        for (const component of this.overlays) component.restoreAnimPose();
+
         const mixer = this as any, actions = mixer._actions, count = mixer._nActiveActions;
         const frame = ++this.frame;
         let fast = !mixer._listeners?.loop?.length;
@@ -364,6 +373,7 @@ export class SkeletalAnimationMixer extends AnimationMixer {
             root.bindingStates.length = root.bindingCount;
         }
         this.arrDeferredRoots.length = 0;
+        for (const component of this.overlays) component.applyAnimPose();
 
         this.isUpdating = false;
         for (let i = 0; i < this.arrFinishedEvents.length; i++) super.dispatchEvent(this.arrFinishedEvents[i]);

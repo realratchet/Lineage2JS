@@ -97,6 +97,7 @@ export class SkyRenderer {
     public skyLayers: SkyLayers_T = { skybox: [], haze: [], clouds: [] };
     protected skyZoneLayers: SkyLayers_T = { skybox: [], haze: [], clouds: [] };
 
+    protected moonTint: Color = null;
     protected moonActors: { mesh: Mesh; data: any; envType: EEnvCycle }[] = [];
 
     public constructor() {
@@ -156,6 +157,22 @@ export class SkyRenderer {
                 const mesh = new Mesh(Celestial.planeGeometry, material);
                 mesh.frustumCulled = false;
                 mesh.visible = false;
+                const previousDiffuse = new Color();
+                let tinted = false;
+                mesh.onBeforeRender = () => {
+                    if (!this.moonTint) return;
+                    const diffuse = material.uniforms.diffuse.value as Color;
+                    previousDiffuse.copy(diffuse);
+                    diffuse.multiply(this.moonTint);
+                    material.uniformsNeedUpdate = true;
+                    tinted = true;
+                };
+                mesh.onAfterRender = () => {
+                    if (!tinted) return;
+                    material.uniforms.diffuse.value.copy(previousDiffuse);
+                    material.uniformsNeedUpdate = true;
+                    tinted = false;
+                };
                 this.celestialScene.add(mesh);
 
                 this.moonActors.push({ mesh, data: celestial.data, envType: celestial.data.envType ?? EEnvCycle.Normal });
@@ -278,6 +295,7 @@ export class SkyRenderer {
             f.far = fogEnd;
         }
 
+        this.moonTint = env.getMoonTint();
         this.updateSun(env.getTimeOfDay(), camera, env, _fogColor, fogStart, fogEnd);
         this.updateMoon(env.getTimeOfDay(), camera, env, _fogColor, fogStart, fogEnd);
 

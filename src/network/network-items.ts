@@ -873,7 +873,10 @@ export class NetworkItems {
 
         switch (shortcut.type) {
             case GamePackets.ShortCutType_T.TYPE_SKILL:
-                if (shortcut.characterType === 2) this.network.session.game.requestMagicSkillUse(shortcut.id, ctrl, shift);
+                if (shortcut.characterType === 2) {
+                    this.network.plugins.publishEvent("servitorCommand", undefined, false);
+                    this.network.session.game.requestMagicSkillUse(shortcut.id, ctrl, shift);
+                }
                 else this.network.combat.requestManualSkill(shortcut.id, ctrl, shift);
                 break;
             case GamePackets.ShortCutType_T.TYPE_ACTION: this.network.useAction(shortcut.id, ctrl, shift); break;
@@ -978,6 +981,19 @@ export class NetworkItems {
 
     public withdrawWarehouse(items: GamePackets.ItemCount_T[]) { if (this.network.actors.inWorld && this.warehouseWithdraw) this.network.session.game.sendWareHouseWithDrawList(items); }
 
+    public requestEquipItem(objectId: number, slot: number) { if (this.network.actors.inWorld) this.network.session.game.requestEquipItem(objectId, slot); }
+
+    public requestShortCutUse(page: number, slot: number, ctrl: boolean, shift: boolean) {
+        if (!GamePackets.isValidShortCut(page, slot)) throw new Error(`Invalid shortcut ${page}:${slot}.`);
+        if (this.network.actors.inWorld) this.network.session.game.requestShortCutUse(page * GamePackets.SHORTCUT_SLOTS_PER_PAGE + slot, ctrl, shift);
+    }
+
+    public cancelPrivateStoreManageSell() { if (this.network.actors.inWorld) this.network.session.game.requestPrivateStoreManageCancel(); }
+
+    public requestPrivateStoreList(objectId: number) { if (this.network.actors.inWorld) this.network.session.game.requestPrivateStoreList(objectId); }
+
+    public requestPrivateStoreBuyList(objectId: number) { if (this.network.actors.inWorld) this.network.session.game.requestPrivateStoreBuyList(objectId); }
+
     public requestPrivateStoreManageSell() { if (this.network.actors.inWorld) this.network.session.game.requestPrivateStoreManageSell(); }
 
     public setPrivateStoreListSell(isPackage: boolean, items: GamePackets.PrivateStoreOffer_T[]) { if (this.network.actors.inWorld) this.network.session.game.setPrivateStoreListSell(isPackage, items); }
@@ -1018,7 +1034,13 @@ export class NetworkItems {
 
     public sellCrops(items: GamePackets.SellItemRequest_T[], listId?: number) { if (this.network.actors.inWorld && this.cropProcure) this.network.session.game.requestBuyProcure(listId ?? this.cropProcure.listId, items); }
 
-    public dropItem(objectId: number, count: number, point: GamePackets.Location_T) { // NCGaraDialogBox kind4 reply 0x100097bd.
+    public dropItemFromPet(objectId: number, count: number, point: GamePackets.Location_T) {
+        const item = this.petInventory.get(objectId);
+        if (!item || count <= 0 || count > item.count) return;
+        this.dropItem(objectId, count, point, true);
+    }
+
+    public dropItem(objectId: number, count: number, point: GamePackets.Location_T, isPet: boolean = false) { // NCGaraDialogBox kind4 reply 0x100097bd.
         if (!this.network.actors.inWorld) return;
 
         const player = this.network.getParent().getComponent("render").player;
@@ -1028,7 +1050,8 @@ export class NetworkItems {
             return;
         }
 
-        this.network.session.game.requestDropItem(objectId, count, point);
+        if (isPet) this.network.session.game.requestDropItemFromPet(objectId, count, point);
+        else this.network.session.game.requestDropItem(objectId, count, point);
     }
 
     public destroyItem(objectId: number, count: number) { if (this.network.actors.inWorld) this.network.session.game.requestDestroyItem(objectId, count); }
@@ -1041,9 +1064,17 @@ export class NetworkItems {
 
     public getItemFromPet(objectId: number, count: number) { if (this.network.actors.inWorld) this.network.session.game.requestGetItemFromPet(objectId, count); }
 
-    public usePetItem(objectId: number) { if (this.network.actors.inWorld) this.network.session.game.requestPetUseItem(objectId); }
+    public usePetItem(objectId: number) {
+        if (!this.network.actors.inWorld) return;
+        this.network.plugins.publishEvent("servitorCommand", undefined, false);
+        this.network.session.game.requestPetUseItem(objectId);
+    }
 
-    public petPickup(objectId: number) { if (this.network.actors.inWorld && this.network.actors.pickups.has(objectId)) this.network.session.game.requestPetGetItem(objectId); }
+    public petPickup(objectId: number) {
+        if (!this.network.actors.inWorld || !this.network.actors.pickups.has(objectId)) return;
+        this.network.plugins.publishEvent("servitorCommand", undefined, false);
+        this.network.session.game.requestPetGetItem(objectId);
+    }
 
     public changePetName(name: string) { if (this.network.actors.inWorld) this.network.session.game.requestChangePetName(name); }
 

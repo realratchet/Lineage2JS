@@ -1,5 +1,5 @@
 import { NativeFunctionIndex_T } from "../ue-script/native-function-index";
-import UnScriptVM, { getLatentAction, resetLatentAction, ScriptHost_T, ScriptNativeCall_T, ScriptValue_T } from "../ue-script/vm";
+import UnScriptVM, { getProperty, setProperty, getLatentAction, resetLatentAction, ScriptHost_T, ScriptNativeCall_T, ScriptValue_T } from "../ue-script/vm";
 import type { DecodeLibrary, Vector3Arr } from "@l2js/engine";
 import type BaseActor from "../base-actor";
 import type NpcLifecycleComponent from "./components/npc-lifecycle-component";
@@ -92,6 +92,44 @@ export class PlayerController extends GameObject implements ScriptHost_T {
 
     public setUnrealScriptProperty(id: string, value: ScriptValue_T): void { setScriptObjectProperty(this, id, value); }
 
+    public setLevel(level: ScriptHost_T): void {
+        const previous = this.getUnrealScriptProperty("Level") as ScriptHost_T;
+        if (previous === level) return;
+
+        if (previous) this.removeController(previous);
+        this.setUnrealScriptProperty("Level", level);
+
+        if (!level) return;
+        const script = this.getComponent<ScriptComponent>("script");
+
+        if (script.getHasBegunPlay()) this.addController(level);
+        else script.beginPlay();
+    }
+
+    protected addController(level: ScriptHost_T): void {
+        const first = getProperty(level, "ControllerList");
+
+        if (first === this) return;
+        this.setUnrealScriptProperty("NextController", first);
+        setProperty(level, "ControllerList", this);
+    }
+
+    protected removeController(level: ScriptHost_T): void {
+        let next = getProperty(level, "ControllerList") as ScriptHost_T;
+
+        if (next === this) setProperty(level, "ControllerList", this.getUnrealScriptProperty("NextController"));
+        else while (next) {
+            const controller = getProperty(next, "NextController") as ScriptHost_T;
+
+            if (controller === this) {
+                setProperty(next, "NextController", this.getUnrealScriptProperty("NextController"));
+                break;
+            }
+            next = controller;
+        }
+        this.setUnrealScriptProperty("NextController", null);
+    }
+
     public setPawn(pawn: BaseActor): void {
         const previous = this.scriptProperties.get("Pawn") as BaseActor, target = this.scriptProperties.get("ViewTarget");
 
@@ -112,7 +150,7 @@ export class PlayerController extends GameObject implements ScriptHost_T {
         }
 
         this.scriptProperties.set("Pawn", pawn);
-        this.scriptProperties.set("Level", pawn ? pawn.getUnrealScriptProperty("Level") : null);
+        this.setLevel(pawn ? pawn.getUnrealScriptProperty("Level") as ScriptHost_T : null);
         if (pawn) pawn.getComponent<NpcLifecycleComponent>("npcLifecycle").setController(this);
         if (!pawn || !target || target === previous || target === this) this.scriptProperties.set("ViewTarget", pawn || this);
     }
@@ -315,6 +353,15 @@ export class PlayerController extends GameObject implements ScriptHost_T {
     public resolveUnrealObject(id: string): string { return id; }
 
     public callUnrealNative(call: ScriptNativeCall_T): ScriptValue_T {
+        if (call.index === NativeFunctionIndex_T.AddController || call.index === NativeFunctionIndex_T.RemoveController) {
+            const level = this.getUnrealScriptProperty("Level") as ScriptHost_T;
+
+            // The persistent client controller is constructed before its first level is available.
+            if (!level) return undefined;
+            if (call.index === NativeFunctionIndex_T.AddController) this.addController(level);
+            else this.removeController(level);
+            return undefined;
+        }
         if (call.index === NativeFunctionIndex_T.SetRotation || call.name.toLowerCase() === "setrotation") {
             if (call.context !== this) throw new Error(`'${this.scriptClassId}' cannot rotate '${call.context.scriptClassId}'.`);
             if (this.scriptProperties.get("bStatic") || !this.scriptProperties.get("bMovable")) return false;

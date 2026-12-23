@@ -4,7 +4,7 @@ import RAPIER from "@dimforge/rapier3d";
 import { Object3D, Quaternion, Vector3 } from "three";
 import { IEngineComponent, IObject } from "../game/components";
 import CollisionWorld, { CheckResult_T, CollisionQuery_T, RayCheckResult_T, PhysicsVolumeHit_T, ActorLineHit_T, CollisionActor_T, type CollisionOverlapQuery_T } from "./collision-world";
-import { ColliderComponent, IPhysicsComponent } from "./components/physics-component";
+import { ColliderComponent, IPhysicsComponent, MoverComponent } from "./components/physics-component";
 import NpcSimulationComponent from "./components/npc-simulation-component";
 import PawnMovementComponent from "./components/pawn-movement-component";
 import type WaterHitEffectComponent from "./components/water-hit-effect-component";
@@ -303,10 +303,11 @@ export class PhysicsManager implements IEngineComponent<GameManager> {
         const profile = pawn.getCollisionProfile();
         const script = pawn.getComponent<ScriptComponent>("script");
 
-        if (!level) throw new Error(`Pawn '${pawn.name}' has no owning level for FarMoveActor.`);
-        if (!profile.isPawn) throw new Error(`FarMoveActor without a pawn source is not implemented for '${pawn.name}'.`);
+        if (!level) throw new Error(`Actor '${pawn.name}' has no owning level for FarMoveActor.`);
 
-        this.collisionWorld.removePawnCollision(pawn);
+        const updateCollision = profile.isPawn || profile.collideActors;
+
+        if (updateCollision) this.collisionWorld.removePawnCollision(pawn);
         let result = true;
         if (!noCheck && (pawn.getUnrealScriptProperty("bCollideWorld") || pawn.getUnrealScriptProperty("bCollideWhenPlacing") && (level as any).getUnrealScriptProperty("NetMode") !== ENetMode_T.NM_Client))
             result = this.findSpot(tmpPlacementExtent.set(profile.collisionRadius, profile.collisionRadius, profile.collisionHeight), location);
@@ -328,7 +329,7 @@ export class PhysicsManager implements IEngineComponent<GameManager> {
                     this.farMoveActor(child, tmpAttachedLocation, false, true, true);
                 }
             }
-            this.collisionWorld.removePawnCollision(pawn);
+            if (updateCollision) this.collisionWorld.removePawnCollision(pawn);
             pawn.setUnrealScriptProperty("Location", location.toArray());
             if (movement) movement.syncCollisionLocation();
             else (pawn as CollidingMesh).syncCollisionTransform();
@@ -343,8 +344,11 @@ export class PhysicsManager implements IEngineComponent<GameManager> {
                     transform.updateBaseRelativePosition();
                 }
         }
-        this.collisionWorld.updatePawnCollision(pawn);
-        if (result) this.setPawnZone(pawn, test);
+        if (updateCollision) this.collisionWorld.updatePawnCollision(pawn);
+        if (result) {
+            if (profile.isPawn) this.setPawnZone(pawn, test);
+            else this.setActorZone(pawn, test);
+        }
         if (!test) this.manGame.getComponent("render").needsUpdate = true;
         return result;
     }
@@ -415,7 +419,7 @@ export class PhysicsManager implements IEngineComponent<GameManager> {
             owner.findComponent<WaterHitEffectComponent>("waterHitEffect")?.recordWaterEntry(volume, tmpWaterHitLocation);
     }
 
-    public setActorZone(actor: Actor, test: boolean = false, forceRefresh: boolean = false): void {
+    public setActorZone(actor: Actor | BaseActor | CollidingMesh, test: boolean = false, forceRefresh: boolean = false): void {
         if (actor.isPendingKill()) return;
 
         const owner = actor.getUnrealScriptProperty("Level");
@@ -570,8 +574,9 @@ export class PhysicsManager implements IEngineComponent<GameManager> {
         return this.collisionWorld.rayCheck(origin, direction, maxDistance, sourceCollider, sourceBody, sourceIsPlayer, sourceActor, includeDeadPawns);
     }
 
-    public registerSimulationObjects(root: Object3D): void {
-        const sectors: SectorObject[] = [];
+    public registerSimulationObjects(root: Object3D, owningSector: SectorObject = null): void {
+        const sectors: SectorObject[] = owningSector ? [owningSector] : [];
+        const movers: MoverComponent[] = [];
         root.updateMatrixWorld(true);
         root.traverse(object => {
             if ((object as any).isSectorObject) {
@@ -586,29 +591,44 @@ export class PhysicsManager implements IEngineComponent<GameManager> {
                 for (const terrain of (object as any).sectors) this.registerObjectComponents(terrain);
 
             if ((object as any).particlePool || (object as any).isEmitterActor) this.simEmitters.add(object);
+            if ((object as any).isMovableObject) {
+                const mover = (object as unknown as IObject).getComponent<MoverComponent>("mover");
+                if (!mover.isPhysicsAdded(this)) movers.push(mover);
+            }
             this.registerObjectComponents(object);
         });
 
         for (const sector of sectors) {
+            // Actor iterators require the static mesh hosts from the second streaming phase.
+            if (!sector.staticMeshGroup) continue;
+
             const volume = sector.getDefaultPhysicsVolume();
-            const actors = new Set([sector.levelInfoActor, ...sector.zoneInfoActors, ...sector.physicsVolumeActors, ...sector.musicVolumeActors, ...sector.projectors, volume]);
+            const actors = new Set<Actor | CollidingMesh>([sector.levelInfoActor, ...sector.zoneInfoActors, ...sector.physicsVolumeActors, ...sector.musicVolumeActors, ...sector.projectors, volume]);
             sector.traverse((object: any) => {
-                if (object.scriptActor) {
-                    actors.add(object.scriptActor);
-                }
+                if (object.scriptActor) actors.add(object.scriptActor);
+                else if (object.isCollidable && object.isGameObject && object.findComponent("script")) actors.add(object);
             });
             const arrVolumes = this.getLevelVolumes(sector);
-            const pending = [...actors].filter(actor => actor.isLevelActor && !actor.getComponent<ScriptComponent>("script").getHasBegunPlay());
+            const pending = [...actors].filter(actor => (actor as any).isLevelActor !== false && !actor.getUnrealScriptProperty("bScriptInitialized") && !actor.getComponent<ScriptComponent>("script").getHasBegunPlay());
+            const actorOrder = new Map(sector.levelActorUuids.map((uuid, index) => [uuid, index]));
+            pending.sort((a, b) => (actorOrder.get(a.actorUuid) ?? Infinity) - (actorOrder.get(b.actorUuid) ?? Infinity));
             for (const actor of pending) {
                 actor.setUnrealScriptProperty("Level", sector.levelInfoActor);
                 actor.setUnrealScriptProperty("PhysicsVolume", volume as any);
             }
+            const scripts = pending.map(actor => actor.getComponent<ScriptComponent>("script"));
+
+            // UGameEngine::LoadMap 0x831dc5..0x831fd1
+            for (const script of scripts) script.preBeginPlay();
+            for (const script of scripts) script.beginPlayEvent("BeginPlay");
             for (const actor of pending) this.setActorZone(actor, true, true);
-            for (const actor of pending) this.setActorVolumes(actor, arrVolumes);
-            // shortcut: PreBeginPlay/BeginPlay and state execution remain unimplemented; initialize zones/volumes before PostBeginPlay.
-            for (const actor of pending) actor.beginPlay();
+            for (const actor of pending) if (!actor.isPendingKill()) this.setActorVolumes(actor, arrVolumes);
+            for (const script of scripts) script.beginPlayEvent("PostBeginPlay");
+            for (const script of scripts) script.beginPlayEvent("PostNetBeginPlay");
+            for (const script of scripts) script.beginPlayEvent("SetInitialState");
         }
 
+        for (const mover of movers) mover.initializeMover(this);
         this.lastMoverTriggerPosition.set(Infinity, Infinity, Infinity);
     }
 
@@ -819,7 +839,7 @@ class EmitterSimulation {
         for (const actor of this.actorsByPhase[slot % EmitterSimulation.PHASES]) {
             const steps = this.getSteps(actor, slot);
 
-            if (steps > 0 && actor.updateEmitters(currentTime, Math.fround(deltaTime * steps))) {
+            if (steps > 0 && actor.updateEmitters(currentTime, Math.fround(deltaTime * steps), renderManager?.getPhysicsManager())) {
                 if (!renderManager) throw new Error(`Emitter '${actor.name}' destruction requires its render manager.`);
                 renderManager.removeTransientEffect(actor);
             }

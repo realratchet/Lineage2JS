@@ -1174,6 +1174,8 @@ export class RenderManager implements IEngineComponent<GameManager> {
             level.levelInfoActor.setUnrealScriptProperty("NetMode", netMode);
             for (const sector of this.arrSceneSectors) sector.levelInfoActor.setUnrealScriptProperty("NetMode", netMode);
         }
+        const controller = this.manGame.getComponent("asset").playerController;
+        if (controller) controller.setLevel(level ? level.levelInfoActor : null);
         if (resetTime) this.levelTimeSeconds = 0;
         this.updateLevelTime(0);
     }
@@ -2030,7 +2032,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
         const timeScale = this.environment.getTimeScale();
 
         if (timeScale !== 0) {
-            const t = this.environment.getTimeOfDay();
+            const t = this.environment.getWorldTimeOfDay();
             const dt = deltaTime / 1e5 * timeScale;
 
             const nt = (t + dt) % 24;
@@ -2489,7 +2491,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
         sector.worldBounds.setFromObject(sector);
 
         sector.staticMeshGroup.updateMatrixWorld(true);
-        this.getPhysicsManager().registerSimulationObjects(sector.staticMeshGroup);
+        this.getPhysicsManager().registerSimulationObjects(sector.staticMeshGroup, sector);
         this.updateColliderOverlay();
         if (!freezeStaticSubtree(sector.staticMeshGroup)) unfreezeAncestors(sector.staticMeshGroup);
         this.worldVisibility.addSector(sector);

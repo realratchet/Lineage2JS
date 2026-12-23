@@ -80,6 +80,8 @@ export class FogBlendState {
     }
 }
 
+export type EnvironmentPresentation_T = { timeOfDay?: number, moonTint?: number };
+
 export class L2Environment {
     protected entryMap = false;
     protected activeEnv: 0 | 1 | 2 = 0;
@@ -89,6 +91,9 @@ export class L2Environment {
     protected time: number = 1 * 60 * 60;
     protected envVersion: number = 0;
     protected timeScale: number = 0;
+    protected readonly presentationOverrides = new Map<object, EnvironmentPresentation_T>();
+    protected presentationTime: number = undefined;
+    protected presentationMoonTint: Color = null;
 
     public constructor(env: EnvInfo) {
         this.env = env;
@@ -98,7 +103,27 @@ export class L2Environment {
     public getTimeScale() { return this.timeScale; }
     public setTimeScale(scale: number) { this.timeScale = scale; }
 
-    public getTimeOfDay() { return this.time / 3600 % 24; }
+    public getWorldTimeOfDay() { return this.time / 3600 % 24; }
+    public getTimeOfDay() { return this.presentationTime ?? this.getWorldTimeOfDay(); }
+    public getMoonTint() { return this.presentationMoonTint; }
+
+    public setPresentationOverride(owner: object, settings: EnvironmentPresentation_T) {
+        if (settings) this.presentationOverrides.set(owner, settings);
+        else if (!this.presentationOverrides.delete(owner)) return;
+
+        let time: number, moonTint: number;
+        for (const override of this.presentationOverrides.values()) {
+            if (override.timeOfDay !== undefined) time = override.timeOfDay;
+            if (override.moonTint !== undefined) moonTint = override.moonTint;
+        }
+        this.presentationTime = time;
+        if (moonTint === undefined) this.presentationMoonTint = null;
+        else {
+            if (!this.presentationMoonTint) this.presentationMoonTint = new Color();
+            this.presentationMoonTint.setHex(moonTint);
+        }
+    }
+
     public isEntryMap() { return this.entryMap; }
     public setEntryMap(entryMap: boolean) { this.entryMap = entryMap; }
     public setTimeOfDay(hours: number) { this.time = (hours % 24) * 3600; }

@@ -41,8 +41,10 @@ self.onmessage = async function start(event) {
             const api = Object.freeze({
                 useSkill(id) { action.skill = id; },
                 useItem(id) { action.item = id; },
+                attackWithServitor(targetId) { action.servitorTarget = targetId; },
                 stop(reason, cancelCast = true) { Object.assign(action, { stop: reason, cancelCast }); },
-                wakeAfter(ms) { wakeAfter = ms; }
+                wakeAfter(ms) { wakeAfter = ms; },
+                present(value) { action.presentation = value; }
             });
             try {
                 plugin.handle(event, state, api, payload);

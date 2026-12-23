@@ -64,6 +64,9 @@ export enum GameServerPacket_T {
     Attack = 0x05,
     Die = 0x06,
     Revive = 0x07,
+    AttackOutOfRange = 0x08,
+    AttackInCoolTime = 0x09,
+    AttackDeadTarget = 0x0a,
     SpawnItem = 0x0b,
     DropItem = 0x0c,
     GetItem = 0x0d,
@@ -77,6 +80,7 @@ export enum GameServerPacket_T {
     CharSelected = 0x15,
     NpcInfo = 0x16,
     CharTemplates = 0x17,
+    NewCharacterFail = 0x18,
     CharCreateOk = 0x19,
     CharCreateFail = 0x1a,
     ItemList = 0x1b,
@@ -100,10 +104,22 @@ export enum GameServerPacket_T {
     ChangeMoveType = 0x2e,
     ChangeWaitType = 0x2f,
     ManagePledgePower = 0x30,
+    CreatePledge = 0x31,
     AskJoinPledge = 0x32,
     JoinPledge = 0x33,
+    WithdrawalPledge = 0x34,
+    OustPledgeMember = 0x35,
+    SetOustPledgeMember = 0x36,
+    DismissPledge = 0x37,
+    SetDismissPledge = 0x38,
     AskJoinParty = 0x39,
     JoinParty = 0x3a,
+    WithdrawalParty = 0x3b,
+    OustPartyMember = 0x3c,
+    SetOustPartyMember = 0x3d,
+    DismissParty = 0x3e,
+    SetDismissParty = 0x3f,
+    MagicAndSkillList = 0x40,
     WareHouseDepositList = 0x41,
     WareHouseWithdrawalList = 0x42,
     WareHouseDone = 0x43,
@@ -151,6 +167,7 @@ export enum GameServerPacket_T {
     ValidateLocationInVehicle = 0x73,
     TradeUpdate = 0x74,
     MagicSkillLaunched = 0x76,
+    FriendAddRequestResult = 0x77,
     AskJoinFriend = 0x7d,
     LeaveWorld = 0x7e,
     MagicEffectIcons = 0x7f,
@@ -158,8 +175,10 @@ export enum GameServerPacket_T {
     EnchantResult = 0x81,
     PledgeShowMemberListDeleteAll = 0x82,
     PledgeInfo = 0x83,
+    PledgeExtendedInfo = 0x84,
     Ride = 0x86,
     PledgeShowInfoUpdate = 0x88,
+    ClientAction = 0x89,
     AquireSkillList = 0x8a,
     AquireSkillInfo = 0x8b,
     ServerObjectInfo = 0x8c,
@@ -167,6 +186,7 @@ export enum GameServerPacket_T {
     GMViewCharacterInfo = 0x8f,
     GMViewPledgeInfo = 0x90,
     GMViewSkillInfo = 0x91,
+    GMViewMagicInfo = 0x92,
     GMViewQuestList = 0x93,
     GMViewItemList = 0x94,
     GMViewWarehouseWithdrawList = 0x95,
@@ -182,9 +202,15 @@ export enum GameServerPacket_T {
     TutorialShowQuestionMark = 0xa1,
     TutorialEnableClientEvent = 0xa2,
     TutorialCloseHtml = 0xa3,
+    ShowRadar = 0xa4,
+    DeleteRadar = 0xa5,
     MyTargetSelected = 0xa6,
     PartyMemberPosition = 0xa7,
     AskJoinAlly = 0xa8,
+    JoinAlliance = 0xa9,
+    WithdrawAlliance = 0xaa,
+    OustAllianceMemberPledge = 0xab,
+    DismissAlliance = 0xac,
     AllyCrest = 0xae,
     PetStatusShow = 0xb0,
     PetInfo = 0xb1,
@@ -196,6 +222,9 @@ export enum GameServerPacket_T {
     PrivateStoreListBuy = 0xb8,
     PrivateStoreMsgBuy = 0xb9,
     VehicleStarted = 0xba,
+    RequestTimeCheckPacket = 0xbb,
+    StartAllianceWar = 0xbc,
+    StopAllianceWar = 0xbe,
     SkillCoolTime = 0xc1,
     PackageToList = 0xc2,
     PackageSendableList = 0xc3,
@@ -212,6 +241,8 @@ export enum GameServerPacket_T {
     EventTrigger = 0xcf,
     MultiSellList = 0xd0,
     SetSummonRemainTime = 0xd1,
+    SkillRemainSec = 0xd2,
+    NetPing = 0xd3,
     Dice = 0xd4,
     Snoop = 0xd5,
     RecipeBookItemList = 0xd6,
@@ -236,6 +267,7 @@ export enum GameServerPacket_T {
     SellListProcure = 0xe9,
     GMViewHennaInfo = 0xea,
     RadarControl = 0xeb,
+    ClientSetTime = 0xec,
     ConfirmDlg = 0xed,
     PartySpelled = 0xee,
     ShopPreviewList = 0xef,
@@ -250,13 +282,25 @@ export enum GameServerPacket_T {
     SignsSky = 0xf8,
     GameGuardQuery = 0xf9,
     FriendList = 0xfa,
+    L2Friend = 0xfb,
+    L2FriendStatus = 0xfc,
     FriendRecvMsg = 0xfd,
     Extended = 0xfe
 }
 
 export enum GameServerExPacket_T {
     ExRegMax = 0x01,
+    ExEventMatchObserver = 0x03,
     ExEventMatchMessage = 0x04,
+    ExEventMatchScore = 0x05,
+    ExEventMatchTeamInfo = 0x06,
+    ExEventMatchCreate = 0x07,
+    ExEventMatchUserInfo = 0x08,
+    ExColosseumFenceInfo = 0x09,
+    ExEventMatchSpelledInfo = 0x0a,
+    ExEventMatchFirecracker = 0x0b,
+    ExEventMatchTeamUnlocked = 0x0c,
+    ExEventMatchGMTest = 0x0d,
     ExPartyRoomMember = 0x0e,
     ExClosePartyRoom = 0x0f,
     ExManagePartyRoomMember = 0x10,
@@ -278,6 +322,7 @@ export enum GameServerExPacket_T {
     ExShowSellCropList = 0x21,
     ExShowProcureCropDetail = 0x22,
     ExHeroList = 0x23,
+    ExServerPrimitive = 0x24,
     ExOpenMPCC = 0x25,
     ExCloseMPCC = 0x26,
     ExAskJoinMPCC = 0x27,
@@ -288,7 +333,10 @@ export enum GameServerExPacket_T {
     ExOlympiadMatchEnd = 0x2c,
     ExMailArrived = 0x2d,
     ExStorageMaxCount = 0x2e,
-    ExMultiPartyCommandChannelInfo = 0x30
+    ExEventMatchManage = 0x2f,
+    ExMultiPartyCommandChannelInfo = 0x30,
+    ExPCCafePointInfo = 0x31,
+    ExPluginEvent = 0x7f01
 }
 export enum GameClientExPacket_T {
     RequestOustFromPartyRoom = 0x01,
@@ -325,12 +373,14 @@ export enum GameClientPacket_T {
     CharacterSelected = 0x0d,
     NewCharacter = 0x0e,
     RequestItemList = 0x0f,
+    RequestEquipItem = 0x10,
     RequestUnEquipItem = 0x11,
     RequestDropItem = 0x12,
     UseItem = 0x14,
     TradeRequest = 0x15,
     AddTradeItem = 0x16,
     TradeDone = 0x17,
+    RequestTeleport = 0x1a,
     RequestSocialAction = 0x1b,
     ChangeMoveType2 = 0x1c,
     ChangeWaitType2 = 0x1d,
@@ -339,30 +389,38 @@ export enum GameClientPacket_T {
     RequestLinkHtml = 0x20,
     RequestBypassToServer = 0x21,
     RequestBBSwrite = 0x22,
+    RequestCreatePledge = 0x23,
     RequestJoinPledge = 0x24,
     RequestAnswerJoinPledge = 0x25,
     RequestWithdrawalPledge = 0x26,
     RequestOustPledgeMember = 0x27,
+    RequestDismissPledge = 0x28,
     RequestJoinParty = 0x29,
     RequestAnswerJoinParty = 0x2a,
     RequestWithDrawalParty = 0x2b,
     RequestOustPartyMember = 0x2c,
+    RequestMagicSkillList = 0x2e,
+    RequestDismissParty = 0x2d,
     RequestMagicSkillUse = 0x2f,
     Appearing = 0x30,
     SendWareHouseDepositList = 0x31,
     SendWareHouseWithDrawList = 0x32,
     RequestShortCutReg = 0x33,
+    RequestShortCutUse = 0x34,
     RequestShortCutDel = 0x35,
     CannotMoveAnymore = 0x36,
     RequestTargetCanceld = 0x37,
     Say2 = 0x38,
+    SuperCmd = 0x39,
     RequestPledgeMemberList = 0x3c,
     RequestSkillList = 0x3f,
+    MoveWithDelta = 0x41,
     RequestGetOnVehicle = 0x42,
     RequestGetOffVehicle = 0x43,
     AnswerTradeRequest = 0x44,
     RequestActionUse = 0x45,
     RequestRestart = 0x46,
+    RequestSiegeInfo = 0x47,
     ValidatePosition = 0x48,
     StartRotating = 0x4a,
     FinishRotating = 0x4b,
@@ -388,6 +446,7 @@ export enum GameClientPacket_T {
     RequestQuestList = 0x63,
     RequestQuestAbort = 0x64,
     RequestPledgeInfo = 0x66,
+    RequestPledgeExtendedInfo = 0x67,
     RequestPledgeCrest = 0x68,
     RequestSurrenderPersonally = 0x69,
     RequestAquireSkillInfo = 0x6b,
@@ -400,8 +459,10 @@ export enum GameClientPacket_T {
     RequestCrystallizeItem = 0x72,
     RequestPrivateStoreManageSell = 0x73,
     SetPrivateStoreListSell = 0x74,
+    RequestPrivateStoreManageCancel = 0x75,
     RequestPrivateStoreQuitSell = 0x76,
     SetPrivateStoreMsgSell = 0x77,
+    RequestPrivateStoreList = 0x78,
     RequestPrivateStoreBuy = 0x79,
     RequestTutorialLinkHtml = 0x7b,
     RequestTutorialPassCmdToServer = 0x7c,
@@ -428,16 +489,21 @@ export enum GameClientPacket_T {
     RequestPrivateStoreManageCancelBuy = 0x92,
     RequestPrivateStoreQuitBuy = 0x93,
     SetPrivateStoreMsgBuy = 0x94,
+    RequestPrivateStoreBuyList = 0x95,
     RequestPrivateStoreSell = 0x96,
+    SendTimeCheckPacket = 0x97,
     RequestSkillCoolTime = 0x9d,
     RequestPackageSendableItemList = 0x9e,
     RequestPackageSend = 0x9f,
     RequestBlock = 0xa0,
+    RequestCastleSiegeInfo = 0xa1,
     RequestSiegeAttackerList = 0xa2,
     RequestSiegeDefenderList = 0xa3,
     RequestJoinSiege = 0xa4,
     RequestConfirmSiegeWaitingList = 0xa5,
+    RequestSetCastleSiegeTime = 0xa6,
     MultiSellChoose = 0xa7,
+    NetPing = 0xa8,
     RequestRemainTime = 0xa9,
     RequestUserCommand = 0xaa,
     SnoopQuit = 0xab,
@@ -1300,7 +1366,7 @@ export type SSQSealStatus_T = { id: number, owner: number, duskPercent: number, 
 export type SSQSealPrediction_T = { id: number, cabal: number, messageId: number, unknown: number };
 export type SSQStatus_T = { page: SSQPage_T.RECORD, period: SSQPeriod_T, record: SSQRecord_T } | { page: SSQPage_T.FESTIVAL, period: SSQPeriod_T, groups: number[], festivals: SSQFestival_T[] } | { page: SSQPage_T.SEALS, period: SSQPeriod_T, retainLimit: number, claimLimit: number, seals: SSQSealStatus_T[] } | { page: SSQPage_T.PREDICTION, period: SSQPeriod_T, predictedWinner: number, predictions: SSQSealPrediction_T[] };
 export type ClanHallDecoration_T = { clanHallId: number, status: Uint8Array, restoreHp: number, restoreMp: number[], restoreExp: number, teleport: number, unknown: number, curtains: number, itemCreate: number, support: number[], frontPlatform: number, itemCreate2: number, trailer: number[] };
-export type SiegeInfo_T = { castleId: number, ownerPrivileges: number, ownerId: number, ownerName: string, ownerLeaderName: string, ownerAllyId: number, ownerAllyName: string, serverTime: number, siegeTime: number, choices: number };
+export type SiegeInfo_T = { castleId: number, ownerPrivileges: number, ownerId: number, ownerName: string, ownerLeaderName: string, ownerAllyId: number, ownerAllyName: string, serverTime: number, siegeTime: number, choices: number, siegeTimeChoices?: number[] };
 export enum SiegeClanType_T { Attacker = -1, None = 0, Owner = 1, Waiting = 2, Approved = 3, Refused = 4 }
 
 export type SiegeClan_T = { clanId: number, name: string, leaderName: string, crestId: number, signedTime: number, type: SiegeClanType_T, allyId: number, allyName: string, allyLeaderName: string, allyCrestId: number };
@@ -1481,11 +1547,19 @@ export function readSiegeInfo(packet: PacketReader): SiegeInfo_T {
         ownerLeaderName = hasOwner ? packet.S() : null,
         ownerAllyId = hasOwner ? packet.d() : 0,
         ownerAllyName = hasOwner ? packet.S() : null;
-    const serverTime = packet.d(), siegeTime = packet.d(), choices = packet.d();
+    const serverTime = packet.d(), siegeTime = packet.d();
+    const siegeTimeChoices: number[] = [];
+    let choices = 0;
+
+    if (siegeTime === 0 && ownerPrivileges === 1 && packet.getRemaining()) {
+        choices = packet.d();
+        if (choices < 0 || packet.getRemaining() !== choices * 4) throw new Error(`Invalid SiegeInfo time choice count '${choices}'.`);
+        for (let index = 0; index < choices; index++) siegeTimeChoices.push(packet.d());
+    } else if (packet.getRemaining() === 4 && packet.d() !== 0) throw new Error("Invalid SiegeInfo trailer.");
 
     if (packet.getRemaining()) throw new Error("Invalid SiegeInfo trailing data.");
 
-    return { castleId, ownerPrivileges, ownerId, ownerName, ownerLeaderName, ownerAllyId, ownerAllyName, serverTime, siegeTime, choices };
+    return { castleId, ownerPrivileges, ownerId, ownerName, ownerLeaderName, ownerAllyId, ownerAllyName, serverTime, siegeTime, choices, siegeTimeChoices };
 }
 
 export function readSiegeClanList(packet: PacketReader, hasType: boolean): SiegeClanList_T {
@@ -1796,6 +1870,22 @@ export function readGMViewSkillInfo(packet: PacketReader): GMViewSkillInfo_T {
         const isPassive = packet.d() !== 0, level = packet.d(), id = packet.d();
 
         skills.push({ id, level, isPassive });
+    }
+
+    return { charName, skills };
+}
+
+export function readGMViewMagicInfo(packet: PacketReader): GMViewSkillInfo_T {
+    const charName = packet.S(), count = packet.d();
+    if (count < 0 || count * 12 !== packet.getRemaining()) throw new Error(`Invalid GMViewMagicInfo count '${count}'.`);
+
+    const skills: SkillEntry_T[] = [];
+
+    for (let i = 0; i < count; i++) {
+        packet.d();
+        const level = packet.d(), id = packet.d();
+
+        skills.push({ id, level, isPassive: false });
     }
 
     return { charName, skills };

@@ -43,17 +43,16 @@ const ALIGN_CSS = ["left", "center", "left", "right"]; // Alignment stack values
 const VALIGN_CSS = ["top", "middle", "top", "bottom"];
 
 type HtmlSegment_T = { text: string, color: number };
-type HtmlWord_T = { element: HTMLSpanElement, segments: HtmlSegment_T[], space: Text, last: HTMLDivElement, advance: number };
+type HtmlWord_T = { element: HTMLSpanElement, segments: HtmlSegment_T[], space: Text, last: HTMLDivElement, width: number, advance: number };
 type HtmlToken_T = { tag: string, isOpen: boolean, attrs: Record<string, string>, segments: HtmlSegment_T[] };
-type HtmlBlock_T = { element: HTMLElement, paragraph: HTMLDivElement, paragraphAlign: number, width: number, textWidth: number, minimumWidth: number, tables: HtmlTable_T[], parent: HtmlBlock_T, verticalOffset: number };
+type HtmlBlock_T = { element: HTMLElement, paragraph: HTMLDivElement, paragraphAlign: number, width: number, textWidth: number, wordWidth: number, minimumWidth: number, tables: HtmlTable_T[], parent: HtmlBlock_T, verticalOffset: number };
 type HtmlCell_T = { element: HTMLTableCellElement, block: HtmlBlock_T, fixedWidth: number };
-type HtmlTable_T = { table: HTMLTableElement, frame: SVGSVGElement, row: HTMLTableRowElement, cell: HTMLTableCellElement, border: number, padding: number, spacing: number, width: number, height: number, isPercentage: boolean, rows: HtmlCell_T[][], columns: number[], naturalWidth: number, minimumWidth: number };
+type HtmlColumn_T = { width: number, minimumWidth: number, wordWidth: number };
+type HtmlTable_T = { table: HTMLTableElement, frame: SVGSVGElement, row: HTMLTableRowElement, cell: HTMLTableCellElement, border: number, padding: number, spacing: number, width: number, height: number, isPercentage: boolean, rows: HtmlCell_T[][], columns: HtmlColumn_T[], naturalWidth: number, minimumWidth: number, wordWidth: number };
 type HtmlLink_T = { target: string, isUnderlined: boolean, msg: string };
 type HtmlVariable_T = { name: string, isMultiline: boolean, edit: { getValue(): string, setValue(value: string): void }, holder: HTMLElement, block: HtmlBlock_T };
 
 function measureHtmlTable(table: HtmlTable_T) { // NWindow 0x1003e2e2..0x1003e477.
-    const minimums: number[] = [];
-
     for (const row of table.rows) for (let i = 0; i < row.length; i++) {
         const cell = row[i], block = cell.block;
 
@@ -61,6 +60,7 @@ function measureHtmlTable(table: HtmlTable_T) { // NWindow 0x1003e2e2..0x1003e47
             measureHtmlTable(nested);
             block.width = Math.max(block.width, nested.naturalWidth);
             block.minimumWidth = Math.max(block.minimumWidth, nested.minimumWidth);
+            block.wordWidth = Math.max(block.wordWidth, nested.wordWidth);
         }
         const textWidth = cell.fixedWidth > 0 ? 0 : block.textWidth;
         const width = cell.fixedWidth > 0 ? cell.fixedWidth : Math.max(block.width, textWidth);
@@ -68,15 +68,54 @@ function measureHtmlTable(table: HtmlTable_T) { // NWindow 0x1003e2e2..0x1003e47
         if (i === table.columns.length) {
             const columnWidth = width - 2 * table.padding;
 
-            table.columns.push(textWidth > 0 ? Math.max(columnWidth, textWidth) : columnWidth);
-            minimums.push(block.minimumWidth - 2 * table.padding);
-        } else {
-            table.columns[i] = Math.max(table.columns[i], width);
-            minimums[i] = Math.max(minimums[i], block.minimumWidth);
-        }
+            table.columns.push({ width: textWidth > 0 ? Math.max(columnWidth, textWidth) : columnWidth, minimumWidth: 0, wordWidth: 0 });
+        } else table.columns[i].width = Math.max(table.columns[i].width, width);
+
+        const column = table.columns[i];
+
+        column.minimumWidth = Math.max(column.minimumWidth, block.minimumWidth);
+        column.wordWidth = Math.max(column.wordWidth, block.wordWidth, column.minimumWidth);
     }
-    table.naturalWidth = table.columns.reduce((total, width) => total + width + 2 * (table.padding + table.border) + table.spacing, table.spacing + 2 * table.border);
-    table.minimumWidth = minimums.reduce((total, width) => total + width, table.spacing + 2 * table.border);
+    const inset = 2 * table.border + table.columns.length * 2 * (table.padding + table.border);
+    const spacing = (table.columns.length + 1) * table.spacing;
+
+    table.naturalWidth = table.columns.reduce((total, column) => total + column.width, inset + spacing);
+    table.minimumWidth = table.columns.reduce((total, column) => total + column.minimumWidth, inset);
+    table.wordWidth = table.columns.reduce((total, column) => total + column.wordWidth, inset + spacing);
+}
+
+function fitHtmlColumns(columns: HtmlColumn_T[], sizes: number[], available: number) {
+    const total = sizes.reduce((sum, width) => sum + width, 0);
+
+    if (total <= available && columns.every((column, i) => sizes[i] >= column.wordWidth)) return;
+
+    // Keep short words intact even when the longest word must break.
+    const order = columns.map((column, i) => ({ i, extra: column.wordWidth - column.minimumWidth })).sort((a, b) => a.extra - b.extra);
+    const widths = sizes.slice();
+    let remaining = Math.min(available, Math.max(total, columns.reduce((sum, column) => sum + column.wordWidth, 0)));
+
+    columns.forEach(({ minimumWidth }, i) => {
+        sizes[i] = minimumWidth;
+        remaining -= minimumWidth;
+    });
+    order.forEach(({ i, extra }, index) => {
+        const share = Math.min(extra, Math.max(0, Math.floor(remaining / (order.length - index))));
+
+        sizes[i] += share;
+        remaining -= share;
+    });
+
+    let flexible = widths.reduce((sum, width, i) => sum + Math.max(0, width - sizes[i]), 0);
+
+    widths.forEach((width, i) => {
+        if (remaining <= 0 || width <= sizes[i]) return;
+
+        const extra = Math.floor(remaining * (width - sizes[i]) / flexible);
+
+        flexible -= width - sizes[i];
+        sizes[i] += extra;
+        remaining -= extra;
+    });
 }
 
 function layoutHtmlTable(table: HtmlTable_T, availableWidth: number) { // NWindow 0x1003ce00 / 0x1003be40.
@@ -84,29 +123,25 @@ function layoutHtmlTable(table: HtmlTable_T, availableWidth: number) { // NWindo
 
     if (table.naturalWidth >= availableWidth && width === 0) width = availableWidth;
 
-    const columns = table.columns.map(value => availableWidth > table.naturalWidth && width === 0 ? value : Math.trunc(table.naturalWidth > 0 ? value * width / table.naturalWidth : value * width));
-    const sizes = columns.map(() => 0), inset = 2 * (table.padding + table.border);
-    let outerWidth = 0;
+    const inset = 2 * (table.padding + table.border), count = table.columns.length;
+    const spacing = Math.max(0, Math.min(table.spacing, Math.floor((availableWidth - table.minimumWidth) / (count + 1))));
+    const sizes = table.columns.map(column => {
+        const value = width === 0 ? column.width : Math.trunc(table.naturalWidth > 0 ? column.width * width / table.naturalWidth : column.width * width);
 
-    table.rows.forEach(row => {
-        let rowWidth = table.spacing + 2 * table.border;
-
-        row.forEach((cell, i) => {
-            const allocated = Math.max(cell.block.minimumWidth, columns[i]);
-            let cellWidth = allocated;
-
-            for (const nested of cell.block.tables)
-                cellWidth = Math.max(cellWidth, layoutHtmlTable(nested, allocated));
-
-            sizes[i] = Math.max(sizes[i], cellWidth);
-            rowWidth += cellWidth + inset + table.spacing;
-        });
-        outerWidth = Math.max(outerWidth, rowWidth);
+        return Math.max(column.minimumWidth, value);
     });
-    table.table.style.width = `${outerWidth}px`;
-    const edge = `${table.border + table.spacing}px`;
+    const frameWidth = 2 * table.border + spacing * (count + 1) + inset * count;
 
-    table.table.style.gridTemplateColumns = sizes.length > 0 ? [edge, ...sizes.map((value, i) => `${value + inset + (i + 1 < sizes.length ? table.spacing : 0)}px`), edge].join(" ") : "none";
+    fitHtmlColumns(table.columns, sizes, availableWidth - frameWidth);
+    for (const row of table.rows) row.forEach((cell, i) => {
+        for (const nested of cell.block.tables) layoutHtmlTable(nested, sizes[i]);
+    });
+
+    const outerWidth = sizes.reduce((sum, size) => sum + size, frameWidth);
+    const edge = `${table.border + spacing}px`;
+
+    table.table.style.width = `${outerWidth}px`;
+    table.table.style.gridTemplateColumns = sizes.length > 0 ? [edge, ...sizes.map((value, i) => `${value + inset + (i + 1 < sizes.length ? spacing : 0)}px`), edge].join(" ") : "none";
     table.table.style.gridTemplateRows = table.rows.map(row => row.length > 0 ? "auto" : `${inset}px`).join(" ");
     table.table.style.paddingTop = `${table.border + table.spacing}px`;
     table.table.style.paddingBottom = `${table.border + (table.rows.length > 0 ? table.spacing : 0)}px`;
@@ -115,8 +150,6 @@ function layoutHtmlTable(table: HtmlTable_T, availableWidth: number) { // NWindo
         cell.element.style.gridColumn = `${x + 2}`;
         cell.element.style.width = `${sizes[x]}px`;
     }));
-
-    return outerWidth;
 }
 
 function layoutHtmlTableHeight(table: HtmlTable_T) { // NWindow 0x1003d098..0x1003d1ef.
@@ -605,7 +638,7 @@ export class NCHtmlViewer { // NCHtmlViewer (vtable 0x101a8a18) on NCScrollWnd: 
     }
 
     protected build(tokens: HtmlToken_T[]) {
-        const blocks: HtmlBlock_T[] = [{ element: this.content, paragraph: null, paragraphAlign: 0, width: 0, textWidth: 0, minimumWidth: 0, tables: [], parent: null, verticalOffset: 0 }];
+        const blocks: HtmlBlock_T[] = [{ element: this.content, paragraph: null, paragraphAlign: 0, width: 0, textWidth: 0, wordWidth: 0, minimumWidth: 0, tables: [], parent: null, verticalOffset: 0 }];
         const aligns: number[] = [];
         const tables: HtmlTable_T[] = [], root = blocks[0];
         this.arrTextLayouts = [];
@@ -675,7 +708,7 @@ export class NCHtmlViewer { // NCHtmlViewer (vtable 0x101a8a18) on NCScrollWnd: 
                     else if ("CMD" in attrs) link = { target: null, isUnderlined: false, msg: null };
                     else link = null;
                     break;
-                case "BR": if (token.isOpen) addRow().style.height = `${BR_HEIGHT}px`; break;
+                case "BR": addRow().style.height = `${BR_HEIGHT}px`; break; // NWindow 0x10040a33: <br> and </br> both advance.
                 case "BR1": if (token.isOpen) getBlock().paragraph = null; break;
                 case "IMG": { // IMG 0x100409c0, drawn 1:1 from the texture origin (0x1004122f).
                     if (!token.isOpen) break;
@@ -758,7 +791,7 @@ export class NCHtmlViewer { // NCHtmlViewer (vtable 0x101a8a18) on NCScrollWnd: 
                     if ("BGCOLOR" in attrs) table.style.backgroundColor = cssRectColor(parseColor(attrs.BGCOLOR));
 
                     addRow().appendChild(table);
-                    const entry: HtmlTable_T = { table, frame, row: null, cell: null, border: atoi(attrs.BORDER), padding: "CELLPADDING" in attrs ? atoi(attrs.CELLPADDING) : 1, spacing, width: atoi(attrs.WIDTH), height: atoi(attrs.HEIGHT), isPercentage: !!attrs.WIDTH && attrs.WIDTH.endsWith("%"), rows: [], columns: [], naturalWidth: 0, minimumWidth: 0 };
+                    const entry: HtmlTable_T = { table, frame, row: null, cell: null, border: atoi(attrs.BORDER), padding: "CELLPADDING" in attrs ? atoi(attrs.CELLPADDING) : 1, spacing, width: atoi(attrs.WIDTH), height: atoi(attrs.HEIGHT), isPercentage: !!attrs.WIDTH && attrs.WIDTH.endsWith("%"), rows: [], columns: [], naturalWidth: 0, minimumWidth: 0, wordWidth: 0 };
 
                     getBlock().tables.push(entry);
                     this.arrTables.push(entry);
@@ -771,8 +804,8 @@ export class NCHtmlViewer { // NCHtmlViewer (vtable 0x101a8a18) on NCScrollWnd: 
                     if (!table) break;
 
                     closeCell(table);
-                    table.row = token.isOpen ? table.table.insertRow() : null;
-                    if (table.row) {
+                    if (token.isOpen) { // NWindow 0x1003e3fc: </tr> resets the column index but keeps the row.
+                        table.row = table.table.insertRow();
                         table.row.style.display = "contents";
                         (table.row.parentElement as HTMLElement).style.display = "contents";
                         table.rows.push([]);
@@ -811,7 +844,7 @@ export class NCHtmlViewer { // NCHtmlViewer (vtable 0x101a8a18) on NCScrollWnd: 
 
                     cell.appendChild(inner);
                     table.cell = cell;
-                    const block: HtmlBlock_T = { element: inner, paragraph: null, paragraphAlign: 0, width: attrs.WIDTH && !attrs.WIDTH.endsWith("%") ? Math.max(0, atoi(attrs.WIDTH)) : 0, textWidth: 0, minimumWidth: 0, tables: [], parent: getBlock(), verticalOffset: 0 };
+                    const block: HtmlBlock_T = { element: inner, paragraph: null, paragraphAlign: 0, width: attrs.WIDTH && !attrs.WIDTH.endsWith("%") ? Math.max(0, atoi(attrs.WIDTH)) : 0, textWidth: 0, wordWidth: 0, minimumWidth: 0, tables: [], parent: getBlock(), verticalOffset: 0 };
 
                     table.rows[table.rows.length - 1].push({ element: cell, block, fixedWidth: atoi(attrs.FIXWIDTH) });
                     blocks.push(block);
@@ -909,7 +942,7 @@ export class NCHtmlViewer { // NCHtmlViewer (vtable 0x101a8a18) on NCScrollWnd: 
                     word = document.createElement("span");
                     word.style.whiteSpace = "nowrap";
                     paragraph.appendChild(word);
-                    arrWords.push({ element: word, segments: [], space: null, last: null, advance: 0 });
+                    arrWords.push({ element: word, segments: [], space: null, last: null, width: 0, advance: 0 });
 
                     if (link && link.target !== null) {
                         const target = link.target;
@@ -923,7 +956,11 @@ export class NCHtmlViewer { // NCHtmlViewer (vtable 0x101a8a18) on NCScrollWnd: 
                     }
                 }
 
-                arrWords[arrWords.length - 1].segments.push({ text: parts[i], color });
+                const entry = arrWords[arrWords.length - 1];
+
+                entry.segments.push({ text: parts[i], color });
+                entry.width += layer.measureText(parts[i]);
+                block.wordWidth = Math.max(block.wordWidth, entry.width);
             }
         }
 
@@ -933,7 +970,7 @@ export class NCHtmlViewer { // NCHtmlViewer (vtable 0x101a8a18) on NCScrollWnd: 
             if (width <= 0) return false;
 
             for (const entry of arrWords) {
-                if (entry.segments.reduce((total, segment) => total + layer.measureText(segment.text), 0) <= width) {
+                if (entry.width <= width) {
                     entry.segments.forEach(segment => draw(entry.element, segment.text, segment.color));
                     entry.last = arrTexts[arrTexts.length - 1];
                     continue;

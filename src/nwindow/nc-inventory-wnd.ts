@@ -258,7 +258,7 @@ export class NCInventoryWnd { // NCConsole 0x10060bc2, NCInventoryWnd::OnCreate 
                 this.paintTabs();
             };
             const label = layer.getManager().getSysString(id);
-            const tab = layer.tab(this.element, 12 + index * 94, 159, 94, 23, TEX_TAB, TEX_TAB_SELECTED, label, null, select);
+            const tab = layer.tab(this.element, 12 + index * 95, 159, 94, 23, TEX_TAB, TEX_TAB_SELECTED, label, null, select);
 
             this.tabs.push(tab);
         });

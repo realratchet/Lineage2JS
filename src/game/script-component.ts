@@ -1,3 +1,4 @@
+import type { IScriptFunctionDecodeInfo } from "@l2js/engine/contracts/script";
 import { NativeFunctionIndex_T } from "../ue-script/native-function-index";
 import { COMPONENT_EVENT_NOT_HANDLED, ComponentEventResult_T, IObject, ObjectComponent } from "./components";
 import UnScriptVM, { getProperty, setProperty, registerLevelActor, ScriptHost_T, ScriptNativeCall_T, ScriptValue_T } from "../ue-script/vm";
@@ -8,6 +9,15 @@ export const SCRIPT_NATIVE_EVENT = "scriptNative";
 
 export type ScriptCallEvent_T = { name: string, args: ScriptValue_T[] };
 export type ScriptObjectFactory_T = (classId: string) => ScriptHost_T;
+
+function handlesUnrealScriptFunction(this: ScriptHost_T, fn: IScriptFunctionDecodeInfo): boolean {
+    if (fn.id !== "engine.Actor.PreBeginPlay") return false;
+
+    const level = getProperty(this, "Level") as ScriptHost_T;
+
+    // The client has no GameInfo for the server-side relevance check.
+    return !level || !getProperty(level, "Game");
+}
 
 export class ScriptComponent<TParent extends IObject & ScriptHost_T = IObject & ScriptHost_T> extends ObjectComponent<TParent> {
     public readonly componentName = "script";
@@ -37,6 +47,7 @@ export class ScriptComponent<TParent extends IObject & ScriptHost_T = IObject & 
 
     public onAttach(): void {
         const parent = this.getParent();
+        if (!parent.handlesUnrealScriptFunction) parent.handlesUnrealScriptFunction = handlesUnrealScriptFunction;
 
         if (this.initializeHost) {
             this.vm.initializeHost(parent);
@@ -55,11 +66,26 @@ export class ScriptComponent<TParent extends IObject & ScriptHost_T = IObject & 
     public beginPlay(initialize?: () => void): void {
         if (this.hasBegunPlay || this.isDestroyed) return;
 
+        this.preBeginPlay();
+        this.beginPlayEvent("BeginPlay");
+        if (this.isDestroyed || getProperty(this.getParent(), "bDeleteMe")) return;
+        if (initialize) initialize();
+        this.beginPlayEvent("PostBeginPlay");
+        this.beginPlayEvent("SetInitialState");
+        this.beginPlayEvent("PostNetBeginPlay");
+    }
+
+    public preBeginPlay(): void {
+        if (this.hasBegunPlay || this.isDestroyed) return;
+
         this.hasBegunPlay = true;
         registerLevelActor(this.getParent());
-        if (initialize) initialize();
-        this.call("PostBeginPlay");
-        if (!this.isDestroyed && !getProperty(this.getParent(), "bDeleteMe")) this.call("SetInitialState");
+        this.beginPlayEvent("PreBeginPlay");
+    }
+
+    public beginPlayEvent(name: string): void {
+        if (this.isDestroyed || getProperty(this.getParent(), "bDeleteMe")) return;
+        if (this.hasFunction(name)) this.call(name);
     }
 
     public tick(deltaTime: number): void {

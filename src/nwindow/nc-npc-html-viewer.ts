@@ -70,6 +70,7 @@ export class NCNPCHtmlViewer { // NCNPCHtmlViewer (vtable 0x101a8b70): NCConsole
         const lineHeight = this.layer.getManager().canvas.getLineHeight(FontType_T.SMALL);
 
         this.titleText = title ? this.layer.text(this.frame, title, TITLE_COLOR, FontType_T.SMALL, 20, Math.trunc(TITLE_HEIGHT / 2 - Math.trunc(lineHeight / 2) + 2)) : null;
+        if (this.titleText) this.layer.fitText(this.titleText, WIDTH - 47);
     }
 
     protected beginDrag(event: MouseEvent) {

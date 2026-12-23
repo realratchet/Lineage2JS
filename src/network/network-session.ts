@@ -23,6 +23,8 @@ type GMServerTransfer_T = { phase: GMTransferPhase_T, lastPhase: GMTransferPhase
 
 const GAME_TIME_SCALE = 1 / 6; // GameTimeController: one in-game day lasts four real hours.
 
+type TimeCheck_T = { challenge: number, count: number };
+
 export class NetworkSession {
     public login: LoginClient = null;
     public lobby: L2Lobby = null;
@@ -40,6 +42,7 @@ export class NetworkSession {
     public selectedSlot = -1;
     public replayLoading = false;
     public replayStopAt = -1;
+    public timeCheck: TimeCheck_T = null;
 
     public constructor(protected readonly network: NetworkManager) {}
 
@@ -111,6 +114,7 @@ export class NetworkSession {
 
     public cancelLogin() {
         this.gmTransfer = null;
+        this.timeCheck = null;
         const login = this.login, game = this.game;
 
         this.login = null;
@@ -135,6 +139,8 @@ export class NetworkSession {
             this.network.ui.setCrestServer(server.id);
             const game = this.game = new GameClient();
 
+            game.onTargetRequest = () => this.network.combat.onManualTargetRequest();
+            game.clipMove = (target, origin) => this.network.plugins.clipMove(target, origin);
             game.onPacket = (opcode, packet) => { if (this.game === game) this.network.onPacket(opcode, packet); };
             game.onClose = (code, reason) => { if (this.game === game) void this.onDisconnected(`Game server closed the connection (${code}${reason ? ` ${reason}` : ""}).`); };
 
