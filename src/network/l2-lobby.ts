@@ -1,14 +1,17 @@
-import { Object3D, Vector3 } from "three";
+import { Vector3 } from "three";
 import BaseActor from "@chronicle/base-actor";
 import { EActorViewType_T } from "@l2js/engine/contracts/actor";
 import { PawnMeshType_T } from "@l2js/engine/contracts/pawn";
 import type PawnRenderableComponent from "../rendering/components/pawn-renderable-component";
 import MatineePlayer from "../rendering/camera/matinee-player";
 import type GameManager from "../game/game-manager";
+import type { MatineeScene_T } from "../assets/decode-worker/decode-protocol";
 import type { SectorObject, ZoneObject } from "../objects/zone-object";
 import type { Appearance_T, Race_T } from "./game-packets";
 import type { PawnCreateSelection_T } from "../nwindow/nc-pawn-create-wnd";
 import type { LobbyPawnLabel_T } from "../nwindow/nc-lobby-wnd";
+
+export type LobbyView_T = "login" | "select" | "create" | "race";
 
 type AppearanceLoader_T = (appearance: Appearance_T, actor: BaseActor, deferSoundsAndEffects?: boolean) => Promise<void>;
 
@@ -22,16 +25,16 @@ const RACE_EVENT_NAMES = ["HUMAN", "ELF", "DARKELF", "ORC", "DWARF"]; // NWindow
 const RACE_MUSIC = ["CT_Human", "CT_Elf", "CT_Darkelf", "CT_Orc", "CT_Dwarf"]; // UL2ConsoleWnd::SetCurrentMakingRace 0x1042dba0
 const CLASS_EVENT_NAMES = ["KNIGHT", "WIZARD"];
 const SEX_EVENT_NAMES = ["MAN", "WOMAN"]; // noooo not the hecking transpobia q_q literally shidding and farding
-const LOGIN_SCREEN_MUSIC = "assets/music/INTRO.ogg"; // game tries to play s28_f.ogg but it's missing in retail, but it generally should be "Call of Destinty" which is INTRO.ogg
-const CHARACTER_SELECT_MUSIC = "assets/music/nt_oren.ogg";
+const CHARACTER_SELECT_MUSIC = "assets/music/nt_oren.ogg"; // C4 SetState 0x1042e1d0 uses table 0x109f1348[1] NT_Oren.
 
 const tmpLabelPosition = new Vector3();
 
-export class L2Lobby {
+export abstract class L2LobbyBase {
     protected readonly manGame: GameManager;
     protected readonly loadAppearance: AppearanceLoader_T;
     protected sector: SectorObject = null;
     protected matinee: MatineePlayer = null;
+    protected scenes: MatineeScene_T[] = null;
     protected spots: [number, number, number, number][] = [];
     protected pawns: BaseActor[] = [];
     protected readonly previewPawns = new Map<number, BaseActor>();
@@ -43,14 +46,14 @@ export class L2Lobby {
     protected selected = -1;
     protected generation = 0;
     protected enterPromise: Promise<void> = null;
-    protected backdropPlanes: [Object3D, Vector3][] = [];
-    protected isBackdropExpanded = false;
-    protected readonly onResize: () => void;
+    protected abstract loginMusic: string;
+    protected abstract createMusic: string;
+    protected selectMusic = CHARACTER_SELECT_MUSIC;
+    protected raceMusic = RACE_MUSIC.map(name => `assets/music/${name.toLowerCase()}.ogg`);
 
     public constructor(game: GameManager, loadAppearance: AppearanceLoader_T) {
         this.manGame = game;
         this.loadAppearance = loadAppearance;
-        this.onResize = this.resizeBackdrop.bind(this);
     }
 
     public isActive() { return !!this.sector; }
@@ -58,16 +61,20 @@ export class L2Lobby {
     public async enter(spots: [number, number, number, number][]) {
         this.spots = spots;
 
-        if (this.sector) return;
         if (this.enterPromise) return this.enterPromise;
+        if (this.sector) return;
 
-        this.enterPromise = this.load(spots);
+        this.enterPromise = this.loadEntry(spots);
 
         try {
             await this.enterPromise;
         } finally {
             this.enterPromise = null;
         }
+    }
+
+    protected async loadEntry(spots: [number, number, number, number][]) {
+        await Promise.all([this.loginMusic ? null : this.loadSounds(), this.load(spots)]);
     }
 
     protected async load(spots: [number, number, number, number][]) {
@@ -81,41 +88,26 @@ export class L2Lobby {
         this.manGame.getComponent("input").setCameraLocked(true);
         render.player.visible = false;
 
-        const [sector, scenes] = await Promise.all([asset.setAlwaysLoaded(render, LOBBY_LEVEL, [x, y]), asset.decodeMatineeScenes(LOBBY_LEVEL)]);
+        const [sector, scenes] = await Promise.all([asset.setAlwaysLoaded(render, LOBBY_LEVEL, [x, y]), this.scenes || asset.decodeMatineeScenes(LOBBY_LEVEL)]);
 
         render.setLevel(sector);
         while (!render.isSectorWarm(sector)) await new Promise(resolve => setTimeout(resolve, 50));
         this.sector = sector;
+        this.scenes = scenes;
         const skyZone = (sector.zones.children as ZoneObject[]).find(zone => zone.isSkyZoneInfo);
 
         if (!skyZone) throw new Error(`Lobby SkyZoneInfo is missing`);
 
-        render.skyRenderer.setSkyZone(skyZone);
+        render.skyRenderer.setSkyZone(skyZone, sector);
         render.setHorizontalFov(50);
-        this.backdropPlanes = ["StaticMeshActor1", "StaticMeshActor43", "StaticMeshActor90"].map(name => { // widescreen fix
-            const object = skyZone.getObjectByName(name);
-
-            if (!object) throw new Error(`Lobby backdrop '${name}' is missing`);
-
-            return [object, object.scale.clone()];
-        });
-        this.resizeBackdrop();
-        window.addEventListener("resize", this.onResize);
+        this.setupSky(skyZone);
         this.matinee = new MatineePlayer(render.camera, scenes);
     }
 
-    protected resizeBackdrop() {
-        const render = this.manGame.getComponent("render");
-        const scale = this.isBackdropExpanded ? Math.max(1, render.camera.aspect / (4 / 3)) : 1;
-
-        for (const [object, originalScale] of this.backdropPlanes) {
-            object.scale.set(originalScale.x * scale, originalScale.y, originalScale.z * scale);
-            object.updateMatrix();
-            object.updateWorldMatrix(true, false);
-        }
-
-        render.needsUpdate = true;
-    }
+    protected abstract loadSounds(): Promise<void>; // the UL2ConsoleWnd constructor reads them once
+    protected abstract setupSky(skyZone: ZoneObject): void;
+    protected abstract releaseSky(): void;
+    protected abstract setView(view: LobbyView_T): void;
 
     public leave() {
         if (!this.sector) return;
@@ -123,9 +115,7 @@ export class L2Lobby {
         const asset = this.manGame.getComponent("asset"), render = this.manGame.getComponent("render");
 
         this.clearPawns();
-        window.removeEventListener("resize", this.onResize);
-        this.backdropPlanes = [];
-        this.isBackdropExpanded = false;
+        this.releaseSky();
         render.getEnvironment().setEntryMap(false);
         render.setLevel(null);
         render.skyRenderer.setSkyZone(null);
@@ -139,25 +129,21 @@ export class L2Lobby {
         this.matinee = null;
     }
 
+    public getLoginMusic() { return this.loginMusic; }
+
     public showLogin() {
         this.clearPawns();
-        this.manGame.getComponent("render").skyRenderer.setSkyZoneCloudsVisible(false);
-        this.manGame.getComponent("render").setHorizontalFov(50, 4 / 3); // widescreen fix
-        this.isBackdropExpanded = true;
-        this.resizeBackdrop();
+        this.setView("login");
         this.matinee.trigger("LogOn_Warp"); // MoveCameraByState 0x1042e9e0: to-state 2 fires LogOn_Warp, 4 fires Char_Select_Warp.
-        void this.manGame.getComponent("render").audioManager.playMusic(LOGIN_SCREEN_MUSIC, true, true); // SetState 0x1042e1d0: state 2 plays S28_F.
+        void this.manGame.getComponent("render").audioManager.playMusic(this.loginMusic, true, true);
     }
 
     public async showSelect(characters: Appearance_T[], lastUsed = -1) {
         const render = this.manGame.getComponent("render");
-        render.skyRenderer.setSkyZoneCloudsVisible(true);
-        render.setHorizontalFov(50);
-        this.isBackdropExpanded = false;
-        this.resizeBackdrop();
+        this.setView("select");
         this.matinee.trigger("Char_Select_Warp");
         this.clearPawns();
-        void render.audioManager.playMusic(CHARACTER_SELECT_MUSIC, true, true); // SetState 0x1042e1d0: state 4 plays table 0x109f1348[1] NT_Oren.
+        void render.audioManager.playMusic(this.selectMusic, true, true);
 
         const generation = this.generation;
 
@@ -180,33 +166,34 @@ export class L2Lobby {
 
             if (generation !== this.generation) return;
 
-            actor.setWalking(true);
+            this.prepareSelectPawn(actor, characters[i]);
             render.addPawn(actor);
             actor.setRotationYaw(yaw);
-            if (this.selected === i) this.moveToSelectedSpot(actor);
+            if (this.selected === i) this.moveToSpot(actor, SELECTED_SPOT);
         }));
     }
+
+    protected prepareSelectPawn(actor: BaseActor, _character: Appearance_T) { actor.setWalking(true); }
 
     public select(index: number) {
         if (index === this.selected) return;
 
         const previous = this.pawns[this.selected];
 
-        if (previous && previous.parent) {
-            previous.goTo(new Vector3(this.spots[this.selected][0], this.spots[this.selected][1], this.spots[this.selected][2]));
-            this.pendingRestYaws.set(previous, this.spots[this.selected][3]);
-        }
+        if (previous && previous.parent) this.moveToSpot(previous, this.selected);
 
         this.selected = index;
 
         const pawn = this.pawns[index];
 
-        if (pawn && pawn.parent) this.moveToSelectedSpot(pawn);
+        if (pawn && pawn.parent) this.moveToSpot(pawn, SELECTED_SPOT);
     }
 
-    protected moveToSelectedSpot(pawn: BaseActor) {
-        pawn.goTo(new Vector3(this.spots[SELECTED_SPOT][0], this.spots[SELECTED_SPOT][1], this.spots[SELECTED_SPOT][2]));
-        this.pendingRestYaws.delete(pawn);
+    protected moveToSpot(pawn: BaseActor, index: number) {
+        const [x, y, z, yaw] = this.spots[index];
+
+        pawn.goTo(new Vector3(x, y, z), Math.min(pawn.getCollisionRadius(), 30)); // APawn::ReachedDestination 0x105e0946..0x105e0963, 0x105e0b38..0x105e0b64.
+        this.pendingRestYaws.set(pawn, yaw); // SelectedCharacterNum 0x1042d666, execPollMoveTo 0x1053d633..0x1053d663.
     }
 
     public getPawn(index: number) { return this.pawns[index] || null; }
@@ -215,7 +202,7 @@ export class L2Lobby {
 
     public isLoadingRoster() { return this.pawns.some(pawn => this.loadingPawns.has(pawn)); }
 
-    public getPawnLabels(characters: { name: string, karma: number, deleteSeconds: number }[], width: number, height: number): LobbyPawnLabel_T[] {
+    public getPawnLabels(characters: { name: string, karma: number, deleteSeconds: number, isDeletionMarked: boolean }[], width: number, height: number): LobbyPawnLabel_T[] {
         const camera = this.manGame.getComponent("render").camera;
         const labels: LobbyPawnLabel_T[] = [];
 
@@ -226,27 +213,26 @@ export class L2Lobby {
 
             tmpLabelPosition.copy(pawn.position);
             tmpLabelPosition.z += pawn.getCollisionHeight() * 1.5 + 7; // NWindow 0x1009c885: Location.Z (cylinder centre, CollisionHeight above the feet) + CollisionHeight * 0.5 + 7.
-            if (pawn.charClassId === PawnMeshType_T.MFighter) tmpLabelPosition.z += 4;
+            if (pawn.charClassId === PawnMeshType_T.MFighter) tmpLabelPosition.z += 4; // January NWindow 0x1217ce8f..0x1217cebd.
             tmpLabelPosition.project(camera);
 
             if (tmpLabelPosition.z >= 1) continue;
 
-            labels.push({ x: Math.round((tmpLabelPosition.x + 1) * 0.5 * width), y: Math.round((1 - tmpLabelPosition.y) * 0.5 * height), name: characters[i].name, karma: characters[i].karma, deleteSeconds: characters[i].deleteSeconds });
+            const { name, karma, deleteSeconds, isDeletionMarked } = characters[i];
+
+            labels.push({ x: Math.round((tmpLabelPosition.x + 1) * 0.5 * width), y: Math.round((1 - tmpLabelPosition.y) * 0.5 * height), name, karma, deleteSeconds: isDeletionMarked ? 0 : deleteSeconds }); // C4 0x1009c954
         }
 
         return labels;
     }
 
     public showCreate() {
-        this.manGame.getComponent("render").skyRenderer.setSkyZoneCloudsVisible(false);
-        this.manGame.getComponent("render").setHorizontalFov(50, 4 / 3); // widescreen fix
-        this.isBackdropExpanded = true;
-        this.resizeBackdrop();
+        this.setView("create");
         this.clearPawns();
         this.createSelection = null;
         this.createStage = 0;
         this.matinee.trigger("Char_Create_Warp");
-        void this.manGame.getComponent("render").audioManager.playMusic(LOGIN_SCREEN_MUSIC, true, true); // SetState 0x1042e1d0: 4 -> 3 plays S28_F.
+        void this.manGame.getComponent("render").audioManager.playMusic(this.createMusic, true, true);
     }
 
     protected getPreviewIndex(race: Race_T, isMystic: boolean, sex: number) { return race * 4 + (isMystic ? 1 : 0) * 2 + sex; }
@@ -338,12 +324,10 @@ export class L2Lobby {
         this.updatePreviewVisibility();
 
         if (selection.step === "race") {
-            this.manGame.getComponent("render").skyRenderer.setSkyZoneCloudsVisible(true);
-            this.isBackdropExpanded = false;
-            this.resizeBackdrop();
+            this.setView("race");
             this.triggerScene(race);
             this.createStage = 1;
-            void this.manGame.getComponent("render").audioManager.playMusic(`assets/music/${RACE_MUSIC[selection.race].toLowerCase()}.ogg`, true, true);
+            void this.manGame.getComponent("render").audioManager.playMusic(this.raceMusic[selection.race], true, true);
 
             for (const isMystic of selection.race === 4 ? [false] : [false, true])
                 for (const sex of [0, 1]) void this.spawnPreview(selection.race, isMystic, sex, 0, 0, 0);
@@ -432,4 +416,4 @@ export class L2Lobby {
     }
 }
 
-export default L2Lobby;
+export default L2LobbyBase;

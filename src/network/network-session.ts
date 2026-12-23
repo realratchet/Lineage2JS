@@ -555,21 +555,22 @@ export class NetworkSession {
         const game = this.game, characters = this.characters, transfer = this.gmTransfer;
         const isTransferList = transfer && transfer.phase === GMTransferPhase_T.SelectServer;
 
+        this.network.ui.hideCharacters();
         await this.lobby.enter(this.network.ui.getStrings().logonSpots);
         if (this.game !== game || this.characters !== characters) return;
 
         this.network.ui.showCharacters(characters);
-        let lastUsed = characters.findIndex(character => character.isLastUsed);
+        let lastUsed = -1;
 
-        if (isTransferList) {
-            lastUsed = -1;
-            characters.slice(0, 7).forEach((character, index) => { if (character.isLastUsed && (character.deleteSeconds <= 0 || character.isDeletionMarked)) lastUsed = index; });
-            transfer.selectedSlot = lastUsed;
-        }
-        // const asset = this.network.getParent().getComponent("asset");
+        characters.slice(0, 7).forEach((character, index) => { // C4 0x1009c54e skips a waiting character on initial selection.
+            if (character.isLastUsed && (character.deleteSeconds <= 0 || character.isDeletionMarked)) lastUsed = index;
+        });
+        if (isTransferList) transfer.selectedSlot = lastUsed;
 
-        const loading = this.lobby.showSelect(characters, lastUsed);
-        if (lastUsed >= 0) this.previewCharacter(lastUsed);
+        const isMarked = lastUsed >= 0 && characters[lastUsed].isDeletionMarked;
+        const loading = this.lobby.showSelect(characters, isMarked ? -1 : lastUsed);
+        if (isMarked) this.network.ui.setSelectedCharacter(lastUsed);
+        else if (lastUsed >= 0) this.previewCharacter(lastUsed);
         if (isTransferList && this.gmTransfer === transfer && transfer.phase === GMTransferPhase_T.SelectServer) transfer.phase = GMTransferPhase_T.SelectCharacter;
         await loading;
     }

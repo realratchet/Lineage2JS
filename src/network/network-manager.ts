@@ -784,6 +784,14 @@ export class NetworkManager implements IEngineComponent<GameManager> {
         this.actors.userId = 0;
     }
 
+    protected playLobbyVoice(name: string) { void this.manGame.getComponent("audio").playInterfaceVoice(`SystemMsg_e.${name}`); }
+
+    protected readMiniMapStatus(packet: PacketReader): number {
+        packet.d();
+
+        return packet.getRemaining() ? packet.c() : -1; // Engine 0x10405965 passes on the last byte alone
+    }
+
     public onPacket(opcode: GamePackets.GameServerPacket_T, packet: PacketReader) {
         switch (opcode) {
             case GamePackets.GameServerPacket_T.EventTrigger: {

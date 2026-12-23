@@ -1,16 +1,25 @@
 import EXPERIENCE_TABLE from "@chronicle/game/experience";
 import NCComboBox from "@chronicle/nwindow/nc-combo-box";
-import { DigitFont_T, FontType_T } from "./nwindow-canvas";
+import { DigitFont_T, FontType_T, NAMEPLATE_FONT } from "./nwindow-canvas";
 import type { NDomLayer, NDomButton_T } from "./ndom";
 import { SKIN_SLOTS } from "./skin-textures";
 import SystemMessage_T from "./system-message";
 import SysString_T from "./sys-string";
 import NWindowStyle from "./nwindow-style";
 
-export type LobbyCharacter_T = { name: string, level: number, className: string, curHp: number, maxHp: number, curMp: number, maxMp: number, sp: number, exp: number, karma: number, deleteSeconds: number };
+export type LobbyCharacter_T = { name: string, level: number, className: string, curHp: number, maxHp: number, curMp: number, maxMp: number, sp: number, exp: number, karma: number, deleteSeconds: number, isDeletionMarked: boolean };
 export type LobbyPawnLabel_T = { x: number, y: number, name: string, karma: number, deleteSeconds: number };
 
-type PawnLabelElements_T = { name: HTMLDivElement, time: HTMLDivElement, text: string, color: number, timeText: string };
+type Point_T = [number, number];
+
+type PawnSelectSkin_T = {
+    x: number, y: number, width: number, height: number, background: string, hpBar: string, mpBar: string, expBar: string,
+    name: Point_T, level: Point_T, karma: Point_T, levelValue: Point_T, spValue: Point_T, karmaValue: Point_T,
+    hp: Point_T, mp: Point_T, exp: Point_T, vitalWidth: number, expWidth: number, barHeight: number, barTextureWidth: number,
+    hpDigits: Point_T, mpDigits: Point_T, expDigits: Point_T, combo: [number, number, number, number]
+};
+
+type PawnLabelElements_T = { name: HTMLCanvasElement, time: HTMLDivElement, text: string, color: number, timeText: string };
 
 const TEXT_COLOR = NWindowStyle.DEFAULT_COLOR;
 const LABEL_COLOR = NWindowStyle.MUTED_LABEL_COLOR;
@@ -18,17 +27,21 @@ const VALUE_COLOR = NWindowStyle.VALUE_COLOR;
 const MAX_CHARACTERS = 7;
 const BOTTOM_STRIP = 52;
 
-const TEX_SELECT_BACK = "L2UI_CH3.LobbyWnd.select1_back";
 export const TEX_START_BACK = "L2UI_CH3.LobbyWnd.lobby_startbtnback";
 const TEX_MENU_BACK = "L2UI_CH3.LobbyWnd.lobby_menuback";
-const TEX_HPBAR = "L2UI_CH3.PlayerStatusWnd.ps_hpbar";
-const TEX_MPBAR = "L2UI_CH3.PlayerStatusWnd.ps_mpbar";
-const TEX_EXPBAR = "L2UI_CH3.PlayerStatusWnd.ps_expbar";
 const TEX_BIGBUTTON = SKIN_SLOTS.bigButton;
 const TEX_BIGBUTTON_DOWN = SKIN_SLOTS.bigButtonDown;
 const TEX_BIGBUTTON2 = "L2UI_CH3.Button.BigButton2";
 const TEX_BIGBUTTON2_DOWN = "L2UI_CH3.Button.BigButton2_down";
 const TEX_DIGITS = "L2UI.NWindow.Number";
+
+const pawnSelectSkin: PawnSelectSkin_T = {
+    x: 24, y: 27, width: 270, height: 108, background: "L2UI_CH3.LobbyWnd.select1_back",
+    hpBar: "L2UI_CH3.PlayerStatusWnd.ps_hpbar", mpBar: "L2UI_CH3.PlayerStatusWnd.ps_mpbar", expBar: "L2UI_CH3.PlayerStatusWnd.ps_expbar",
+    name: [15, 16], level: [15, 39], karma: [131, 69], levelValue: [32, 39], spValue: [250, 56], karmaValue: [250, 70],
+    hp: [35, 55], mp: [35, 69], exp: [35, 83], vitalWidth: 85, expWidth: 220, barHeight: 12, barTextureWidth: 8,
+    hpDigits: [77, 57], mpDigits: [77, 71], expDigits: [145, 85], combo: [46, 13, 138, 17]
+};
 
 function karmaColor(karma: number): number { // NCLobbyWnd paint 0x1009c8cd: white, fading to red as karma grows.
     let a = 0;
@@ -52,6 +65,8 @@ function makeTimeStr(layer: NDomLayer, seconds: number): string { // NWndUtil::M
 function isPendingDelete(character: LobbyCharacter_T) { return character.deleteSeconds > 0; }
 
 export class NCPawnSelectWnd { // NCPawnSelectWnd OnCreate 0x1009ccc0, OnPaint 0x1009bbe0: (24,27) 256x108 character info panel.
+    public static getTextures(): string[] { return [pawnSelectSkin.background, pawnSelectSkin.hpBar, pawnSelectSkin.mpBar, pawnSelectSkin.expBar, TEX_DIGITS, ...NCComboBox.getTextures()]; }
+
     public readonly element: HTMLDivElement;
     public readonly combo: NCComboBox;
     protected readonly layer: NDomLayer;
@@ -68,39 +83,58 @@ export class NCPawnSelectWnd { // NCPawnSelectWnd OnCreate 0x1009ccc0, OnPaint 0
         const manager = layer.getManager();
 
         this.layer = layer;
-        this.element = layer.createWindow(24, 27, 270, 108, parent);
+        this.element = layer.createWindow(pawnSelectSkin.x, pawnSelectSkin.y, pawnSelectSkin.width, pawnSelectSkin.height, parent);
         this.element.style.pointerEvents = "auto";
 
-        layer.tile(this.element, 0, 0, 153, 108, 0, 0, 153, 108, TEX_SELECT_BACK);
-        layer.tile(this.element, 153, 0, 14, 108, 152, 0, 1, 108, TEX_SELECT_BACK);
-        layer.tile(this.element, 167, 0, 103, 108, 153, 0, 103, 108, TEX_SELECT_BACK);
-        layer.text(this.element, manager.getSysString(SysString_T.Name), LABEL_COLOR, FontType_T.SMALL, 15, 16);
-        layer.text(this.element, manager.getSysString(SysString_T.Level), LABEL_COLOR, FontType_T.SMALL, 15, 39);
-        layer.text(this.element, manager.getSysString(SysString_T.Karma), TEXT_COLOR, FontType_T.SMALL, 131, 69);
+        layer.tile(this.element, 0, 0, 153, 108, 0, 0, 153, 108, pawnSelectSkin.background);
+        layer.tile(this.element, 153, 0, 14, 108, 152, 0, 1, 108, pawnSelectSkin.background);
+        layer.tile(this.element, 167, 0, 103, 108, 153, 0, 103, 108, pawnSelectSkin.background);
+        layer.text(this.element, manager.getSysString(SysString_T.Name), LABEL_COLOR, FontType_T.SMALL, ...pawnSelectSkin.name);
+        layer.text(this.element, manager.getSysString(SysString_T.Level), LABEL_COLOR, FontType_T.SMALL, ...pawnSelectSkin.level);
+        layer.text(this.element, manager.getSysString(SysString_T.Karma), TEXT_COLOR, FontType_T.SMALL, ...pawnSelectSkin.karma);
 
-        this.values = layer.createWindow(0, 0, 270, 108, this.element);
-        this.values.hidden = true;
-        this.hpBar = layer.tile(this.values, 35, 55, 85, 12, 0, 0, 8, 12, TEX_HPBAR);
-        this.mpBar = layer.tile(this.values, 35, 69, 85, 12, 0, 0, 8, 12, TEX_MPBAR);
-        this.expBar = layer.tile(this.values, 35, 83, 220, 12, 0, 0, 8, 12, TEX_EXPBAR);
-        this.digits = layer.createWindow(0, 0, 270, 108, this.values);
+        this.values = layer.createWindow(0, 0, pawnSelectSkin.width, pawnSelectSkin.height, this.element);
+        this.values.style.pointerEvents = "none";
+        this.hpBar = this.createBar(pawnSelectSkin.hp, pawnSelectSkin.vitalWidth, pawnSelectSkin.hpBar);
+        this.mpBar = this.createBar(pawnSelectSkin.mp, pawnSelectSkin.vitalWidth, pawnSelectSkin.mpBar);
+        this.expBar = this.createBar(pawnSelectSkin.exp, pawnSelectSkin.expWidth, pawnSelectSkin.expBar);
+        this.digits = layer.createWindow(0, 0, pawnSelectSkin.width, pawnSelectSkin.height, this.values);
         this.digits.style.pointerEvents = "none";
-        this.levelText = layer.text(this.values, "", VALUE_COLOR, FontType_T.SMALL, 32, 39);
-        this.spText = layer.text(this.values, "", VALUE_COLOR, FontType_T.SMALL, 0, 56);
-        this.karmaText = layer.text(this.values, "", VALUE_COLOR, FontType_T.SMALL, 0, 70);
+        this.levelText = layer.text(this.values, "", VALUE_COLOR, FontType_T.SMALL, ...pawnSelectSkin.levelValue);
+        this.spText = layer.text(this.values, "", VALUE_COLOR, FontType_T.SMALL, 0, pawnSelectSkin.spValue[1]);
+        this.karmaText = layer.text(this.values, "", VALUE_COLOR, FontType_T.SMALL, 0, pawnSelectSkin.karmaValue[1]);
 
-        this.combo = new NCComboBox(layer, this.element, 46, 13, 138, 17);
+        this.combo = new NCComboBox(layer, this.element, ...pawnSelectSkin.combo);
     }
 
-    protected setBar(element: HTMLDivElement, y: number, width: number, limit: number, texture: string) { // 0x1009bdd8: a bar past its limit is clamped and drawn 10px tall instead of 12.
+    protected createBar([x, y]: Point_T, width: number, texture: string) {
+        return this.layer.tile(this.values, x, y, width, pawnSelectSkin.barHeight, 0, 0, pawnSelectSkin.barTextureWidth, pawnSelectSkin.barHeight, texture);
+    }
+
+    protected setBar(element: HTMLDivElement, [x, y]: Point_T, width: number, limit: number, texture: string) { // 0x1009bdd8: a bar past its limit is clamped and drawn 10px tall instead of 12.
         element.hidden = width <= 0;
 
         if (element.hidden) return;
 
-        const w = Math.min(width, limit), h = width > limit ? 10 : 12;
+        const w = Math.min(width, limit), h = width > limit ? 10 : pawnSelectSkin.barHeight;
 
-        this.layer.place(element, 35, y, w, h);
-        this.layer.setTile(element, w, h, 0, 0, 8, 12, texture);
+        this.layer.place(element, x, y, w, h);
+        this.layer.setTile(element, w, h, 0, 0, pawnSelectSkin.barTextureWidth, pawnSelectSkin.barHeight, texture);
+    }
+
+    protected drawVital([x, y]: Point_T, value: number, max: number) { // 0x10013350 font 1 -> UCanvas::DrawSpecialDigit: cell k is (k*8, 0, 8, 8), characters outside the strip skip without advancing.
+        const layer = this.layer;
+
+        layer.digits(this.digits, "/", TEXT_COLOR, DigitFont_T.NORMAL, x - Math.trunc(layer.measureText("/") / 2), y);
+        layer.digits(this.digits, String(value), TEXT_COLOR, DigitFont_T.NORMAL, x - 10 - layer.measureText(String(value)), y);
+        layer.digits(this.digits, String(max), TEXT_COLOR, DigitFont_T.NORMAL, x + 6, y);
+    }
+
+    protected setValue(element: HTMLDivElement, [x, y]: Point_T, text: string) {
+        const width = this.layer.measureText(text);
+
+        this.layer.renderText(element, text, VALUE_COLOR);
+        this.layer.place(element, x - width, y);
     }
 
     public setCharacter(character: LobbyCharacter_T) {
@@ -112,30 +146,21 @@ export class NCPawnSelectWnd { // NCPawnSelectWnd OnCreate 0x1009ccc0, OnPaint 0
 
         if (levelEnd === undefined) throw new Error(`Level ${character.level} is outside the experience table.`);
 
-        this.setBar(this.hpBar, 55, character.maxHp ? Math.trunc(character.curHp * 85 / character.maxHp) : 0, 85, TEX_HPBAR);
-        this.setBar(this.mpBar, 69, character.maxMp ? Math.trunc(character.curMp * 85 / character.maxMp) : 0, 85, TEX_MPBAR);
-        this.setBar(this.expBar, 83, levelEnd ? Math.trunc((character.exp - levelStart) * 220 / (levelEnd - levelStart)) : 0, 220, TEX_EXPBAR);
-
-        const layer = this.layer, digits = this.digits;
         const percent = `${((character.exp - levelStart) * 100 / (levelEnd - levelStart)).toFixed(2)}%`;
-        const hp = String(character.curHp), mp = String(character.curMp);
+        const curHp = Math.trunc(character.curHp), maxHp = Math.trunc(character.maxHp), curMp = Math.trunc(character.curMp), maxMp = Math.trunc(character.maxMp); // Engine 0x103ffa8b..0x103ffadb converts all four doubles before NCPawnSelectWnd.
 
-        digits.replaceChildren();
-        layer.digits(digits, percent, TEXT_COLOR, DigitFont_T.NORMAL, 145 - Math.trunc(this.layer.measureText(percent) / 2), 85); // digit strings are positioned with the regular-font extent 0x10012960, not the 8px cell width
-        layer.digits(digits, "/", TEXT_COLOR, DigitFont_T.NORMAL, 77 - Math.trunc(this.layer.measureText("/") / 2), 57); // 0x10013350 font 1 -> UCanvas::DrawSpecialDigit: cell k is (k*8, 0, 8, 8), characters outside the strip skip without advancing.
-        layer.digits(digits, hp, TEXT_COLOR, DigitFont_T.NORMAL, 67 - this.layer.measureText(hp), 57);
-        layer.digits(digits, String(character.maxHp), TEXT_COLOR, DigitFont_T.NORMAL, 83, 57);
-        layer.digits(digits, "/", TEXT_COLOR, DigitFont_T.NORMAL, 77 - Math.trunc(this.layer.measureText("/") / 2), 71);
-        layer.digits(digits, mp, TEXT_COLOR, DigitFont_T.NORMAL, 67 - this.layer.measureText(mp), 71);
-        layer.digits(digits, String(character.maxMp), TEXT_COLOR, DigitFont_T.NORMAL, 83, 71);
+        this.setBar(this.hpBar, pawnSelectSkin.hp, maxHp ? Math.trunc(curHp * pawnSelectSkin.vitalWidth / maxHp) : 0, pawnSelectSkin.vitalWidth, pawnSelectSkin.hpBar);
+        this.setBar(this.mpBar, pawnSelectSkin.mp, maxMp ? Math.trunc(curMp * pawnSelectSkin.vitalWidth / maxMp) : 0, pawnSelectSkin.vitalWidth, pawnSelectSkin.mpBar);
+        this.setBar(this.expBar, pawnSelectSkin.exp, levelEnd ? Math.trunc((character.exp - levelStart) * pawnSelectSkin.expWidth / (levelEnd - levelStart)) : 0, pawnSelectSkin.expWidth, pawnSelectSkin.expBar);
 
-        const karma = character.karma >= 999999 ? `${character.karma}+` : String(character.karma);
+        this.digits.replaceChildren();
+        this.layer.digits(this.digits, percent, TEXT_COLOR, DigitFont_T.NORMAL, pawnSelectSkin.expDigits[0] - Math.trunc(this.layer.measureText(percent) / 2), pawnSelectSkin.expDigits[1]); // digit strings are positioned with the regular-font extent 0x10012960, not the 8px cell width
+        this.drawVital(pawnSelectSkin.hpDigits, curHp, maxHp);
+        this.drawVital(pawnSelectSkin.mpDigits, curMp, maxMp);
 
         this.layer.renderText(this.levelText, `${character.level} ${character.className}`, VALUE_COLOR);
-        this.layer.renderText(this.spText, String(character.sp), VALUE_COLOR);
-        this.layer.place(this.spText, 250 - this.layer.measureText(String(character.sp)), 56);
-        this.layer.renderText(this.karmaText, karma, VALUE_COLOR);
-        this.layer.place(this.karmaText, 250 - this.layer.measureText(karma), 70);
+        this.setValue(this.spText, pawnSelectSkin.spValue, String(character.sp));
+        this.setValue(this.karmaText, pawnSelectSkin.karmaValue, character.karma >= 999999 ? `${character.karma}+` : String(character.karma));
     }
 }
 
@@ -147,8 +172,10 @@ export class NCLobbyStartWnd { // NCLobbyStartWnd OnCreate 0x1009b3a0, OnPaint 0
         this.element = layer.createWindow(0, 0, 140, 49, parent);
         this.element.style.pointerEvents = "auto";
 
+        const label = layer.getManager().getSysString(SysString_T.StartGame);
+
         layer.tile(this.element, 0, 0, 140, 49, 0, 0, 140, 49, TEX_START_BACK);
-        this.startButton = layer.button(this.element, 13, 10, 116, 31, TEX_BIGBUTTON2, TEX_BIGBUTTON2_DOWN, null, layer.getManager().getSysString(SysString_T.StartGame), onStart);
+        this.startButton = layer.button(this.element, 13, 10, 116, 31, TEX_BIGBUTTON2, TEX_BIGBUTTON2_DOWN, null, label, onStart);
         this.startButton.setEnabled(false);
     }
 }
@@ -174,7 +201,9 @@ export class NCLobbyFunctionWnd { // NCLobbyFunctionWnd OnCreate 0x1009ada0, OnP
 }
 
 export class NCLobbyWnd { // NCLobbyWnd OnCreate 0x1009cff0, OnPaint 0x1009c7e0: character select root, (0,0) ScreenX x ScreenY-52.
-    public static getTextures(): string[] { return [TEX_SELECT_BACK, TEX_START_BACK, TEX_MENU_BACK, TEX_HPBAR, TEX_MPBAR, TEX_EXPBAR, TEX_DIGITS, TEX_BIGBUTTON, TEX_BIGBUTTON_DOWN, `?${TEX_BIGBUTTON}_over`, TEX_BIGBUTTON2, TEX_BIGBUTTON2_DOWN, `?${TEX_BIGBUTTON2}_over`, ...NCComboBox.getTextures()]; }
+    public static getTextures(): string[] {
+        return [...NCPawnSelectWnd.getTextures(), TEX_START_BACK, TEX_MENU_BACK, TEX_BIGBUTTON, TEX_BIGBUTTON_DOWN, `?${TEX_BIGBUTTON}_over`, TEX_BIGBUTTON2, TEX_BIGBUTTON2_DOWN, `?${TEX_BIGBUTTON2}_over`];
+    }
 
     public readonly element: HTMLDivElement;
     public onSelect: (index: number) => void = null;
@@ -228,9 +257,9 @@ export class NCLobbyWnd { // NCLobbyWnd OnCreate 0x1009cff0, OnPaint 0x1009c7e0:
         if (index >= this.characters.length) throw new Error(`Character index ${index} is out of range (${this.characters.length}).`);
 
         const character = index >= 0 ? this.characters[index] : null;
-        const isSelectable = !!character && !isPendingDelete(character);
+        const isSelectable = !!character && !character.isDeletionMarked && !isPendingDelete(character);
 
-        this.selected = index;
+        this.selected = character?.isDeletionMarked ? -1 : index; // C4 0x1009c722.
         this.pawnSelect.combo.setSelected(index);
         this.pawnSelect.setCharacter(character);
         this.startWnd.startButton.setEnabled(isSelectable);
@@ -239,6 +268,7 @@ export class NCLobbyWnd { // NCLobbyWnd OnCreate 0x1009cff0, OnPaint 0x1009c7e0:
 
     public pick(index: number) { // NCPawnSelectWnd slot75 0x1009c590: a pending-delete pick deselects the pawn and asks systemmsg 1555 instead.
         this.setSelected(index);
+        if (this.selected < 0) return;
 
         if (isPendingDelete(this.characters[index])) {
             if (this.onSelect) this.onSelect(-1);
@@ -271,10 +301,15 @@ export class NCLobbyWnd { // NCLobbyWnd OnCreate 0x1009cff0, OnPaint 0x1009c7e0:
     }
 
     public setPawnLabels(labels: LobbyPawnLabel_T[]) { // OnPaint 0x1009c849: Draw3DCoordText per pawn; a pending delete adds "Remaining Time : <time>" 9 units higher.
-        const lineHeight = this.layer.getManager().canvas.getLineHeight(FontType_T.LARGE);
+        const canvas = this.layer.getManager().canvas, lineHeight = canvas.getLineHeight(NAMEPLATE_FONT);
 
-        while (this.arrLabels.length < labels.length)
-            this.arrLabels.push({ name: this.layer.text(this.labels, "", TEXT_COLOR, FontType_T.LARGE, 0, 0), time: this.layer.text(this.labels, "", TEXT_COLOR, FontType_T.SMALL, 0, 0), text: null, color: 0, timeText: null });
+        while (this.arrLabels.length < labels.length) {
+            const name = document.createElement("canvas");
+
+            name.className = "ndom-absolute";
+            this.labels.appendChild(name);
+            this.arrLabels.push({ name, time: this.layer.text(this.labels, "", TEXT_COLOR, FontType_T.SMALL, 0, 0), text: null, color: 0, timeText: null });
+        }
 
         this.arrLabels.forEach((element, index) => {
             const label = labels[index];
@@ -287,12 +322,14 @@ export class NCLobbyWnd { // NCLobbyWnd OnCreate 0x1009cff0, OnPaint 0x1009c7e0:
             const color = karmaColor(label.karma);
 
             if (element.text !== label.name || element.color !== color) {
-                this.layer.renderText(element.name, label.name, color, FontType_T.LARGE);
+                element.name.width = Math.ceil(canvas.measureText(label.name, NAMEPLATE_FONT)) + 2;
+                element.name.height = lineHeight + 2;
+                canvas.renderText(element.name.getContext("2d"), 1, 1, color, label.name, NAMEPLATE_FONT, true); // C4 0x1009c92d requests the outlined name font.
                 element.text = label.name;
                 element.color = color;
             }
 
-            this.layer.place(element.name, label.x - Math.trunc(this.layer.measureText(label.name, FontType_T.LARGE) / 2), Math.trunc(label.y - lineHeight));
+            this.layer.place(element.name, label.x - Math.trunc(canvas.measureText(label.name, NAMEPLATE_FONT) / 2) - 1, Math.trunc(label.y - lineHeight) - 1);
 
             if (element.time.hidden) return;
 

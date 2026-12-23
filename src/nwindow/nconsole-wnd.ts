@@ -52,6 +52,7 @@ import SysString_T from "./sys-string";
 import { CommandType_T } from "@chronicle/network/command-parser";
 import { EInputKey_T, EInputAction_T } from "@l2js/engine/contracts/input";
 import NWindowStyle from "./nwindow-style";
+import { minChronicle } from "../chronicle-range";
 
 export type Nameplate_T = { actor: BaseActor, name: string, title: string, isNpc: boolean, questMarkType: number, isSummon: boolean, isAttackable: boolean, isSelf: boolean, isPartyMember: boolean, isPledgeMember: boolean, isDead: boolean, isSitting: boolean, isChairSitting: boolean, abnormalState: number, karma: number, pvpFlag: GamePackets.PvpFlag_T, relation: number, recommendations: number, nameColor: number, titleColor: number, isLookingForParty: boolean, clanCrestId: number, allyCrestId: number, isTarget: boolean, isMouseTarget: boolean, isChatRange: boolean, privateStoreType: GamePackets.PrivateStoreType_T, matchedStoreType: GamePackets.PrivateStoreType_T, storeMessage: string, chatMessage: string };
 export type PlateText_T = { title: string, titleColor: number, notice: string };
@@ -1739,15 +1740,27 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
 
     public setServerPing(serverId: number, ping: number) { this.loginServerWnd.serverSelect.setServerPing(serverId, ping); }
 
+    public hideCharacters() {
+        if (this.screen !== "lobby") return;
+        this.lobbyDialogBox.hide();
+        this.lobbyWnd.setVisible(false);
+    }
+
+    @minChronicle("C4")
+    protected hideLobbyMessage() { this.messageWnd.hide(); }
+
     public showCharacters(characters: GamePackets.CharSelectEntry_T[]) {
         this.characterNames = characters.map(character => character.name);
-        this.messageWnd.hide();
-        this.lobbyWnd.setCharacters(characters.map(character => ({ name: character.name, level: character.level, className: this.nwindow.getClassName(character.activeClassId), curHp: character.curHp, maxHp: character.maxHp, curMp: character.curMp, maxMp: character.maxMp, sp: character.sp, exp: character.exp, karma: character.karma, deleteSeconds: character.deleteSeconds })));
+        this.hideLobbyMessage();
+        this.lobbyWnd.setCharacters(characters.map(character => ({ name: character.name, level: character.level, className: this.nwindow.getClassName(character.activeClassId), curHp: character.curHp, maxHp: character.maxHp, curMp: character.curMp, maxMp: character.maxMp, sp: character.sp, exp: character.exp, karma: character.karma, deleteSeconds: character.deleteSeconds, isDeletionMarked: character.isDeletionMarked })));
         this.show("lobby");
     }
 
     public setSelectedCharacter(index: number) { this.lobbyWnd.setSelected(index); }
-    public pickCharacter(index: number) { this.lobbyWnd.pick(index); }
+    public pickCharacter(index: number) {
+        this.lobbyWnd.pick(index);
+        if (!this.messageWnd.element.hidden) this.messageWnd.show(""); // C4 NWindow 0x1007f868
+    }
     public setPawnLabels(labels: LobbyPawnLabel_T[]) { this.lobbyWnd.setPawnLabels(labels); }
     public setCharacterLoading(isLoading: boolean) {
         const status = this.characterLoadingStatus;
@@ -1757,7 +1770,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         status.classList.toggle("above-message", hasMessage);
         status.classList.toggle("above-start", hasMessage && this.screen === "lobby");
     }
-    public isLobbyVisible() { return this.screen === "lobby"; }
+    public isLobbyVisible() { return this.screen === "lobby" && !this.lobbyWnd.element.hidden; }
     public getScreen() { return this.screen; }
     public getScreenCanvas() { return this.nwindow.canvas; }
     public async createPluginPanel(title: string, width: number, icon: string, iconSize: number, onCommand: (command: string) => void) {
