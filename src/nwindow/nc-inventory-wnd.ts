@@ -3,7 +3,7 @@ import NDomLayer, { NDOM_SCROLL_TEXTURES, type NDomButton_T, type NDomScrollPane
 import { DigitFont_T, FontType_T } from "@chronicle/nwindow/nwindow-canvas";
 import { ItemConsumeType_T, ItemEtcType_T, ItemWeaponType_T, ItemArmorType_T, CrystalGrade_T, type ItemInfo_T } from "@chronicle/assets/decode-worker/decode-protocol";
 import { InventoryChange_T, ItemType2_T, type HennaStatus_T } from "@chronicle/network/game-packets";
-import NCTooltip, { TEX_TOOLTIP_SLICES } from "@chronicle/nwindow/nc-tooltip";
+import NCTooltip from "@chronicle/nwindow/nc-tooltip";
 import { SKIN_SLOTS } from "./skin-textures";
 import SysString_T from "./sys-string";
 import NCItemSearch from "./nc-item-search";
@@ -97,7 +97,7 @@ function getWeaponTable(weaponType: number, bodyPart: number) { // 0x100741b0 ju
 }
 
 export class NCInventoryWnd { // NCConsole 0x10060bc2, NCInventoryWnd::OnCreate 0x10099a60, OnPaint 0x10095870.
-    public static getTextures(): string[] { return [TEX_BACK, TEX_TAB, TEX_TAB_SELECTED, `${TEX_TAB}_over`, TEX_OUTLINE, TEX_OUTLINE_DOWN, TEX_FRAME_LEFT, TEX_FRAME_MID, TEX_FRAME_RIGHT, TEX_CLOSE, TEX_CLOSE_DOWN, TEX_MINIMIZE, TEX_MINIMIZE_DOWN, TEX_FOLDED, TEX_CAPTION, TEX_ADENA, TEX_WEIGHT, TEX_TRASH, `${TEX_TRASH}_drag`, TEX_CRYSTAL, `${TEX_CRYSTAL}_drag`, TEX_SELECTED, TEX_DUAL, TEX_HENNA, TEX_DISABLED, ...arrWeightBars, ...arrTooltipSlices, ...TEX_TOOLTIP_SLICES, "L2UI.NWindow.Number", ...NCItemSearch.getTextures(), ...NDOM_SCROLL_TEXTURES]; }
+    public static getTextures(): string[] { return [TEX_BACK, TEX_TAB, TEX_TAB_SELECTED, `${TEX_TAB}_over`, TEX_OUTLINE, TEX_OUTLINE_DOWN, TEX_FRAME_LEFT, TEX_FRAME_MID, TEX_FRAME_RIGHT, TEX_CLOSE, TEX_CLOSE_DOWN, TEX_MINIMIZE, TEX_MINIMIZE_DOWN, TEX_FOLDED, TEX_CAPTION, TEX_ADENA, TEX_WEIGHT, TEX_TRASH, `${TEX_TRASH}_drag`, TEX_CRYSTAL, `${TEX_CRYSTAL}_drag`, TEX_SELECTED, TEX_DUAL, TEX_HENNA, TEX_DISABLED, ...arrWeightBars, ...arrTooltipSlices, ...NCTooltip.getTextures(), "L2UI.NWindow.Number", ...NCItemSearch.getTextures(), ...NDOM_SCROLL_TEXTURES]; }
 
     public readonly element: HTMLDivElement;
     public onUse: (item: InventoryEntry_T, isRight: boolean) => void = null;

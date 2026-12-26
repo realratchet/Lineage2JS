@@ -44,7 +44,7 @@ export class NCFishViewportWnd {
     protected redMessage = false;
     protected hintsEnabled = false;
     protected hintPhase = 0;
-    protected lureType = FishingLureType_T.Beginner;
+    protected lureType: FishingLureType_T = FishingLureType_T.Beginner;
     protected mode = FishingMode_T.Exhausted;
 
     public constructor(protected readonly layer: NDomLayer, protected readonly formatSystemMessage: MessageFormatter_T) {
@@ -177,6 +177,8 @@ export class NCFishViewportWnd {
         this.layer.setAlpha(this.layer.tile(this.hud, x, y, width, height, 0, 0, sourceWidth, sourceHeight, path), alpha & 255);
     }
 
+    protected getBarTexture() { return TEX_BAR; }
+
     protected paint() {
         const layer = this.layer, canvas = layer.getManager().canvas, hud = this.hud;
 
@@ -190,7 +192,7 @@ export class NCFishViewportWnd {
             layer.digits(hud, String(this.time), NWindowStyle.DEFAULT_COLOR, DigitFont_T.LARGE, 125, 216);
             if (this.maxHp !== 0) {
                 const filled = Math.trunc(Math.imul(this.hp, 115) / this.maxHp);
-                this.paintTile(TEX_BAR, 13, 236, filled, 11, 8, 11);
+                this.paintTile(this.getBarTexture(), 13, 236, filled, 11, 8, 11);
                 this.paintTile(TEX_BAR_BACK, 13 + filled, 236, 230 - filled, 11, 8, 11);
             }
             if (this.effectActive) this.paintTile(TEX_EFFECT, -22, 221, 297, 41, 297, 41, this.effectAlpha);

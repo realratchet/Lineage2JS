@@ -1,9 +1,10 @@
 import { type default as NDomLayer, NDOM_SCROLL_TEXTURES, type NDomScrollPane_T } from "./ndom";
 import type { GameStrings_T } from "@chronicle/assets/decode-worker/decode-protocol";
 import { SKIN_SLOTS } from "./skin-textures";
-import NCTooltip, { TEX_TOOLTIP_SLICES, type TooltipInfo_T } from "@chronicle/nwindow/nc-tooltip";
+import NCTooltip, { type TooltipInfo_T } from "@chronicle/nwindow/nc-tooltip";
 import SysString_T, { CLASS_NAME_OFFSET } from "./sys-string";
 import NWindowStyle from "./nwindow-style";
+import { CLASS_TOOLTIP_LAYOUT } from "@chronicle/nwindow/window-layout";
 
 const TEX_LIST = "L2UI_CH3.ListCtrl.";
 const arrClassGroups = [[2, 3, 8, 23, 36, 46, 48, 55, 57], [9, 24, 37], [5, 6, 20, 33], [21, 34], [12, 13, 27, 40], [16, 17, 30, 43, 52, 51], [14, 28, 41], [0, 1, 4, 7, 18, 19, 22, 31, 32, 35, 44, 45, 47, 53, 54, 56], [49, 50, 38, 39, 42, 25, 26, 29, 10, 11, 15], [88, 89, 93, 101, 108, 113, 114, 117, 118], [92, 102, 109], [90, 91, 99, 106], [100, 107], [94, 95, 103, 110], [97, 98, 105, 112, 116, 115], [96, 104, 111]];
@@ -39,7 +40,7 @@ export function paintListSelection(layer: NDomLayer, parent: HTMLElement, width:
 
 export function createClassTooltip(layer: NDomLayer, classId: number, x: number, anchorY: number) {
     const canvas = layer.getManager().canvas, root = layer.root.getBoundingClientRect();
-    const width = 184, height = canvas.getLineHeight() + 16;
+    const { textX, textY } = CLASS_TOOLTIP_LAYOUT, width = 184, height = canvas.getLineHeight() + 16;
     const y = anchorY - height < 0 ? anchorY + 32 : anchorY - height;
     const tooltip = layer.createWindow(Math.max(0, Math.min(x, canvas.width - width)) - layer.toUI(root.left), y - layer.toUI(root.top), width, height, layer.root);
     const strings = layer.getManager().strings.sysStrings;
@@ -52,10 +53,11 @@ export function createClassTooltip(layer: NDomLayer, classId: number, x: number,
     tooltip.style.zIndex = "2147483647";
     tooltip.style.pointerEvents = "none";
     tooltip.style.overflow = "hidden";
-    TEX_TOOLTIP_SLICES.forEach((texture, index) => layer.tile(tooltip, [0, 8, width - 8][index % 3], [0, 8, height - 8][Math.floor(index / 3)], index % 3 === 1 ? width - 16 : 8, Math.floor(index / 3) === 1 ? height - 16 : 8, 0, 0, 8, 8, texture));
-    layer.text(tooltip, label, NWindowStyle.MUTED_LABEL_COLOR, undefined, 5, 11);
-    layer.text(tooltip, " : ", NWindowStyle.DEFAULT_COLOR, undefined, 5 + layer.measureText(label), 11);
-    layer.text(tooltip, value, NWindowStyle.VALUE_COLOR, undefined, 5 + layer.measureText(label) + layer.measureText(" : "), 11);
+
+    NCTooltip.createDOMFrame(layer, tooltip, width, height);
+    layer.text(tooltip, label, NWindowStyle.MUTED_LABEL_COLOR, undefined, textX, textY);
+    layer.text(tooltip, " : ", NWindowStyle.DEFAULT_COLOR, undefined, textX + layer.measureText(label), textY);
+    layer.text(tooltip, value, NWindowStyle.VALUE_COLOR, undefined, textX + layer.measureText(label) + layer.measureText(" : "), textY);
     return tooltip;
 }
 
@@ -66,7 +68,7 @@ export class NCListCtrl {
         ["L2UI_CH3.Etc.textbackline"],
         arrClassIcons,
         NDOM_SCROLL_TEXTURES,
-        TEX_TOOLTIP_SLICES
+        NCTooltip.getTextures()
     ); }
     public readonly element: HTMLDivElement;
     public onDoubleClick: (row: ListRow_T) => void = null;

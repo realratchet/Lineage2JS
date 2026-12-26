@@ -32,7 +32,7 @@ export function createQuestHelp(layer: NDomLayer, parent: HTMLElement, anchor: H
     help.setAttribute("role", "tooltip");
     help.style.zIndex = "2147483647";
     help.style.pointerEvents = "none";
-    new NCTooltip().getTextures().forEach((texture, index) => {
+    NCTooltip.getTextures().forEach((texture, index) => {
         const col = index % 3, row = Math.trunc(index / 3);
 
         layer.tile(help, [0, 8, width - 8][col], [0, 8, height - 8][row], [8, width - 16, 8][col], [8, height - 16, 8][row], 0, 0, 8, 8, texture);
@@ -48,7 +48,7 @@ export function createQuestHelp(layer: NDomLayer, parent: HTMLElement, anchor: H
 }
 
 export class NCQuestWnd {
-    public static getTextures() { return ["QuestWndBack", "QuestWndToolTipBtn", "QuestWndPlusBtn", "QuestWndMinusBtn", "QuestWndDownBtn", "QuestWndUpBtn", "QUESTWNDPANEL1", "QUESTWNDPANEL2", "QUESTWNDPANEL3", ...Array.from({ length: 5 }, (_, i) => `QuestWndInfoIcon_${i + 1}`)].map(name => `${TEX_PATH}${name}`).concat([TEX_CHECK, TEX_CHECKED, TEX_SELECT, TEX_SELECT_END, TEX_OUTLINE, "L2UI_CH3.BUTTON.Btn1_normal", "L2UI_CH3.BUTTON.Btn1_normalOn", ...NDOM_SCROLL_TEXTURES, ...new NCTooltip().getTextures()]); }
+    public static getTextures() { return ["QuestWndBack", "QuestWndToolTipBtn", "QuestWndPlusBtn", "QuestWndMinusBtn", "QuestWndDownBtn", "QuestWndUpBtn", "QUESTWNDPANEL1", "QUESTWNDPANEL2", "QUESTWNDPANEL3", ...Array.from({ length: 5 }, (_, i) => `QuestWndInfoIcon_${i + 1}`)].map(name => `${TEX_PATH}${name}`).concat([TEX_CHECK, TEX_CHECKED, TEX_SELECT, TEX_SELECT_END, TEX_OUTLINE, "L2UI_CH3.BUTTON.Btn1_normal", "L2UI_CH3.BUTTON.Btn1_normalOn", ...NDOM_SCROLL_TEXTURES, ...NCTooltip.getTextures()]); }
     public readonly element: HTMLDivElement;
     public onShow: () => void = null;
     public onHide: () => void = null;

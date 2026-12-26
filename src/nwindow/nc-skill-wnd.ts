@@ -14,7 +14,7 @@ const TEX_SELECTED = "L2UI.NWindow.item_click";
 const TEX_TOGGLE = "L2_SkillTime.ToggleEffect.ToggleEffect001";
 
 export class NCSkillWnd {
-    public static getTextures() { return [TEX_BACK, TEX_TAB, TEX_TAB_SELECTED, `${TEX_TAB}_over`, TEX_OUTLINE, TEX_PRESSED, TEX_SELECTED, TEX_TOGGLE, ...NCItemSearch.getTextures(), ...NDOM_SCROLL_TEXTURES, ...new NCTooltip().getTextures()]; }
+    public static getTextures() { return [TEX_BACK, TEX_TAB, TEX_TAB_SELECTED, `${TEX_TAB}_over`, TEX_OUTLINE, TEX_PRESSED, TEX_SELECTED, TEX_TOGGLE, ...NCItemSearch.getTextures(), ...NDOM_SCROLL_TEXTURES, ...NCTooltip.getTextures()]; }
     public readonly element: HTMLDivElement;
     public onShow: () => void = null;
     public onUse: (id: number, ctrl: boolean, shift: boolean) => void = null;

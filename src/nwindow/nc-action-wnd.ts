@@ -11,7 +11,7 @@ const TEX_OUTLINE = "L2UI_CH3.InventoryWnd.Inventory_OutLine";
 const TEX_PRESSED = "L2UI_CH3.InventoryWnd.Inventory_OutLine_down";
 
 export class NCActionWnd { // C4 NWindow RVA 0x506a0 (groups), 0x4d2a0 (labels).
-    public static getTextures() { return [TEX_BACK, TEX_OUTLINE, TEX_PRESSED, ...new NCTooltip().getTextures()]; }
+    public static getTextures() { return [TEX_BACK, TEX_OUTLINE, TEX_PRESSED, ...NCTooltip.getTextures()]; }
     public readonly element: HTMLDivElement;
     public onUse: (id: number, ctrl: boolean, shift: boolean) => void = null;
     public actionsReady = false;
