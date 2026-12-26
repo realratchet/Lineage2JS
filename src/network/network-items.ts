@@ -438,7 +438,7 @@ export class NetworkItems {
         this.resolveSkillList = null;
     }
 
-    protected async preloadSkills() {
+    public async preloadSkills() {
         const asset = this.network.getParent().getComponent("asset"), player = this.network.getParent().getComponent("render").player;
 
         for (const skill of this.skills.values()) {

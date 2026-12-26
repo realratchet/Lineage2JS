@@ -140,6 +140,7 @@ export class NetworkActors {
     public userId = 0;
     public userInfo: GamePackets.UserInfo_T = null;
     public inWorld = false;
+    public enterWorldRequested = false;
     public worldLevel: SectorObject = null;
     public missingSector: string = null;
     public teleportGeneration = 0;
@@ -414,6 +415,7 @@ export class NetworkActors {
         this.userAppearanceLoad = null;
         if (this.network.session.game.isPlayingReplay()) this.network.items.skillListLoad = this.network.items.resolveSkillList = null;
         else this.network.items.skillListLoad = new Promise(resolve => this.network.items.resolveSkillList = resolve);
+        this.enterWorldRequested = true;
         this.network.session.game.enterWorld();
         this.network.session.game.requestSkillList();
         this.network.session.game.requestSkillCoolTime();
@@ -429,6 +431,11 @@ export class NetworkActors {
         controller.setPawn(player);
         physics.setPawnZone(player, false, true);
         physics.setPawnVolumes(player);
+        if (player.ridePawn) {
+            player.ridePawn.setUnrealScriptProperty("Level", level.levelInfoActor as any);
+            physics.setPawnZone(player.ridePawn, false, true);
+            physics.setPawnVolumes(player.ridePawn);
+        }
         controller.call("Possess", [player]);
         this.missingSector = null;
         player.visible = true;
@@ -616,6 +623,8 @@ export class NetworkActors {
 
     public onUserInfo(packet: PacketReader) {
         const info = GamePackets.readUserInfo(packet);
+        if (!this.enterWorldRequested) return; // EnterWorld.java:185 sends a fresh UserInfo.
+
         const render = this.network.getParent().getComponent("render");
         const player = this.network.movement.riders.get(info.objectId) || render.player;
         const isFirst = !this.inWorld;
@@ -725,6 +734,7 @@ export class NetworkActors {
             return;
         }
 
+        void this.preloadUserSkills();
         setLoadingProgress(0.1, loadingTexts.playerAppearance());
         await this.userAppearanceLoad;
         if (!this.inWorld || generation !== this.teleportGeneration) return;
@@ -753,9 +763,19 @@ export class NetworkActors {
         if (!this.network.session.replayLoading) this.network.ui.showWorld();
     }
 
-    public onCharInfo(packet: PacketReader) {
-        const info = GamePackets.readCharInfo(packet);
+    protected async preloadUserSkills() {
+        const skillListLoad = this.network.items.skillListLoad;
 
+        await this.userAppearanceLoad;
+        await skillListLoad;
+        if (!this.inWorld || skillListLoad !== this.network.items.skillListLoad) return;
+        this.network.items.skillListLoad = null;
+        if (!this.network.session.game.isPlayingReplay()) void this.network.items.preloadSkills();
+    }
+
+    public onCharInfo(packet: PacketReader) { this.setCharInfo(GamePackets.readCharInfo(packet)); }
+
+    public setCharInfo(info: GamePackets.CharInfo_T) {
         if (info.clanId > 0) this.network.community.updatePledgeInfo(info.clanId, info.clanCrestId, info.allyId, info.allyCrestId, info.largeCrestId);
         let object = this.objects.get(info.objectId);
 
@@ -842,6 +862,7 @@ export class NetworkActors {
     protected async spawnInWorld(object: NetObject_T, spawn: () => Promise<void>): Promise<void> {
         while (!this.worldLevel && !this.missingSector && !object.isRemoved) await new Promise(resolve => setTimeout(resolve, 50)); // some servers send neighbours before EnterWorld, a pawn needs its level from the start
 
+        if (object.isRemoved) return;
         if (this.missingSector) object.resolveActor(null);
         else await spawn();
     }
