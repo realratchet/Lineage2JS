@@ -779,7 +779,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         }
 
         this.lobbyWnd = this.skin.createLobbyWnd(this.layer);
-        this.lobbyDialogBox = this.skin.createDialogBox(this.layer);
+        this.lobbyDialogBox = this.skin.createDialogBox(this.layer, 52);
         this.lobbyWnd.element.appendChild(this.lobbyDialogBox.element);
         this.lobbyDialogBox.element.style.pointerEvents = "auto";
         this.lobbyWnd.onSelect = index => network.previewCharacter(index);
@@ -1561,6 +1561,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
 
         if (screen === "loading") {
             this.layer.consoleRoot.hidden = true;
+            this.messageWnd.hide(); // C4 NWindow 0x100651a9
             this.dialogBox.hide();
             this.yesNoDialogBox.hide();
             this.optionWnd.setVisible(false);
@@ -1588,9 +1589,9 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
 
     public playSystemMessageSound(id: SystemMessage_T) { this.nwindow.playSystemMessageSound(id); }
 
-    public showConfirm(messageId: SystemMessage_T, text: string, onAnswer: (isOk: boolean) => void) {
+    public showConfirm(messageId: SystemMessage_T, text: string, onAnswer: (isOk: boolean) => void, timeout = 0) {
         if (!messageId) this.dialogBox.hide();
-        else this.dialogBox.show(text, DialogType_T.OK_CANCEL, onAnswer, messageId !== SystemMessage_T.ResurrectionInvitation, 0, messageId); // NCGaraDialogBox::SetDialog, NWindow RVA 0x8b90: replacement does not decline resurrection.
+        else this.dialogBox.show(text, DialogType_T.OK_CANCEL, onAnswer, messageId !== SystemMessage_T.ResurrectionInvitation, timeout, messageId); // NCGaraDialogBox::SetDialog, NWindow RVA 0x8b90: replacement does not decline resurrection.
     }
 
     public showAllyDismiss() {

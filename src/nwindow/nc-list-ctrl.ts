@@ -14,11 +14,8 @@ const arrClassIcons = ["1", "2", "3", "4", "5", "6", "7", "1_1", "1_2", "1_3", "
 export type ListColumn_T = { width: number, label: number, numeric: boolean, isClass?: boolean };
 export type ListRow_T = { id: number | string, cells: string[], classId?: number, tooltip?: TooltipInfo_T };
 
-export function getClassIcon(classId: number) {
-    const group = arrClassGroups.findIndex(group => group.includes(classId));
-
-    return arrClassIcons[group < 0 ? 0 : group];
-}
+export function getClassGroup(classId: number) { return Math.max(0, arrClassGroups.findIndex(group => group.includes(classId))); }
+export function getClassIcon(classId: number) { return arrClassIcons[getClassGroup(classId)]; }
 
 export function paintListColumn(layer: NDomLayer, parent: HTMLElement, width: number, text: string, state: string) {
     parent.replaceChildren();
@@ -73,6 +70,7 @@ export class NCListCtrl {
     public readonly element: HTMLDivElement;
     public onDoubleClick: (row: ListRow_T) => void = null;
     public onSelection: (row: ListRow_T) => void = null;
+    public onTooltip: (row: ListRow_T) => TooltipInfo_T = null;
     protected readonly list: NDomScrollPane_T;
     protected readonly headers: HTMLDivElement[] = [];
     protected strings: GameStrings_T;
@@ -84,18 +82,21 @@ export class NCListCtrl {
     protected tooltipRow: ListRow_T = null;
     protected isHeld = false;
 
-    public constructor(protected readonly layer: NDomLayer, parent: HTMLElement, x: number, y: number, protected readonly width: number, protected readonly height: number, protected readonly columns: ListColumn_T[], protected readonly rowHeight: number = 17, protected readonly visibleRows: number = Math.ceil((height - 19) / rowHeight)) {
+    public constructor(protected readonly layer: NDomLayer, parent: HTMLElement, x: number, y: number, protected readonly width: number, protected readonly height: number, protected readonly columns: ListColumn_T[], protected readonly rowHeight: number = 17, protected readonly visibleRows: number = Math.ceil((height - 19) / rowHeight), protected readonly headerHeight: number = 19) {
         this.strings = layer.getManager().strings;
         this.ascending = columns.map(() => true);
         this.element = layer.createWindow(x, y, width, height, parent);
-        this.list = layer.scrollPane(this.element, 0, 19, width, height - 19, rowHeight, false, visibleRows);
+        this.list = layer.scrollPane(this.element, 0, this.headerHeight, width, height - this.headerHeight, rowHeight, false, visibleRows);
         this.list.content.style.width = `${width}px`;
         this.list.tabIndex = -1;
         this.list.setAttribute("role", "listbox");
         const setScroll = this.list.setScroll;
 
         this.list.setScroll = (position, isClamped = true) => {
+            const previous = this.list.getScroll();
+
             setScroll(position, isClamped);
+            if (this.list.getScroll() !== previous) this.hoverIndex = -1;
             this.list.content.style.top = "0px";
             this.paintRows();
         };
@@ -132,10 +133,10 @@ export class NCListCtrl {
         let columnX = 0;
 
         columns.forEach((column, index) => {
-            const header = layer.button(this.element, columnX, 0, column.width, 19, null, null, null, null, () => this.sort(index));
-            const face = layer.createWindow(0, 0, column.width, 19, header);
+            const header = layer.button(this.element, columnX, 0, column.width, headerHeight, null, null, null, null, () => this.sort(index));
+            const face = layer.createWindow(0, 0, column.width, headerHeight, header);
             let isDown = false, isHover = false;
-            const paint = () => paintListColumn(layer, face, column.width, this.strings.sysStrings[column.label], isDown && isHover ? "_down" : isHover ? "_over" : "");
+            const paint = () => this.paintHeader(face, column.width, this.strings.sysStrings[column.label], isDown && isHover ? "_down" : isHover ? "_over" : "");
 
             face.style.pointerEvents = "none";
             header.dataset.listColumn = String(index);
@@ -176,7 +177,7 @@ export class NCListCtrl {
 
     public setStrings(strings: GameStrings_T) {
         this.strings = strings;
-        this.headers.forEach((header, index) => paintListColumn(this.layer, header, this.columns[index].width, strings.sysStrings[this.columns[index].label], ""));
+        this.headers.forEach((header, index) => this.paintHeader(header, this.columns[index].width, strings.sysStrings[this.columns[index].label], ""));
         this.paintRows();
     }
 
@@ -194,7 +195,7 @@ export class NCListCtrl {
         const x = this.layer.toUI(clientX - rect.left), y = this.layer.toUI(clientY - rect.top);
         const slot = Math.floor(y / this.rowHeight), index = slot + this.list.getScroll() / this.rowHeight;
 
-        return x >= 0 && x <= this.width && y >= 0 && y <= this.height - 19 && slot < this.visibleRows && index < this.rows.length ? index : -1;
+        return x >= 0 && x <= this.width && y >= 0 && y <= this.height - this.headerHeight && slot < this.visibleRows && index < this.rows.length ? index : -1;
     }
 
     protected sort(column: number) {
@@ -214,21 +215,21 @@ export class NCListCtrl {
     }
 
     protected paintRows() {
-        const parent = this.list.content, layer = this.layer, first = this.list.getScroll() / this.rowHeight, visibleRows = this.visibleRows;
+        const parent = this.list.content, layer = this.layer, first = this.list.getScroll() / this.rowHeight, visibleRows = this.visibleRows, top = this.headerHeight - this.headerHeight;
 
         this.hideTooltip();
         parent.replaceChildren();
-        parent.style.height = `${this.height - 19}px`;
-        for (let visible = 1; visible <= visibleRows; visible += 2) layer.tile(parent, 0, visible * this.rowHeight - 1, this.width, this.rowHeight, 0, 0, 8, 15, "L2UI_CH3.Etc.textbackline");
+        parent.style.height = `${this.height - this.headerHeight}px`;
+        this.paintRowBacks(parent);
         for (let visible = 0; visible < visibleRows; visible++) {
             const index = first + visible, row = this.rows[index];
 
             if (!row) break;
-            if (index === this.selectedIndex) paintListSelection(layer, parent, this.width, visible * this.rowHeight, this.rowHeight);
+            if (index === this.selectedIndex) this.paintSelection(parent, top + visible * this.rowHeight);
             let x = 0;
 
             this.columns.forEach((column, cellIndex) => {
-                const cell = layer.createWindow(x, visible * this.rowHeight + 2, column.width, 15, parent);
+                const cell = layer.createWindow(x, top + visible * this.rowHeight + 2, column.width, 15, parent);
 
                 cell.style.overflow = "hidden";
                 cell.dataset.listRow = String(row.id);
@@ -240,6 +241,15 @@ export class NCListCtrl {
         this.showTooltip();
     }
 
+    protected paintHeader(parent: HTMLElement, width: number, text: string, state: string) { paintListColumn(this.layer, parent, width, text, state); }
+
+    protected paintRowBacks(parent: HTMLElement) {
+        for (let visible = 1; visible <= this.visibleRows; visible += 2)
+            this.layer.tile(parent, 0, visible * this.rowHeight - 1, this.width, this.rowHeight, 0, 0, 8, 15, "L2UI_CH3.Etc.textbackline");
+    }
+
+    protected paintSelection(parent: HTMLElement, y: number) { paintListSelection(this.layer, parent, this.width, y, this.rowHeight); }
+
     protected paintCell(cell: HTMLElement, row: ListRow_T, cellIndex: number, column: ListColumn_T) {
         if (column.isClass) this.layer.tile(cell, Math.trunc(column.width / 2) - 5, 1, 11, 11, 0, 0, 11, 11, getClassIcon(row.classId));
         else this.layer.text(cell, row.cells[cellIndex], NWindowStyle.DEFAULT_COLOR, undefined, 10, 1);
@@ -250,16 +260,19 @@ export class NCListCtrl {
 
         const hovered = this.list.querySelector(":scope > :hover");
 
-        if (this.hoverIndex !== this.selectedIndex || !row || (row.classId === undefined && !row.tooltip) || !this.list.matches(":hover") || (hovered && hovered !== this.list.content) || this.element.closest("[hidden]")) { this.hideTooltip(); return; }
+        if (this.hoverIndex !== this.selectedIndex || !row || (row.classId === undefined && !row.tooltip && !this.onTooltip) || !this.list.matches(":hover") || (hovered && hovered !== this.list.content) || this.element.closest("[hidden]")) { this.hideTooltip(); return; }
         if (this.tooltipRow === row) return;
 
         this.hideTooltip();
+        const info = this.onTooltip?.(row) ?? row.tooltip;
+        if (!info && row.classId === undefined) return;
+
         const rect = this.list.getBoundingClientRect();
         const x = this.layer.toUI(rect.left);
-        const y = this.layer.toUI(rect.top) + (this.hoverIndex - this.list.getScroll() / this.rowHeight) * this.rowHeight + 3;
+        const y = this.layer.toUI(rect.top) + (this.hoverIndex - this.list.getScroll() / this.rowHeight) * this.rowHeight + this.headerHeight - this.headerHeight + 3;
 
         this.tooltipRow = row;
-        this.tooltip = row.tooltip ? rowTooltip.createDOM(this.layer, this.layer.root, x, y, row.tooltip) : createClassTooltip(this.layer, row.classId, x, y); // row tooltip 0x10031b10
+        this.tooltip = info ? rowTooltip.createDOM(this.layer, this.layer.root, x, y, info) : createClassTooltip(this.layer, row.classId, x, y); // row tooltip 0x10031b10
     }
 }
 

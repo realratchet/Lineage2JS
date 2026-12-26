@@ -56,9 +56,7 @@ export class NCMessageWnd { // NCMessageWnd (vtable 0x101bd350): OnCreate 0x100b
     public isOpen() { return !this.element.hidden; }
 
     protected renderText() {
-        const nwindow = this.layer.getManager().canvas;
         const width = Math.max(1, this.screenWidth);
-        const lineHeight = nwindow.getLineHeight(FontType_T.SMALL);
         const textWidth = this.layer.measureText(this.text);
 
         this.layer.place(this.textBox, 0, 0, width, BAR_HEIGHT);
@@ -67,6 +65,7 @@ export class NCMessageWnd { // NCMessageWnd (vtable 0x101bd350): OnCreate 0x100b
         if (!this.text) return;
 
         if (textWidth < this.screenWidth) { // Narrower than the bar: centred on the unwrapped extent (0x100b8605); else (50,8) wrapping at GSEKScreenX-100 (0x100b866f).
+            const lineHeight = this.layer.getManager().canvas.getLineHeight(FontType_T.SMALL);
             const x = Math.trunc(this.screenWidth * 0.5 - Math.trunc(textWidth / 2));
             const y = Math.trunc(BAR_HEIGHT * 0.5 - Math.trunc(lineHeight / 2));
 
@@ -74,10 +73,7 @@ export class NCMessageWnd { // NCMessageWnd (vtable 0x101bd350): OnCreate 0x100b
             return;
         }
 
-        const lines = nwindow.wrapText(this.text, this.screenWidth - 100);
-
-        for (let i = 0; i < lines.length; i++)
-            this.layer.text(this.textBox, lines[i], TEXT_COLOR, FontType_T.SMALL, 50, 8 + i * lineHeight);
+        this.layer.wrappedText(this.textBox, 50, 8, TEXT_COLOR, this.text.replace(/[\x00-\x09\x0b-\x1f]/g, ""), this.screenWidth - 100);
     }
 }
 
