@@ -240,7 +240,7 @@ export class NCSiegeInfoMainWnd { // NCSiegeInfoMainWnd: NConsole 0x100635a0 (0,
             return wnd;
         });
 
-        [SysString_T.SiegeDate, SysString_T.AttackInfo, SysString_T.DefenseInfo].forEach((label, index) => this.arrTabs.push(layer.tab(this.element, 12 + index * 74, 125, 74, 23, TEX_TAB, arrTabsSelected[index], manager.getSysString(label), null, () => this.selectTab(index))));
+        [SysString_T.SiegeDate, SysString_T.AttackInfo, SysString_T.DefenseInfo].forEach((label, index) => this.arrTabs.push(layer.tab(this.element, 12 + index * 75, 125, 74, 23, TEX_TAB, arrTabsSelected[index], manager.getSysString(label), null, () => this.selectTab(index))));
         this.selectTab(0);
     }
 

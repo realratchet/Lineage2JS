@@ -1,5 +1,6 @@
 import type { L2Environment } from "../rendering/l2-env";
-import { Color, Object3D, Vector2, Vector3 } from "three";
+import { Color, Object3D, Vector2, Vector3, type Texture } from "three";
+import type { CoronaDecodeInfo_T } from "@l2js/engine/un-light";
 import hsvToRgb from "@l2js/engine/utils/hsv-to-rgb";
 import ColorByte from "../utils/color-byte";
 
@@ -67,7 +68,7 @@ export function sunModifierToDirection(polar: number, yaw: number, target: Vecto
 }
 
 function isNightTime(timeOfDay: number): boolean {
-    return timeOfDay < 7.0 || timeOfDay >= 23.0;
+    return timeOfDay < 6.0; // UL2NEnvManager::IsDay 0x104e73a0: 6..24
 }
 
 const LT_STEADY = 1;
@@ -85,7 +86,7 @@ const LE_CYLINDER = 17;
 const LE_SUNLIGHT = 19;
 const LE_QUADRATIC_NON_INCIDENCE = 20;
 
-export function hsvToColorPlane(hue: number, saturationByte: number, target: Color): Color {
+function hueToColor(hue: number, saturationByte: number, target: Color): Color {
     const h = hue & 0xff, saturation = (saturationByte & 0xff) / 255;
     let r: number, g: number, b: number;
 
@@ -103,11 +104,11 @@ export function hsvToColorPlane(hue: number, saturationByte: number, target: Col
         b = (255 - h) / 84;
     }
 
-    // FGetHSV 0x106f3c00 returns an FPlane; FDynamicLight::Update supplies brightness255.
-    const lightness = LIGHTNESS_SCALE;
-
-    return target.setRGB(((1 - r) * saturation + r) * lightness, ((1 - g) * saturation + g) * lightness, ((1 - b) * saturation + b) * lightness);
+    return target.setRGB((1 - r) * saturation + r, (1 - g) * saturation + g, (1 - b) * saturation + b);
 }
+
+// FGetHSV 0x106f3c00 returns an FPlane; FDynamicLight::Update supplies brightness255.
+export function hsvToColorPlane(hue: number, saturationByte: number, target: Color): Color { return hueToColor(hue, saturationByte, target).multiplyScalar(LIGHTNESS_SCALE); }
 
 export class ColorHSV {
     public readonly hue: number;
@@ -129,6 +130,8 @@ export class ColorHSV {
         return hsvToColorPlane(this.hue, this.saturation, target);
     }
 }
+
+export type LightCorona_T = Omit<CoronaDecodeInfo_T, "texture"> & { texture: Texture };
 
 type DynamicLightConstructor_T = {
     lightMethod: "Light" | "Sunlight";
@@ -179,7 +182,7 @@ export class DynamicLight extends Object3D {
     public lightPosition: Vector3 = new Vector3(0, 0, 0);
     public lightRadius: number = 0;
     public isDynamicLight: boolean = false;
-
+    public corona: LightCorona_T = undefined;
 
     public constructor(props: DynamicLightConstructor_T) {
         super();
@@ -384,6 +387,8 @@ export class DynamicLight extends Object3D {
 
         if (this.needsUpdate && !this.isDynamic) this.version++;
     }
+
+    public getCoronaColor(target: Color): Color { return hueToColor(this.colorHSV.hue, this.colorHSV.saturation, target); }
 
     public worldLightRadius() { return 25 * (this.radius + 1); }
 

@@ -14,10 +14,11 @@ import type RenderManager from "../../rendering/render-manager";
 import type AnimationComponent from "./animation-component";
 import type { ScriptComponent } from "../../game/script-component";
 import type { IAnimationNotifyDecodeInfo } from "@l2js/engine/contracts/anim-notify";
-import type { NpcSkillAttack_T, NpcSkillEffectPhase_T, INpcBowDecodeInfo } from "@l2js/engine/contracts/pawn";
-import type { Vector3Arr } from "@l2js/engine";
+import type { NpcSkillAttack_T, NpcSkillEffectPhase_T } from "@l2js/engine/contracts/pawn";
+import type { DecodeLibrary, Vector3Arr } from "@l2js/engine";
 
 const ATTACK_RANGE_PADDING = 20;
+const MAX_WAIST_PITCH = 5000; // WaistRotation 0x105dc960
 const arrPhysicalAnimations = ["atk01", "atk02", "atk03"];
 const tmpNpcPosition = new Vector3();
 const tmpTargetPosition = new Vector3();
@@ -26,12 +27,14 @@ const tmpAttackDirection = new Vector3();
 const tmpArrowWorld = new Matrix4();
 const tmpArrowRelative = new Matrix4();
 const tmpArrowRotation = new Rotator();
+const cacheTargetLocations = new WeakMap<AttackTarget_T, { time: number, location: Vector3 }>();
 
 export type PawnAttack_T = {
     label: string;
     animation: string;
     rate: number;
     skill: NpcSkillAttack_T | null;
+    bowLibrary?: DecodeLibrary;
 };
 
 export type PawnAttackSelection_T = number | "random";
@@ -48,6 +51,18 @@ export type NAttackActionParam_T = {
     isSpirit: boolean;
     soulshotGrade: number;
 };
+
+function getSharedTargetLocation(target: AttackTarget_T, currentTime: number, out: Vector3): Vector3 { // One script call per target and frame.
+    let entry = cacheTargetLocations.get(target);
+
+    if (!entry) cacheTargetLocations.set(target, entry = { time: NaN, location: new Vector3() });
+    if (entry.time !== currentTime) {
+        target.getEffectTargetLocation(entry.location);
+        entry.time = currentTime;
+    }
+
+    return out.copy(entry.location);
+}
 
 export class PawnAttackComponent extends ObjectComponent<BaseActor> {
     public readonly componentName = "pawnAttack";
@@ -89,11 +104,15 @@ export class PawnAttackComponent extends ObjectComponent<BaseActor> {
     protected bowProjectile: ProjectileActor_T = null;
     protected bowPreShotFrame = 0;
     protected bowShotFrame = 0;
+    protected waistPitch = 0;
+    protected waistAngle = 0;
+    protected bowLibrary: DecodeLibrary = null;
 
-    public constructor(renderManager: RenderManager, protected readonly animationNames: readonly string[], skills: readonly NpcSkillAttack_T[], protected bow: INpcBowDecodeInfo = null) {
+    public constructor(renderManager: RenderManager, protected readonly animationNames: readonly string[], skills: readonly NpcSkillAttack_T[], library: DecodeLibrary = null) {
         super();
 
         this.renderManager = renderManager;
+        this.setBowLibrary(library);
         this.skillEffects = new SkillVisualEffect(new SkillEffectHost(renderManager, (effect, owner) => this.addAttackEffect(effect as any, owner as any), effect => {
             renderManager.removeTransientEffect(effect as any);
             const index = this.attackEffects.indexOf(effect as any);
@@ -121,23 +140,28 @@ export class PawnAttackComponent extends ObjectComponent<BaseActor> {
         const attacks: PawnAttack_T[] = [];
 
         for (const physical of arrPhysicalAnimations) {
-            if (this.bow && physical !== "atk01") continue;
+            if (this.bowLibrary && physical !== "atk01") continue;
             const name = physical[0].toUpperCase() + physical.slice(1);
             const selected = parent.scriptClassId ? (parent.getUnrealScriptProperty(`${name}AnimName`) as string[])[weapon] : physical;
             const animation = this.animationNames.find(name => name.toLowerCase() === selected.toLowerCase());
             const rate = parent.scriptClassId ? (parent.getUnrealScriptProperty(`${name}AnimRate`) as number[])[weapon] : 1;
 
-            if (animation) attacks.push({ label: `Physical: ${animation}`, animation, rate: rate === 0 ? 1 : rate, skill: null }); // APawn::GetAtk01AnimRate 0x60cdb0.
+            if (animation) attacks.push({ label: `Physical: ${animation}`, animation, rate: rate === 0 ? 1 : rate, skill: null, bowLibrary: this.bowLibrary }); // APawn::GetAtk01AnimRate 0x60cdb0.
         }
 
         this.attacks.unshift(...attacks);
     }
 
-    public setWeapon(bow: INpcBowDecodeInfo): void {
+    protected setBowLibrary(library: DecodeLibrary): void {
+        // NPC equipment replacement reassigns the asset tables on the pawn's library.
+        this.bowLibrary = library?.npcBow ? Object.assign(Object.create(Object.getPrototypeOf(library)), library) : null;
+    }
+
+    public setWeapon(library: DecodeLibrary): void {
         for (let i = this.attacks.length - 1; i >= 0; i--)
             if (!this.attacks[i].skill) this.attacks.splice(i, 1);
 
-        this.bow = bow;
+        this.setBowLibrary(library);
         this.onAttach();
     }
 
@@ -210,7 +234,7 @@ export class PawnAttackComponent extends ObjectComponent<BaseActor> {
         const notify = data as IAnimationNotifyDecodeInfo;
 
         if (!this.currentAttack || this.currentAttack.skill?.castStyle === 0 || notify.object?.type !== "native") return COMPONENT_EVENT_NOT_HANDLED;
-        if (!this.currentAttack.skill && this.bow) return COMPONENT_EVENT_NOT_HANDLED;
+        if (this.currentAttack.bowLibrary) return COMPONENT_EVENT_NOT_HANDLED;
 
         const name = notify.object.className.toLowerCase();
 
@@ -232,10 +256,11 @@ export class PawnAttackComponent extends ObjectComponent<BaseActor> {
         if (finalShot || this.currentAttack.skill.isMultiShot) this.pendingShot = finalShot ? "finalShot" : "shot";
     }
 
-    public onUpdate(currentTime: number, _deltaTime: number): void {
+    public onUpdate(currentTime: number, deltaTime: number): void {
         this.lastTime = currentTime;
         this.skillEffects.update(currentTime);
         this.transientSkillEffects.update(currentTime);
+        this.updateWaistRotation(deltaTime);
 
         if (!this.isActive) return;
 
@@ -276,8 +301,7 @@ export class PawnAttackComponent extends ObjectComponent<BaseActor> {
             this.nextAttack = this.attacks[Math.floor(Math.random() * this.attacks.length)];
 
         const target = this.requestedTarget;
-        const index = this.selection === "random" ? this.attacks.indexOf(this.nextAttack) : this.selection;
-        let attack = this.attacks[index];
+        let attack = this.nextAttack;
 
         if (!attack) throw new Error(`NPC attack '${this.selection}' does not exist.`);
         // Engine.dll SetMagicInfo 0x79b469/0x79b47b stores full packet time; InitSkillProcess 0x798aff reads it.
@@ -289,7 +313,7 @@ export class PawnAttackComponent extends ObjectComponent<BaseActor> {
             parent.getWorldPosition(tmpNpcPosition);
             rangeTarget.getWorldPosition(tmpTargetPosition);
 
-            const range = attack.skill ? attack.skill.castRange : this.bow?.attackRange;
+            const range = attack.skill ? attack.skill.castRange : attack.bowLibrary?.npcBow.attackRange;
             const attackRange = parent.getCollisionRadius() + target.getCollisionRadius() + (range === undefined ? ATTACK_RANGE_PADDING : Math.max(0, range));
             const dx = tmpTargetPosition.x - tmpNpcPosition.x;
             const dy = tmpTargetPosition.y - tmpNpcPosition.y;
@@ -298,6 +322,11 @@ export class PawnAttackComponent extends ObjectComponent<BaseActor> {
                 if (!parent.isLocomoting()) parent.goToActor(rangeTarget, attackRange);
                 return;
             }
+        }
+
+        if (this.isSkillBlocked(attack.skill)) {
+            this.finish();
+            return;
         }
 
         parent.stopMoving();
@@ -336,10 +365,10 @@ export class PawnAttackComponent extends ObjectComponent<BaseActor> {
 
             if (!Number.isFinite(rate) || rate <= 0) throw new Error(`Pawn '${parent.name}' has invalid attack rate '${rate}'.`);
 
-            if (this.bow) parent.playAnimation(attack.animation, 0.2 / rate, rate, false, true); // BowAttackProcess 0x8c6b9f..0x8c6bcd.
+            if (attack.bowLibrary) parent.playAnimation(attack.animation, 0.2 / rate, rate, false, true); // BowAttackProcess 0x8c6b9f..0x8c6bcd.
             else parent.playAnimation(attack.animation, 0.1 / rate, rate * 1.1, false, true); // SwordAttackProcess 0x8c75f6..0x8c762b.
 
-            if (!this.bow && parent.ridePawn) {
+            if (!attack.bowLibrary && parent.ridePawn) {
                 const rider = parent.ridePawn;
                 const animation = (rider.getUnrealScriptProperty("RiderAtkAnimName") as string[])[parent.rideType];
 
@@ -347,7 +376,7 @@ export class PawnAttackComponent extends ObjectComponent<BaseActor> {
             }
 
             this.initAttackShots(parent);
-            if (this.bow) this.initBowAttack();
+            if (attack.bowLibrary) this.initBowAttack();
         }
     }
 
@@ -501,8 +530,12 @@ export class PawnAttackComponent extends ObjectComponent<BaseActor> {
         this.isServerAction = true;
     }
 
+    protected isSkillBlocked(skill: NpcSkillAttack_T): boolean { return !!skill && skill.castStyle !== 0 && this.getParent().getUnrealScriptProperty("SkillSpeedRate") === 0; } // InitSkillProcess 0x104c88e4: speed 0 starts no action.
+
     public castFromServer(target: AttackTarget_T, skill: NpcSkillAttack_T, hitTime: number, associatedActors: readonly AttackTarget_T[], targetExcepted: boolean, elapsed: number = 0): void {
         if (!Number.isFinite(hitTime)) throw new Error(`Invalid server cast time '${hitTime}'.`);
+
+        if (this.isSkillBlocked(skill)) return;
 
         skill = { ...skill, previewTarget: undefined };
         this.attack(target, this.addSkill(skill), [], associatedActors, targetExcepted, true);
@@ -512,6 +545,8 @@ export class PawnAttackComponent extends ObjectComponent<BaseActor> {
     }
 
     public attachSkillVisual(skill: NpcSkillAttack_T, target: AttackTarget_T, hitTime: number, associatedActors: readonly AttackTarget_T[], elapsed: number): void {
+        if (this.isSkillBlocked(skill)) return;
+
         skill = { ...skill, previewTarget: undefined };
         const remaining = Math.max(0, hitTime - elapsed);
         const cast: SkillCast_T = { skill, caster: this.getParent(), target, associatedActors, locList: [], targetExcepted: associatedActors.length > 0, stageShot: 1, stagePreShot: 0, finalShot: true, shotTime: remaining, firstShotTime: remaining };
@@ -521,7 +556,7 @@ export class PawnAttackComponent extends ObjectComponent<BaseActor> {
             return;
         }
         const current = this.currentAttack?.skill;
-        const pending = this.selection !== "random" ? this.attacks[this.selection]?.skill : null;
+        const pending = this.selection !== "random" ? this.nextAttack?.skill : null;
 
         if (this.isActive && !current && pending && pending.id === skill.id && pending.level === skill.level) {
             Object.assign(pending, { visual: skill.visual, flyingTime: skill.flyingTime, sounds: skill.sounds, assets: skill.assets });
@@ -551,7 +586,7 @@ export class PawnAttackComponent extends ObjectComponent<BaseActor> {
     public setSkillTargets(skillId: number, actors: readonly AttackTarget_T[], target: AttackTarget_T = undefined): void {
         this.skillEffects.setSkillTargets(skillId, actors);
         this.transientSkillEffects.setSkillTargets(skillId, actors);
-        const attack = this.currentAttack || (this.selection !== "random" ? this.attacks[this.selection] : null);
+        const attack = this.currentAttack || (this.selection !== "random" ? this.nextAttack : null);
 
         if (!this.isActive || !attack || !attack.skill || attack.skill.id !== skillId) return;
 
@@ -575,7 +610,7 @@ export class PawnAttackComponent extends ObjectComponent<BaseActor> {
 
         const parent = this.getParent();
 
-        const skill = selection === "random" ? null : this.attacks[selection].skill;
+        const attack = selection === "random" ? null : this.attacks[selection], skill = attack?.skill;
 
         if (skill && skill.castStyle !== 0 && !parent.getUnrealScriptProperty("bNpc") && !skill.animation && !skill.animationCategory) return;
 
@@ -593,9 +628,10 @@ export class PawnAttackComponent extends ObjectComponent<BaseActor> {
         this.requestedAssociatedActors = associatedActors && associatedActors.slice();
         // Server supplies bTargetExcepted; Engine.dll AddAssociatedActorNotify 0x798239 sets Pawn+0x500.
         this.targetExcepted = targetExcepted;
-        this.target = selection !== "random" && this.attacks[selection].skill?.previewTarget === "self" ? parent : target;
+        this.target = skill?.previewTarget === "self" ? parent : target;
         this.locList = locList.map(location => location.slice() as Vector3Arr);
         this.selection = selection;
+        this.nextAttack = attack;
         this.currentAttack = null;
         this.shotTriggered = false;
         this.lastShotName = null;
@@ -655,8 +691,8 @@ export class PawnAttackComponent extends ObjectComponent<BaseActor> {
 
     protected updateShot(parent: BaseActor, currentTime: number, force: boolean = false): void {
         if (this.shotTriggered || this.currentAttack.skill?.castStyle === 0) return;
-        if (!this.currentAttack.skill && this.bow) {
-            this.updateBowAttack(force);
+        if (this.currentAttack.bowLibrary) {
+            this.updateBowAttack(this.currentAttack.bowLibrary, force);
             return;
         }
         // Engine.dll MagicProcess 0x7b516a: synthesize FinalShot only without LastShotName.
@@ -674,10 +710,45 @@ export class PawnAttackComponent extends ObjectComponent<BaseActor> {
         this.triggerShot(currentTime);
     }
 
+    protected hasWaistRotation(): boolean { // CheckWaistRotation: attack, bow attack, or a skill of these styles on another actor.
+        if (!this.currentAttack) return false;
+
+        const skill = this.currentAttack.skill;
+
+        return !skill || this.target !== this.getParent() && [3, 5, 8].includes(skill.castStyle);
+    }
+
+    protected updateWaistRotation(deltaTime: number): void { // UpdateWaistRotation 0x105de960
+        if (!this.currentAttack && this.waistPitch === 0) return;
+
+        const parent = this.getParent();
+
+        if (!parent.scriptClassId || !parent.getUnrealScriptProperty("bSpineRotation")) return;
+
+        const network = this.renderManager.getParent().getComponent("network");
+        const target = this.hasWaistRotation() && network?.isInWorld() ? network.getSelectedActorOf(parent) : null;
+        let pitch = 0;
+
+        if (target) {
+            getSharedTargetLocation(target, this.lastTime, tmpTargetPosition).sub(tmpEffectPosition.fromArray(parent.getUnrealScriptProperty("Location") as Vector3Arr));
+            if (this.bowProjectile && this.waistAngle > 0) tmpTargetPosition.z += tmpTargetPosition.length() * Math.tan(this.waistAngle);
+            pitch = Math.trunc(Math.atan2(tmpTargetPosition.z, Math.hypot(tmpTargetPosition.x, tmpTargetPosition.y)) * 32768 / Math.PI);
+        }
+
+        if (pitch === this.waistPitch && pitch === 0) return;
+
+        const step = Math.trunc((parent.getUnrealScriptProperty("AttackSpeedRate") as number) * 32768) * deltaTime, delta = pitch - this.waistPitch;
+
+        if (Math.abs(delta) > step) pitch = Math.trunc(this.waistPitch + Math.sign(delta) * step);
+        this.waistPitch = Math.max(-MAX_WAIST_PITCH, Math.min(MAX_WAIST_PITCH, pitch));
+        parent.getComponent<AnimationComponent>("animation").setBoneDirection(parent.getUnrealScriptProperty("SpineBone") as string, this.waistPitch * Math.PI / 32768);
+    }
+
     protected initBowAttack(): void {
         const clip = this.getParent().getAnimationAction().getClip() as any;
 
         this.bowProjectile = null;
+        this.waistAngle = 0;
         this.bowPreShotFrame = clip.attackEffectFrame;
         this.bowShotFrame = clip.attackEndEffectFrame;
         // Engine.dll BowAttackProcess 0x8c6c29 / 0x8c6e8c; AnimGetAttackShotNotifyTime 0x949c0d..0x949c5f keeps the last matching notify.
@@ -690,10 +761,11 @@ export class PawnAttackComponent extends ObjectComponent<BaseActor> {
         }
     }
 
-    protected updateBowAttack(force: boolean): void {
+    protected updateBowAttack(library: DecodeLibrary, force: boolean): void {
         const parent = this.getParent();
         const action = parent.getAnimationAction();
         const frame = action ? action.time / action.getClip().duration : 1;
+        const bow = library.npcBow;
 
         if (!this.bowProjectile && (force || frame >= this.bowPreShotFrame)) {
             const target = this.target;
@@ -701,7 +773,8 @@ export class PawnAttackComponent extends ObjectComponent<BaseActor> {
             if (!target || !target.parent) return;
 
             const param = this.attackParams[0];
-            const arrow = parent.getComponent<ScriptComponent>("script").createObject("LineageEffect.NArrow") as unknown as ProjectileActor_T;
+            const asset = this.renderManager.getParent().getComponent("asset");
+            const arrow = parent.getComponent<ScriptComponent>("script").createObject("LineageEffect.NArrow", classId => asset.createScriptObject(this.renderManager, library, classId)) as unknown as ProjectileActor_T;
             const properties = arrow.scriptProperties;
 
             parent.getWorldPosition(arrow.position);
@@ -752,9 +825,9 @@ export class PawnAttackComponent extends ObjectComponent<BaseActor> {
             if (!parent.attachObjectToBone(arrow, parent.getUnrealScriptProperty("RightHandBone") as string)) throw new Error(`Pawn '${parent.name}' cannot attach its arrow to RightHandBone.`);
             target.getEffectTargetLocation(tmpTargetPosition);
             tmpTargetPosition.toArray(properties.get("LastTargetLocation"));
-            if (this.bow.curvature > 0) {
+            if (bow.curvature > 0) {
                 arrow.getWorldPosition(tmpEffectPosition);
-                projectile.prepareInterpolation(this.bow.curvature, tmpTargetPosition.sub(tmpEffectPosition));
+                this.waistAngle = projectile.prepareInterpolation(bow.curvature, tmpTargetPosition.sub(tmpEffectPosition));
             }
             this.bowProjectile = arrow;
         }
@@ -768,6 +841,7 @@ export class PawnAttackComponent extends ObjectComponent<BaseActor> {
         if (arrow.scriptProperties.get("bHermiteInterpolation")) arrow.position.toArray(arrow.scriptProperties.get("LocInitial"));
         arrow.getComponent<ScriptComponent>("script").call("ShotNotify");
         this.bowProjectile = null;
+        this.waistAngle = 0;
         this.shotTriggered = true;
     }
 

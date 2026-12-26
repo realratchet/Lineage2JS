@@ -3,6 +3,7 @@ const path = require("path");
 const crypto = require("crypto");
 const webpack = require("webpack");
 const CopyWebpackPlugin = require("copy-webpack-plugin");
+const TerserPlugin = require("terser-webpack-plugin");
 const { initChunkerMiddleware } = require("./chunker-middleware");
 const { walkSync, readServedAssetRules, findServedAssets } = require("./served-assets");
 const prebuiltClasses = process.env.PREBUILT_CLASSES !== "0" && (process.env.PREBUILT_CLASSES === "1" || process.env.CLASS_CABINET_SOURCE || fs.existsSync(path.resolve(__dirname, "../assets-c4"))) ? require("./prebuild-classes") : null;
@@ -17,13 +18,7 @@ function createModuleConfig({ name, resolve, entry: _entry, library, isWorker })
             throw new Error(`Invalid character creation races: ${characterCreationRaces}`);
         if (preloadSectors.some(sector => !/^\d+_\d+$/.test(sector))) throw new Error(`Invalid preload sectors: ${preloadSectors}`);
 
-        const pluginsSASS = (mode === "production"
-            ? [{ loader: MiniCssExtractPlugin.loader }]
-            : ["style-loader"])
-            .concat([
-                { loader: "css-loader", options: { url: false } },
-                "sass-loader",
-            ]);
+        const pluginsSASS = ["style-loader", { loader: "css-loader", options: { url: false } }, "sass-loader"];
 
         const dirAssets = path.resolve(__dirname, "../assets-c4") + path.sep;
         const plugins = [new webpack.DefinePlugin({
@@ -224,7 +219,8 @@ function createModuleConfig({ name, resolve, entry: _entry, library, isWorker })
             target: isWorker ? "webworker" : "web",
             resolve: !isWorker ? { ...resolve, alias: { ...resolve.alias, "three$": path.resolve(__dirname, "../node_modules/three/src/Three.js"), "three": path.resolve(__dirname, "../node_modules/three") } } : resolve,
             optimization: {
-                minimize
+                minimize,
+                minimizer: [new TerserPlugin({ terserOptions: { keep_classnames: true, keep_fnames: true } })] // decoded classes are looked up by constructor name
             },
             module: { rules },
             plugins,

@@ -1,5 +1,5 @@
 import { expandBillboardBounds } from "./static-mesh-lod";
-import { Box3, Camera, Color, CubeTexture, CustomBlending, DataTexture, FramebufferTexture, FrontSide, InstancedBufferGeometry, LinearFilter, LinearMipmapLinearFilter, Material, Matrix3, Matrix4, Mesh, MeshBasicMaterial, NoBlending, Object3D, OneFactor, OneMinusSrcAlphaFactor, OrthographicCamera, PerspectiveCamera, PlaneGeometry, RGBAFormat, Scene, ShaderMaterial, SrcAlphaFactor, Texture, Uniform, Vector2, Vector3, WebGLRenderTarget, ZeroFactor } from "three";
+import { Box3, BufferGeometry, Camera, Color, CubeTexture, CustomBlending, DataTexture, FramebufferTexture, FrontSide, InstancedBufferGeometry, LinearFilter, LinearMipmapLinearFilter, Material, Matrix3, Matrix4, Mesh, MeshBasicMaterial, NoBlending, Object3D, OneFactor, OneMinusSrcAlphaFactor, OrthographicCamera, PerspectiveCamera, PlaneGeometry, RGBAFormat, Scene, ShaderMaterial, SrcAlphaFactor, Texture, Uniform, Vector2, Vector3, WebGLRenderTarget, ZeroFactor } from "three";
 import GLOBAL_UNIFORMS from "../materials/global-uniforms";
 import { sinRotator } from "@l2js/engine/utils/rotator";
 import type BaseActor from "../base-actor";
@@ -51,6 +51,7 @@ void main() {
 type PawnProjector_T = { actor: BaseActor, origin: Vector3, matrix: Matrix4, view: Matrix4, projection: Matrix4, normals: Matrix3, bounds: Box3, depth: Vector2, opacity: number, fov: number, slot: number, revision: number, frame: number };
 type ShadowTarget_T = { target: WebGLRenderTarget, revision: number };
 type ShadowTexture_T = { texture: FramebufferTexture, frame: number };
+type BatchReceiver_T = { mesh: Mesh, source: ShaderMaterial, group: THREE.GeometryGroup };
 type ReceiverMaterial_T = { material: ShaderMaterial, version: number, instanced?: ShaderMaterial };
 type ReceiverBounds_T = { geometry: THREE.BufferGeometry, position: THREE.BufferAttribute | THREE.InterleavedBufferAttribute, index: THREE.BufferAttribute, positionVersion: number, indexVersion: number, start: number, count: number, bounds: Box3 };
 
@@ -92,6 +93,8 @@ export class ShadowProjector {
     protected readonly cacheReceiverBounds = new WeakMap<THREE.BufferGeometry["groups"][number], ReceiverBounds_T>();
     protected readonly receiverMaterials = new Set<ShaderMaterial>();
     protected readonly receiverMeshes = new WeakSet<Mesh>();
+    protected readonly arrBatchReceivers: BatchReceiver_T[] = [];
+    public readonly batchItem = { object: new Mesh(new BufferGeometry(), new MeshBasicMaterial()), geometry: null as BufferGeometry, material: null as Material, group: { count: 0 } };
     protected readonly lastFocusPosition = new Vector3();
     protected readonly lastLightDirection = new Vector3();
     protected readonly lastCasters: Object3D[] = [];
@@ -107,6 +110,12 @@ export class ShadowProjector {
         GLOBAL_UNIFORMS.shadowMap.value = this.target.texture;
         GLOBAL_UNIFORMS.shadowDarkness.value = 1;
         this.blurScene.add(new Mesh(this.blurGeometry, this.blurMaterial));
+
+        const batch = this.batchItem.object;
+        this.batchItem.geometry = batch.geometry;
+        batch.geometry.setDrawRange(0, 3);
+        this.batchItem.material = batch.material as Material;
+        batch.onBeforeRender = (renderer, scene, camera) => this.drawBatch(renderer, scene as Scene, camera);
     }
 
     public attachReceivers(root: Object3D): void {
@@ -117,7 +126,8 @@ export class ShadowProjector {
             const after = mesh.onAfterRender;
             mesh.onAfterRender = (renderer, scene, camera, geometry, material, group) => {
                 after.call(mesh, renderer, scene, camera, geometry, material, group);
-                this.drawReceiver(renderer, scene, camera, mesh, material as ShaderMaterial, group as unknown as THREE.GeometryGroup);
+                if (!(mesh as any).isBSPSection || material.transparent) this.drawReceiver(renderer, scene, camera, mesh, material as ShaderMaterial, group as unknown as THREE.GeometryGroup);
+                else if (this.hasReceiver(mesh, material as ShaderMaterial, group as unknown as THREE.GeometryGroup)) this.arrBatchReceivers.push({ mesh, source: material as ShaderMaterial, group: group as unknown as THREE.GeometryGroup });
             };
             this.receiverMeshes.add(mesh);
         });
@@ -307,7 +317,15 @@ export class ShadowProjector {
         return this.projectors.some(projector => projector.bounds.intersectsBox(bounds));
     }
 
-    protected drawReceiver(renderer: THREE.WebGLRenderer, scene: Scene, camera: Camera, mesh: Mesh, source: ShaderMaterial, group: THREE.BufferGeometry["groups"][number]): void {
+    public finish(): void { this.arrBatchReceivers.length = 0; }
+
+    // RenderLevel 0x10651b29 draws the projected BSP after all solid surfaces and actors.
+    protected drawBatch(renderer: THREE.WebGLRenderer, scene: Scene, camera: Camera): void {
+        for (const { mesh, source, group } of this.arrBatchReceivers) this.drawReceiver(renderer, scene, camera, mesh, source, group, -4); // FProjectorRenderBatch::Render 0x1062ff68
+        this.finish();
+    }
+
+    protected drawReceiver(renderer: THREE.WebGLRenderer, scene: Scene, camera: Camera, mesh: Mesh, source: ShaderMaterial, group: THREE.BufferGeometry["groups"][number], slopeBias = 0): void {
         if (this.renderingShadow || !GLOBAL_UNIFORMS.shadowActive.value || !this.isReceiverMaterial(source)) return;
         const bounds = this.getReceiverWorldBounds(mesh, source, group);
         let material: ShaderMaterial = null;
@@ -322,6 +340,8 @@ export class ShadowProjector {
             if (!material) {
                 material = this.getReceiverMaterial(source, instanced ? renderer : null);
                 drawInstances = "NUM_PROJECTOR_INSTANCES" in material.defines;
+                material.polygonOffset = slopeBias !== 0;
+                material.polygonOffsetFactor = slopeBias;
             }
             if (drawInstances) {
                 const uniforms = material.uniforms;
@@ -488,6 +508,8 @@ export class ShadowProjector {
         for (const cached of this.shadowTextures) cached.texture.dispose();
         this.shadowTextures.length = 0;
         for (const material of this.receiverMaterials) material.dispose();
+        this.batchItem.geometry.dispose();
+        this.batchItem.material.dispose();
         this.blurTarget.dispose();
         this.blurGeometry.dispose();
         this.blurMaterial.dispose();

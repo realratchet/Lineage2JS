@@ -234,7 +234,7 @@ export class NCTrainWnd {
             layer.text(this.details, skill?.enchantName || "", NWindowStyle.VALUE_COLOR, FontType_T.SMALL, 51, 48);
             layer.text(this.details, rateLabel, NWindowStyle.MUTED_LABEL_COLOR, FontType_T.SMALL, 13, 68);
             layer.text(this.details, `${enchantInfo.rate}%`, NWindowStyle.VALUE_COLOR, FontType_T.SMALL, 18 + layer.measureText(rateLabel), 68);
-            this.drawWrapped(skill?.enchantDescription || "", 13, 91, 230, NWindowStyle.DESCRIPTION_COLOR);
+            layer.wrappedText(this.details, 13, 91, NWindowStyle.DESCRIPTION_COLOR, skill?.enchantDescription || "", 230);
             this.drawCost(this.details, SysString_T.RequiredEXP, enchantInfo.expCost, 13, 175);
             this.drawCost(this.details, SysString_T.RequiredSP, info.spCost, 13, 191);
         } else {
@@ -244,8 +244,8 @@ export class NCTrainWnd {
             layer.text(this.details, level, NWindowStyle.VALUE_COLOR, FontType_T.SMALL, x, 48);
             layer.text(this.details, skill ? manager.getSysString(skill.type) : "", NWindowStyle.VALUE_COLOR, FontType_T.SMALL, x + layer.measureText(level) + 10, 48);
             this.drawCost(this.details, SysString_T.MPCost, skill ? skill.mpConsume : 0, 13, 68);
-            if (skill && skill.hpConsume > 0) this.drawCost(this.details, SysString_T.Range, skill.hpConsume, 13, 80);
-            this.drawWrapped(skill?.description || "", 13, 102, 230, NWindowStyle.DESCRIPTION_COLOR);
+            if (skill && skill.range >= 0) this.drawCost(this.details, SysString_T.Range, skill.range, 13, 80); // C4 NWindow 0x1011d600
+            layer.wrappedText(this.details, 13, 102, NWindowStyle.DESCRIPTION_COLOR, skill?.description || "", 230);
             this.drawCost(this.details, SysString_T.RequiredSP, info.spCost, 13, 220);
         }
         this.getRequirements().forEach((row, index) => {
@@ -269,11 +269,7 @@ export class NCTrainWnd {
 
         return this.info.requirements.filter(row => !!strings.itemInfos[row.itemId]).slice(0, 4);
     }
-    protected drawWrapped(text: string, x: number, y: number, width: number, color: number) {
-        const canvas = this.layer.getManager().canvas;
-
-        canvas.wrapText(text, width).forEach((line, index) => this.layer.text(this.details, line, color, FontType_T.SMALL, x, y + index * canvas.getLineHeight(FontType_T.SMALL)));
-    }
+    protected drawWrapped(text: string, x: number, y: number, width: number, color: number) { this.layer.wrappedText(this.details, x, y, color, text, width); } // C4 NWindow 0x1011db52
 }
 
 export default NCTrainWnd;

@@ -454,6 +454,7 @@ function decodeLight(library: DecodeLibrary, info: ILightDecodeInfo | ISunLightD
     });
 
     applySimpleProperties(library, light, info);
+    if (info.corona) light.corona = { ...info.corona, texture: fetchTexture(library, library.materials[info.corona.texture] as ITextureDecodeInfo).texture };
 
     return light
 

@@ -435,6 +435,11 @@ export class AnimationComponent extends ObjectComponent<BaseActor> {
         return blend;
     }
 
+    public setBoneDirection(name: string, roll: number): void {
+        for (const mesh of this.meshes as LitSkinnedMesh[])
+            if (mesh.skeleton && !(mesh as any).isBoneAttachment && !(mesh as any).sharesSkeleton) mesh.skeleton.setBoneDirection(name, roll);
+    }
+
     protected updateAnimOverlay(): void {
         let enabled = false;
 

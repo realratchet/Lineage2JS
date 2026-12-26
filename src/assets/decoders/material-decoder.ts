@@ -3,7 +3,7 @@ import MeshStaticMaterial from "../../materials/mesh-static-material/mesh-static
 import _decodeTexture from "./texture-decoder";
 import { copyTextureFiltering, copyTextureLOD, updateTextureFiltering } from "../../materials/texture-settings";
 import { restoreSharedTextureBuffer } from "../decode-worker/decode-worker-client";
-import { Color, CompressedCubeTexture, CubeTexture, DoubleSide, FrontSide, Matrix3, MeshBasicMaterial, Vector2, Vector3, DataTexture, RGBAFormat } from "three";
+import { Color, CompressedCubeTexture, CubeTexture, DoubleSide, FrontSide, Matrix3, MeshBasicMaterial, NormalBlending, Vector2, Vector3, DataTexture, RGBAFormat } from "three";
 import MeshTerrainMaterial from "../../materials/mesh-terrain-material/mesh-terrain-material";
 import type { DecodeLibrary } from "@l2js/engine";
 import type * as MaterialContracts from "@l2js/engine/contracts/material";
@@ -850,6 +850,12 @@ function decodeMaterialByType(library: DecodeLibrary, info: MaterialContracts.IB
     }
 }
 
+function applySpecularPass(material: MeshStaticMaterial) {
+    const { defines } = material;
+
+    if ("USE_SPECULAR" in defines && "USE_OPACITY" in defines && !("USE_SELF_ILLUMINATION" in defines) && !("USE_MODULATE_SPECULAR_2X" in defines) && material.transparent && material.blending === NormalBlending) material.setSpecularPass();
+}
+
 export function decodeMaterial(library: DecodeLibrary, info: MaterialContracts.IBaseMaterialDecodeInfo): THREE.Material | THREE.Material[] {
     if (!info) {
         console.warn("Undefined material used!");
@@ -859,6 +865,7 @@ export function decodeMaterial(library: DecodeLibrary, info: MaterialContracts.I
     const material = decodeMaterialByType(library, info);
 
     if ((material as MeshStaticMaterial).isStaticMeshMaterial) (material as MeshStaticMaterial).requiresSorting = requiresMaterialSorting(library, info);
+    if ((material as MeshStaticMaterial).isStaticMeshMaterial) applySpecularPass(material as MeshStaticMaterial);
 
     if (info.name && material) {
         if (Array.isArray(material)) {

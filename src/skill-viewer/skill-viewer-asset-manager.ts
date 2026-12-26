@@ -1,6 +1,7 @@
 import AssetManager, { type AssetList_T } from "../assets/asset-manager";
 import SkillViewerDecodeWorkerClient from "./skill-viewer-decode-worker-client";
 import { getMintedSoundUri } from "../assets/sound-uris";
+import decodeEnv from "../assets/decoders/env-decoder";
 import type RenderManager from "../rendering/render-manager";
 import type { INpcDefinition } from "@l2js/engine/contracts/pawn";
 import type { LoadSettings_T } from "@l2js/engine/contracts/config";
@@ -22,9 +23,10 @@ export class SkillViewerAssetManager extends AssetManager {
         await this.decodeWorker.ready;
         this.isWorkerReady = true;
 
-        const [clientConfig, charGroups] = await Promise.all([this.decodeWorker.getClientConfig(this.loadSettings), this.decodeWorker.getCharGroups(this.loadSettings)]);
+        const [clientConfig, charGroups, envInfo] = await Promise.all([this.decodeWorker.getClientConfig(this.loadSettings), this.decodeWorker.getCharGroups(this.loadSettings), this.decodeWorker.decodeEnv(this.loadSettings)]);
 
         this.applyClientConfig(clientConfig, charGroups);
+        this.getParent().getComponent("render").setEnv(decodeEnv(envInfo));
 
         this.decodeWorker.preloadCharacters(this.loadSettings, this.characterPoolSize);
 

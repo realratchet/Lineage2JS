@@ -91,6 +91,12 @@ export class NetworkManager implements IEngineComponent<GameManager> {
         return user ? user.selectedId : 0;
     }
 
+    public getSelectedActorOf(actor: BaseActor) {
+        const object = this.actors.findObjectByActor(actor);
+
+        return object && object.selectedId ? this.actors.getActionTarget(object.selectedId) : null;
+    }
+
     public getSelectedActor() {
         const id = this.getTargetId();
 
@@ -552,6 +558,8 @@ export class NetworkManager implements IEngineComponent<GameManager> {
         this.combat.leaveWorld();
         this.pawnSimulation.clear();
         this.movement.cancelTeleport();
+        this.movement.isRunning = true;
+        this.ui.setRunning(true);
         const render = this.manGame.getComponent("render");
 
         this.manGame.getComponent("input").resetInput();
@@ -565,6 +573,7 @@ export class NetworkManager implements IEngineComponent<GameManager> {
         if (this.actors.inWorld) { // ServerClose at character select reaches here with a lobby pawn that has no script host
             if (lifecycle) lifecycle.resetDeath();
             for (const name of ["PhysicsVolume", "HeadVolume", "FootVolume"]) render.player.setUnrealScriptProperty(name, null); // sector volumes unload with the world
+            render.player.setUnrealScriptProperty("bGetOnVehicle", false);
         }
         this.manGame.getComponent("asset").playerController.setPawn(null);
 
@@ -769,6 +778,8 @@ export class NetworkManager implements IEngineComponent<GameManager> {
         this.actors.userId = 0;
     }
 
+    protected playLobbyVoice(name: string) { void this.manGame.getComponent("audio").playInterfaceVoice(`SystemMsg_e.${name}`); }
+
     public onPacket(opcode: GamePackets.GameServerPacket_T, packet: PacketReader) {
         switch (opcode) {
             case GamePackets.GameServerPacket_T.EventTrigger: {
@@ -794,13 +805,19 @@ export class NetworkManager implements IEngineComponent<GameManager> {
                 this.session.login.close();
                 this.session.characters = GamePackets.readCharSelectInfo(packet).slice(0, 7);
                 void this.session.showLobby();
+                if (!this.session.characters.length) this.playLobbyVoice("char_start"); // NConsoleWnd::ReceiveCharacterInfo 0x1006f8b0
                 break;
             case GamePackets.GameServerPacket_T.CharTemplates:
                 this.session.templates = GamePackets.readCharTemplates(packet);
                 this.ui.showCreateCharacter(this.session.templates);
                 this.session.lobby.showCreate();
+                this.playLobbyVoice("char_creation"); // NConsoleWnd::AcceptNewCharacter 0x1006fbd0
+                void this.manGame.getComponent("asset").loadSound("SystemMsg_e.char_lobby"); // The new character's models would hold up its decode.
                 break;
-            case GamePackets.GameServerPacket_T.CharCreateOk: this.session.onCharCreateOk(packet); break;
+            case GamePackets.GameServerPacket_T.CharCreateOk:
+                this.session.onCharCreateOk(packet);
+                this.playLobbyVoice("char_lobby"); // NConsoleWnd::AcceptCharacterCreate 0x1006fd20
+                break;
             case GamePackets.GameServerPacket_T.NewCharacterFail:
                 if (packet.getRemaining()) throw new Error("Invalid NewCharacterFail payload.");
                 this.ui.showMessage(this.ui.getSystemMessage(SystemMessage_T.CharacterCreationFailed));
@@ -867,11 +884,12 @@ export class NetworkManager implements IEngineComponent<GameManager> {
                 break; // 0x73e620 -> NWindow 0x100023c0 (ret 4).
             case GamePackets.GameServerPacket_T.StartAllianceWar:
             case GamePackets.GameServerPacket_T.StopAllianceWar: {
-                const ally = packet.S(), character = packet.S(), messageId = opcode === GamePackets.GameServerPacket_T.StartAllianceWar ? SystemMessage_T.ConfirmAllianceWar : SystemMessage_T.ConfirmAllianceCeasefire;
+                const ally = packet.S(), character = packet.S();
+
                 if (packet.getRemaining()) throw new Error("Invalid alliance war payload.");
 
-                const message = this.ui.getSystemMessage(messageId).replace("$s1", ally).replace("$s2", character);
-                this.ui.showConfirm(messageId, message, null); // ReplyStartAllianceWar 0x6cb120 / ReplyStopAllianceWar 0x6cb160 return without sending.
+                if (opcode === GamePackets.GameServerPacket_T.StartAllianceWar) this.ui.showWarRequest(SystemMessage_T.ConfirmAllianceWar, [ally, character], 900000, null); // NWindow 0x1007a7d0, 0x10008b64
+                else this.ui.showWarRequest(SystemMessage_T.ConfirmAllianceCeasefire, [ally, character], 0, null); // NWindow 0x1007a8f0; the replies 0x6cb120, 0x6cb160 send nothing
                 break;
             }
             case GamePackets.GameServerPacket_T.ShowRadar: this.community.onShowRadar(packet); break;

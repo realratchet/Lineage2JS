@@ -3,7 +3,11 @@ import { generateUUID } from "three/src/math/MathUtils";
 import UAActor, { type IEdgesObjectDecodeInfo } from "./un-aactor";
 import FVector from "./un-vector";
 import type { DecodeLibrary, IBaseObjectDecodeInfo } from "./decode-library";
+import type { DecodeLibraryBuilder } from "./decode-library-builder";
+import type { Vector3Arr } from "./library-types";
 import type { ISunLightDecodeInfo } from "./un-movable-sunlight";
+
+export type CoronaDecodeInfo_T = { texture: string, drawScale: number, scale: Vector3Arr, minSize: number, maxSize: number, rotation: number, rotationOffset: number, scaleGlow: number };
 
 export type ILightDecodeInfo = IBaseObjectDecodeInfo & {
     type: "Light",
@@ -17,7 +21,8 @@ export type ILightDecodeInfo = IBaseObjectDecodeInfo & {
     cone: number,
     isSunlightColor: boolean,
     period: number,
-    phase: number
+    phase: number,
+    corona?: CoronaDecodeInfo_T
 };
 
 
@@ -37,7 +42,10 @@ export abstract class ULight extends UAActor {
     declare public readonly lightOnTime: number;
     declare public readonly lightOffTime: number;
 
+    declare public readonly minCoronaSize: number;
     declare public readonly maxCoronaSize: number;
+    declare public readonly coronaRotation: number;
+    declare public readonly coronaRotationOffset: number;
 
     public worldLightRadius() { return 25 * (this.radius + 1); }
 
@@ -45,9 +53,6 @@ export abstract class ULight extends UAActor {
     declare public readonly isTimeLight: boolean;
     // protected _lightPrevTime: any;
     // protected _lightLifeTime: any;
-    // protected _minCoronaSize: any;
-    // protected _coronaRotation: any;
-    // protected _coronaRotationOffset: any;
     // protected _useOwnFinalBlend: any;
 
     protected getPropertyMap() {
@@ -70,15 +75,15 @@ export abstract class ULight extends UAActor {
             "LightOffTime": "lightOffTime",
 
 
+            "MinCoronaSize": "minCoronaSize",
             "MaxCoronaSize": "maxCoronaSize",
+            "CoronaRotation": "coronaRotation",
+            "CoronaRotationOffset": "coronaRotationOffset",
 
             "bSunlightColor": "isSunlightColor",
             "bTimeLight": "isTimeLight",
             // "LightPrevTime": "_lightPrevTime",
             // "LightLifeTime": "_lightLifeTime",
-            // "MinCoronaSize": "_minCoronaSize",
-            // "CoronaRotation": "_coronaRotation",
-            // "CoronaRotationOffset": "_coronaRotationOffset",
             // "UseOwnFinalBlend": "_useOwnFinalBlend"
         });
     }
@@ -146,6 +151,15 @@ export abstract class ULight extends UAActor {
         // }
 
         return [x * brightness, y * brightness, z * brightness];
+    }
+
+    public getCoronaDecodeInfo(builder: DecodeLibraryBuilder): CoronaDecodeInfo_T {
+        const skin = this.hasCorona && this.skins ? this.skins[0] : null;
+        const texture = skin ? builder.pullMaterial(skin) : null;
+
+        if (!texture || builder.library.materials[texture].materialType !== "texture") return undefined; // AddCoronaLight 0x105e81dc takes textures only
+
+        return { texture, drawScale: this.drawScale, scale: this.scale.getElements(), minSize: this.minCoronaSize, maxSize: this.maxCoronaSize, rotation: this.coronaRotation, rotationOffset: this.coronaRotationOffset, scaleGlow: this.scaleGlow };
     }
 
     public getDecodeInfo(_library: DecodeLibrary): ILightDecodeInfo | ISunLightDecodeInfo {

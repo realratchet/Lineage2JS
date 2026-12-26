@@ -1,8 +1,9 @@
 import getCommandTokens, { CommandType_T, getSkillCommandId } from "../network/command-parser";
+import NCScrollBar from "./nc-scroll-bar";
 import NDomLayer, { NDOM_EDIT_TEXTURES, NDOM_SCROLL_TEXTURES, type NDomEdit_T, type NDomScrollPane_T } from "./ndom";
 import NCFrameCtrl from "./nc-frame-ctrl";
 import NCMinimizedWnd from "./nc-minimized-wnd";
-import { FontType_T } from "./nwindow-canvas";
+import { DigitFont_T, FontType_T } from "./nwindow-canvas";
 import { MAX_MACRO_COMMANDS, SHORTCUT_SLOTS_PER_PAGE, isValidShortCut, MacroCommandType_T, ShortCutType_T, type Macro_T, type MacroCommand_T, type ShortCut_T } from "../network/game-packets";
 import { SKIN_SLOTS } from "./skin-textures";
 import SystemMessage_T from "./system-message";
@@ -76,6 +77,7 @@ export class NCMacroWnd {
         layer.text(this.element, manager.getSysString(SysString_T.MacroList), NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 11, 32);
         this.count = layer.text(this.element, "(00/24)", NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 200, 32);
         this.list = layer.createWindow(6, 45, 244, 285, this.element);
+        this.createScrollBar();
         layer.button(this.element, 11, 347, 76, 23, TEX_BUTTON, TEX_BUTTON_DOWN, null, manager.getSysString(SysString_T.Add), () => this.edit(null)).setAttribute("aria-label", manager.getSysString(SysString_T.Add));
         layer.button(this.element, 11, 372, 76, 23, TEX_BUTTON, TEX_BUTTON_DOWN, null, manager.getSysString(SysString_T.Help), () => { if (this.onHelp) this.onHelp(); }).setAttribute("aria-label", manager.getSysString(SysString_T.Help));
         layer.tile(this.element, 169, 347, 34, 34, 0, 0, 34, 34, TEX_EDIT);
@@ -91,10 +93,10 @@ export class NCMacroWnd {
         layer.button(this.editor, 16, 93, 15, 15, "L2UI_ch3.Button.Prev1", "L2UI_ch3.Button.Prev1_Down", null, null, () => this.setIcon((this.iconIndex + 6) % 7)).setAttribute("aria-label", "Previous icon");
         layer.button(this.editor, 36, 93, 15, 15, "L2UI_ch3.Button.next1", "L2UI_ch3.Button.next1_down", null, null, () => this.setIcon((this.iconIndex + 1) % 7)).setAttribute("aria-label", "Next icon");
         layer.button(this.editor, 177, 82, 66, 21, "L2UI_ch3.button.SmallButton2", "L2UI_ch3.button.SmallButton2_Down", null, manager.getSysString(SysString_T.MoreInfo), () => this.showDescription()).setAttribute("aria-label", manager.getSysString(SysString_T.MoreInfo));
-        const rows = this.commandList = layer.scrollPane(this.editor, 7, 125, 242, 239, 26);
+        const rows = this.commandList = layer.scrollPane(this.editor, 7, 125, 242, 239, 26, false, 9); // C4 NWindow 0x100ab690
 
         for (let i = 0; i < MAX_MACRO_COMMANDS; i++) {
-            layer.text(rows.content, String(i + 1).padStart(2, "0"), NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 1, 9 + i * 26);
+            this.drawLineNumber(rows.content, i);
             const edit = layer.edit(rows.content, 20, 7 + i * 26, 202, 17, false, 32);
 
             edit.input.setAttribute("aria-label", `Command ${i + 1}`);
@@ -121,6 +123,10 @@ export class NCMacroWnd {
         layer.button(this.info, 51, 132, 76, 23, TEX_BUTTON, TEX_BUTTON_DOWN, null, manager.getSysString(SysString_T.OK), () => { this.descriptionText = this.description.value; this.setInfoVisible(false); }).setAttribute("aria-label", manager.getSysString(SysString_T.OK));
         layer.button(this.info, 131, 132, 76, 23, TEX_BUTTON, TEX_BUTTON_DOWN, null, manager.getSysString(SysString_T.Cancel), () => { this.setInfoVisible(false); }).setAttribute("aria-label", manager.getSysString(SysString_T.Cancel));
     }
+
+    protected createScrollBar() { new NCScrollBar(this.layer, this.element, 235, 45, 285).setRange(0, 1); } // C4 NWindow 0x100ad699
+
+    protected drawLineNumber(parent: HTMLElement, line: number) { this.layer.digits(parent, String(line).padStart(2, "0"), NWindowStyle.MUTED_LABEL_COLOR, DigitFont_T.NORMAL, 2, 11 + line * 26); } // C4 NWindow 0x100ab690
 
     public placeOnScreen(_width: number, height: number) {
         this.minimized.place(0, Math.trunc(height * .5 - 252));

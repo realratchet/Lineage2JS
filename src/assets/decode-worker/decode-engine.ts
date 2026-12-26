@@ -3634,11 +3634,7 @@ export class DecodeEngine {
         const left = equipment.leftHand ? rows.find(row => row.id === equipment.leftHand) : null;
         const armor = equipment.chest ? (await this.decodeArmorGrp()).find(row => row.id === equipment.chest) : null;
 
-        if (equipment.rightHand && !right) throw new Error(`NPC equipment references missing weapon '${equipment.rightHand}'.`);
-        if (equipment.leftHand && !left) throw new Error(`NPC equipment references missing weapon '${equipment.leftHand}'.`);
-        if (equipment.chest && !armor) throw new Error(`NPC equipment references missing armor '${equipment.chest}'.`);
-
-        const info: IPawnEquipmentDecodeInfo = { weaponType: WeaponType.WT_HAND, items: [] };
+        const info: IPawnEquipmentDecodeInfo = { weaponType: WeaponType.WT_HAND, items: [] }; // User::SetPawnResource, client 656 0x1046bb07, 0x1046bbd0 and 0x1046be16 skip an id without a row
         const bow = right && right.handness === WeaponType.WT_BOW;
 
         if (right) {

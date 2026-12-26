@@ -207,6 +207,8 @@ export class SectorWarmupComponent {
     public queueShaderCompile(root: Object3D): void { this.pendingShaderCompiles.add(root); }
 
     public onContextRestored(): void {
+        this.pendingShaderChecks.length = 0;
+        this.parallelShaderCompileExt = undefined;
         for (const job of this.pendingSectorWarmups)
             for (const binding of job.materialQueue) binding.program = null;
     }
@@ -325,6 +327,8 @@ export class SectorWarmupComponent {
         }
 
         if (job.materialQueue.length > 0) return;
+
+        job.sector.prepareLights(environment); // a sector outside the view has not updated its lights yet
 
         for (let i = job.lightingQueue.length - 1; i >= 0; i--) {
             const object = job.lightingQueue[i];

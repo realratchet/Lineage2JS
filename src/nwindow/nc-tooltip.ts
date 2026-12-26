@@ -1,4 +1,4 @@
-import type NWindowCanvas from "./nwindow-canvas";
+import { FontType_T, type default as NWindowCanvas } from "./nwindow-canvas";
 import type NDomLayer from "./ndom";
 import type { GameStrings_T } from "../assets/decode-worker/decode-protocol";
 import { SKIN_SLOTS } from "./skin-textures";
@@ -124,12 +124,15 @@ export class NCTooltip { // Tooltip helper owned by every NCWnd ([wnd+0x8c], NCW
             }
             runs.push({ x, y, color: NWindowStyle.VALUE_COLOR, text: line.value });
         });
-        if (info.description) for (const line of canvas.wrapText(info.description.replace(/\\n/g, "\n"), width)) {
-            y += step;
-            runs.push({ x: 5, y, color: NWindowStyle.DESCRIPTION_COLOR, text: line });
-        }
+        if (info.description) y = this.layoutDescription(canvas, info.description.replace(/\\n/g, "\n"), y + step, width, runs);
 
         return { width: width + 10, height: y + canvas.getLineHeight() + 5, runs };
+    }
+
+    protected layoutDescription(canvas: NWindowCanvas, text: string, y: number, width: number, runs: TooltipLayout_T["runs"]) { // C4 NWindow 0x100301bf leaves the wrapping to the engine
+        canvas.layoutWrappedText(5, y, text, width, 6, FontType_T.SMALL, (x, lineY, part) => runs.push({ x, y: y = lineY, color: NWindowStyle.DESCRIPTION_COLOR, text: part }));
+
+        return y;
     }
 
     protected draw(layout: TooltipLayout_T, tile: (x: number, y: number, w: number, h: number, texture: string) => void, text: (x: number, y: number, color: number, value: string) => void) {

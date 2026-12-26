@@ -811,7 +811,9 @@ void main() {
     #ifdef USE_TERRAIN_DECORATION_FADE
         if (texModifierAlpha < 0.0) diffuseColor.a *= vTerrainDecorationFade;
     #endif
-    #include <alphatest_fragment>
+    #if !defined(USE_SPECULAR_PASS) || defined(USE_PROJECTOR_RECEIVER) || defined(USE_AUTHORED_PROJECTOR)
+        #include <alphatest_fragment>
+    #endif
     #ifdef USE_ALPHATEST
         if (alphaCeil > 0.0 && diffuseColor.a >= alphaCeil) discard;
     #endif
@@ -920,7 +922,18 @@ void main() {
         #ifdef USE_MODULATE_SPECULAR_2X
             outgoingLight *= specularColor * 2.0;
         #else
-            outgoingLight += specularMaskValue * specularColor;
+            #ifdef USE_SPECULAR_PASS
+                vec3 specularPass = specularMaskValue * specularColor * texModifierColor;
+                if (diffuseColor.a < alphaTest) {
+                    #ifndef USE_ALPHA_CORE
+                        if (max(specularPass.r, max(specularPass.g, specularPass.b)) < 1.0 / 255.0)
+                    #endif
+                    discard;
+                    diffuseColor.a = 0.0;
+                }
+            #else
+                outgoingLight += specularMaskValue * specularColor;
+            #endif
         #endif
     #endif
 
@@ -953,7 +966,18 @@ void main() {
         #endif
     }
 
-    #include <premultiplied_alpha_fragment>
+    #ifdef USE_SPECULAR_PASS
+        #ifdef USE_FOG
+            specularPass *= 1.0 - fogFactor;
+        #endif
+        if (texModifierAlpha >= 0.0) specularPass *= texModifierAlpha;
+        #ifndef USE_ALPHA_CORE
+            gl_FragColor.rgb = min(gl_FragColor.rgb, 1.0) * gl_FragColor.a;
+        #endif
+        gl_FragColor.rgb += specularPass;
+    #else
+        #include <premultiplied_alpha_fragment>
+    #endif
     #include <dithering_fragment>
 
     // #ifdef USE_MAP_SPECULAR

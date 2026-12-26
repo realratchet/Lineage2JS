@@ -8,6 +8,7 @@ const tmpBoneMatrix = new Matrix4();
 const tmpBoneLocal = new Matrix4();
 const tmpBoneRotation = new Matrix4();
 const tmpBoneOffset = new Vector3();
+const tmpBonePivot = new Vector3();
 const tmpIdentity = new Matrix4();
 const tmpAttachmentOffset = new Vector3();
 const cacheGeometryBones = new WeakMap<BufferGeometry, number[]>();
@@ -39,6 +40,17 @@ function writeBoneMatrix(a: Matrix4, b: Matrix4, target: Float32Array, offset: n
     target[offset + 7] = a41 * b12 + a42 * b22 + a43 * b32 + a44 * b42;
     target[offset + 11] = a41 * b13 + a42 * b23 + a43 * b33 + a44 * b43;
     target[offset + 15] = a41 * b14 + a42 * b24 + a43 * b34 + a44 * b44;
+}
+
+function rotateAroundPivot(matrix: Matrix4, pivot: Vector3, roll: number): void { // Engine.dll PoseFrame 0x10687459..0x10687511: (UnitCoords / Rotator) * SpaceBases
+    const elements = matrix.elements, s = Math.sin(roll), c = Math.cos(roll);
+
+    for (let i = 0; i < 16; i += 4) {
+        const y = elements[i + 1] - (i === 12 ? pivot.y : 0), z = elements[i + 2] - (i === 12 ? pivot.z : 0);
+
+        elements[i + 1] = c * y - s * z + (i === 12 ? pivot.y : 0);
+        elements[i + 2] = s * y + c * z + (i === 12 ? pivot.z : 0);
+    }
 }
 
 function frozenUpdateMatrixWorld(): void { }
@@ -83,6 +95,8 @@ export class LocalSpaceSkeleton extends Skeleton {
     protected evaluatedBones: number[] = null;
     protected boneIndices: Map<Object3D, number> = null;
     protected clipPose: ClipPose_T = null;
+    protected directedBone: number = -1;
+    protected boneRoll: number = 0;
     protected readonly cacheTrackAddresses = new Map<KeyframeTrack, number>();
 
     public addGeometry(geometry: BufferGeometry): void {
@@ -119,7 +133,9 @@ export class LocalSpaceSkeleton extends Skeleton {
         this.atlasOffset = boneAtlas.allocate(this.bones.length);
         this.isAtlasPacked = true;
         boneAtlas.setBind(this.atlasOffset, this.boneInverses, this.parents);
+        boneAtlas.getPose().fill(0, this.atlasOffset * 16, (this.atlasOffset + this.bones.length) * 16);
         this.writeAtlasPose();
+        this.writeBoneDirection();
     }
 
     public releaseAtlas(isDisposed: boolean = false): void {
@@ -139,6 +155,21 @@ export class LocalSpaceSkeleton extends Skeleton {
         for (const track of this.cacheTrackAddresses.keys()) boneAtlas.releaseClip(track);
         this.cacheTrackAddresses.clear();
         if (!isDisposed) this.resolveMatrices();
+    }
+
+    public setBoneDirection(name: string, roll: number): void {
+        if (roll === this.boneRoll) return;
+        if (this.directedBone < 0) this.directedBone = this.matchRefBone(name);
+
+        this.boneRoll = roll;
+        this.writeBoneDirection();
+    }
+
+    protected writeBoneDirection(): void {
+        if (!this.isAtlasPacked || this.directedBone < 1) return;
+
+        boneAtlas.getPose()[(this.atlasOffset + this.directedBone) * 16 + 14] = this.boneRoll;
+        boneAtlas.markDirty(this.atlasOffset, this.bones.length);
     }
 
     public dispose(): void {
@@ -198,6 +229,9 @@ export class LocalSpaceSkeleton extends Skeleton {
             if (this.rootBoneSource) requireBonePose(this.rootBoneSource);
         }
 
+        const directed = this.boneRoll !== 0 && this.directedBone > 0 ? this.bones[this.directedBone] : null;
+        let isDirected = false;
+
         target.identity();
 
         for (let bone = this.bones[index]; bone.isBone; bone = bone.parent as Bone) {
@@ -205,7 +239,14 @@ export class LocalSpaceSkeleton extends Skeleton {
 
             tmpBoneLocal.compose(bone.position, bone.quaternion, bone.scale);
             target.premultiply(tmpBoneLocal);
+            if (isDirected) tmpBonePivot.applyMatrix4(tmpBoneLocal);
+            if (bone === directed) {
+                isDirected = true;
+                tmpBonePivot.copy(bone.position);
+            }
         }
+
+        if (isDirected) rotateAroundPivot(target, tmpBonePivot, this.boneRoll);
     }
 
     public matchRefBone(name: string): number {
@@ -497,6 +538,7 @@ export class LocalSpaceSkeleton extends Skeleton {
         else local.compose(bone.position, bone.quaternion, bone.scale);
 
         if (parent >= 0) local.premultiply(this.locals[parent]);
+        if (index === this.directedBone && this.boneRoll !== 0 && parent >= 0) rotateAroundPivot(local, tmpBonePivot.setFromMatrixPosition(local), this.boneRoll);
 
         return local;
     }

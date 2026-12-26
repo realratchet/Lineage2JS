@@ -209,6 +209,25 @@ export function serializeLibraryParts(root: any, seekable: SeekableLibrary_T = n
     return encodeLibrary(root, seekable, true) as LibraryBytes_T;
 }
 
+export async function serializeLibraryBuffer(root: any, seekable: SeekableLibrary_T = null): Promise<ArrayBuffer> {
+    const { parts, byteLength } = serializeLibraryParts(root, seekable);
+    const bytes = new Uint8Array(byteLength), blobs: { blob: Blob, offset: number }[] = [];
+    let offset = 0;
+
+    for (const part of parts) {
+        if (part instanceof Blob) blobs.push({ blob: part, offset });
+        else bytes.set(part, offset);
+
+        offset += part instanceof Blob ? part.size : part.byteLength;
+    }
+
+    if (offset !== byteLength) throw new Error(`Serialized library has ${offset} bytes, expected ${byteLength}`);
+
+    for (const { blob, offset } of blobs) bytes.set(new Uint8Array(await blob.arrayBuffer()), offset);
+
+    return bytes.buffer;
+}
+
 function encodeLibrary(root: any, seekable: SeekableLibrary_T, asBlob: boolean): Uint8Array | LibraryBytes_T {
     const writer = new ByteWriter();
     const memo = new Map<any, number>();

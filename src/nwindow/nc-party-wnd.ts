@@ -3,7 +3,8 @@ import type NDomLayer from "./ndom";
 import type { NDomButton_T } from "./ndom";
 import type { TooltipInfo_T } from "./nc-tooltip";
 import { PartyLootType_T, type PartyMember_T, type AbnormalStatus_T } from "../network/game-packets";
-import SysString_T from "./sys-string";
+import { arrClassGroups, getClassIcon } from "./nc-list-ctrl";
+import SysString_T, { CLASS_NAME_OFFSET } from "./sys-string";
 import NWindowStyle from "./nwindow-style";
 
 const TEX_FRAME = "L2UI_CH3.FrameCtrl.smallbar";
@@ -16,6 +17,7 @@ const arrBarBacks = ["CpBar_back", "HpBar_back", "MpBar_back"].map(name => `L2UI
 const arrLootNames = [SysString_T.FindersKeepers, SysString_T.Random, SysString_T.RandomIncludingSpoil, SysString_T.ByTurn, SysString_T.ByTurnIncludingSpoil];
 const MEMBER_HEIGHT = 46;
 const MAX_MEMBERS = 8;
+const arrClassRoles = [SysString_T.CloseRangeFighter, SysString_T.RemoteRangeFighter, SysString_T.DefensiveFighter, SysString_T.PartyAssistingFighter, SysString_T.AttackWizard, SysString_T.HealerWizard, SysString_T.SummonerRole, SysString_T.Fighter, SysString_T.Mystic];
 
 function fitCentered(layer: NDomLayer, text: string, width: number) { // NCItemTooltip mode 0 0x1004cb30: trailing characters give way to "..", exhausted index leaves "."
     const full = layer.measureText(text), overflow = Math.trunc(full - width);
@@ -38,6 +40,7 @@ class NCPartyStatusWnd { // NCPartyStatusWnd: OnCreate 0x10114d80, paint 0x10115
     protected readonly name: HTMLDivElement;
     protected readonly leader: HTMLDivElement;
     protected readonly leaderTooltip: TooltipInfo_T = { title: "", lines: [], description: "" };
+    protected readonly classIcon: HTMLDivElement;
     protected readonly effects: HTMLDivElement;
     public member: PartyMember_T = null;
     public leaderId = 0;
@@ -59,6 +62,8 @@ class NCPartyStatusWnd { // NCPartyStatusWnd: OnCreate 0x10114d80, paint 0x10115
         this.leader = layer.tile(this.element, 0, 8, 11, 11, 0, 0, 11, 11, TEX_LEADER);
         this.leader.hidden = true;
         layer.tooltip(this.element, this.leader, this.leaderTooltip, 0);
+        this.classIcon = layer.tile(this.element, 4, 8, 11, 11, 0, 0, 11, 11, getClassIcon(0));
+        layer.tooltip(this.element, this.classIcon, () => this.getClassTooltip(), 0);
         this.effects = layer.createWindow(0, 0, 0, 0, this.element);
         this.effects.style.pointerEvents = "none";
         this.element.addEventListener("mousedown", event => {
@@ -74,6 +79,12 @@ class NCPartyStatusWnd { // NCPartyStatusWnd: OnCreate 0x10114d80, paint 0x10115
 
             if (this.onAction) this.onAction(this.member.objectId, event.shiftKey, event.ctrlKey);
         });
+    }
+
+    protected getClassTooltip(): string | TooltipInfo_T { // 0x1010dc00, 0x10074320
+        const manager = this.layer.getManager(), classId = this.member.classId, group = Math.max(0, arrClassGroups.findIndex(group => group.includes(classId)));
+
+        return `${manager.getSysString(arrClassRoles[group % 9])} - ${manager.getSysString((classId < 88 ? SysString_T.HumanFighter : CLASS_NAME_OFFSET) + classId)}`;
     }
 
     public isEmpty() { return !this.member || !this.member.name; }
@@ -127,6 +138,7 @@ class NCPartyStatusWnd { // NCPartyStatusWnd: OnCreate 0x10114d80, paint 0x10115
         layer.renderText(this.name, text, NWindowStyle.DEFAULT_COLOR);
         layer.place(this.name, Math.trunc(width * 0.5 - Math.trunc(layer.measureText(text) / 2)), 8);
 
+        layer.setTile(this.classIcon, 11, 11, 0, 0, 11, 11, getClassIcon(member.classId));
         this.leader.hidden = member.objectId !== this.leaderId;
         if (!this.leader.hidden) layer.place(this.leader, Math.trunc(width * 0.5 - Math.trunc(layer.measureText(member.name) / 2) - 11), 8);
         this.leaderTooltip.title = this.lootType >= 0 && this.lootType < arrLootNames.length ? `${manager.getSysString(SysString_T.LootDist)} : ${manager.getSysString(arrLootNames[this.lootType])}` : "";

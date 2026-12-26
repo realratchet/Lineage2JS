@@ -8,8 +8,10 @@ import SkillViewerFloor from "./skill-viewer-floor";
 import SkillViewerStage from "./skill-viewer-npc";
 import PlayerSkillViewerStage from "./skill-viewer-player";
 import SkillViewerUI from "./skill-viewer-ui";
+import UnScriptVM from "../ue-script/vm";
 import { ZUpOrbitControls } from "../rendering/camera/controllers/zup-orbit-controls";
 import type { AssetList_T } from "../assets/asset-manager";
+import type NetworkManager from "../network/network-manager";
 import type { HTMLViewportElement_T } from "../rendering/render-manager";
 import type { LoadSettings_T } from "@l2js/engine/contracts/config";
 import fetchAsset from "../assets/asset-source";
@@ -27,7 +29,10 @@ export class SkillViewerGame extends GameManager {
         game.manRender = new SkillViewerRenderManager(viewport);
         game.manPhysics = new PhysicsManager();
         game.manAudio = new AudioManager();
+        game.manNetwork = { isObserving: () => false, isInWorld: () => false, isWorldLoading: () => false, getReplayDeltaTime: (frameTime: number) => frameTime } as unknown as NetworkManager;
+        game.scriptVM = new UnScriptVM();
 
+        game.attach(game.scriptVM);
         game.attach(game.manPhysics);
         game.attach(game.manRender);
         game.attach(game.manAudio);

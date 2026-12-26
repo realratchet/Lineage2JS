@@ -27,7 +27,7 @@ export class ChatBalloon extends Nameplate {
         this.canvas.height = this.height;
         this.center.set(1 - (half + 5) / this.width, 1 - (textHeight + 5) / this.height);
 
-        const context = this.canvas.getContext("2d");
+        const context = this.canvas.getContext("2d", { willReadFrequently: true });
 
         context.imageSmoothingEnabled = false;
         context.drawImage(canvas.getTintedImage(`${prefix}1`, backgroundColor), 0, 0, 8, boxHeight, 0, 0, 8, boxHeight);

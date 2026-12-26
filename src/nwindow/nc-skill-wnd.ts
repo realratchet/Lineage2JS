@@ -53,7 +53,7 @@ export class NCSkillWnd {
                 this.paintSkills();
                 this.list.focus();
             };
-            const tab = layer.tab(this.element, 12 + index * 94, 8, 94, 23, TEX_TAB, TEX_TAB_SELECTED, label, null, select);
+            const tab = layer.tab(this.element, 12 + index * 95, 8, 94, 23, TEX_TAB, TEX_TAB_SELECTED, label, null, select);
 
             this.skillTabs.push(tab);
         });
