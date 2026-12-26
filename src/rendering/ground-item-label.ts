@@ -15,7 +15,7 @@ export class GroundItemLabel extends Nameplate {
         this.canvas.height = this.height;
         this.center.set(1 - Math.trunc(this.width / 2) / this.width, 0);
 
-        const context = this.canvas.getContext("2d");
+        const context = this.canvas.getContext("2d", { willReadFrequently: true });
 
         context.imageSmoothingEnabled = false;
         canvas.renderText(context, 0, 0, NWindowStyle.DEFAULT_COLOR, text);

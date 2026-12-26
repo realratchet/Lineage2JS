@@ -25,6 +25,7 @@ import type { Vector3Arr } from "@l2js/engine";
 const tmpUp = new Vector3(0, 0, 1);
 const tmpScriptLocation = new Vector3();
 const arrVehicleClass: ScriptValue_T[] = ["Vehicle"];
+const arrLevelFields = ["Level", "Region", "PhysicsVolume", "HeadVolume", "FootVolume", "Touching"];
 const arrPhysicsModes = ["none", "walking", "falling", "swimming", "flying"];
 export class BaseActor extends GameObject implements ICollidable {
     public readonly isActor = true;
@@ -69,6 +70,7 @@ export class BaseActor extends GameObject implements ICollidable {
         const creatureId = this.scriptComponent ? this.getStoredUnrealScriptProperty("CreatureID") : null;
         const loadingResourceRef = this.scriptComponent ? this.getStoredUnrealScriptProperty("LoadingResourceRef") : null;
         const createdResource = this.scriptComponent ? this.getStoredUnrealScriptProperty("bCreatedResource") : null;
+        const levelState = arrLevelFields.map(field => this.scriptComponent ? this.getStoredUnrealScriptProperty(field) : null);
 
         if (this.scriptComponent) this.removeComponent(this.scriptComponent);
 
@@ -82,6 +84,7 @@ export class BaseActor extends GameObject implements ICollidable {
         if (creatureId !== null) this.setUnrealScriptProperty("CreatureID", creatureId);
         if (loadingResourceRef !== null) this.setUnrealScriptProperty("LoadingResourceRef", loadingResourceRef);
         if (createdResource !== null) this.setUnrealScriptProperty("bCreatedResource", createdResource);
+        arrLevelFields.forEach((field, i) => { if (levelState[i]) this.setUnrealScriptProperty(field, levelState[i]); });
         for (const field of ["bCollideActors", "bCollideWorld", "bBlockActors", "bBlockPlayers", "bBlockZeroExtentTraces", "bBlockNonZeroExtentTraces", "bWorldGeometry"])
             this.setUnrealScriptProperty(field, this.getStoredUnrealScriptProperty(field));
         this.setCollisionSize(this.getStoredUnrealScriptProperty("CollisionRadius") as number, this.getStoredUnrealScriptProperty("CollisionHeight") as number);
@@ -114,7 +117,6 @@ export class BaseActor extends GameObject implements ICollidable {
             case "acceleration": return this.movementComponent.getAcceleration().toArray();
             case "collisionradius": return this.movementComponent.getCollisionRadius();
             case "collisionheight": return this.movementComponent.getCollisionHeight();
-            case "biswalking": return this.movementComponent.isWalkingMovement();
             case "rotation": {
                 const rotation = this.getStoredUnrealScriptProperty(id) as Vector3Arr;
 
@@ -155,7 +157,6 @@ export class BaseActor extends GameObject implements ICollidable {
             case "acceleration": this.movementComponent.setAcceleration(value as Vector3Arr); return;
             case "collisionradius": this.movementComponent.setCollisionSize(Number(value), this.movementComponent.getCollisionHeight()); return;
             case "collisionheight": this.movementComponent.setCollisionSize(this.movementComponent.getCollisionRadius(), Number(value)); return;
-            case "biswalking": this.movementComponent.setWalking(!!value); return;
             case "physics": this.movementComponent.setPhysicsMode(Number(value)); return;
             case "level": {
                 this.renderManager.getPhysicsManager().setPawnLevel(this, value as any);
@@ -374,13 +375,14 @@ export class BaseActor extends GameObject implements ICollidable {
     public setAirSpeed(airSpeed: number): void { this.movementComponent.setAirSpeed(airSpeed); }
     public setMovementSpeeds(groundSpeed: number, walkSpeed: number, waterSpeed: number): void { this.movementComponent.setMovementSpeeds(groundSpeed, walkSpeed, waterSpeed); }
     public setRotationYaw(yaw: number): void { this.movementComponent.setRotationYaw(yaw); }
+    public copyRotation(actor: BaseActor): void { this.movementComponent.copyRotation(actor.movementComponent); }
     public startRotating(direction: number, speed: number): void { this.movementComponent.startRotating(direction, speed); }
     public finishRotating(yaw: number, speed: number): void { this.movementComponent.finishRotating(yaw, speed); }
     public stopRotating(): void { this.movementComponent.stopRotating(); }
     public resetRotationYaw(yaw: number): void { this.movementComponent.resetRotationYaw(yaw); }
     public getRotationYaw(): number { return this.movementComponent.getRotationYaw(); }
     public setCollisionSize(collisionRadius: number, collisionHeight: number): void { this.movementComponent.setCollisionSize(collisionRadius, collisionHeight); }
-    public l2Teleport(position: Vector3, base: ICollidable = null): void { this.movementComponent.l2Teleport(position, base); }
+    public l2Teleport(position: Vector3, base: ICollidable = null, stop: boolean = true): void { this.movementComponent.l2Teleport(position, base, stop); }
     public teleportTo(position: Vector3, adjustToFloor: boolean = false): void { this.movementComponent.teleportTo(position, adjustToFloor); }
     public adjustLocation(position: Vector3): void { this.movementComponent.adjustPawnLocation(position); }
 

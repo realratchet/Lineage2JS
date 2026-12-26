@@ -73,7 +73,7 @@ export class NCSSQMainBoard {
         NCFrameCtrl.createDOM(layer, this.element, 256, manager.strings.itemNames[5707], false, () => this.setVisible(false));
         for (let index = 0; index < 3; index++) {
             const label = manager.getSysString(SysString_T.GeneralRecord + index);
-            const tab = layer.tab(this.element, 12 + index * 74, 25, 74, 23, TEX_TAB, TEX_TAB_SELECTED, label, null, () => this.select(index));
+            const tab = layer.tab(this.element, 12 + index * 75, 25, 74, 23, TEX_TAB, TEX_TAB_SELECTED, label, null, () => this.select(index));
 
             tab.setAttribute("aria-selected", String(index === 0));
             this.tabs.push(tab);

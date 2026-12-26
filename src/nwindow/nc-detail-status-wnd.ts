@@ -5,6 +5,7 @@ import type { UserInfo_T, ClanInfo_T, HennaStatus_T } from "../network/game-pack
 import SysString_T from "./sys-string";
 import NWindowStyle from "./nwindow-style";
 
+type Pledge_T = { name: string, crestId: number, crest: HTMLCanvasElement };
 export type DetailStatus_T = Pick<UserInfo_T, "name" | "title" | "classId" | "clanId" | "level" | "exp" | "sp" | "str" | "dex" | "con" | "int" | "wit" | "men" | "curHp" | "maxHp" | "curMp" | "maxMp" | "curCp" | "maxCp" | "curLoad" | "maxLoad" | "pAtk" | "pDef" | "accuracy" | "critical" | "atkSpd" | "mAtk" | "mDef" | "evasion" | "castSpd" | "runSpd" | "walkSpd" | "moveMultiplier" | "karma" | "pkKills" | "pvpKills" | "recommendations" | "recommendationsLeft" | "isHero" | "isNoble"> & { isRunning?: boolean };
 
 const TEX_BACK = "L2UI_CH3.PlayerStatusWnd.myinfo_back";
@@ -21,6 +22,8 @@ const arrLabels = [[SysString_T.ClanNameLabel, 15, 25], [SysString_T.Level, 15, 
 export class NCDetailStatusWnd { // C4 NWindow RVA 0x110c90 (paint), 0x10def0 (textures).
     public static getTextures() { return [TEX_BACK, TEX_HP, TEX_MP, TEX_CP, TEX_EXP, TEX_HERO, TEX_NOBLE, ...arrWeight, "L2UI.NWindow.Number"]; }
     public readonly element: HTMLDivElement;
+    public getPledge: (clanId: number) => Pledge_T = null;
+    protected readonly pledgeCrest = document.createElement("canvas");
     protected readonly values: HTMLDivElement;
     protected readonly bars: HTMLDivElement[];
     protected readonly rank: HTMLDivElement;
@@ -39,6 +42,11 @@ export class NCDetailStatusWnd { // C4 NWindow RVA 0x110c90 (paint), 0x10def0 (t
         this.bars.forEach(bar => bar.hidden = true);
         this.values = layer.createWindow(0, 0, 256, 335, this.element);
         this.values.style.pointerEvents = "none";
+        this.pledgeCrest.width = 16;
+        this.pledgeCrest.height = 12;
+        this.pledgeCrest.style.position = "absolute";
+        this.pledgeCrest.hidden = true;
+        this.element.appendChild(this.pledgeCrest);
     }
 
     public setStatus(status: DetailStatus_T) { this.status = status; this.paint(); }
@@ -51,6 +59,23 @@ export class NCDetailStatusWnd { // C4 NWindow RVA 0x110c90 (paint), 0x10def0 (t
         if (align === "right") x -= width;
         if (align === "center") x -= Math.trunc(width / 2);
         this.layer.text(this.values, text, color, FontType_T.SMALL, Math.trunc(x), Math.trunc(y));
+    }
+
+    protected drawPledge() { // C4 NWindow 0x1008bc2e
+        const layer = this.layer, x = layer.measureText(layer.getManager().getSysString(SysString_T.ClanBelongsTo)) + 20;
+        const pledge = this.getPledge && this.status.clanId > 0 ? this.getPledge(this.status.clanId) : null, crest = pledge ? pledge.crest : null;
+
+        this.pledgeCrest.hidden = !crest;
+        if (crest) {
+            const context = this.pledgeCrest.getContext("2d");
+
+            layer.place(this.pledgeCrest, x, 25);
+            context.clearRect(0, 0, 16, 12);
+            context.drawImage(crest, 0, 4, 16, 12, 0, 0, 16, 12);
+        }
+
+        if (!pledge) this.drawText(x, 25, layer.getManager().getSysString(SysString_T.NoClan), NWindowStyle.DEFAULT_COLOR);
+        else if (pledge.name) this.drawText(pledge.crestId > 0 ? x + 20 : x, 25, pledge.name);
     }
 
     protected paint() {
@@ -110,12 +135,7 @@ export class NCDetailStatusWnd { // C4 NWindow RVA 0x110c90 (paint), 0x10def0 (t
 
         if (title) this.drawText(15, 9, title, NWindowStyle.CHARACTER_TITLE_COLOR);
         this.drawText(title ? layer.measureText(title) + 21 : 15, 9, name, (NWindowStyle.RED_COLOR | (255 - karmaColor) << 8 | (255 - karmaColor)) >>> 0);
-        this.drawText(
-            layer.measureText(layer.getManager().getSysString(SysString_T.ClanNameLabel)) + 20,
-            25,
-            this.clan && this.clan.clanId === info.clanId ? this.clan.name : layer.getManager().getSysString(SysString_T.NoClan),
-            NWindowStyle.DEFAULT_COLOR
-        );
+        this.drawPledge();
         this.drawText(35, 46, `${info.level} ${layer.getManager().getClassName(info.classId)}`);
 
         [info.pAtk, info.pDef, info.accuracy, info.critical, info.atkSpd].forEach((value, index) => this.drawText(114, 132 + index * 15, String(value), VALUE_COLOR, "right"));
@@ -127,7 +147,7 @@ export class NCDetailStatusWnd { // C4 NWindow RVA 0x110c90 (paint), 0x10def0 (t
             this.drawText([65, 148, 229][index % 3], index < 3 ? 236 : 252, text, VALUE_COLOR, "center");
         });
         this.drawText(114, 294, `${info.karma}${info.karma >= 999999 ? "+" : ""}`, VALUE_COLOR, "right");
-        this.drawText(235, 294, `${info.pvpKills}/${info.pkKills}`, VALUE_COLOR, "right");
+        this.drawText(235, 294, `${info.pvpKills} / ${info.pkKills}`, VALUE_COLOR, "right");
         this.drawText(114, 310, String(info.recommendations), VALUE_COLOR, "right");
         this.drawText(235, 310, String(info.recommendationsLeft), VALUE_COLOR, "right");
     }

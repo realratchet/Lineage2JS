@@ -28,6 +28,7 @@
                 mist.rgb = fogMixColor;
             #endif
             gl_FragColor.rgb = mix(gl_FragColor.rgb, mist.rgb, mist.a);
+            fogFactor = mix(fogFactor, 1.0, mist.a);
         }
     #endif
     gl_FragColor.a = max(gl_FragColor.a, 0.0);

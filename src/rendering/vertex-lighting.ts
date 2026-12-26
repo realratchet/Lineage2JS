@@ -63,12 +63,8 @@ export class VertexLighting {
     protected baseChanged = true;
     protected readonly onDispose = () => this.dispose();
     protected readonly onRestore = () => {
-        const shared = cachePrograms.get(this.gl);
-
-        if (shared && shared.program === this.program) cachePrograms.delete(this.gl);
-        this.program = null;
         this.build = this.offsets ? this.create() : this.createTables();
-        this.render();
+        this.render(this.offsets ? Infinity : 1.5); // the geometry already draws the lost output buffer
     };
 
     public constructor(protected readonly renderer: WebGLRenderer, protected readonly geometry: BufferGeometry, protected readonly glow: Float32Array, protected readonly lights: VertexLight_T[], protected readonly environmentStart: number, protected base: Uint8ClampedArray) {
@@ -165,6 +161,8 @@ export class VertexLighting {
         gl.uniform1i(gl.getUniformLocation(program, "lights"), 2);
         gl.uniform1ui(gl.getUniformLocation(program, "textureWidth"), this.width);
 
+        this.renderer.domElement.addEventListener("webglcontextlost", () => cachePrograms.delete(gl), { once: true });
+
         return { program, matrixUniform: gl.getUniformLocation(program, "matrix") };
     }
 
@@ -231,14 +229,14 @@ export class VertexLighting {
         return this.render();
     }
 
-    protected render(): boolean {
+    protected render(buildTime = 1.5): boolean {
         const gl = this.gl;
         if (gl.isContextLost()) return false;
         const target = this.renderer.getRenderTarget(), cubeFace = this.renderer.getActiveCubeFace(), mipLevel = this.renderer.getActiveMipmapLevel();
         this.renderer.resetState();
         try {
             if (this.build) {
-                const deadline = performance.now() + 1.5;
+                const deadline = performance.now() + buildTime;
 
                 while (!this.build.next().done)
                     if (performance.now() >= deadline) return false;

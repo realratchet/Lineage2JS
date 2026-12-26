@@ -17,7 +17,7 @@ import type MovableObject from "../objects/movable-object";
 import { setVector } from "./network-location";
 import { EActorViewType_T, EL2GameAction_T } from "@l2js/engine/contracts/actor";
 import type { ScriptComponent } from "../game/script-component";
-import { type ICharacterArmorSelection, type INpcDefinition, PawnMeshType_T } from "@l2js/engine/contracts/pawn";
+import { type ICharacterArmorSelection, type INpcDefinition, type INpcEquipment, PawnMeshType_T } from "@l2js/engine/contracts/pawn";
 import type PawnRenderableComponent from "../rendering/components/pawn-renderable-component";
 import type { CollisionQuery_T } from "../physics/collision-world";
 import type PawnMovementComponent from "../physics/components/pawn-movement-component";
@@ -68,6 +68,7 @@ export type NetObject_T = {
     isSummon: boolean;
     hasQuestMark: boolean;
     isAttackable: boolean;
+    relation: number;
     isDead: boolean;
     appearanceKey: string;
     speeds: GamePackets.Speeds_T;
@@ -108,6 +109,7 @@ const tmpNpcSpawnQuery: CollisionQuery_T = { location: new Vector3(), delta: new
 
 export class NetworkActors {
     public readonly objects = new Map<number, NetObject_T>();
+    protected readonly cacheActorObjects = new WeakMap<Object3D, NetObject_T>();
     public readonly doors = new Map<number, number>();
     public readonly doorPositions = new Map<number, number>();
     public readonly doorStatuses = new Map<number, { curHp: number, maxHp: number, showHp: boolean }>();
@@ -175,8 +177,16 @@ export class NetworkActors {
     }
 
     public findObjectByActor(actor: Object3D): NetObject_T {
-        for (const object of this.objects.values())
-            if (object.actor === actor) return object;
+        const cached = this.cacheActorObjects.get(actor);
+
+        if (cached && cached.actor === actor && this.objects.get(cached.objectId) === cached) return cached;
+
+        for (const object of this.objects.values()) {
+            if (object.actor !== actor) continue;
+
+            this.cacheActorObjects.set(actor, object);
+            return object;
+        }
 
         return null;
     }
@@ -364,6 +374,11 @@ export class NetworkActors {
         controller.setPawn(player);
         physics.setPawnZone(player, false, true);
         physics.setPawnVolumes(player);
+        if (player.ridePawn) {
+            player.ridePawn.setUnrealScriptProperty("Level", level.levelInfoActor as any);
+            physics.setPawnZone(player.ridePawn, false, true);
+            physics.setPawnVolumes(player.ridePawn);
+        }
         controller.call("Possess", [player]);
         this.missingSector = null;
         player.visible = true;
@@ -438,6 +453,7 @@ export class NetworkActors {
             isSummon: false,
             hasQuestMark: false,
             isAttackable: false,
+            relation: GamePackets.UserRelation_T.None,
             isDead: info.isAlikeDead,
             chairStaticObjectId: 0,
             cubics: (info as any).cubics || [],
@@ -554,6 +570,7 @@ export class NetworkActors {
         object.maxMp = info.maxMp;
         object.karma = info.karma;
         object.pvpFlag = info.pvpFlag;
+        object.relation = info.clanRelation;
         object.recommendations = info.recommendations;
         object.nameColor = info.nameColor;
         object.isInCombat = info.isInCombat;
@@ -681,7 +698,6 @@ export class NetworkActors {
 
             if (object.actor) {
                 if (!info.mountType || this.network.movement.riders.has(info.objectId)) this.network.community.applySpeeds(object.actor, info, info.isRunning);
-                object.actor.setRotationYaw(info.heading);
                 if (object.isDead) {
                     if (!wasDead) object.actor.playDeathAnimation(() => { });
                 } else {
@@ -774,6 +790,10 @@ export class NetworkActors {
 
     public onServerObjectInfo(packet: PacketReader) {
         const info = GamePackets.readServerObjectInfo(packet);
+        const existing = this.objects.get(info.objectId);
+
+        if (existing) keepNpcEquipment(info, existing.speeds as GamePackets.NpcInfo_T);
+
         const object = this.setNpc(info);
 
         object.curHp = info.curHp;
@@ -797,6 +817,7 @@ export class NetworkActors {
         this.updateMountable();
         const existing = this.objects.get(info.objectId);
         if (existing) {
+            keepNpcEquipment(info, existing.speeds as GamePackets.NpcInfo_T); // PetInfo 0x1042dbdd writes the item ids, no User::SetPawnResource
             existing.environment = info.environment;
             if (existing.actor) existing.actor.setUnrealScriptProperty("Environment", info.environment);
         }
@@ -881,6 +902,7 @@ export class NetworkActors {
             object.isDead = info.isAlikeDead;
             object.isSummon = info.isSummon;
             object.isAttackable = info.isAttackable;
+            if (object.actor && !isSameNpcEquipment(object.speeds as GamePackets.NpcInfo_T, info)) void this.loadNpcEquipment(object, info);
             object.speeds = info;
             this.network.combat.updateAbnormalState(object, info.abnormalState);
 
@@ -938,7 +960,7 @@ export class NetworkActors {
             actor = await render.spawnNpc(
                 npcId,
                 object.position.clone(),
-                info.rightHand || info.leftHand || info.chest ? { rightHand: info.rightHand, leftHand: info.leftHand, chest: info.chest, attackRange: NETWORK_BOW_RANGE } : null,
+                getNpcEquipment(info),
                 false,
                 false,
                 [info.collisionRadius, info.collisionHeight],
@@ -982,6 +1004,14 @@ export class NetworkActors {
         this.network.movement.advancePendingMovement(object);
         this.attachActor(object, actor, this.findNpcSpawnLocation(object, actor, object.environment ?? (info as GamePackets.PetInfo_T).environment));
         if (info.spawnType === 2 && npc.enterEvent) actor.spawnEnterEvent(npc.enterEvent);
+        if (!isSameNpcEquipment(speeds as GamePackets.NpcInfo_T, info)) void this.loadNpcEquipment(object, speeds as GamePackets.NpcInfo_T);
+    }
+
+    protected async loadNpcEquipment(object: NetObject_T, info: GamePackets.NpcInfo_T) { // NpcInfo 0x1042699b..0x10426bbc: item ids, then User::SetPawnResource
+        const actor = object.actor;
+
+        await this.network.getParent().getComponent("asset").loadNpcEquipment(this.network.getParent().getComponent("render"), actor, getNpcEquipment(info));
+        if (object.actor === actor && !actor.isPendingKill()) this.network.combat.setIdleAnimation(object);
     }
 
     protected findNpcSpawnLocation(object: NetObject_T, actor: BaseActor, environment: number = object.environment): Vector3 {
@@ -1320,6 +1350,7 @@ export class NetworkActors {
                 abnormalState: object.abnormalState,
                 karma: object.karma,
                 pvpFlag: object.pvpFlag,
+                relation: object.relation,
                 recommendations: object.recommendations,
                 nameColor: object.nameColor,
                 titleColor: object.titleColor,
@@ -1338,5 +1369,17 @@ export class NetworkActors {
         return plates;
     }
 }
+
+function getNpcEquipment(info: GamePackets.NpcInfo_T): INpcEquipment | null {
+    return info.rightHand || info.leftHand || info.chest ? { rightHand: info.rightHand, leftHand: info.leftHand, chest: info.chest, attackRange: NETWORK_BOW_RANGE } : null;
+}
+
+function keepNpcEquipment(info: GamePackets.NpcInfo_T, previous: GamePackets.NpcInfo_T): void {
+    info.rightHand = previous.rightHand;
+    info.leftHand = previous.leftHand;
+    info.chest = previous.chest;
+}
+
+function isSameNpcEquipment(a: GamePackets.NpcInfo_T, b: GamePackets.NpcInfo_T): boolean { return a.rightHand === b.rightHand && a.leftHand === b.leftHand && a.chest === b.chest; }
 
 export default NetworkActors;

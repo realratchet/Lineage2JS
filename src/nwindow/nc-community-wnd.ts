@@ -57,6 +57,7 @@ export class NCCommunityWnd {
             });
 
             tab.addEventListener("mousedown", event => { if (event.detail === 2) event.stopImmediatePropagation(); }, true);
+            layer.shiftTabLabel(tab);
             tab.setAttribute("role", "tab");
             tab.setAttribute("aria-label", manager.getSysString(label));
             this.tabs.push(tab);

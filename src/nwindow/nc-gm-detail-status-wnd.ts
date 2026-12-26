@@ -42,7 +42,7 @@ class NCGMDetailStatusPage extends NCDetailStatusWnd {
 
         const layer = this.layer, info = this.status as UserInfo_T & GMViewCharacterInfo_T;
         const clan = this.gmClan && this.gmClan.clanId === info.clanId ? this.gmClan : null;
-        const x = layer.measureText(layer.getManager().getSysString(SysString_T.ClanNameLabel)) + 20;
+        const x = layer.measureText(layer.getManager().getSysString(SysString_T.ClanBelongsTo)) + 20;
 
         if (clan) {
             if (this.crest) {

@@ -53,10 +53,13 @@ import { CommandType_T } from "../network/command-parser";
 import { EInputKey_T, EInputAction_T } from "@l2js/engine/contracts/input";
 import NWindowStyle from "./nwindow-style";
 
-export type Nameplate_T = { actor: BaseActor, name: string, title: string, isNpc: boolean, hasQuestMark: boolean, isSummon: boolean, isAttackable: boolean, isSelf: boolean, isPartyMember: boolean, isPledgeMember: boolean, isDead: boolean, isSitting: boolean, isChairSitting: boolean, abnormalState: number, karma: number, pvpFlag: GamePackets.PvpFlag_T, recommendations: number, nameColor: number, titleColor: number, clanCrestId: number, allyCrestId: number, isTarget: boolean, isMouseTarget: boolean, isChatRange: boolean, privateStoreType: GamePackets.PrivateStoreType_T, matchedStoreType: GamePackets.PrivateStoreType_T, storeMessage: string, chatMessage: string };
+export type Nameplate_T = { actor: BaseActor, name: string, title: string, isNpc: boolean, hasQuestMark: boolean, isSummon: boolean, isAttackable: boolean, isSelf: boolean, isPartyMember: boolean, isPledgeMember: boolean, isDead: boolean, isSitting: boolean, isChairSitting: boolean, abnormalState: number, karma: number, pvpFlag: GamePackets.PvpFlag_T, relation: number, recommendations: number, nameColor: number, titleColor: number, clanCrestId: number, allyCrestId: number, isTarget: boolean, isMouseTarget: boolean, isChatRange: boolean, privateStoreType: GamePackets.PrivateStoreType_T, matchedStoreType: GamePackets.PrivateStoreType_T, storeMessage: string, chatMessage: string };
 
 const TEX_TARGET_BRACKET = "L2ui.NWindow.target";
 const TEX_MOUSE_TARGET_BRACKET = "L2ui.NWindow.normal"; // UCanvas::Init 0x7f0769, TargetRenderType 1
+const arrWarMarks = [["l2ui_ch3.Pledge.war_single"], ["l2ui_ch3.Pledge.war_double"]];
+const arrAllyMarks = [["l2ui_ch3.Pledge.blueshield"], ["l2ui_ch3.Pledge.blueshield", "l2ui_ch3.Pledge.blueleader"], ["l2ui_ch3.Pledge.bluesword"], ["l2ui_ch3.Pledge.bluesword", "l2ui_ch3.Pledge.blueattleader"]];
+const arrEnemyMarks = [["l2ui_ch3.Pledge.redshield"], ["l2ui_ch3.Pledge.redshield", "l2ui_ch3.Pledge.redleader"], ["l2ui_ch3.Pledge.redsword"], ["l2ui_ch3.Pledge.redsword", "l2ui_ch3.Pledge.redattleader"]];
 const arrGaugeTextures = ["L2UI_CH3.Etc.Minibar_Magic", "L2UI_CH3.Etc.Minibar_Arrow", "L2UI_CH3.Etc.Minibar_water", "L2UI_CH3.Etc.Minibar_Food"];
 const arrGaugeBack = ["L2UI_CH3.Etc.Minibar_Back21", "L2UI_CH3.Etc.Minibar_Back22", "L2UI_CH3.Etc.Minibar_Back23"];
 const arrGaugeOrder = [GamePackets.GaugeColor_T.CYAN, GamePackets.GaugeColor_T.RED, GamePackets.GaugeColor_T.BLUE, GamePackets.GaugeColor_T.GREEN];
@@ -97,6 +100,26 @@ function getNameColor(plate: Nameplate_T): number { // User::GetNameColor 0x1046
     return NWindowStyle.WHITE_COLOR;
 }
 
+function getRelationMarks(plate: Nameplate_T): string[] { // DrawTargetName 0x1051df34..0x1051e3a9.
+    const relation = plate.relation;
+
+    if (plate.isSelf) {
+        if (!(relation & GamePackets.UserRelation_T.OwnSiege)) return null;
+
+        return arrAllyMarks[(relation & GamePackets.UserRelation_T.OwnAttacker ? 2 : 0) + (relation & GamePackets.UserRelation_T.OwnLeader ? 1 : 0)];
+    }
+
+    if (relation & (GamePackets.UserRelation_T.Ally | GamePackets.UserRelation_T.Enemy)) {
+        if (!(relation & GamePackets.UserRelation_T.Siege)) return null;
+
+        return (relation & GamePackets.UserRelation_T.Ally ? arrAllyMarks : arrEnemyMarks)[(relation & GamePackets.UserRelation_T.Attacker ? 2 : 0) + (relation & GamePackets.UserRelation_T.Leader ? 1 : 0)];
+    }
+
+    if (!(relation & GamePackets.UserRelation_T.War)) return null;
+
+    return arrWarMarks[relation & GamePackets.UserRelation_T.MutualWar ? 1 : 0];
+}
+
 function getTitleColor(plate: Nameplate_T): number { // DrawTargetName 0x1051e746: nonzero NPC colour overrides green; summons blue, players cyan.
     if (plate.isNpc) return plate.isSummon ? NWindowStyle.SUMMON_TITLE_COLOR : plate.titleColor || NWindowStyle.NPC_TITLE_COLOR;
 
@@ -120,6 +143,15 @@ function getEquipmentSlot(bodyPart: number, objectId: number, paperdoll: number[
     }
 
     return equipmentSlots[bodyPart] ?? -1;
+}
+
+function dropMissingGlyphs(table: any, missing: RegExp) { // UCanvas::DrawNormalText skips characters without a glyph
+    for (const key of Object.keys(table)) {
+        const value = table[key];
+
+        if (typeof value === "string") table[key] = value.replace(missing, "");
+        else if (value && typeof value === "object") dropMissingGlyphs(value, missing);
+    }
 }
 
 export class NConsoleWnd implements IEngineComponent<GameManager> {
@@ -452,7 +484,11 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.loadOptions();
     }
 
+    protected readonly missingGlyphs: RegExp = /[^\x00-\xff\p{L}\p{M}\p{N}]/gu; // smallfont-e.gly holds 0x00..0xff, letters stay for translated tables
+    protected getDrawnTables(strings: GameStrings_T): any[] { return [strings.systemMessages, strings.skillInfos, strings.skillNames, strings.quests, strings.classNames, strings.itemInfos, strings.itemNames, strings.actions]; }
+
     public async setStrings(strings: GameStrings_T) {
+        for (const table of this.getDrawnTables(strings)) dropMissingGlyphs(table, this.missingGlyphs);
         this.strings = strings;
         this.nwindow.strings = strings;
         await this.nwindow.loadTrueFonts();
@@ -775,6 +811,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.pawnCreateWnd = this.skin.createPawnCreateWnd(this.layer);
         this.pawnCreateWnd.onCreate = (name, selection) => this.createCharacter(name, selection);
         this.pawnCreateWnd.onBack = () => network.cancelCreate();
+        this.pawnCreateWnd.onSystemMessage = id => this.showMessage(this.nwindow.getSystemMessage(id));
         this.pawnCreateWnd.onChange = selection => network.previewCreate(selection);
         this.pawnCreateWnd.onRotate = direction => network.rotateCreatePreview(direction);
         this.pawnCreateWnd.onZoom = isIn => network.zoomCreatePreview(isIn);
@@ -1368,6 +1405,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
             }
         };
         this.mainWnd = this.skin.createMainWnd(this.layer, this.skillCoolTimes, this.skin);
+        this.mainWnd.detailStatusWnd.getPledge = clanId => network.community.pledgeInfos.get(clanId);
         this.pledgePowerWnd = this.skin.createPledgePowerWnd(this.layer);
         this.pledgePowerWnd.onSave = (objectId, power) => network.setMemberPledgePower(objectId, power);
         this.mainWnd.questWnd.onShow = () => network.requestQuestList();
@@ -1541,11 +1579,12 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.pawnCreateWnd.setVisible(screen === "create");
         this.setCharacterLoading(false);
         this.loadingWnd.setVisible(screen === "loading");
-        this.manRender.radar.isVisible = screen === "world";
+        this.manRender.radar.isVisible = screen === "world" && this.windowGroup === WindowGroup_T.Game;
         this.layer.setTransparencyMode(screen === "world" && this.options.game.transparencyMode); // 0x10038e93: only children of the game console root take the flag.
 
         if (screen === "loading") {
             this.layer.consoleRoot.hidden = true;
+            this.messageWnd.hide(); // C4 NWindow 0x100651a9
             this.dialogBox.hide();
             this.yesNoDialogBox.hide();
             this.optionWnd.setVisible(false);
@@ -1601,6 +1640,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
     public showTradeInvite(name: string, onAnswer: (isAccepted: boolean) => void) { this.yesNoDialogBox.show(this.formatSystemMessage(SystemMessage_T.TradeInvitation, name), DialogType_T.YES_NO, onAnswer, true, 10000, SystemMessage_T.TradeInvitation); }
     public showAllyInvite(requestor: string, allyName: string, onAnswer: (isAccepted: boolean) => void) { this.yesNoDialogBox.show(this.formatSystemMessage(SystemMessage_T.AllianceInvitation, requestor, allyName), DialogType_T.YES_NO, onAnswer, true, 10000, SystemMessage_T.AllianceInvitation); }
     public showPledgeInvite(requestor: string, pledgeName: string, onAnswer: (isAccepted: boolean) => void) { this.yesNoDialogBox.show(this.formatSystemMessage(SystemMessage_T.ClanInvitation, requestor, pledgeName), DialogType_T.YES_NO, onAnswer, true, 10000, SystemMessage_T.ClanInvitation); }
+    public showWarRequest(messageId: number, names: string[], duration: number, onAnswer: (isAccepted: boolean) => void) { this.yesNoDialogBox.show(this.formatSystemMessage(messageId, ...names), DialogType_T.YES_NO, onAnswer, true, duration, messageId); }
     public toggleFriends() {
         const visible = !this.messengerWnd.isVisible();
 
@@ -1723,13 +1763,15 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
 
     public showCharacters(characters: GamePackets.CharSelectEntry_T[]) {
         this.characterNames = characters.map(character => character.name);
-        this.messageWnd.hide();
         this.lobbyWnd.setCharacters(characters.map(character => ({ name: character.name, level: character.level, className: this.nwindow.getClassName(character.activeClassId), curHp: character.curHp, maxHp: character.maxHp, curMp: character.curMp, maxMp: character.maxMp, sp: character.sp, exp: character.exp, karma: character.karma, deleteSeconds: character.deleteSeconds })));
         this.show("lobby");
     }
 
     public setSelectedCharacter(index: number) { this.lobbyWnd.setSelected(index); }
-    public pickCharacter(index: number) { this.lobbyWnd.pick(index); }
+    public pickCharacter(index: number) {
+        this.lobbyWnd.pick(index);
+        if (!this.messageWnd.element.hidden) this.messageWnd.show(""); // C4 NWindow 0x1007f868
+    }
     public setPawnLabels(labels: LobbyPawnLabel_T[]) { this.lobbyWnd.setPawnLabels(labels); }
     public setCharacterLoading(isLoading: boolean) {
         const status = this.characterLoadingStatus;
@@ -1775,7 +1817,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.petStatusWnd.onTargetAction = this.summonedStatusWnd.onTargetAction = objectId => this.manNetwork.requestPetAction(objectId, this.inputShift);
         this.partyWnd.onAction = objectId => this.manNetwork.requestPartyMemberAction(objectId, this.inputShift, this.inputCtrl);
         this.partyWnd.onAssist = objectId => this.manNetwork.requestPartyMemberTarget(objectId);
-        void this.nwindow.canvas.loadTextures([TEX_TARGET_BRACKET, TEX_MOUSE_TARGET_BRACKET, ...arrGaugeTextures, ...arrGaugeBack, ...arrBalloonTextures]);
+        void this.nwindow.canvas.loadTextures([TEX_TARGET_BRACKET, TEX_MOUSE_TARGET_BRACKET, ...arrGaugeTextures, ...arrGaugeBack, ...arrBalloonTextures, ...arrWarMarks.flat(), ...arrAllyMarks.flat(), ...arrEnemyMarks.flat()]);
     }
 
     public showWorld() {
@@ -1791,8 +1833,8 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.yesNoDialogBox.hide();
 
         this.prepareWorld();
-        this.manRender.radar.isVisible = showConsole;
-        if (!showConsole) return;
+        this.manRender.radar.isVisible = showConsole && this.windowGroup === WindowGroup_T.Game;
+        if (!showConsole || this.windowGroup !== WindowGroup_T.Game) return;
 
         this.gmSnoopManager.setVisible(true);
         this.menuWnd.setVisible(!isReplay);
@@ -2045,6 +2087,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
                     this.nameplates.set(plate.actor, nameplate);
                     this.manRender.nameplateScene.add(nameplate);
                 }
+                const marks = getRelationMarks(plate);
                 const bracket = plate.isTarget ? TEX_TARGET_BRACKET : plate.isMouseTarget ? TEX_MOUSE_TARGET_BRACKET : null;
 
                 nameplate.update(
@@ -2055,7 +2098,8 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
                     getTitleColor(plate),
                     bracket && canvas.hasTexture(bracket) ? bracket : null,
                     this.getCachedCrest(plate.clanCrestId),
-                    this.getCachedCrest(plate.allyCrestId)
+                    this.getCachedCrest(plate.allyCrestId),
+                    marks && marks.every(path => canvas.hasTexture(path)) ? marks : null
                 );
                 tmpNameplateAnchor.x = sx / width * 2 - 1;
                 tmpNameplateAnchor.y = 1 - sy / height * 2;
@@ -2397,6 +2441,11 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.statusInfo.clanId = clanId;
         this.statusInfo.allyId = allyId;
         this.chatWnd.setPledgeChat(clanId, allyId);
+        this.updatePledge(clanId);
+    }
+
+    public updatePledge(clanId: number) {
+        if (this.statusInfo?.clanId === clanId) this.mainWnd.detailStatusWnd.setStatus(this.statusInfo);
     }
 
     public setRunning(isRunning: boolean) {
@@ -2464,6 +2513,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
             if (entry.modalIndex !== -1) this.layer.setModal(entry.element, true);
         }
         this.windowGroup = group;
+        this.manRender.radar.isVisible = this.screen === "world" && !this.layer.consoleRoot.hidden && group === WindowGroup_T.Game; // NCRadarWnd is a console child, 0x1007e5e0.
         if (group === WindowGroup_T.OlympiadObserver) {
             this.olympiadControlWnd.setVisible(true);
             for (let i = 0; i < 2; i++) {
@@ -2582,7 +2632,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
 
         canvas.width = info.width;
         canvas.height = info.height;
-        canvas.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(info.buffer), info.width, info.height), 0, 0);
+        canvas.getContext("2d", { willReadFrequently: true }).putImageData(new ImageData(new Uint8ClampedArray(info.buffer), info.width, info.height), 0, 0);
         this.cacheCrests.set(crestId, canvas);
         return canvas;
     }
@@ -3426,7 +3476,8 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
                 this.petitionWnd.addString(text, NWindowStyle.CHAT_ANNOUNCEMENT_COLOR);
                 this.petitionWnd.setVisible(true);
             }
-        } else this.chatWnd.addSystemMessage(text, color, group);
+        } else if (group === SystemMessageGroup_T.Popup) this.dialogBox.show(text, DialogType_T.OK, null); // C4 NWindow 0x10081a7b
+        else this.chatWnd.addSystemMessage(text, color, group);
     }
 
     public clearShortCuts() { this.shortCutWnd.clearSlots(); }

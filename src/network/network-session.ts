@@ -430,7 +430,6 @@ export class NetworkSession {
         const game = this.game;
 
         if (!game || !game.isPlayingReplay()) return;
-        if (this.network.actors.inWorld) this.network.getParent().getComponent("render").player.setUnrealScriptProperty("bGetOnVehicle", false);
         this.network.leaveWorld();
         game.close();
         this.game = null;

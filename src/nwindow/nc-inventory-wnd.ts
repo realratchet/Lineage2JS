@@ -1120,10 +1120,9 @@ export class NCInventoryWnd { // NCConsole 0x10060bc2, NCInventoryWnd::OnCreate 
         const width = isDetailed ? Math.max(baseWidth, layer.measureText(first)) : baseWidth; // 0x1002ec3d / 0x1002ecd9: description measured before first-stat width growth.
         const descriptionText = isDetailed ? item.info.description.replace(/\\n/g, "\n") : "";
         const canvas = layer.getManager().canvas;
-        const description = descriptionText ? canvas.wrapText(descriptionText, width) : [];
         let height = isDetailed ? lines.length * (lineHeight + 6) + lineHeight : lineHeight;
 
-        if (description.length) height += canvas.wrapText(descriptionText, baseWidth).length * (lineHeight + 6);
+        if (descriptionText) height += canvas.wrapText(descriptionText, baseWidth, baseWidth, null, true).length * (lineHeight + 6);
 
         this.tooltip.replaceChildren();
 
@@ -1153,7 +1152,7 @@ export class NCInventoryWnd { // NCConsole 0x10060bc2, NCInventoryWnd::OnCreate 
 
             layer.text(this.tooltip, line.value, line.color ?? NWindowStyle.VALUE_COLOR, FontType_T.SMALL, x, y);
         });
-        description.forEach((text, index) => layer.text(this.tooltip, text, NWindowStyle.DESCRIPTION_COLOR, FontType_T.SMALL, 5, 5 + lines.length * (lineHeight + 6) + lineHeight + 6 + index * (lineHeight + 6)));
+        if (descriptionText) layer.wrappedText(this.tooltip, 5, 5 + (lines.length + 1) * (lineHeight + 6), NWindowStyle.DESCRIPTION_COLOR, descriptionText, width, 6); // C4 NWindow 0x100301bf
 
         this.tooltipInfo = { item: { ...item }, isDetailed, context, price, flags, width: w, height: h };
         this.placeTooltip(button);

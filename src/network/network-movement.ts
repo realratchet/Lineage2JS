@@ -276,7 +276,7 @@ export class NetworkMovement {
         if (!controller || getProperty(controller, "bDead") || getProperty(controller, "WaitType") !== PStopType_T.STP_STAND) return;
 
         if (actor === this.network.getParent().getComponent("render").player) {
-            actor.l2Teleport(object.position);
+            actor.l2Teleport(object.position, null, false); // OnValidateLocation 0x1047359c: L2_Teleport and Rotation.Yaw only, MoveTo goes on.
             actor.setRotationYaw(object.heading);
             return;
         }
@@ -371,12 +371,18 @@ export class NetworkMovement {
         const [x, y] = render.getSectorId(render.player.position);
         const sectorName = `${x}_${y}`;
 
+        if (this.network.isWorldLoading() && !this.teleportLoading && !this.network.session.replayLoading) {
+            this.teleportLoading = true; // finishLoading gave up on this teleport and left its loading screen open.
+            this.network.items.requestManorList();
+        }
+
         if (!asset.hasSector(sectorName)) {
             this.teleportLoading = false;
             this.network.actors.missingSector = sectorName;
             this.network.actors.worldLevel = null;
             asset.playerController.setPawn(null);
             render.player.setUnrealScriptProperty("Level", null);
+            if (render.player.ridePawn) render.player.ridePawn.setUnrealScriptProperty("Level", null);
             render.player.visible = false;
             render.setLevel(null);
             render.setZoneMusicEnabled(false);
@@ -908,7 +914,7 @@ export class NetworkMovement {
         mount.ridePawn = rider;
         mount.rideType = ride.mountType;
         mount.name = object.name;
-        mount.setRotationYaw(object.heading);
+        mount.copyRotation(rider);
         mount.setFlying(ride.mountType === GamePackets.MountType_T.WYVERN);
         this.riders.set(ride.objectId, rider);
         object.actor = mount;
@@ -936,7 +942,7 @@ export class NetworkMovement {
         if (!rider || !object) return;
 
         const render = this.network.getParent().getComponent("render"), mount = object.actor;
-        const position = mount.position.clone(), heading = mount.getRotationYaw();
+        const position = mount.position.clone();
 
         mount.getComponent<PawnAttackComponent>("pawnAttack").detachSkillVisuals();
         mount.detachBoneObject(rider);
@@ -953,7 +959,7 @@ export class NetworkMovement {
         this.network.community.applySpeeds(rider, object.speeds, object.isRunning);
         if (object.environment !== null) rider.setUnrealScriptProperty("Environment", object.environment);
         rider.teleportTo(position, true);
-        rider.setRotationYaw(heading);
+        rider.copyRotation(mount);
         this.network.combat.setIdleAnimation(object);
         if (object.isDead) rider.playDeathAnimation(() => { });
         else if (rider.getComponent<NpcLifecycleComponent>("npcLifecycle").isDead()) rider.revive();

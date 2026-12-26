@@ -35,6 +35,7 @@ export class Radar { // Engine.dll UCanvas::DrawRadarBack 0x7FDFF0, DrawRadarTar
 
             tmpOffset.copy(mesh.meshOrigin).multiply(mesh.scale).negate().applyQuaternion(mesh.quaternion); // MeshToWorld 0x946530 subtracts Origin in mesh space.
             mesh.position.add(tmpOffset);
+            mesh.frustumCulled = false; // detached skinned bounds count the actor offset twice
             mesh.isUnlit = true; // RendMap 6 (REN_PlainTex) while drawing, 0x7FE187.
             mesh.updateActorLighting(null, [], tmpColorByte);
             for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) material.side = DoubleSide; // radar_center faces +Z yet retail shows it to the up-looking camera (L2.4_20 frame 2459388).

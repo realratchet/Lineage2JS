@@ -157,7 +157,7 @@ export class NCManorInfoWnd { // NCManorInfoWnd: NConsole 0x10063b7f (W*0.5-300,
         NCFrameCtrl.createDOM(layer, this.element, WIDTH, manager.getSysString(SysString_T.Manor), false, () => this.setVisible(false));
         this.element.appendChild(up);
         layer.tile(up, 0, 0, WIDTH, 28, 0, 0, WIDTH, 28, TEX_UP_BACK); // NCManorInfoUpWnd: OnCreate 0x101371f0, paint 0x10136fa0
-        [SysString_T.CurrentSeeds, SysString_T.CurrentCrops, SysString_T.BasicInfo].forEach((label, index) => this.arrTabs.push(layer.tab(up, 12 + index * 94, 5, 94, 23, TEX_TAB, TEX_TAB_SELECTED, manager.getSysString(label), null, () => this.onTabClick(index))));
+        [SysString_T.CurrentSeeds, SysString_T.CurrentCrops, SysString_T.BasicInfo].forEach((label, index) => this.arrTabs.push(layer.tab(up, 12 + index * 95, 5, 94, 23, TEX_TAB, TEX_TAB_SELECTED, manager.getSysString(label), null, () => this.onTabClick(index))));
 
         this.seedWnd = new NCManorSeedInfoWnd(layer, this.element);
         this.cropWnd = new NCManorCropInfoWnd(layer, this.element);

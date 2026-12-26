@@ -756,10 +756,10 @@ export class AssetManager implements IEngineComponent<GameManager> {
         player.effectSpawnBoneIndex = characterLibrary.effectSpawnBoneIndex;
         if (preserveAnimation) {
             characterLibrary.npcSkillAttacks.push(...previousLibrary.npcSkillAttacks);
-            previousAttack.setWeapon(characterLibrary.npcBow);
+            previousAttack.setWeapon(characterLibrary);
         } else {
             player.initAnimations();
-            player.addComponent(new PawnAttackComponent(renderManager, player.getAnimationNames(), [], characterLibrary.npcBow));
+            player.addComponent(new PawnAttackComponent(renderManager, player.getAnimationNames(), [], characterLibrary));
         }
 
         this.pawnLibraries.set(player, characterLibrary);
@@ -785,7 +785,9 @@ export class AssetManager implements IEngineComponent<GameManager> {
         pawnLibrary.pawnEquipment = library.pawnEquipment;
         pawnLibrary.npcBow = library.npcBow;
         applyCharacterEquipment(renderManager, pawnLibrary, actor, Object.fromEntries(actor.getAnimationNames().map(name => [name, null as THREE.AnimationClip])), false);
-        actor.getComponent<PawnAttackComponent>("pawnAttack").setWeapon(pawnLibrary.npcBow);
+        library.anisotropy = pawnLibrary.anisotropy;
+        (library as any).preferCompressedTextures = this.preferCompressedTextures;
+        actor.getComponent<PawnAttackComponent>("pawnAttack").setWeapon(library);
         renderManager.queueShaderCompile(actor);
         renderManager.needsUpdate = true;
     }
@@ -1045,14 +1047,7 @@ export class AssetManager implements IEngineComponent<GameManager> {
             if (renderManager.getLevel()) actor.setUnrealScriptProperty("Level", renderManager.getLevel().levelInfoActor as any);
             actor.setUnrealScriptProperty("bActorShadows", false); // RenderManager owns the shared pawn projector pass.
 
-            if (library.npcBow || library.pawnEquipment) actor.setUnrealScriptProperty("CurWeaponType", library.pawnEquipment ? library.pawnEquipment.weaponType : WeaponType.WT_BOW);
-
-            const weaponType = Number(actor.getUnrealScriptProperty("CurWeaponType") || 0);
-            const swim = actor.getUnrealScriptProperty("SwimAnimName") as string[];
-            const swimWait = actor.getUnrealScriptProperty("SwimWaitAnimName") as string[];
-
-            actor.setSwimmingAnimation(findNpcDeclaredAnimation(animations, swim && swim[weaponType], walking));
-            actor.setSwimmingIdleAnimation(findNpcDeclaredAnimation(animations, swimWait && swimWait[weaponType], idle));
+            applyNpcWeapon(library, actor, animations, idle);
 
             if (npcId !== null && meshes.length) actor.setDeathAnimationFromScript();
         }
@@ -1066,6 +1061,33 @@ export class AssetManager implements IEngineComponent<GameManager> {
         renderManager.needsUpdate = true;
 
         return library;
+    }
+
+    public async loadNpcEquipment(renderManager: RenderManager, actor: BaseActor, equipment: INpcEquipment | null): Promise<void> {
+        const request = (this.characterLoads.get(actor) || 0) + 1;
+
+        this.characterLoads.set(actor, request);
+
+        const npc = await this.resolveNpc(actor.getUnrealScriptProperty("NpcClassID") as number);
+        const index = npc.mesh.indexOf(".");
+        const source = await this.getNpcLibrary(npc.mesh.slice(0, index), npc.mesh.slice(index + 1), npc.className, npc.textures, npc.id, equipment, false);
+
+        if (this.characterLoads.get(actor) !== request || actor.isPendingKill()) return;
+
+        const library = this.pawnLibraries.get(actor);
+        const animations = Object.fromEntries(actor.getAnimationNames().map(name => [name, null as THREE.AnimationClip]));
+
+        this.gameManager.getComponent("script").registerLibrary(source.sourceLibrary);
+        Object.assign(library, source, { anisotropy: library.anisotropy, npcSkillAttacks: library.npcSkillAttacks });
+        applyNpcWeapon(library, actor, animations, findNpcIdleAnimation(animations, "Wait"));
+
+        const component = actor.findComponent<PawnEquipmentComponent>("pawnEquipment");
+
+        if (component) component.setLibrary(library);
+        else actor.addComponent(new PawnEquipmentComponent(library, renderManager));
+        actor.getComponent<PawnAttackComponent>("pawnAttack").setWeapon(library);
+        renderManager.queueShaderCompile(actor);
+        renderManager.needsUpdate = true;
     }
 
     public getL2Text(name: string): Promise<string> { return this.decodeWorker.getL2Text(name); }
@@ -1185,7 +1207,7 @@ export class AssetManager implements IEngineComponent<GameManager> {
             throw new Error(`NPC '${npc.id}' (${npc.name}) failed to load mesh '${npc.mesh}' as '${npc.className}': ${(e as Error).message}`);
         }
 
-        actor.addComponent(new PawnAttackComponent(renderManager, actor.getAnimationNames(), library.npcSkillAttacks, library.npcBow));
+        actor.addComponent(new PawnAttackComponent(renderManager, actor.getAnimationNames(), library.npcSkillAttacks, library));
         actor.setUnrealScriptProperty("NpcClassID", npc.id);
 
         if (!position) {
@@ -1766,6 +1788,24 @@ function findNpcDeclaredAnimation(animations: Record<string, THREE.AnimationClip
     if (!declared || declared.toLowerCase() === "none") return fallback;
 
     return Object.keys(animations).find(name => name.toLowerCase() === declared.toLowerCase()) || fallback;
+}
+
+function applyNpcWeapon(library: DecodeLibrary, actor: BaseActor, animations: Record<string, THREE.AnimationClip>, idle: string): void {
+    const weaponType = library.pawnEquipment ? library.pawnEquipment.weaponType : library.npcBow ? WeaponType.WT_BOW : WeaponType.WT_HAND; // User::GetAnimType 0x1046a620
+
+    actor.setUnrealScriptProperty("CurWeaponType", weaponType);
+
+    const walk = actor.getUnrealScriptProperty("WalkAnimName") as string[];
+    const run = actor.getUnrealScriptProperty("RunAnimName") as string[];
+    const swim = actor.getUnrealScriptProperty("SwimAnimName") as string[];
+    const swimWait = actor.getUnrealScriptProperty("SwimWaitAnimName") as string[];
+    const walking = findNpcDeclaredAnimation(animations, walk && walk[weaponType], findNpcMovementAnimation(animations, "walk", idle)); // APawn::UpdateMovementAnimation 0x105ec4af
+
+    actor.setIdleAnimation(idle);
+    actor.setWalkingAnimation(walking);
+    actor.setRunningAnimation(findNpcDeclaredAnimation(animations, run && run[weaponType], findNpcMovementAnimation(animations, "run", idle)));
+    actor.setSwimmingAnimation(findNpcDeclaredAnimation(animations, swim && swim[weaponType], walking));
+    actor.setSwimmingIdleAnimation(findNpcDeclaredAnimation(animations, swimWait && swimWait[weaponType], idle));
 }
 
 function shareSkeletons(bodyparts: THREE.SkinnedMesh[]) {

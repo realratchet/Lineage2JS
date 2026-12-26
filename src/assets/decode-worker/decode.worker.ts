@@ -3,7 +3,7 @@ import type { MainToWorkerMessage_T, WorkerToMainMessage_T } from "./decode-prot
 import { selectAssetFiles, setServedAssets } from "../asset-source";
 import { withAssetSources, releaseAssetSources } from "../unreal/asset-handle";
 import { setLoadingStepHandler, type LoadingPackage_T, type LoadingStep_T } from "../../loading-profile";
-import { serializeLibraryBlob } from "./library-serializer";
+import { serializeLibraryBuffer } from "./library-serializer";
 
 const ctx = self as any;
 
@@ -96,7 +96,7 @@ async function handleMessage(msg: MainToWorkerMessage_T) {
 
                 if (msg.flushAssets) await engine.flushStoredAssets();
 
-                const buffer = await serializeLibraryBlob(library).arrayBuffer();
+                const buffer = await serializeLibraryBuffer(library); // Blob.arrayBuffer() sometimes fails on large sectors
                 post({ type: "decoded", requestId: msg.requestId, buffer }, [buffer]);
             } catch (e) {
                 console.error(`[decode-worker] failed to decode sector '${msg.sectorName}':`, e);
@@ -387,7 +387,7 @@ const arrMessages: MainToWorkerMessage_T[] = [];
 let isProcessingMessages = false;
 
 function isUrgentMessage(message: MainToWorkerMessage_T): boolean {
-    return message.type === "decodeCharacterEquipment" || message.type === "decodeCharacter" || message.type === "decodeSkill" && message.urgent;
+    return message.type === "decodeUITextures" || message.type === "decodeCharacterEquipment" || message.type === "decodeCharacter" || message.type === "decodeSkill" && message.urgent;
 }
 
 function queueMessage(message: MainToWorkerMessage_T): void {

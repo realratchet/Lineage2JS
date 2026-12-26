@@ -678,6 +678,11 @@ export default class MeshStaticMaterial extends ShaderMaterial {
         return material;
     }
 
+    public setSpecularPass() { // D3DDrv.dll SetShaderMaterial 0x1000929d adds the specular in its own ONE/SRCALPHA, ONE pass
+        this.defines.USE_SPECULAR_PASS = "";
+        this.premultipliedAlpha = true;
+    }
+
     protected updateAlphaPasses() {
         if (this.alphaVersion === this.version) return;
         if (this.alphaCore) {
@@ -691,6 +696,7 @@ export default class MeshStaticMaterial extends ShaderMaterial {
         this.alphaCore.blendDst = ZeroFactor;
         this.alphaCore.blendDstAlpha = OneMinusSrcAlphaFactor;
         this.alphaCore.depthWrite = true;
+        if ("USE_SPECULAR_PASS" in this.defines) this.alphaCore.defines = { ...this.alphaCore.defines, USE_ALPHA_CORE: "" };
 
         this.alphaFringe = this.createAlphaPass({ alphaCeil: ALPHA_CORE_REF });
         this.alphaFringe.depthWrite = false;

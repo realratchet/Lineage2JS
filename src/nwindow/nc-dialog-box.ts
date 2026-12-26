@@ -1,6 +1,5 @@
 import { ItemConsumeType_T } from "../assets/decode-worker/decode-protocol";
 import NDomLayer, { NDomButton_T, NDomEdit_T, NDOM_EDIT_TEXTURES } from "./ndom";
-import { FontType_T } from "./nwindow-canvas";
 import { SKIN_SLOTS } from "./skin-textures";
 import SystemMessage_T from "./system-message";
 import SysString_T from "./sys-string";
@@ -257,14 +256,8 @@ export class NCDialogBox { // NCGaraDialogBox (vtable 0x101a11a0): OnCreate 0x10
     }
 
     protected renderText(text: string) {
-        const nwindow = this.layer.getManager().canvas;
-        const lines = nwindow.wrapText(text.replace(/\\n/g, "\n"), WRAP_WIDTH);
-        const lineHeight = nwindow.getLineHeight(FontType_T.SMALL);
-
         this.textBox.replaceChildren();
-
-        for (let i = 0; i < lines.length; i++)
-            this.layer.text(this.textBox, lines[i], TEXT_COLOR, FontType_T.SMALL, 0, i * lineHeight);
+        this.layer.wrappedText(this.textBox, 0, 0, TEXT_COLOR, text.replace(/\\n/g, "\n").replace(/\r/g, ""), WRAP_WIDTH); // C4 NWindow 0x100086a0
     }
 }
 

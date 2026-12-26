@@ -3,6 +3,7 @@ import { FontType_T } from "./nwindow-canvas";
 import { NDOM_EDIT_TEXTURES, NDomLayer, NDomButton_T, NDomEdit_T } from "./ndom";
 import { SKIN_SLOTS } from "./skin-textures";
 import SysString_T from "./sys-string";
+import SystemMessage_T from "./system-message";
 import NWindowStyle from "./nwindow-style";
 
 export type PawnCreateStep_T = "race" | "class" | "sex" | "appearance";
@@ -108,6 +109,7 @@ export class NCPawnSetupWnd { // NCPawnSetupWnd OnCreate 0x100cf680, OnPaint 0x1
     public readonly element: HTMLDivElement;
     public readonly nameEdit: NDomEdit_T;
     public onPick: (step: PawnCreateStep_T) => void = null;
+    public onMissing: (id: SystemMessage_T) => void = null;
     public race = -1;
     public classType = PawnCreateClass_T.Unselected;
     public sex = PawnCreateSex_T.Unselected;
@@ -166,6 +168,14 @@ export class NCPawnSetupWnd { // NCPawnSetupWnd OnCreate 0x100cf680, OnPaint 0x1
     }
 
     protected pick(step: PawnCreateStep_T) {
+        const missing = [this.race, this.classType, this.sex].slice(0, { race: 0, class: 1, sex: 2, appearance: 3 }[step]).findIndex(value => value < 0); // 0x100ced90, 0x100ceff0, 0x100cd350: a reopened form keeps its selectors enabled
+
+        if (missing >= 0) {
+            [this.classCtrl, this.sexCtrl, this.hairStyleCtrl, this.hairColorCtrl, this.faceCtrl].slice(missing).forEach(ctrl => ctrl.setIndex(-1));
+            this.onMissing([SystemMessage_T.SelectCreationRace, SystemMessage_T.SelectCreationOccupation, SystemMessage_T.SelectCreationGender][missing]);
+            return;
+        }
+
         if (this.onPick) this.onPick(step);
     }
 
@@ -185,7 +195,7 @@ export class NCPawnSetupWnd { // NCPawnSetupWnd OnCreate 0x100cf680, OnPaint 0x1
         this.sex = PawnCreateSex_T.Unselected;
         this.hairStyle = this.hairColor = this.face = -1;
         this.syncIndices();
-        this.setEnabled(3);
+        if (this.race >= 0) this.setEnabled(3);
         this.pick("class");
     }
 
@@ -210,8 +220,7 @@ export class NCPawnSetupWnd { // NCPawnSetupWnd OnCreate 0x100cf680, OnPaint 0x1
         this.nameEdit.setValue("");
         this.classCtrl.setOptions(CLASS_OPTIONS);
         this.hairStyleCtrl.setOptions(HAIR_STYLE_FEMALE);
-        this.syncIndices();
-        this.setEnabled(1);
+        this.syncIndices(); // 0x100cd260 leaves the selectors enabled
     }
 }
 
@@ -269,6 +278,7 @@ export class NCPawnCreateWnd { // NCPawnCreateWnd OnCreate 0x100cfbd0: character
     public onZoom: (isIn: boolean) => void = null;
     public onCreate: (name: string, selection: PawnCreateSelection_T) => void = null;
     public onBack: () => void = null;
+    public onSystemMessage: (id: SystemMessage_T) => void = null;
     protected readonly layer: NDomLayer;
     protected readonly setup: NCPawnSetupWnd;
     protected readonly info: NCPawnInfoWnd;
@@ -298,6 +308,10 @@ export class NCPawnCreateWnd { // NCPawnCreateWnd OnCreate 0x100cfbd0: character
         this.showControls(false);
 
         this.setup.onPick = step => this.pick(step);
+        this.setup.onMissing = id => {
+            this.showControls(false);
+            this.onSystemMessage(id);
+        };
     }
 
     protected createRoundButton(normal: string, down: string, onPress: () => void, onHold: (isDown: boolean) => void = null): NDomButton_T {
@@ -334,8 +348,31 @@ export class NCPawnCreateWnd { // NCPawnCreateWnd OnCreate 0x100cfbd0: character
         if (this.onChange) this.onChange(this.setup.getSelection(step));
     }
 
+    protected validateName(name: string): SystemMessage_T { // 0x100cdd00
+        if (name.length === 0 || name.length > 16) return SystemMessage_T.InvalidCharacterNameLength;
+        if (this.setup.race < 0) return SystemMessage_T.SelectCreationRace;
+        if (this.setup.classType < 0) return SystemMessage_T.SelectCreationOccupation;
+        if (this.setup.sex < 0) return SystemMessage_T.SelectCreationGender;
+        if (this.setup.hairStyle < 0) return SystemMessage_T.SelectCreationHairstyle;
+
+        return this.isValidName(name) ? null : SystemMessage_T.InvalidName;
+    }
+
+    protected isValidName(name: string) { // 0x1006a570, 0x10081c50
+        const manager = this.layer.getManager(), normalized = name.toLowerCase();
+
+        return manager.canvas.hasGlyphs(name) && !manager.strings.obsceneWords.some(word => normalized.includes(word)) && !Object.values(manager.strings.npcNames).some(npc => npc.toLowerCase() === normalized);
+    }
+
     protected create() { // slot78 0x100ce4e0
-        if (this.setup.race < 0 || this.setup.classType < 0 || this.setup.sex < 0) return;
+        const error = this.validateName(this.setup.nameEdit.getValue());
+
+        if (error) {
+            if (error === SystemMessage_T.InvalidName) this.setup.nameEdit.setValue("");
+            if (error === SystemMessage_T.InvalidName || error === SystemMessage_T.InvalidCharacterNameLength) this.setup.nameEdit.focus();
+            if (this.onSystemMessage) this.onSystemMessage(error);
+            return;
+        }
 
         if (this.onCreate) this.onCreate(this.setup.nameEdit.getValue(), this.setup.getSelection(this.step));
     }
@@ -352,13 +389,16 @@ export class NCPawnCreateWnd { // NCPawnCreateWnd OnCreate 0x100cfbd0: character
         this.layer.place(this.functionWnd.element, width - 120 - 34, height - 138 - 10);
     }
 
-    public setVisible(isVisible: boolean) { this.element.hidden = !isVisible; }
+    public setVisible(isVisible: boolean) {
+        this.element.hidden = !isVisible;
+        if (isVisible) this.setup.nameEdit.focus(); // C4 NWindow 0x100cc550
+    }
 
     public setTemplates(templates: PawnCreateTemplate_T[]) {
         this.templates = templates;
         this.setup.reset();
         this.step = "race";
-        this.info.setDescription(0);
+        this.info.setDescription(-1); // C4 NWindow 0x100ce4d5
         this.showControls(false);
     }
 

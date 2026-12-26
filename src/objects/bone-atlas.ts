@@ -10,7 +10,7 @@ type ClipRange_T = { start: number, count: number, references: number, framerate
 export const POSE_TRANSFORM = 0;
 export const POSE_LOCAL_MATRIX = 1;
 export const POSE_SKIN_MATRIX = 2;
-export const POSE_CLIP = 3; // position.w and scale.w hold track addresses, texel 3 the header bone, whose z and w are frame and last frame
+export const POSE_CLIP = 3; // position.w and scale.w hold track addresses, texel 3 the header bone, whose z and w are frame and last frame; z of any other bone is its mesh space roll
 
 export function writePoseMatrix(matrix: Matrix4, target: Float32Array, offset: number, mode: number): void {
     const elements = matrix.elements;
@@ -108,6 +108,8 @@ export class BoneAtlas {
                         result = fromRows(texelFetch(poseMap, bone, 0), texelFetch(poseMap, bone + ivec2(1, 0), 0), texelFetch(poseMap, bone + ivec2(2, 0), 0));
                     } else {
                         result = fromRows(texelFetch(bindMap, bone, 0), texelFetch(bindMap, bone + ivec2(1, 0), 0), texelFetch(bindMap, bone + ivec2(2, 0), 0));
+                        float roll = 0.0;
+                        vec3 pivot;
                         while (true) {
                             vec4 a = texelFetch(poseMap, bone, 0), b = texelFetch(poseMap, bone + ivec2(1, 0), 0), c = texelFetch(poseMap, bone + ivec2(2, 0), 0), d = texelFetch(poseMap, bone + ivec2(3, 0), 0);
                             if (d.x == ${POSE_CLIP}.0) {
@@ -118,10 +120,21 @@ export class BoneAtlas {
                                 if (a.w >= 0.0) a.xyz = mix(clipKey(int(a.w) + frame).xyz, clipKey(int(a.w) + next).xyz, alpha);
                                 if (c.w >= 0.0) b = slerp(clipKey(int(c.w) + frame), clipKey(int(c.w) + next), alpha);
                             }
-                            result = (d.x == ${POSE_LOCAL_MATRIX}.0 ? fromRows(a, b, c) : compose(a.xyz, b, c.xyz)) * result;
+                            mat4 local = d.x == ${POSE_LOCAL_MATRIX}.0 ? fromRows(a, b, c) : compose(a.xyz, b, c.xyz);
+                            result = local * result;
+                            if (roll != 0.0) pivot = (local * vec4(pivot, 1.0)).xyz;
                             int parent = int(texelFetch(bindMap, bone + ivec2(3, 0), 0).x);
+                            if (d.z != 0.0 && parent >= 0) {
+                                roll = d.z;
+                                pivot = local[3].xyz;
+                            }
                             if (parent < 0) break;
                             bone = ivec2((parent % ${BONES_PER_ROW}) * 4, parent / ${BONES_PER_ROW});
+                        }
+                        if (roll != 0.0) { // Engine.dll PoseFrame 0x10687459..0x10687511
+                            float s = sin(roll), c = cos(roll);
+                            mat4 direction = mat4(1.0, 0.0, 0.0, 0.0, 0.0, c, s, 0.0, 0.0, -s, c, 0.0, 0.0, pivot.y - c * pivot.y + s * pivot.z, pivot.z - s * pivot.y - c * pivot.z, 1.0);
+                            result = direction * result;
                         }
                     }
                     boneColumn = result[column];

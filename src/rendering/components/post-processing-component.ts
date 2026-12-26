@@ -73,6 +73,11 @@ export class PostProcessingComponent {
 
     public hasPendingWorldPasses() { return this.worldPassPending; }
 
+    public getLightShaftItem(): WorldRenderItem_T {
+        if (!this.lightShaftStrength) return null;
+        return this.lightShaftsShareAmbientOcclusionDepth ? this.ambientOcclusion.item : this.lightShafts.item;
+    }
+
     public hasPreset() { return !!this.preset; }
 
     public insertWorldPasses(items: WorldRenderItem_T[], camera: PerspectiveCamera): void {

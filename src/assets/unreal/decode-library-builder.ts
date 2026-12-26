@@ -655,7 +655,12 @@ export class DecodeLibraryBuilder {
                 case "NMovableSunLight": {
                     const light = actor.loadSelf() as ULight;
 
-                    if (!light.isDeleteMe) this.library.lightActors.push(light.getDecodeInfo(this.library));
+                    if (!light.isDeleteMe) {
+                        const info = light.getDecodeInfo(this.library), corona = light.getCoronaDecodeInfo(this);
+
+                        if (corona) info.corona = corona;
+                        this.library.lightActors.push(info);
+                    }
                     break;
                 }
                 case "BlockingVolume": {

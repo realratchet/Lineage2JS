@@ -88,6 +88,7 @@ export class GameManager implements IEngineComponent<GameManager> {
         document.addEventListener("visibilitychange", this.visibilityCallback);
         window.addEventListener("focus", this.visibilityCallback);
         window.addEventListener("blur", this.visibilityCallback);
+        this.manRender.renderer.domElement.addEventListener("webglcontextrestored", this.visibilityCallback); // a GPU process that dies inside a frame can fail it before the loss is reported
         this.onVisibilityChange();
     }
 

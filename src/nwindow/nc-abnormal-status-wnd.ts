@@ -35,7 +35,7 @@ export class NCAbnormalStatusWnd {
     protected height = 0;
 
     public constructor(protected readonly layer: NDomLayer) {
-        this.element = layer.createWindow(173, 0, 0, 0);
+        this.element = layer.createWindow(172, 0, 0, 0);
         this.element.hidden = true;
         this.element.classList.add("ndom-opaque");
         this.arrFrame = [1, 2, 3].map(index => layer.tile(this.element, 0, 0, 12, 8, 0, 0, 12, 8, `${TEX_FRAME}${index}`));

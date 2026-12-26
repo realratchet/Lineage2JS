@@ -611,6 +611,12 @@ export class NDomLayer {
         return Math.min(textWidth, width);
     }
 
+    public fitSpaces(element: HTMLElement, width: number) { // a line broken by smallfont-e.gly widths can be wider in Tahoma
+        const excess = parseFloat(element.style.width) - width, count = element.textContent.split(" ").length - 1;
+
+        if (excess > 0 && count) element.style.wordSpacing = `${-excess / count}px`;
+    }
+
     public wrappedText(parent: HTMLElement, x: number, y: number, color: number, text: string, width: number, lineSpacing = 0, font: FontType_T = FontType_T.SMALL) {
         this.manager.canvas.layoutWrappedText(x, y, text, width, lineSpacing, font, (penX, penY, part) => this.text(parent, part, color, font, Math.trunc(penX), Math.trunc(penY)));
     }
@@ -732,6 +738,7 @@ export class NDomLayer {
         );
         const setTextures = tab.setTextures, setEnabled = tab.setEnabled;
 
+        this.shiftTabLabel(tab);
         tab.setTextures = (normal, down) => {
             isSelected = normal === selected;
             setTextures(normal, label ? normal : down, label ? normal === selected || !this.hasTexture(`${normal}_over`) ? normal : `${normal}_over` : down);
@@ -751,6 +758,8 @@ export class NDomLayer {
 
         return tab;
     }
+
+    public shiftTabLabel(tab: NDomButton_T) { (tab.lastElementChild as HTMLElement).style.margin = "1px 0 0 2px"; } // C4 NWindow 0x1002e080
 
     public checkbox(parent: HTMLElement, x: number, y: number, w: number, h: number, label: string, onChange: (checked: boolean) => void = null, checked = false): NDomCheckBox_T {
         const element = this.createWindow(x, y, w, h, parent) as NDomCheckBox_T;
@@ -994,7 +1003,7 @@ export class NDomLayer {
         const updateTiles = () => { // Retail draws the unfocused box with the _disable slices.
             const isFocused = !input.disabled && document.activeElement === input;
 
-            const context = background.getContext("2d");
+            const context = background.getContext("2d", { willReadFrequently: true });
 
             context.clearRect(0, 0, w, h);
             [isFocused ? SKIN_SLOTS.edit1 : SKIN_SLOTS.edit1Disabled, isFocused ? SKIN_SLOTS.edit2 : SKIN_SLOTS.edit2Disabled, isFocused ? SKIN_SLOTS.edit3 : SKIN_SLOTS.edit3Disabled].forEach((path, index) => {

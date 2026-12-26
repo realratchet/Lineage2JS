@@ -701,6 +701,7 @@ export class SectorObject extends GameObject {
     public index: THREE.Vector2;
     public sunTexture: any; // MapData_T - texture with size info
     public readonly lensFlares: LensFlare_T[] = [];
+    public readonly coronaLights: DynamicLight[] = [];
     public celestials: { type: string; sprite: any; material: Material | Material[]; data: any }[] = []; // Decoded celestial data with textures
     public brightness: number = 1.0;
     public lastZoneMask: bigint = 0n;
@@ -806,6 +807,17 @@ export class SectorObject extends GameObject {
         bounds.min.toArray(arrPawnBoundsMin);
         bounds.max.toArray(arrPawnBoundsMax);
         return this.zoneVisibility.isOccluded(mask, arrPawnBoundsMin, arrPawnBoundsMax);
+    }
+
+    public isPointVisible(position: Vector3): boolean {
+        const zone = this.findPositionZone(position);
+
+        if (zone === null) return true;
+
+        const mask = 1n << BigInt(zone);
+
+        position.toArray(arrPawnBoundsMin);
+        return !!(this.lastZoneMask & mask) && this.zoneVisibility.intersectsBounds(mask, arrPawnBoundsMin, arrPawnBoundsMin);
     }
 
     public finishLoading(): void {
@@ -1296,6 +1308,7 @@ export class SectorObject extends GameObject {
             this.lights[light.name] = light;
             this.lightList.push(light);
 
+            if (light.corona) this.coronaLights.push(light);
             if (light.isSunlight || light.isDynamic) this.arrSunAndDynamicLightIndices.push(index);
             if (this.cacheLightIndicesByName.has(light.name)) this.cacheLightIndicesByName.get(light.name)!.push(index);
             else this.cacheLightIndicesByName.set(light.name, [index]);
@@ -2085,6 +2098,10 @@ export class SectorObject extends GameObject {
 
     protected animatedLights?: DynamicLight[];
     protected lastLightEnvVersion = -1;
+
+    public prepareLights(environment: L2Environment): void {
+        if (this.lastLightEnvVersion !== environment.getEnvVersion()) this.updateLights(environment);
+    }
 
     protected updateLights(environment: L2Environment) {
         const envVersion = environment.getEnvVersion();

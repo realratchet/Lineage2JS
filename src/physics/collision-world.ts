@@ -72,6 +72,7 @@ export type CollisionQuery_T = {
     onlyWorldGeometry?: boolean;
     zeroExtent?: boolean;
     traceWorld?: boolean;
+    tracePawns?: boolean;
     traceActors?: boolean;
     traceMovers?: boolean;
     traceShadowCast?: boolean;
@@ -1519,7 +1520,7 @@ export class CollisionWorld {
 
         if (query.traceWorld) {
             // TRACE_World: AActor 0x7cf0f1, APawn 0x8afb34, AMover 0x60ddc0.
-            if (target.isPawn) return !!getTraceProperty(actor as ScriptHost_T, "bAsTreatWorld");
+            if (target.isPawn) return query.tracePawns || !!getTraceProperty(actor as ScriptHost_T, "bAsTreatWorld");
             if ((actor as any).isMovableObject) return true;
             return target.worldGeometry;
         }

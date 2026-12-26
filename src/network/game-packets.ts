@@ -25,6 +25,7 @@ export enum OlympiadSide_T { None = 0, PlayerOne = 1, PlayerTwo = 2 }
 export enum OlympiadMode_T { None = 0, PlayerOne = 1, PlayerTwo = 2, Observer = 3 }
 export enum AquireSkillMode_T { Class = 0, Fishing = 1 }
 export enum ClanRelation_T { None = 0, PledgeMaster = 0x40 } // User::IsPledgeMaster 0x10352f50.
+export enum UserRelation_T { None = 0, OwnLeader = 0x40, OwnSiege = 0x80, OwnAttacker = 0x100, Leader = 0x80, Siege = 0x200, Attacker = 0x400, Ally = 0x800, Enemy = 0x1000, MutualWar = 0x8000, War = 0x10000 } // DrawTargetName 0x1051df34: UserInfo bits for the own pawn, RelationChanged bits for others.
 export enum PvpFlag_T { None = 0, Flagged = 1, Expiring = 2 }
 export enum GMCommand_T { Character = 1, Pledge = 2, Skill = 3, Quest = 4, Inventory = 5, Warehouse = 6 }
 export enum RestartPointType_T { Village = 0, Hideaway = 1, Castle = 2, SiegeHQ = 3, Fixed = 4 }
@@ -665,7 +666,7 @@ export function readInventoryItem(packet: PacketReader): InventoryItem_T {
     return { type1: packet.h(), objectId: packet.d(), itemId: packet.d(), count: packet.d(), type2: packet.h(), customType1: packet.h(), isEquipped: packet.h() !== 0, bodyPart: packet.d(), enchantLevel: packet.h(), customType2: packet.h() };
 }
 
-export type Speeds_T = { runSpd: number, walkSpd: number, swimRunSpd: number, swimWalkSpd: number, airRunSpd?: number, airWalkSpd?: number, moveMultiplier: number, attackSpeedMultiplier: number, collisionRadius: number, collisionHeight: number, originalCollisionRadius?: number, originalCollisionHeight?: number };
+export type Speeds_T = { runSpd: number, walkSpd: number, swimRunSpd: number, swimWalkSpd: number, airRunSpd?: number, airWalkSpd?: number, castSpd?: number, moveMultiplier: number, attackSpeedMultiplier: number, collisionRadius: number, collisionHeight: number, originalCollisionRadius?: number, originalCollisionHeight?: number };
 
 export type Appearance_T = { race: Race_T, sex: number, classId: number, hairStyle: number, hairColor: number, face: number, paperdoll: number[], enchantLevel: number };
 
@@ -889,7 +890,8 @@ export function readCharInfo(packet: PacketReader): CharInfo_T {
     info.pvpFlag = packet.d() as PvpFlag_T;
     info.karma = packet.d();
 
-    packet.skip(4 * 4);
+    info.castSpd = packet.d();
+    packet.skip(3 * 4);
     readSpeeds(packet, info);
 
     info.hairStyle = packet.d();
@@ -935,7 +937,9 @@ export function readCharInfo(packet: PacketReader): CharInfo_T {
 export function readNpcInfo(packet: PacketReader): NpcInfo_T {
     const info = { objectId: packet.d(), npcId: packet.d() - NPC_ID_OFFSET, isAttackable: packet.d() !== 0, x: packet.d(), y: packet.d(), z: packet.d(), heading: packet.d() & 0xffff } as NpcInfo_T;
 
-    packet.skip(3 * 4);
+    packet.skip(4);
+    info.castSpd = packet.d();
+    packet.skip(4);
     readSpeeds(packet, info);
 
     info.rightHand = packet.d();
@@ -1663,7 +1667,8 @@ export function readRecipeShopSellList(packet: PacketReader): RecipeShopSellList
 }
 
 export function readRecipeShopItemInfo(packet: PacketReader): RecipeShopItemInfo_T {
-    const objectId = packet.d(), recipeId = packet.d(), curMp = packet.d(), maxMp = packet.d(), status = packet.d() as RecipeMakeStatus_T, price = packet.d();
+    const objectId = packet.d(), recipeId = packet.d(), curMp = packet.d(), maxMp = packet.d(), status = packet.d() as RecipeMakeStatus_T;
+    const price = packet.getRemaining() ? packet.d() : 0; // Engine.dll 0x104083e0 reads six integers, Lisvus sends five and ignores the returned price.
 
     if (objectId <= 0 || packet.getRemaining()) throw new Error("Invalid RecipeShopItemInfo payload.");
 

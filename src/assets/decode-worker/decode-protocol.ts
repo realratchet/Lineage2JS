@@ -51,7 +51,7 @@ export enum ItemConsumeType_T { Normal = 0, Charge = 1, Stackable = 2, Asset = 3
 export enum ItemArmorType_T { None = 0, Light = 1, Heavy = 2, Robe = 3 }
 export enum CrystalGrade_T { None = 0, D = 1, C = 2, B = 3, A = 4, S = 5 }
 export enum ActionCategory_T { Basic = 1, Party = 2, Social = 3, Pet = 4, Summon = 5 }
-export enum SystemMessageGroup_T { Default = 0, AlwaysVisible = 2, Damage = 3, Petition = 6, ItemUse = 7 }
+export enum SystemMessageGroup_T { Default = 0, AlwaysVisible = 2, Damage = 3, Popup = 4, Petition = 6, ItemUse = 7 }
 
 export type ItemInfo_T = { templateClass: "weapon" | "armor" | "etc" | null; addName: string; description: string; popup: number; isRecipe: boolean; isArrowOrLure: boolean; crystallizable: boolean; canShowEnchant: boolean; equipSound: string; meshTextures: string[]; equipmentIcons: string[]; weight: number; crystalType: CrystalGrade_T; consumeType: ItemConsumeType_T; etcType: ItemEtcType_T; weaponType: number; pAtk: number; mAtk: number; speed: number; soulshots: number; spiritshots: number; mpConsume: number; shieldPDef: number; shieldRate: number; avoidModify: number; armorType: ItemArmorType_T; bodyPart: number; pDef: number; mDef: number; mpBonus: number; };
 export type SkillInfo_T = { name: string; description: string; icon: string; type: number; hpConsume: number; mpConsume: number; range: number; isToggle: boolean; isDebuff: boolean; isEnchanted: boolean; enchantName: string; enchantDescription: string; enchantSkillLevel: number; };

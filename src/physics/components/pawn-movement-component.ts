@@ -1816,7 +1816,7 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
     public setWalking(isWalking: boolean) {
         this.isWalking = isWalking;
         const controller = this.getParent().getUnrealScriptProperty("Controller") as ScriptHost_T;
-        if (controller) setProperty(controller, "MoveType", isWalking ? PMoveType_T.PMT_SLOW : PMoveType_T.PMT_FAST);
+        if (controller) setProperty(controller, "MoveType", isWalking ? PMoveType_T.PMT_SLOW : PMoveType_T.PMT_FAST); // UGameEngine::OnChangeMoveType 0x1046dd6a: MoveType only, Pawn.bIsWalking stays with the scripts.
     }
 
     public isIdle(): boolean { return this.actorState.state === "idle"; }
@@ -1858,6 +1858,18 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
         this.hasDesiredRotation = false;
         this.keyboardRotationDirection = this.keyboardRotationYaw = null;
         this.getRotation().set(0, 0, this.rotationYaw * Math.PI / 32768 - HALF_PI);
+    }
+
+    public copyRotation(component: PawnMovementComponent): void {
+        const parent = this.getParent(), source = component.getParent();
+
+        this.setRotationYaw(component.rotationYaw);
+        this.keyboardRotationDirection = component.keyboardRotationDirection;
+        this.keyboardRotationYaw = component.keyboardRotationYaw;
+        this.keyboardRotationSpeed = component.keyboardRotationSpeed;
+        for (const field of ["bTurning", "TurningDir"]) parent.setUnrealScriptProperty(field, source.getUnrealScriptProperty(field));
+
+        component.stopRotating(); // The key release 0x105ab6c3 only reaches Controller.Pawn.
     }
 
     public startRotating(direction: number, speed: number) {
@@ -1934,8 +1946,12 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
         this.collider.setTranslation(primitive.center);
     }
 
-    public l2Teleport(position: Vector3, base: ICollidable = null) {
-        this.teleportTo(position, true, base);
+    public l2Teleport(position: Vector3, base: ICollidable = null, stop: boolean = true) {
+        if (stop) this.teleportTo(position, true, base);
+        else if (this.physicsMode !== "flying") this.adjustLocation(position, true, base);
+        else if (this.isInteractive() && this.physicsManager.farMoveActor(this.getParent(), position)) this.adjustLocation(this.getPosition(), false, base); // L2_Teleport 0x1056bcca, but a flier keeps its height: no floor trace 0x1056bb87.
+        else return;
+
         this.teleportLanding = this.adjustToFloor;
     }
 

@@ -133,7 +133,7 @@ export class NCPetStatusWnd extends NCStatusWnd {
         this.effects.replaceChildren();
 
         for (let i = 0; i < 3; i++) {
-            const isShown = !!info && i < (this.statusType === PetStatusType_T.Summon ? 2 : 3);
+            const isShown = !!info && info.statusType === this.statusType && i < (this.statusType === PetStatusType_T.Summon ? 2 : 3);
 
             this.arrBarBacks[i].hidden = this.arrBarFills[i].hidden = !isShown;
             if (!isShown) continue;

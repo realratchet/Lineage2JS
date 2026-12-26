@@ -143,7 +143,7 @@ export class NCChatListBox { // NCChatListBox (vtable 0x101ac928), ctor 0x1005a5
 
             const arrSeparators = ["\n"];
 
-            canvas.wrapText(entry.text, this.getWrapWidth(), this.getWrapWidth() - INDENT, arrSeparators).forEach((text, index) => {
+            canvas.wrapText(entry.text, this.getWrapWidth(), this.getWrapWidth() - INDENT, arrSeparators, true).forEach((text, index) => {
                 this.pushLine({ text, color: entry.color, indent: index ? INDENT : 0, separator: arrSeparators[index] });
             });
         }
@@ -177,6 +177,7 @@ export class NCChatListBox { // NCChatListBox (vtable 0x101ac928), ctor 0x1005a5
 
             const element = this.layer.text(this.text, line.text, line.color, FontType_T.SMALL, TEXT_X + line.indent, TEXT_Y + row * ROW_HEIGHT);
 
+            this.layer.fitSpaces(element, this.getWrapWidth() - line.indent);
             element.dataset.separator = line.separator;
         }
     }

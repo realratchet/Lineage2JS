@@ -50,6 +50,7 @@ export class NWindowCanvas { // Mirrors the two NWindow paint primitives: 0x1001
     protected readonly fonts = new Map<FontType_T, Font_T>();
     protected readonly textContext = document.createElement("canvas").getContext("2d");
     protected readonly tinted = new Map<string, HTMLCanvasElement>();
+    protected smallGlyphs: Map<number, Glyph_T> = null;
     public scale = 1;
     public uiScale = 1;
     public cssScale = 1;
@@ -248,18 +249,24 @@ export class NWindowCanvas { // Mirrors the two NWindow paint primitives: 0x1001
 
         await this.loadTextures(DIGIT_FONTS.map(([texture]) => texture));
 
+        const { bitmapFonts } = await this.asset.getGameStrings();
+
+        this.smallGlyphs = await this.loadGlyphs(bitmapFonts.small.glyph);
+
         if (BITMAP_NAMEPLATES) {
-            const { bitmapFonts } = await this.asset.getGameStrings();
-            const { texture, glyph } = bitmapFonts.large;
-            const response = await fetchAsset(`assets/system/${glyph.toLowerCase()}`);
-
-            if (!response.ok) throw new Error(`Bitmap font '${glyph}' failed to load.`);
-
-            const glyphs = parseGlyphs(await response.arrayBuffer());
+            const { texture, glyph } = bitmapFonts.large, glyphs = await this.loadGlyphs(glyph);
 
             await this.loadTextures([texture]);
             this.fonts.set(FontType_T.BITMAP_LARGE, { css: "", baseline: 0, texture, glyphs, lineHeight: glyphs.get(0x41).h });
         }
+    }
+
+    protected async loadGlyphs(glyph: string) {
+        const response = await fetchAsset(`assets/system/${glyph.toLowerCase()}`);
+
+        if (!response.ok) throw new Error(`Bitmap font '${glyph}' failed to load.`);
+
+        return parseGlyphs(await response.arrayBuffer());
     }
 
     public getLineHeight(type: FontType_T = FontType_T.SMALL): number { return this.fonts.get(type).lineHeight; }
@@ -288,7 +295,17 @@ export class NWindowCanvas { // Mirrors the two NWindow paint primitives: 0x1001
         return Math.max(...text.split("\n").map(line => this.textContext.measureText(line).width));
     }
 
-    public wrapText(text: string, width: number, continuationWidth = width, arrSeparators?: string[]): string[] {
+    protected measureGlyphs(text: string, type: FontType_T = FontType_T.SMALL): number { // smallfont-e.gly decides where a line ends, Tahoma only draws it
+        if (type !== FontType_T.SMALL) return this.measureText(text, type);
+
+        let width = 0;
+
+        for (const char of text) width += this.smallGlyphs.get(char.codePointAt(0))?.w ?? this.measureText(char, type);
+
+        return width;
+    }
+
+    public wrapText(text: string, width: number, continuationWidth = width, arrSeparators?: string[], isGlyphWidth = false): string[] {
         const lines: string[] = [];
         const tokens = text.replace(/[\x00-\x09\x0b-\x1f]/g, "").match(/[^ \n]+| +|\n/g) || [];
         let line = "", lineWidth = 0;
@@ -302,7 +319,7 @@ export class NWindowCanvas { // Mirrors the two NWindow paint primitives: 0x1001
                 continue;
             }
 
-            const advance = this.measureText(token);
+            const advance = isGlyphWidth ? this.measureGlyphs(token) : this.measureText(token);
 
             if (token[0] !== " " && line.trim().length && lineWidth + advance > (lines.length ? continuationWidth : width)) {
                 const trimmed = line.trimEnd();
@@ -366,21 +383,21 @@ export class NWindowCanvas { // Mirrors the two NWindow paint primitives: 0x1001
 
     public layoutWrappedText(x: number, y: number, text: string, width: number, lineSpacing: number, type: FontType_T, emit: (x: number, y: number, part: string) => void) { // FL2TextAlignParser::GetLineBuffer 0x10521cf0, English bitmap-font path.
         const tokens = text.match(/[^ \n]+| |\n/g) || [];
-        const spaceWidth = this.measureText(" ", type), minSpaceWidth = Math.trunc(spaceWidth / 2) + 2;
+        const spaceWidth = this.measureGlyphs(" ", type);
         const lineHeight = this.getLineHeight(type) + lineSpacing;
         let line = "", lineWidth = 0, spaces: number[] = [], tokenIndex = 0, lineIndex = 0;
         const canvas = this;
 
-        function drawLine(adjustment = 0) {
+        function drawLine(isJustified = false) {
             const count = spaces.length;
-            const delta = count ? Math.trunc(Math.abs(adjustment) / count) : 0;
-            const remainder = count ? Math.abs(adjustment) - delta * count : 0;
-            const direction = adjustment < 0 ? -1 : 1;
+            const adjustment = isJustified ? Math.max(0, width - canvas.measureText(line.replaceAll(" ", ""), type) - spaceWidth * count) : 0;
+            const delta = count ? Math.trunc(adjustment / count) : 0;
+            const remainder = count ? adjustment - delta * count : 0;
             let penX = x, spaceIndex = 0;
 
             for (const part of line.split(/( )/)) {
                 if (part === " ") {
-                    penX += spaces[spaceIndex] + direction * (delta + (spaceIndex < remainder ? 1 : 0));
+                    penX += spaces[spaceIndex] + delta + (spaceIndex < remainder ? 1 : 0);
                     spaceIndex++;
                 } else {
                     emit(penX, y + lineIndex * lineHeight, part);
@@ -404,7 +421,7 @@ export class NWindowCanvas { // Mirrors the two NWindow paint primitives: 0x1001
             }
 
             if (token === " ") {
-                if (lineWidth + spaceWidth >= width) drawLine(width - lineWidth);
+                if (lineWidth + spaceWidth >= width) drawLine(true);
                 else {
                     line += token;
                     lineWidth += spaceWidth;
@@ -415,7 +432,7 @@ export class NWindowCanvas { // Mirrors the two NWindow paint primitives: 0x1001
                 continue;
             }
 
-            const tokenWidth = this.measureText(token, type);
+            const tokenWidth = this.measureGlyphs(token, type);
             const nextWidth = lineWidth + tokenWidth;
 
             if (nextWidth <= width) {
@@ -427,7 +444,7 @@ export class NWindowCanvas { // Mirrors the two NWindow paint primitives: 0x1001
 
                 while (count < token.length) {
                     const nextCount = count + (token.codePointAt(count) > 0xffff ? 2 : 1);
-                    const nextWidth = this.measureText(token.slice(0, nextCount), type);
+                    const nextWidth = this.measureGlyphs(token.slice(0, nextCount), type);
 
                     if (nextWidth >= width) break;
 
@@ -444,11 +461,7 @@ export class NWindowCanvas { // Mirrors the two NWindow paint primitives: 0x1001
                 line += token;
                 tokenIndex++;
                 drawLine();
-            } else if (nextWidth - width <= (spaceWidth - minSpaceWidth) * spaces.length) {
-                line += token;
-                tokenIndex++;
-                drawLine(width - nextWidth);
-            } else drawLine(width - lineWidth);
+            } else drawLine(true);
         }
 
         if (line) drawLine();
