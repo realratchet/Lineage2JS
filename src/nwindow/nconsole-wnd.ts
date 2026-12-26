@@ -1763,6 +1763,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
 
     public showCharacters(characters: GamePackets.CharSelectEntry_T[]) {
         this.characterNames = characters.map(character => character.name);
+        this.messageWnd.hide();
         this.lobbyWnd.setCharacters(characters.map(character => ({ name: character.name, level: character.level, className: this.nwindow.getClassName(character.activeClassId), curHp: character.curHp, maxHp: character.maxHp, curMp: character.curMp, maxMp: character.maxMp, sp: character.sp, exp: character.exp, karma: character.karma, deleteSeconds: character.deleteSeconds })));
         this.show("lobby");
     }
