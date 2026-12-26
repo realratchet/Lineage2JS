@@ -133,7 +133,11 @@ function dropMissingGlyphs(table: any, missing: RegExp) { // UCanvas::DrawNormal
     }
 }
 
+const { SHOUT, TELL, PARTY, CLAN, PETITION_PLAYER, PETITION_GM, TRADE, ALLIANCE, ANNOUNCEMENT, PARTYROOM_COMMANDER, CHANNEL_ALL, CRITICAL_ANNOUNCE } = GamePackets.Say2_T;
+const npcChatTypes = new Set<GamePackets.Say2_T>([SHOUT, TELL, PARTY, CLAN, PETITION_PLAYER, PETITION_GM, TRADE, ALLIANCE]);
+
 export class NConsoleWnd implements IEngineComponent<GameManager> {
+    protected readonly npcPetitionColors: Record<number, number> = { [ANNOUNCEMENT]: NWindowStyle.CHAT_ANNOUNCEMENT_COLOR, [PARTYROOM_COMMANDER]: NWindowStyle.CHAT_COMMANDER_COLOR, [CHANNEL_ALL]: NWindowStyle.CHAT_CHANNEL_COLOR, [CRITICAL_ANNOUNCE]: NWindowStyle.CHAT_CHANNEL_COLOR };
     protected manGame: GameManager;
     protected manNetwork: NetworkManager;
     protected nwindow: NWindowManager = null;
@@ -714,9 +718,13 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.observerWnd = this.skin.createObserverWnd(this.layer);
         this.observerWnd.onReturn = () => network.observerReturn();
         this.chatWnd.onOptions = index => {
-            if (this.chatFilterWnd.isVisible()) this.chatFilterWnd.setVisible(false);
-            else this.chatFilterWnd.show(index, this.chatWnd.getFilter(index));
+            const isOpen = !this.chatFilterWnd.isVisible();
+
+            if (isOpen) this.showChatFilter(index);
+            else this.chatFilterWnd.setVisible(false);
+            this.playChatFilterSound(isOpen);
         };
+        this.chatWnd.onTabChanged = index => { if (this.chatFilterWnd.isVisible()) this.showChatFilter(index); };
         this.chatWnd.onHideOptions = () => this.chatFilterWnd.setVisible(false);
         this.chatFilterWnd.onApply = (index, filter) => this.chatWnd.setFilter(index, filter);
         this.olympiadPlayerWnds = [this.skin.createOlympiadPlayerWnd(this.layer, GamePackets.OlympiadSide_T.PlayerOne), this.skin.createOlympiadPlayerWnd(this.layer, GamePackets.OlympiadSide_T.PlayerTwo)];
@@ -745,6 +753,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.chatWnd.onBuildCommand = command => network.sendBypassBuildCmd(command);
         this.chatWnd.onCommand = (command, isShift) => network.execCommand(command, isShift, this.inputCtrl, this.inputShift);
         this.chatWnd.onExpandText = text => network.expandChatText(text);
+        this.chatWnd.isEnterChatting = () => this.options.game.enterChatting;
         this.chatWnd.setSystemMsgWnd(this.options.game.systemMsgWnd);
         this.chatWnd.setOldChatting(this.options.game.oldChatting);
         this.chatWnd.setSystemMessageFilters(this.options.game.systemMsgWndDamage, this.options.game.systemMsgWndExpendableItem);
@@ -1572,6 +1581,14 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.updateTitle();
     }
 
+    protected showChatFilter(index: number) { this.chatFilterWnd.show(index, this.chatWnd.getFilter(index)); }
+
+    @minChronicle("C3")
+    protected playChatFilterSound(isOpen: boolean) { // C4 0x10057602
+        if (isOpen) this.nwindow.playWindowSound();
+        else this.nwindow.playWindowCloseSound();
+    }
+
     protected reportPluginError(text: string) {
         if (this.screen === "world") this.addSystemMessage(`Plugins: ${text}`, NWindowStyle.VALUE_COLOR);
         else this.pluginErrors.push(text);
@@ -1737,6 +1754,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
     }
 
     public getSystemMessage(id: SystemMessage_T) { return this.nwindow.getSystemMessage(id); }
+    public getZoneName(x: number, y: number, z: number) { return this.nwindow.getZoneName(x, y, z); }
 
     public setLoginBusy(isBusy: boolean) { this.loginWnd.setBusy(isBusy); }
 
@@ -2320,7 +2338,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.shortCutWnd.setVisible(false);
         this.chatWnd.setVisible(false);
         this.chatWnd.setPledgeChat(0, 0);
-        this.chatWnd.resetRecipients();
+        this.chatWnd.clear();
         this.messengerWnd.reset();
         this.chatFilterWnd.setVisible(false);
         this.restartMenuWnd.setVisible(false);
@@ -3462,6 +3480,18 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         else if (type === GamePackets.Say2_T.PARTYROOM_COMMANDER || type === GamePackets.Say2_T.CHANNEL_ALL) this.commandInfoWnd.addChat(name, text, type);
         else this.chatWnd.addCreatureSay(name, text, type);
     }
+
+    public getNpcChatType(type: GamePackets.Say2_T): GamePackets.Say2_T { // NpcSay has its own type table, C4 0x10064cd0.
+        return this.npcPetitionColors[type] !== undefined ? GamePackets.Say2_T.PETITION_GM : npcChatTypes.has(type) ? type : GamePackets.Say2_T.ALL;
+    }
+
+    public addNpcChat(name: string, text: string, type: GamePackets.Say2_T) {
+        const color = this.npcPetitionColors[type];
+
+        if (color === undefined) this.addChat(name, text, this.getNpcChatType(type));
+        else this.addPetitionNotice(`${type === GamePackets.Say2_T.ANNOUNCEMENT ? this.nwindow.getSysString(SysString_T.Announcements) : name}: ${text}`, color);
+    }
+
     public addSystemMessage(text: string, color: number, group = SystemMessageGroup_T.Default) {
         if (group === SystemMessageGroup_T.Petition) this.addPetitionNotice(text, NWindowStyle.CHAT_ANNOUNCEMENT_COLOR); // NCChatWnd 0x1005357d..0x100535f7 routes petition notices separately in cyan.
         else if (group === SystemMessageGroup_T.Popup) this.dialogBox.show(text, DialogType_T.OK, null); // C4 NWindow 0x10081a7b

@@ -8,6 +8,10 @@ import Radar, { type RadarState_T } from "@chronicle/rendering/radar";
 import type { NetObject_T } from "./network-actors";
 import { CommandType_T } from "@chronicle/network/command-parser";
 import SystemMessage_T from "../nwindow/system-message";
+import SysString_T from "../nwindow/sys-string";
+import { minChronicle } from "../chronicle-range";
+
+const CHAT_BALLOON_LENGTH = 18; // NWindow 0x1005d6ec
 
 type PledgeInfo_T = { name: string, allyName: string, crestId: number, allyId: number, allyCrestId: number, unknown: number, crest: HTMLCanvasElement, allyCrest: HTMLCanvasElement };
 
@@ -652,20 +656,40 @@ export class NetworkCommunity {
 
     public onCreatureSay(packet: PacketReader) {
         const object = this.network.actors.objects.get(packet.d());
-
         const type = packet.d() as GamePackets.Say2_T;
-        const name = packet.S(), text = packet.S();
 
-        this.addChat(object, name, text, type);
+        // Two one-character strings also occupy eight bytes. Mobius uses the Passenger Boat Info speaker for ID pairs.
+        if (type === GamePackets.Say2_T.BOAT && packet.getRemaining() >= 8 && packet.peekD() === SysString_T.PassengerBoatInfo) {
+            this.readBoatAnnouncement(packet, object);
+            if (!packet.getRemaining()) return;
+        }
+
+        this.addChat(object, packet.S(), packet.S(), type);
+    }
+
+    @minChronicle("C3")
+    protected readBoatAnnouncement(packet: PacketReader, object: NetObject_T) {
+        // C4 0x104040c7
+        if (packet.getRemaining() === 8) this.addBoatAnnouncement(object, packet.d(), packet.d());
+    }
+
+    protected addBoatAnnouncement(object: NetObject_T, nameId: number, messageId: number, params: string[] = []) {
+        const strings = this.network.ui.getStrings();
+        const text = this.formatSystemMessage(strings.systemMessages[messageId] ?? "", params); // Engine C4 0x1040410a prints the table entry as it is, empty for an unknown id.
+
+        this.addChat(object, strings.sysStrings[nameId] || "", text, GamePackets.Say2_T.BOAT);
     }
 
     protected addChat(object: NetObject_T, name: string, text: string, type: GamePackets.Say2_T) {
+        this.setChatBalloon(object, text, type);
+        this.network.ui.addChat(name, text, type);
+    }
+
+    protected setChatBalloon(object: NetObject_T, text: string, type: GamePackets.Say2_T) {
         if (object && object.privateStoreType === GamePackets.PrivateStoreType_T.STORE_PRIVATE_NONE && type !== GamePackets.Say2_T.PETITION_PLAYER && type !== GamePackets.Say2_T.PETITION_GM) { // NCConsole 0x1005d5e9..0x1005d811
-            object.chatMessage = text.length < 19 ? text : `${text.slice(0, 18)}...`;
+            object.chatMessage = text.length <= CHAT_BALLOON_LENGTH ? text : `${text.slice(0, CHAT_BALLOON_LENGTH)}...`;
             object.chatTime = this.network.getParent().getCurrentTime();
         }
-
-        this.network.ui.addChat(name, text, type);
     }
 
     public onNpcSay(packet: PacketReader) {
@@ -676,7 +700,8 @@ export class NetworkCommunity {
 
         if (!text) return;
 
-        this.addChat(object, this.network.actors.npcNames.get(id) || `npc#${id}`, text, type);
+        this.setChatBalloon(object, text, this.network.ui.getNpcChatType(type));
+        this.network.ui.addNpcChat(this.network.actors.npcNames.get(id) || "", text, type);
     }
 
     public onSystemMessage(packet: PacketReader) {
@@ -726,16 +751,9 @@ export class NetworkCommunity {
             switch (type) {
                 case GamePackets.SystemMessageParam_T.TYPE_TEXT: params.push(packet.S()); break;
                 case GamePackets.SystemMessageParam_T.TYPE_NUMBER: params.push(String(packet.d())); break;
-                case GamePackets.SystemMessageParam_T.TYPE_NPC_NAME: {
-                    const id = packet.d() - GamePackets.NPC_ID_OFFSET;
-                    params.push(this.network.actors.npcNames.get(id) || `npc#${id}`);
-                    break;
-                }
-                case GamePackets.SystemMessageParam_T.TYPE_ITEM_NAME: {
-                    const id = packet.d();
-                    params.push(strings.itemNames[id] || `item#${id}`);
-                    break;
-                }
+                case GamePackets.SystemMessageParam_T.TYPE_NPC_NAME: params.push(this.network.actors.npcNames.get(packet.d() - GamePackets.NPC_ID_OFFSET) || ""); break; // Unknown IDs add nothing, C4 NWindow 0x10081610.
+                case GamePackets.SystemMessageParam_T.TYPE_ITEM_NAME: params.push(strings.itemNames[packet.d()] || ""); break;
+                case GamePackets.SystemMessageParam_T.TYPE_CASTLE_NAME: params.push(strings.residences[packet.d()] || ""); break;
                 case GamePackets.SystemMessageParam_T.TYPE_SKILL_NAME: {
                     const id = packet.d(), level = packet.d(); // GetMSName(id, level), C4 0x10081687
                     params.push(strings.skillInfos[`${id}:${level}`]?.name || strings.skillNames[id] || "");
