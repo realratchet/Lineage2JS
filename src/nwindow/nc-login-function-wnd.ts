@@ -1,4 +1,4 @@
-import NDomLayer from "./ndom";
+import NDomLayer, { type NDomButton_T } from "./ndom";
 import { SKIN_SLOTS } from "./skin-textures";
 import SysString_T from "./sys-string";
 
@@ -16,6 +16,7 @@ export class NCLoginFunctionWnd { // NCLoginFunctionWnd: 120x138, paint 0x1009d7
     public onOption: (index: number) => void = null;
 
     protected readonly layer: NDomLayer;
+    protected readonly arrButtons: NDomButton_T[] = [];
 
     public constructor(layer: NDomLayer, parent: HTMLElement) {
         const manager = layer.getManager();
@@ -26,7 +27,7 @@ export class NCLoginFunctionWnd { // NCLoginFunctionWnd: 120x138, paint 0x1009d7
         layer.tile(this.element, 0, 0, 120, 138, 0, 0, 120, 138, TEX_BACK);
 
         BUTTON_LABELS.forEach((label, index) => {
-            layer.button(this.element, 13, BUTTON_Y[index], 96, 23, TEX_BUTTON, TEX_BUTTON_DOWN, null, manager.getSysString(label), () => { if (this.onOption) this.onOption(index); });
+            this.arrButtons.push(layer.button(this.element, 13, BUTTON_Y[index], 96, 23, TEX_BUTTON, TEX_BUTTON_DOWN, null, manager.getSysString(label), () => { if (this.onOption) this.onOption(index); }));
         });
     }
 
@@ -34,6 +35,7 @@ export class NCLoginFunctionWnd { // NCLoginFunctionWnd: 120x138, paint 0x1009d7
         this.layer.place(this.element, parentWidth - 120 - 34, parentHeight - 138 - 10);
     }
 
+    public setOptionEnabled(index: number, isEnabled: boolean) { this.arrButtons[index].setEnabled(isEnabled); }
     public setVisible(isVisible: boolean) { this.element.hidden = !isVisible; }
 }
 

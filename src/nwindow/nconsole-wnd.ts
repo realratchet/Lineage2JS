@@ -23,6 +23,7 @@ import GroundItemLabel from "../rendering/ground-item-label";
 import ChatBalloon from "@chronicle/rendering/chat-balloon";
 import LandmarkComponent from "../rendering/components/landmark-component";
 import NDomLayer from "./ndom";
+import NCCreditWnd from "./credit-wnd";
 import type { TargetStatus_T } from "./nc-target-status-wnd";
 import type { ShortcutEntry_T } from "@chronicle/nwindow/shortcut-wnd";
 import NCCoolTimeIcon from "./nc-cool-time-icon";
@@ -165,6 +166,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
     protected messengerWnd: MessengerWndView_T = null;
     protected chatFilterWnd: ChatFilterWndView_T = null;
     protected loginWnd: LoginWndView_T = null;
+    protected creditWnd: NCCreditWnd = null;
     protected replayWnd: ReplayWndView_T = null;
     protected replayLogoWnd: ReplayLogoWndView_T = null;
     protected replayRequest = 0;
@@ -766,7 +768,15 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.loginWnd.onExit = () => { if (loginExitUrl) location.assign(loginExitUrl); };
         this.loginWnd.onLogin = (account, password) => void network.connectLogin(account, password);
         this.loginWnd.auth.onError = text => this.showMessage(text);
-        this.loginWnd.loginFunction.onOption = index => { if (index === 2) this.optionWnd.toggle(); else if (index === 4) void this.showReplayList(); };
+        this.loginWnd.loginFunction.onOption = index => { // NCLoginFunctionWnd C4 0x1009d394
+            if (index === 0) this.showMessage(this.nwindow.getSystemMessage(SystemMessage_T.NewAccountInformation));
+            else if (index === 1) this.showMessage(this.nwindow.getSystemMessage(SystemMessage_T.LostAccountInformation));
+            else if (index === 2) this.optionWnd.toggle();
+            else if (index === 3) void this.showCredits();
+            else if (index === 4) void this.showReplayList();
+        };
+
+        this.createCreditWnd();
 
         this.replayLogoWnd = this.skin.createReplayLogoWnd(this.layer);
         this.replayWnd = this.skin.createReplayWnd(this.layer);
@@ -1534,6 +1544,18 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.show(null);
     }
 
+    @minChronicle("C2")
+    protected createCreditWnd() {
+        if (!this.strings.credits.length) {
+            this.loginWnd.loginFunction.setOptionEnabled(3, false);
+            return;
+        }
+
+        this.creditWnd = new NCCreditWnd(this.layer, this.manNetwork.getParent().getComponent("asset"), this.manRender.audioManager, this.strings.credits);
+        this.layer.setBackground(this.creditWnd.element);
+        this.creditWnd.onExit = () => this.showLogin();
+    }
+
     protected getDOMWindows() { return [this.loginWnd, this.replayWnd, this.replayLogoWnd, this.loginServerWnd, this.lobbyWnd, this.pawnCreateWnd, this.loadingWnd, this.npcHtmlViewer, this.tutorialViewerWnd, this.tutorialBtn, this.npcItemHtmlViewer, this.communityWnd, this.helpWnd, this.inventoryWnd, this.tradeWnd, this.shopWnd, this.manorShopWnd, this.recipeBookWnd, this.recipeManufactureWnd, this.recipeTreeWnd, this.recipeShopWnd, this.recipeBuyListWnd, this.recipeBuyManufactureWnd, this.hennaListWnd, this.hennaInfoWnd, this.ssqMainBoard, this.itemEnchantWnd, this.matchWnd, this.partyRoomMakingWnd, this.partyRoomWnd, this.heroTowerWnd, this.fishViewportWnd, this.commandInfoWnd, this.trainWnd, this.gmSkillWnd, this.gmInventoryWnd, this.gmStoreWnd, this.gmQuestWnd, this.gmDetailWnd, this.gmClanWnd, this.gmWnd, this.olympiadControlWnd, this.broadcastObserverWnd, this.broadcastGMWnd, this.observerWnd, this.previewShopWnd, this.storeWnd, this.deliverWnd, this.privateShopWnd, this.privateBuyWnd, this.vipShopWnd, this.selectDeliverWnd, this.menuWnd, this.mainWnd, this.mapWnd, this.townMapWnd, this.macroWnd, this.pluginsWnd, this.systemMenuWnd, this.optionWnd, this.zoneTitleWnd, this.recordMark, this.messageWnd, this.warningDialogBox, this.godDialogBox, this.lobbyDialogBox, this.dialogBox, this.yesNoDialogBox, this.playerStatusWnd, this.petStatusWnd, this.partyWnd, this.calcWnd, this.questListInfoWnd, this.siegeInfoWnd, this.manorInfoWnd, this.manorSeedSettingWnd, this.manorCropSettingWnd, this.manorCropSellWnd, this.manorCropSellWnd.changeWnd, this.xmasSealWnd, this.summonedStatusWnd, this.abnormalStatusWnd, this.targetStatusWnd, this.restartMenuWnd, this.shortCutWnd, this.chatWnd, this.messengerWnd, this.chatFilterWnd, this.petitionBeginWnd, this.petitionWnd, this.petitionFeedBackWnd, this.gmPetitionWnd, this.gmSnoopManager, ...this.gmSnoopWnds, ...this.olympiadPlayerWnds, ...this.olympiadAbnormalWnds, this.olympiadTargetWnd]; }
 
     protected getSavedWindows(): [string, HTMLElement][] { return [["DebugStatsWnd", this.manNetwork.getParent().getComponent("ui").getStatsWindow()], ["InventoryWnd", this.inventoryWnd.element], ["MainWnd", this.mainWnd.element], ["MenuWnd", this.menuWnd.element], ["SystemMenuWnd", this.systemMenuWnd.element], ["OptionWnd", this.optionWnd.element], ["MapWnd", this.mapWnd.element], ["TownMapWnd", this.townMapWnd.element], ["MacroWnd", this.macroWnd.element], ["CommunityWnd", this.communityWnd.element], ["PetWnd", this.petWnd.element], ["SummonedWnd", this.summonedWnd.element], ["PledgePowerWnd", this.pledgePowerWnd.element], ["NPCHtmlViewer", this.npcHtmlViewer.element], ["NPCItemHtmlViewer", this.npcItemHtmlViewer.element], ["HelpHtmlViewer", this.helpWnd.element], ["TradeWnd", this.tradeWnd.element], ["ShopWnd", this.shopWnd.element], ["PreviewShopWnd", this.previewShopWnd.element], ["ManorShopWnd", this.manorShopWnd.element], ["StoreWnd", this.storeWnd.element], ["DeliverWnd", this.deliverWnd.element], ["SelectDeliverWnd", this.selectDeliverWnd.element], ["PrivateShopWnd", this.privateShopWnd.element], ["PrivateBuyWnd", this.privateBuyWnd.element], ["VIPShopWnd", this.vipShopWnd.element], ["RecipeBookWnd", this.recipeBookWnd.element], ["RecipeManufactureWnd", this.recipeManufactureWnd.element], ["RecipeBuyManufactureWnd", this.recipeBuyManufactureWnd.element], ["RecipeTreeWnd", this.recipeTreeWnd.element], ["RecipeShopWnd", this.recipeShopWnd.element], ["RecipeBuyListWnd", this.recipeBuyListWnd.element], ["HennaListWnd", this.hennaListWnd.element], ["HennaInfoWnd", this.hennaInfoWnd.element], ["SSQMainBoard", this.ssqMainBoard.element], ["ItemEnchantWnd", this.itemEnchantWnd.element], ["MatchWnd", this.matchWnd.element], ["PartyRoomWnd", this.partyRoomWnd.element], ["HeroTowerWnd", this.heroTowerWnd.element], ["TrainWnd", this.trainWnd.element], ["FishViewportWnd", this.fishViewportWnd.element], ["CommandInfoWnd", this.commandInfoWnd.element], ["OlympiadControlWnd", this.olympiadControlWnd.element], ["GMWnd", this.gmWnd.element], ["GMMagicSkillWnd", this.gmSkillWnd.element], ["GMInventoryWnd", this.gmInventoryWnd.element], ["GMStoreWnd", this.gmStoreWnd.element], ["GMQuestWnd", this.gmQuestWnd.element], ["GMDetailStatusWnd", this.gmDetailWnd.element], ["GMClanWnd", this.gmClanWnd.element], ["PlayerStatusWnd", this.playerStatusWnd.element], ["PetStatusWnd", this.petStatusWnd.element], ["PartyWnd", this.partyWnd.element], ["CalcWnd", this.calcWnd.element], ["QuestListInfoWnd", this.questListInfoWnd.element], ["SiegeInfoMainWnd", this.siegeInfoWnd.element], ["ManorInfoWnd", this.manorInfoWnd.element], ["ManorSeedInfoSettingWnd", this.manorSeedSettingWnd.element], ["ManorCropInfoSettingWnd", this.manorCropSettingWnd.element], ["ManorCropSellWnd", this.manorCropSellWnd.element], ["ManorCropSellChangeWnd", this.manorCropSellWnd.changeWnd.element], ["XMasSealWnd", this.xmasSealWnd.element], ["SummonedStatusWnd", this.summonedStatusWnd.element], ["AbnormalStatusWnd", this.abnormalStatusWnd.element], ["TargetStatusWnd", this.targetStatusWnd.element], ["ShortCutWnd", this.shortCutWnd.element], ["ChatWnd", this.chatWnd.element], ["OlympiadPlayerWnd1", this.olympiadPlayerWnds[0].element], ["OlympiadPlayerWnd2", this.olympiadPlayerWnds[1].element], ["OlympiadAbnormalWnd1", this.olympiadAbnormalWnds[0].element], ["OlympiadAbnormalWnd2", this.olympiadAbnormalWnds[1].element], ["OlympiadTargetWnd", this.olympiadTargetWnd.element]]; }
@@ -1543,6 +1565,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
 
         const width = this.nwindow.canvas.width, height = this.nwindow.canvas.height;
 
+        if (this.creditWnd) this.creditWnd.placeOnScreen(width, height);
         for (const wnd of this.getDOMWindows()) wnd.placeOnScreen(width, height);
         for (const [name, element] of this.getSavedWindows()) this.layer.restoreWindow(element, name);
         this.inventoryWnd.placeFoldedOnScreen?.(isReset);
@@ -1550,6 +1573,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
     }
 
     protected show(screen: Screen_T) {
+        if (this.creditWnd) this.creditWnd.close();
         if (screen && screen !== "loading") hideLoadingProgress();
         this.screen = screen;
         if (screen === "world")
@@ -1691,6 +1715,16 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.yesNoDialogBox.hide();
         this.messageWnd.show(`${this.nwindow.getSystemMessage(SystemMessage_T.Copyright)} | Lineage2JS by Ratchet`, "https://github.com/realratchet/Lineage2JS");
         this.show("login");
+    }
+
+    protected async showCredits() {
+        if (this.screen !== "login" && this.screen !== "servers") return;
+
+        this.manNetwork.cancelLogin();
+        this.messageWnd.hide();
+        this.optionWnd.setVisible(false);
+        this.show(null);
+        await this.creditWnd.open(this.manNetwork.session.lobby.getLoginMusic());
     }
 
     protected async refreshReplayList() {
