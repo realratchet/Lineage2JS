@@ -771,9 +771,13 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.loginServerWnd = this.skin.createLoginServerWnd(this.layer);
         this.loginServerWnd.onSelect = serverId => void network.connectGame(serverId);
         this.loginServerWnd.onCancel = () => network.cancelLogin();
-        this.loginServerWnd.serverInfo.viewer.onLink = path => void this.showServerHelp(path.split("\\").pop());
-        this.loginServerWnd.serverInfo.viewer.onFile = path => void this.showServerHelp(path.split("\\").pop());
-        void this.showServerHelp("server_help.htm");
+        const serverInfo = this.loginServerWnd.serverInfo;
+
+        if (serverInfo) {
+            serverInfo.viewer.onLink = path => void this.showServerHelp(path.split("\\").pop());
+            serverInfo.viewer.onFile = path => void this.showServerHelp(path.split("\\").pop());
+            void this.showServerHelp("server_help.htm");
+        }
 
         this.lobbyWnd = this.skin.createLobbyWnd(this.layer);
         this.lobbyDialogBox = this.skin.createDialogBox(this.layer);
@@ -1633,7 +1637,11 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         return template.replace(/\$[sc](\d)/g, (_match, index) => params[Number(index) - 1] ?? "");
     }
 
-    protected async showServerHelp(name: string) { await this.loginServerWnd.serverInfo.viewer.setHtml(await this.manNetwork.getParent().getComponent("asset").getL2Text(name)); }
+    protected async showServerHelp(name: string) {
+        const serverInfo = this.loginServerWnd.serverInfo;
+
+        if (serverInfo) await serverInfo.viewer.setHtml(await this.manNetwork.getParent().getComponent("asset").getL2Text(name));
+    }
     protected async loadHtmlFile(wnd: Pick<NPCHtmlViewerView_T, "isVisible" | "show">, path: string) {
         const name = path.replace(/^\.\.[\\/]L2text[\\/]/i, ""), isHelp = wnd === this.helpWnd;
 
@@ -1733,7 +1741,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
 
     public showServers(servers: GameServerInfo_T[], lastServerId: number) {
         this.loginWnd.auth.clearPassword();
-        this.loginServerWnd.setServers(servers.map(server => ({ id: server.id, name: this.strings.serverNames[server.id] || String(server.id), isUp: server.isUp, currentPlayers: server.currentPlayers, maxPlayers: server.maxPlayers, pvp: server.pvp, isTestServer: server.isTestServer, ping: 9999 })), lastServerId);
+        this.loginServerWnd.setServers(servers, lastServerId);
         this.messageWnd.show("");
         this.show("servers");
     }
@@ -1966,7 +1974,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.helpWnd.tick(deltaSeconds);
         this.petitionBeginWnd.tick(deltaSeconds);
         this.petitionFeedBackWnd.tick(deltaSeconds);
-        this.loginServerWnd.serverInfo.viewer.tick(deltaSeconds);
+        this.loginServerWnd.serverInfo?.viewer.tick(deltaSeconds);
     }
     public setBoard(part: GamePackets.ShowBoardPart_T) {
         if (part.show) void this.communityWnd.setBoard(part.actions, part.content);

@@ -51,6 +51,7 @@ export class NetworkSession {
     public async showLogin(url: string) {
         this.loginUrl = url;
 
+        const login = this.login, game = this.game;
         const asset = this.network.getParent().getComponent("asset"), render = this.network.getParent().getComponent("render");
 
         asset.setStreaming(render, false);
@@ -83,9 +84,13 @@ export class NetworkSession {
             }));
         } else await this.lobby.enter(this.network.ui.getStrings().logonSpots);
 
+        if (this.login !== login || this.game !== game) return;
         this.lobby.showLogin();
         setLoadingProgress(0.9, loadingTexts.loginLighting(), true);
-        while (!render.isSectorWarm(render.getLevel())) await new Promise(resolve => setTimeout(resolve, 50));
+        while (!render.isSectorWarm(render.getLevel())) {
+            await new Promise(resolve => setTimeout(resolve, 50));
+            if (this.login !== login || this.game !== game) return;
+        }
         this.network.ui.showLogin();
         if (firstLogin) void asset.precacheCharacters();
     }
