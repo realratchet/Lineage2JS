@@ -296,7 +296,7 @@ export class NetworkCommunity {
             default: throw new Error(`Invalid community result opcode ${opcode}.`);
         }
         if (packet.getRemaining()) throw new Error(`Invalid community result payload for opcode ${opcode}.`);
-        if (message !== undefined) this.showSystemMessage(message);
+        if (message !== undefined) this.showSystemMessage(message, this.network.ui.getStrings().systemMessages[message]);
     }
 
     public onJoinPledge(packet: PacketReader) {
@@ -827,8 +827,6 @@ export class NetworkCommunity {
     public onNpcHtmlMessage(packet: PacketReader) {
         packet.d();
         const html = packet.S(), type = packet.d();
-
-        if (packet.getRemaining()) throw new Error(`Invalid NpcHtmlMessage trailing data.`);
         this.network.ui.showNpcHtml(html, type);
     }
 

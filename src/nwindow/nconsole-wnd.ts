@@ -1948,13 +1948,17 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.manRender.radar.isVisible = false;
     }
 
+    protected getItemHtmlViewer() { return this.npcItemHtmlViewer; }
+
     public showNpcHtml(html: string, type: number) {
         if (type === 0) {
             for (const wnd of [this.shopWnd, this.vipShopWnd, this.manorShopWnd, this.previewShopWnd, this.storeWnd, this.deliverWnd, this.selectDeliverWnd]) wnd.setVisible(false);
         }
         this.nwindow.playWindowSound();
         if (type === 0) void this.npcHtmlViewer.showPacket(html, this.nwindow.getSysString(SysString_T.Chat));
-        else if (type > 0) void this.npcItemHtmlViewer.showPacket(html, this.strings.itemNames[type]);
+        else if (type > 0) {
+            void this.getItemHtmlViewer().showPacket(html, this.strings.itemNames[type]);
+        }
     }
 
     public showTutorialHtml(html: string) { void this.tutorialViewerWnd.show(html); }
