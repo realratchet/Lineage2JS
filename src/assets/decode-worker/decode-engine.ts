@@ -15,6 +15,7 @@ import { startLoadingStep } from "../../loading-profile";
 import buildDecodeLibrary from "./build-decode-library";
 import prepareLibraryForTransfer, { collectTransferables } from "./collect-transferables";
 import * as DecodeCache from "./decode-cache";
+import { openAssetCatalog } from "./asset-catalog";
 import { serializeLibrary, serializeLibraryBlob, openLibraryFile, hydrateLibraryFile, getLibraryChunkBlob, type SeekableLibrary_T } from "./library-serializer";
 import { dumpObjectClass, dumpObjectScriptProperties } from "@l2js/engine/script-dump-loader";
 import { ItemConsumeType_T, ItemEtcType_T, ItemArmorType_T, CrystalGrade_T, getSharedScriptKey, type GameStrings_T, type SkillInfo_T, type ItemInfo_T, type MatineeScene_T, type MatineeAction_T, type UITexture_T, type PlayerSkillInfo_T, type PrecacheResult_T, type WorkerMemoryStats_T, type ClientConfig_T, type ConfirmSharedScriptMessage_T } from "./decode-protocol";
@@ -72,7 +73,7 @@ type NpcBundleEntry_T = { meshIndex: number, materials: string, scriptClassId: s
 type NpcBundleManifest_T = { actors: Record<number, NpcBundleEntry_T> };
 type CachedBundle_T = { library: DecodeLibrary, seekable?: SeekableLibrary_T };
 type SkillTables_T = { skills: Record<string, any>[], names: Record<string, any>[], sounds: Record<string, any>[], animations: Record<string, any>[], animationNames: Map<number, string>, skillRows: Map<string, Record<string, any>[]>, nameRows: Map<string, Record<string, any>>, soundRows: Map<string, Record<string, any>> };
-type StoredAssets_T = { entries: Record<string, any>, seekable: SeekableLibrary_T | null, settings: LoadSettings_T, dirty: boolean };
+type StoredAssets_T = { entries: Record<string, DecodeLibrary>, seekable: SeekableLibrary_T | null, settings: LoadSettings_T, dirty: boolean, replace: Set<string> };
 
 const dynamicHairTypes = new Set([2, 5, 6, 7, 9]);
 const SCRIPT_KEYS = ["scriptClasses", "scriptFunctions", "scriptStates", "scriptObjects"] as const;
@@ -2631,36 +2632,28 @@ export class DecodeEngine {
     protected async getStoredAssets(name: string, key: string, settings: LoadSettings_T, decode: () => Promise<DecodeLibrary>, select: (library: DecodeLibrary) => DecodeLibrary = null): Promise<DecodeLibrary> {
         let bundle = this.cacheStoredAssets.get(name);
 
-        if (!bundle || !bundle.entries[key]) {
-            const seekable = await DecodeCache.openCachedLibrary(name, settings);
-
-            if (!bundle) {
-                bundle = { entries: seekable ? seekable.library.entries : {}, seekable, settings, dirty: false };
-                this.cacheStoredAssets.set(name, bundle);
-            } else if (seekable) {
-                for (const [id, value] of Object.entries(bundle.entries))
-                    if (!value.isLibraryChunk && !(id in seekable.library.entries)) seekable.library.entries[id] = value;
-
-                bundle.entries = seekable.library.entries;
-                bundle.seekable = seekable;
-            }
-        }
-
-        if (!bundle.entries[key]) {
-            const library = Object.assign({}, await decode());
-
-            bundle.entries[key] = library;
-            bundle.dirty = true;
-            return select ? select(library) : library;
+        if (!bundle) {
+            bundle = { entries: {}, seekable: null, settings, dirty: false, replace: new Set() };
+            this.cacheStoredAssets.set(name, bundle);
         }
 
         let library = bundle.entries[key];
 
-        if (library.isLibraryChunk) {
-            const entry = bundle.seekable.entries[library.index];
+        if (!library) {
+            const stored = await DecodeCache.readCachedLibrary(name, settings, async file => {
+                const catalog = bundle.seekable = await openAssetCatalog(file, bundle.seekable);
+                const ref = catalog?.library.entries[key];
+                if (!ref) return null;
 
-            return DecodeCache.readCachedLibrary(name, settings, async file => {
-                const cached = await openLibraryFile(file.slice(entry.offset, entry.offset + entry.length));
+                const entry = catalog.entries[ref.index];
+                let cached: SeekableLibrary_T;
+                try {
+                    cached = await openLibraryFile(file.slice(entry.offset, entry.offset + entry.length));
+                } catch (error) {
+                    console.warn(`[decode-cache] failed to read '${key}' from '${name}', re-decoding:`, error);
+                    bundle.replace.add(key);
+                    return null;
+                }
 
                 if (select) cached.library = select(cached.library);
 
@@ -2672,6 +2665,12 @@ export class DecodeEngine {
 
                 return hydrateLibraryAssets(cached);
             });
+
+            if (stored) return stored;
+
+            library = Object.assign({}, await decode());
+            bundle.entries[key] = library;
+            bundle.dirty = true;
         }
 
         if (select) library = select(library);
@@ -2683,18 +2682,19 @@ export class DecodeEngine {
         for (const [name, bundle] of this.cacheStoredAssets) {
             if (!bundle.dirty) continue;
 
-            const entries: StoredAssets_T["entries"] = {};
+            const entries: Record<string, Blob> = {};
 
             for (const [key, library] of Object.entries(bundle.entries))
-                entries[key] = library.isLibraryChunk ? library : serializeLibraryBlob(library);
+                entries[key] = serializeLibraryBlob(library);
 
-            await DecodeCache.storeCachedLibraryDurable(name, bundle.settings, { entries }, bundle.seekable);
+            await DecodeCache.storeCachedLibraryDurable(name, bundle.settings, { entries, replace: bundle.replace });
 
             const seekable = await DecodeCache.openCachedLibrary(name, bundle.settings);
 
             if (seekable) {
-                bundle.entries = seekable.library.entries;
+                bundle.entries = {};
                 bundle.seekable = seekable;
+                bundle.replace.clear();
             }
             bundle.dirty = false;
         }

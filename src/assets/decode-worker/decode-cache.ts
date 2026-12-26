@@ -2,13 +2,20 @@ import { serializeLibraryBlob, serializeLibraryParts, isSerializedLibrary, openL
 import type { LoadSettings_T } from "@l2js/engine/contracts/config";
 import { openAssetCatalog, storeAssetCatalog } from "./asset-catalog";
 import { restorePackageAssets } from "./package-cache";
+import { getAssetSourceId } from "../asset-source";
 import requestWebLock from "../web-lock";
 import { startLoadingStep } from "../../loading-profile";
 import { isFirefox } from "../../browser";
 import { CACHE_TTL_MS, isCacheEnabled, getCacheVersion, hashSettings, getCacheDir, writeCacheBytes } from "./cache-storage";
 
+let cacheCatalogDir: FileSystemDirectoryHandle = null;
+
 function isAssetCatalog(sectorName: string): boolean {
     return ["npc_runtime", "skill_visuals", "effect_templates", "character_effects", "character_sounds", "character_equipment", "character_parts"].includes(sectorName);
+}
+
+function isMissingFile(error: any): boolean {
+    return error instanceof DOMException && error.name === "NotFoundError" || error?.name === "NS_ERROR_FILE_NOT_FOUND"; // Firefox FileReaderSync
 }
 
 function cacheFileName(sectorName: string, settings: LoadSettings_T): string {
@@ -18,24 +25,29 @@ function cacheFileName(sectorName: string, settings: LoadSettings_T): string {
 async function getCachedFile(sectorName: string, settings: LoadSettings_T): Promise<File | null> {
     if (!isCacheEnabled(settings)) return null;
 
+    const catalog = isAssetCatalog(sectorName);
+
     try {
-        const dir = await getCacheDir(false);
+        const dir = catalog && cacheCatalogDir?.name === getAssetSourceId() ? cacheCatalogDir : await getCacheDir(false);
         const handle = await dir.getFileHandle(cacheFileName(sectorName, settings));
         const file = await handle.getFile();
+
+        if (catalog) cacheCatalogDir = dir;
 
         if (Date.now() - file.lastModified > CACHE_TTL_MS) {
             try { await dir.removeEntry(handle.name); } catch (e) { }
             return null;
         }
 
-        if (!isAssetCatalog(sectorName) && !isSerializedLibrary(await file.slice(0, 5).arrayBuffer())) {
+        if (!catalog && !isSerializedLibrary(await file.slice(0, 5).arrayBuffer())) {
             try { await dir.removeEntry(handle.name); } catch (e) { }
             return null;
         }
 
         return file;
     } catch (e) {
-        if (!(e instanceof DOMException && e.name === "NotFoundError"))
+        if (catalog) cacheCatalogDir = null;
+        if (!isMissingFile(e))
             console.warn(`[decode-cache] failed to inspect cached sector '${sectorName}', re-decoding:`, e);
 
         return null;
@@ -69,6 +81,7 @@ export async function openCachedLibrary(sectorName: string, settings: LoadSettin
 
         try {
             const seekable = isAssetCatalog(sectorName) ? await openAssetCatalog(file) : await openLibraryFile(file);
+            if (!seekable) return null;
             seekable.packageBuffers = new Set();
             if (!await restorePackageAssets(seekable.library, settings, preparePackageAsset, seekable.packageBuffers)) return null;
             return seekable;
@@ -90,13 +103,20 @@ export async function loadCachedLibraryBuffer(sectorName: string, settings: Load
     return file ? file.arrayBuffer() : null;
 }
 
-export async function readCachedLibrary<T>(sectorName: string, settings: LoadSettings_T, read: (file: File) => Promise<T>): Promise<T> {
+export async function readCachedLibrary<T>(sectorName: string, settings: LoadSettings_T, read: (file: File) => Promise<T>): Promise<T | null> {
+    if (!isCacheEnabled(settings)) return null;
+
     return requestWebLock(cacheFileName(sectorName, settings), async () => {
         const file = await getCachedFile(sectorName, settings);
 
-        if (!file) throw new Error(`Missing cached library '${sectorName}'.`);
+        if (!file) return null;
 
-        return read(file);
+        try {
+            return await read(file);
+        } catch (error) {
+            if (isMissingFile(error) || error instanceof DOMException && (error.name === "NotReadableError" || error.name === "AbortError")) return null;
+            throw error;
+        }
     }, { mode: "shared" });
 }
 
@@ -106,10 +126,20 @@ export async function storeCachedLibraryDurable(sectorName: string, settings: Lo
     try {
 
         if (isAssetCatalog(sectorName)) {
-            const dir = await getCacheDir(true);
-            const handle = await dir.getFileHandle(cacheFileName(sectorName, settings), { create: true });
+            const name = cacheFileName(sectorName, settings);
 
-            return await requestWebLock(cacheFileName(sectorName, settings), () => storeAssetCatalog(handle, library.entries, seekable));
+            return await requestWebLock(name, async () => {
+                for (let attempt = 0; ; attempt++) {
+                    try {
+                        const dir = await getCacheDir(true);
+                        const handle = await dir.getFileHandle(name, { create: true });
+
+                        return await storeAssetCatalog(handle, library.entries, seekable, library.replace);
+                    } catch (error) {
+                        if (attempt || !isMissingFile(error)) throw error;
+                    }
+                }
+            });
         }
 
         return await requestWebLock(cacheFileName(sectorName, settings), async () => {

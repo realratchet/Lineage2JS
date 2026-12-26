@@ -1,4 +1,4 @@
-import type { SeekableLibrary_T } from "./library-serializer";
+import { readBlob, type SeekableLibrary_T } from "./library-serializer";
 
 const MAGIC = 0x3141324c;
 const HEADER_SIZE = 64;
@@ -19,10 +19,17 @@ function checksum(header: Uint8Array, index: Uint8Array): number {
     return value >>> 0;
 }
 
-export async function openAssetCatalog(file: Blob): Promise<Catalog_T> {
-    if (file.size < HEADER_SIZE) throw new Error(`Incomplete asset catalog.`);
+export async function openAssetCatalog(file: Blob, previous: SeekableLibrary_T = null): Promise<Catalog_T | null> {
+    if (file.size < HEADER_SIZE) return null;
 
-    const header = new Uint8Array(await file.slice(0, HEADER_SIZE).arrayBuffer());
+    const header = new Uint8Array(await readBlob(file.slice(0, HEADER_SIZE)));
+    const cached = previous as Catalog_T;
+
+    if (cached && cached.end <= file.size && cached.header.every((value, i) => value === header[i])) {
+        cached.file = file;
+        return cached;
+    }
+
     const view = new DataView(header.buffer);
     let selected: Catalog_T = null;
 
@@ -34,7 +41,7 @@ export async function openAssetCatalog(file: Blob): Promise<Catalog_T> {
         if (!Number.isSafeInteger(generation) || generation < 1 || !Number.isSafeInteger(offset) || offset < HEADER_SIZE || offset + length > file.size) continue;
         if (selected && generation <= selected.generation) continue;
 
-        const bytes = new Uint8Array(await file.slice(offset, offset + length).arrayBuffer());
+        const bytes = new Uint8Array(await readBlob(file.slice(offset, offset + length)));
 
         if (checksum(header.subarray(slot, slot + 28), bytes) !== view.getUint32(slot + 28, true)) continue;
 
@@ -58,12 +65,10 @@ export async function openAssetCatalog(file: Blob): Promise<Catalog_T> {
         selected = { file, library, entries, values: new Map(), generation, end: offset + length, header };
     }
 
-    if (!selected) throw new Error(`No committed asset catalog index.`);
-
     return selected;
 }
 
-export async function storeAssetCatalog(handle: FileSystemFileHandle, entries: Record<string, any>, seekable: SeekableLibrary_T = null): Promise<number> {
+export async function storeAssetCatalog(handle: FileSystemFileHandle, entries: Record<string, any>, seekable: SeekableLibrary_T = null, replace: Set<string> = null): Promise<number> {
     const previous = seekable as Catalog_T;
     const file = await handle.getFile();
     const current = file.size ? await openAssetCatalog(file) : null;
@@ -100,7 +105,10 @@ export async function storeAssetCatalog(handle: FileSystemFileHandle, entries: R
                 continue;
             }
             if (!(value instanceof Blob) || value.size > 0xffffffff) throw new Error(`Invalid asset catalog data '${key}'.`);
-            if (current && Object.hasOwn(current.library.entries, key)) continue;
+            if (current && Object.hasOwn(current.library.entries, key)) {
+                if (!replace?.has(key)) continue;
+                index.splice(index.findIndex(entry => entry[0] === key), 1);
+            }
 
             index.push([key, offset, value.size]);
             for (let start = 0; start < value.size; start += WRITE_SIZE) {
@@ -111,7 +119,7 @@ export async function storeAssetCatalog(handle: FileSystemFileHandle, entries: R
             }
         }
 
-        if (current && index.length === current.entries.length) return 0;
+        if (current && offset === current.end && index.length === current.entries.length) return 0;
 
         const bytes = encoder.encode(JSON.stringify(index));
         const generation = current ? current.generation + 1 : 1;

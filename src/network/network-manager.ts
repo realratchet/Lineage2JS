@@ -772,6 +772,7 @@ export class NetworkManager implements IEngineComponent<GameManager> {
         this.items.manorProcureCropDetail = null;
         this.ui.hideWorld();
         this.actors.inWorld = false;
+        this.actors.enterWorldRequested = false;
         this.actors.missingSector = null;
         this.actors.teleportGeneration++;
         this.actors.teleportInfoPending = false;

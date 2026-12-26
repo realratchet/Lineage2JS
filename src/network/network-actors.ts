@@ -131,6 +131,7 @@ export class NetworkActors {
     public userId = 0;
     public userInfo: GamePackets.UserInfo_T = null;
     public inWorld = false;
+    public enterWorldRequested = false;
     public worldLevel: SectorObject = null;
     public missingSector: string = null;
     public teleportGeneration = 0;
@@ -359,6 +360,7 @@ export class NetworkActors {
         this.userAppearanceLoad = null;
         if (this.network.session.game.isPlayingReplay()) this.network.items.skillListLoad = this.network.items.resolveSkillList = null;
         else this.network.items.skillListLoad = new Promise(resolve => this.network.items.resolveSkillList = resolve);
+        this.enterWorldRequested = true;
         this.network.session.game.enterWorld();
         this.network.session.game.requestSkillList();
         this.network.session.game.requestSkillCoolTime();
@@ -514,6 +516,8 @@ export class NetworkActors {
 
     public onUserInfo(packet: PacketReader) {
         const info = GamePackets.readUserInfo(packet);
+        if (!this.enterWorldRequested) return; // EnterWorld.java:185 sends a fresh UserInfo.
+
         const render = this.network.getParent().getComponent("render");
         const player = this.network.movement.riders.get(info.objectId) || render.player;
         const isFirst = !this.inWorld;

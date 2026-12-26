@@ -1,4 +1,4 @@
-import { serializeLibraryBlob, openLibraryFile, type LibraryBytes_T } from "./library-serializer";
+import { serializeLibraryBlob, serializeLibraryParts, openLibraryFile, type LibraryBytes_T } from "./library-serializer";
 import type { LoadSettings_T } from "@l2js/engine/contracts/config";
 import { getAssetSourceId } from "../asset-source";
 import { DECODE_CACHE_VERSION } from "../decode-version";
@@ -133,7 +133,13 @@ async function readCachedPackage(path: string, settings: LoadSettings_T, read: (
         const handle = await dir.getFileHandle(packageFileName(path));
         return await requestWebLock(`package:${path}:${hashPackageSettings(settings)}`, async () => {
             const file = await handle.getFile();
-            return file.size ? read(file) : null;
+            if (!file.size) return null;
+            try {
+                return await read(file);
+            } catch (error) {
+                console.warn(`[decode-cache] failed to read cached package '${path}', re-decoding:`, error);
+                return null;
+            }
         }, { mode: "shared" });
     } catch (error) {
         if (error instanceof DOMException && error.name === "NotFoundError") return null;
@@ -159,7 +165,7 @@ export async function storeCachedPackage(path: string, settings: LoadSettings_T,
             entries[key] = { ...entry, result: { ...entry.result, source: { ...source, data: null, paletteRed: null, pixelIndex } } };
         }
         const stored = { ...data, entries, sourcePixels };
-        const bytes = serializeLibraryBlob(stored);
+        const bytes = isFirefox ? serializeLibraryParts(stored) : serializeLibraryBlob(stored);
         await requestWebLock(`package:${path}:${hashPackageSettings(settings)}`, async () => {
             const dir = await getPackageCacheDir(settings, true, path);
             const name = packageFileName(path);

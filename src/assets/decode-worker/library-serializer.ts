@@ -698,7 +698,7 @@ export async function deserializeLibraryAsync(buffer: ArrayBuffer, copyChunks: b
     }
 }
 
-function readBlob(blob: Blob): ArrayBuffer | Promise<ArrayBuffer> {
+export function readBlob(blob: Blob): ArrayBuffer | Promise<ArrayBuffer> {
     return fileReader ? fileReader.readAsArrayBuffer(blob) : blob.arrayBuffer();
 }
 
