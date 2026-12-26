@@ -252,7 +252,6 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
     protected dialogBox: DialogBoxView_T = null;
     protected yesNoDialogBox: DialogBoxView_T = null;
     protected strings: GameStrings_T;
-    protected templates: GamePackets.CharTemplate_T[] = [];
     protected characterNames: string[] = [];
     protected statusInfo: GamePackets.UserInfo_T = null;
     protected readonly pageTitle = document.title;
@@ -794,6 +793,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.pawnCreateWnd = this.skin.createPawnCreateWnd(this.layer);
         this.pawnCreateWnd.onCreate = (name, selection) => this.createCharacter(name, selection);
         this.pawnCreateWnd.onBack = () => network.cancelCreate();
+        this.pawnCreateWnd.onSystemMessage = id => this.showMessage(this.nwindow.getSystemMessage(id));
         this.pawnCreateWnd.onChange = selection => network.previewCreate(selection);
         this.pawnCreateWnd.onRotate = direction => network.rotateCreatePreview(direction);
         this.pawnCreateWnd.onZoom = isIn => network.zoomCreatePreview(isIn);
@@ -1788,16 +1788,16 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
     public isMouseOver(x: number, y: number) { return !!document.elementFromPoint(x, y)?.closest(".ndom-layer") || document.documentElement.classList.contains("nwindow-cursor"); }
 
     public showCreateCharacter(templates: GamePackets.CharTemplate_T[]) {
-        this.templates = templates;
         this.pawnCreateWnd.setTemplates(templates);
         this.show("create");
     }
 
-    protected createCharacter(name: string, selection: PawnCreateSelection_T) {
-        const classId = this.pawnCreateWnd.getTemplate(selection).classId;
-        const template = this.templates.find(entry => entry.classId === classId);
+    public showCharacterCreationFailure(reason: number) { this.pawnCreateWnd.showCreationFailure(reason); }
 
-        this.manNetwork.createCharacter({ name, race: template.race, sex: selection.sex, classId, INT: template.INT, STR: template.STR, CON: template.CON, MEN: template.MEN, DEX: template.DEX, WIT: template.WIT, hairStyle: selection.hairStyle, hairColor: selection.hairColor, face: selection.face });
+    protected createCharacter(name: string, selection: PawnCreateSelection_T) {
+        const { race, classId, INT, STR, CON, MEN, DEX, WIT } = this.pawnCreateWnd.getTemplate(selection);
+
+        this.manNetwork.createCharacter({ name, race, sex: selection.sex, classId, INT, STR, CON, MEN, DEX, WIT, hairStyle: selection.hairStyle, hairColor: selection.hairColor, face: selection.face });
     }
 
     public showLoading(isTeleport = false) {
