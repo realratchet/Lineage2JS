@@ -4,7 +4,7 @@ import BaseActor from "../base-actor";
 import { PLEDGE_CREST_MAX_BYTES, PLEDGE_LARGE_CREST_MAX_BYTES, ALLY_CREST_MAX_BYTES } from "./crest-encoder";
 import * as GamePackets from "@chronicle/network/game-packets";
 import PacketReader from "@chronicle/network/packet-reader";
-import Radar, { type RadarState_T } from "@chronicle/rendering/radar";
+import type { RadarState_T } from "@chronicle/rendering/radar";
 import type { NetObject_T } from "./network-actors";
 import { CommandType_T } from "@chronicle/network/command-parser";
 import SystemMessage_T from "../nwindow/system-message";
@@ -50,7 +50,7 @@ export class NetworkCommunity {
     public isQuestArrowOn = false;
     public readonly mapMarkers: GamePackets.Location_T[] = [];
     public readonly radarMarkers: GamePackets.Location_T[] = [];
-    protected readonly radarState: RadarState_T = { party: [], target: null, markers: this.radarMarkers };
+    protected readonly radarState: RadarState_T = { party: [], target: null, markers: this.radarMarkers, arrow: null };
     public readonly partyPositions = new Map<number, GamePackets.Location_T>();
     public townMap: GamePackets.TownMap_T = null;
     public calculatorId = 0;
@@ -91,13 +91,14 @@ export class NetworkCommunity {
     public constructor(protected readonly network: NetworkManager) {}
 
     public async loadRadar() {
-        const render = this.network.getParent().getComponent("render");
+        const parent = this.network.getParent(), render = parent.getComponent("render"), asset = parent.getComponent("asset");
 
-        render.radar.setMeshes(await this.network.getParent().getComponent("asset").loadSkeletalMeshes("LineageDecos", Radar.getMeshNames()));
+        await render.radar.load(asset);
         render.radar.getState = () => this.getRadarState();
-        if (!render.overHeadAlarm.isLoaded())
-            render.overHeadAlarm.setMesh((await this.network.getParent().getComponent("asset").loadSkeletalMeshes("LineageDecos", ["e_mark_m00"], ["LineageDecosTex.e_t00"]))[0]);
-        const asset = this.network.getParent().getComponent("asset");
+        if (!render.overHeadAlarm.isLoaded()) {
+            const [mesh] = await asset.loadSkeletalMeshes("LineageDecos", ["e_mark_m00"], ["LineageDecosTex.e_t00"]);
+            render.overHeadAlarm.setMesh(mesh);
+        }
 
         render.questArrow.createEffect = path => asset.createEffect(path);
         render.questArrow.canDraw = () => this.network.actors.inWorld && !this.network.movement.isObserving();
@@ -124,6 +125,7 @@ export class NetworkCommunity {
         }
 
         state.target = target && target.actor ? target.actor.position : null;
+        state.arrow = this.isQuestArrowOn ? this.questArrowDestination : null;
 
         return state;
     }
@@ -1012,30 +1014,6 @@ export class NetworkCommunity {
 
     public requestAllyInfo() { if (this.network.actors.inWorld) this.network.session.game.requestAllyInfo(); }
 
-    public onShowRadar(packet: PacketReader) {
-        const { action, type, x, y, z } = GamePackets.readRadarControl(packet), location = { x, y, z };
-
-        if (packet.getRemaining()) throw new Error("Invalid ShowRadar payload.");
-        switch (action) {
-            case GamePackets.RadarAction_T.ADD:
-                this.questArrowDestination = location;
-                this.isQuestArrowOn = true;
-                if (type !== GamePackets.RadarType_T.MAP) this.radarMarkers.push(location);
-                if (type !== GamePackets.RadarType_T.RADAR) this.mapMarkers.push(location);
-                break;
-            case GamePackets.RadarAction_T.REMOVE:
-                if (type !== GamePackets.RadarType_T.MAP) removeMarkers(this.radarMarkers, location);
-                if (type !== GamePackets.RadarType_T.RADAR) removeMarkers(this.mapMarkers, location);
-                break;
-            case GamePackets.RadarAction_T.CLEAR:
-                this.radarMarkers.length = this.mapMarkers.length = 0;
-                this.isQuestArrowOn = false;
-                break;
-            default: throw new Error(`Unknown ShowRadar action ${action}.`);
-        }
-        this.network.ui.setMapMarkers(this.mapMarkers);
-    }
-
     public onDeleteRadar(packet: PacketReader) {
         const location = { x: packet.d(), y: packet.d(), z: packet.d() };
 
@@ -1061,7 +1039,7 @@ export class NetworkCommunity {
                 if (radar.type === GamePackets.RadarType_T.MAP || radar.type === GamePackets.RadarType_T.BOTH) removeMarkers(this.mapMarkers, radar);
             } break;
             case GamePackets.RadarAction_T.CLEAR: this.isQuestArrowOn = false; this.radarMarkers.length = this.mapMarkers.length = 0; break;
-            default: throw new Error(`Unknown RadarControl action '${radar.action}'.`);
+            default: return; // NWindow 0x100695c0
         }
 
         this.network.ui.setMapMarkers(this.mapMarkers);
