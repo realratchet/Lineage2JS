@@ -1,5 +1,9 @@
 import { type default as NDomLayer, NDOM_EDIT_TEXTURES, type NDomEdit_T, type NDomScrollPane_T } from "./ndom";
-import { SKIN_SLOTS } from "./skin-textures";
+import { PAGE_LAYOUT } from "@chronicle/nwindow/window-layout";
+import { FRAME_CROPS, FRAME_TEXTURES } from "@chronicle/nwindow/frame-style";
+import { getFrameCrop } from "./nc-frame-ctrl";
+
+const { frameClose: TEX_CLOSE, frameCloseDown: TEX_CLOSE_DOWN } = FRAME_TEXTURES;
 
 type SearchPane_T = { pane: NDomScrollPane_T, x: number, y: number, height: number, order: number[] };
 
@@ -37,14 +41,14 @@ function matchScore(query: string, name: string) {
 }
 
 export class NCItemSearch {
-    public static getTextures() { return [...NDOM_EDIT_TEXTURES, SKIN_SLOTS.frameClose, SKIN_SLOTS.frameCloseDown]; }
+    public static getTextures() { return [...NDOM_EDIT_TEXTURES, TEX_CLOSE, TEX_CLOSE_DOWN]; }
     public readonly element: HTMLDivElement;
     protected readonly edit: NDomEdit_T;
     protected readonly arrPanes: SearchPane_T[];
     protected query = "";
     protected timer: number = null;
 
-    public constructor(protected readonly layer: NDomLayer, protected readonly owner: HTMLElement, panes: NDomScrollPane_T[], protected readonly onChange: () => void) {
+    public constructor(protected readonly layer: NDomLayer, protected readonly owner: HTMLElement, panes: NDomScrollPane_T[], protected readonly onChange: () => void, protected readonly cellPitch = PAGE_LAYOUT.cellPitch, protected readonly slotOffset = 0) {
         this.arrPanes = panes.map<SearchPane_T>(pane => ({ pane, x: parseFloat(pane.style.left), y: parseFloat(pane.style.top), height: parseFloat(pane.style.height), order: [] }));
         const first = this.arrPanes[0], width = parseFloat(first.pane.style.width);
 
@@ -55,7 +59,8 @@ export class NCItemSearch {
         this.edit = layer.edit(this.element, 4, 5, width - 28, 17, false, 100);
         this.edit.input.setAttribute("aria-label", "Search by name");
         this.edit.input.placeholder = "Search by name";
-        const close = layer.button(this.element, width - 20, 6, 15, 15, SKIN_SLOTS.frameClose, SKIN_SLOTS.frameCloseDown, null, null, () => this.close());
+        const getCloseCrop = FRAME_CROPS.close ? (texture: string) => getFrameCrop(layer, texture, 15, 15, FRAME_CROPS.close) : null;
+        const close = layer.button(this.element, width - 20, 6, 15, 15, TEX_CLOSE, TEX_CLOSE_DOWN, null, null, () => this.close(), null, 15, getCloseCrop);
 
         close.setAttribute("aria-label", "Close search");
         this.edit.input.addEventListener("input", event => {
@@ -132,8 +137,8 @@ export class NCItemSearch {
             if (this.query) arrItems.sort((a, b) => b.score - a.score || a.index - b.index);
             entry.order = arrItems.map(item => item.index);
             arrItems.forEach(({ element, score }, index) => {
-                element.style.left = `${index % 6 * 37}px`;
-                element.style.top = `${Math.trunc(index / 6) * 35}px`;
+                element.style.left = `${this.slotOffset + index % 6 * this.cellPitch}px`;
+                element.style.top = `${this.slotOffset + Math.trunc(index / 6) * 35}px`;
                 element.classList.toggle("ndom-search-miss", !!this.query && score < 0.6);
             });
         });

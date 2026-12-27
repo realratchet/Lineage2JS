@@ -112,7 +112,7 @@ enum WindowGroup_T { Game = 0, BroadcastObserver = 1, OlympiadObserver = 2 }
 
 type WindowGroupEntry_T = { element: HTMLElement, modalIndex: number };
 
-function getEquipmentSlot(bodyPart: number, objectId: number, paperdoll: number[]): number {
+export function getEquipmentSlot(bodyPart: number, objectId: number, paperdoll: number[]): number {
     if (bodyPart & 0x6) {
         if (paperdoll[GamePackets.Paperdoll_T.PAPERDOLL_REAR] === objectId) return InventoryEquipmentSlot_T.RightEar;
         if (paperdoll[GamePackets.Paperdoll_T.PAPERDOLL_LEAR] === objectId) return InventoryEquipmentSlot_T.LeftEar;
@@ -923,7 +923,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
             }
             if (this.registerSkillDrop("item", objectId, clientX, clientY)) return true;
             if (target && target.closest(".ndom-window")) return false;
-            if (this.screen !== "world" || !network.getParent().getComponent("input").traceScreenPoint(clientX, clientY, tmpDropPoint)) return false;
+            if (this.screen !== "world" || this.isPlayerAt(clientX, clientY) || !network.getParent().getComponent("input").traceScreenPoint(clientX, clientY, tmpDropPoint)) return false;
 
             this.dropInventoryItem(item, tmpDropPoint);
             return true;
@@ -949,7 +949,8 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.recipeBookWnd.onTooltip = (recipe, button, isDetailed) => this.inventoryWnd.showTooltip(
             { objectId: recipe.id, itemId: recipe.itemId, name: this.strings.itemNames[recipe.itemId], icon: this.strings.itemIcons[recipe.productId], count: 0, enchant: 0, customType1: 0, customType2: 0, itemClass: -1, bodyPart: 0, info: this.strings.itemInfos[recipe.itemId], slot: -1, isQuest: false, isMoney: false },
             button,
-            isDetailed
+            isDetailed,
+            ItemTooltipContext_T.HideCount // C4 0x100307b1
         );
         this.recipeManufactureWnd = this.skin.createRecipeManufactureWnd(this.layer);
         this.recipeManufactureWnd.onCreate = id => network.makeRecipeItem(id);
@@ -990,7 +991,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
                 { objectId: recipe.id, itemId: recipe.itemId, name: this.strings.itemNames[recipe.itemId], icon: this.strings.itemIcons[recipe.productId], count: 0, enchant: 0, customType1: 0, customType2: 0, itemClass: -1, bodyPart: 0, info: this.strings.itemInfos[recipe.itemId], slot: -1, isQuest: false, isMoney: false },
                 button,
                 isDetailed,
-                context,
+                context | ItemTooltipContext_T.HideCount,
                 row.price,
                 ItemTooltipFlags_T.WeightOnly
             );
@@ -2863,6 +2864,12 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         return `${item.enchant > 0 && item.info.canShowEnchant ? `+${item.enchant}` : ""}${item.name}${item.info.addName ? `-${item.info.addName}` : ""}`;
     }
 
+    protected isPlayerAt(clientX: number, clientY: number) { // GetTargetedActor(1): C4 0x1006a7a0
+        const actor = this.manNetwork.getParent().getComponent("input").traceScreenActor(clientX, clientY), object = actor ? this.manNetwork.actors.findObjectByActor(actor as any) : null;
+
+        return !!object && (object.kind === "user" || object.kind === "player");
+    }
+
     protected dropInventoryItem(item: InventoryEntry_T, point: Vector3, isPet: boolean = false) {
         const consumeType = item.info.consumeType;
         const location = { x: point.x, y: point.y, z: point.z };
@@ -2934,13 +2941,25 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         return true;
     }
 
+    protected getItemUseMessage(item: InventoryEntry_T) { return item.info.isRecipe ? SystemMessage_T.ConfirmItemRegistration : item.info.popup; }
+
+    public useShortCutItem(objectId: number) { // C4 0x100802f0
+        const item = this.manNetwork.items.inventory.get(objectId), entry = item && this.strings.itemInfos[item.itemId] ? this.createInventoryEntry(item, -1) : null;
+        const messageId = entry ? this.getItemUseMessage(entry) : 0;
+
+        if (messageId > 0) {
+            this.dialogBox.show(this.formatSystemMessage(messageId, entry.name), DialogType_T.OK_CANCEL, isOk => { if (isOk) this.manNetwork.useItem(objectId); }, true, 0, messageId);
+            this.dialogBox.owner = this.shortCutWnd.element;
+        } else this.manNetwork.useItem(objectId);
+    }
+
     protected useInventoryItem(item: InventoryEntry_T, isRight: boolean) { // NWindow 0x10094be0 / 0x10094ed0 / 0x10096da0 / 0x10097240.
         const network = this.manNetwork;
 
         if (item.slot >= 0) {
             if (!this.unequipInventoryItem(item)) return;
         } else {
-            const messageId = item.info.isRecipe ? SystemMessage_T.ConfirmItemRegistration : item.info.popup;
+            const messageId = this.getItemUseMessage(item);
 
             if (messageId > 0) {
                 this.dialogBox.show(this.formatSystemMessage(messageId, item.name), DialogType_T.OK_CANCEL, isOk => { if (isOk) network.useItem(item.objectId); }, true, 0, messageId);
@@ -2951,7 +2970,11 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         if (isRight) network.resetMacros();
     }
 
+    protected isInventoryLocked() { return this.shopWnd.isVisible() && this.shopWnd.isSellMode() || this.storeWnd.isVisible() && !this.storeWnd.isSellMode() || this.tradeWnd.isVisible() || this.deliverWnd.isVisible(); } // C4 0x1005bb50
+
     public toggleInventory() {
+        if (this.isInventoryLocked()) return;
+
         this.nwindow.playPanelSound("inventory", !this.inventoryWnd.isVisible());
 
         if (this.inventoryWnd.isVisible()) this.inventoryWnd.setVisible(false);
@@ -3216,9 +3239,15 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         if (showWindow) this.inventoryWnd.setVisible(true);
 
         const paperdoll = this.statusInfo ? this.statusInfo.paperdollObjects : [];
+        const entries: InventoryEntry_T[] = [];
 
-        void this.inventoryWnd.setItems(items.map(item => ({ objectId: item.objectId, itemId: item.itemId, name: this.strings.itemNames[item.itemId], icon: this.strings.itemIcons[item.itemId], count: item.count, enchant: item.enchantLevel, customType1: "customType1" in item ? item.customType1 : 0, customType2: item.customType2, itemClass: item.type2, bodyPart: item.bodyPart, info: this.strings.itemInfos[item.itemId], slot: item.isEquipped ? getEquipmentSlot(item.bodyPart, item.objectId, paperdoll) : -1, isQuest: item.type2 === GamePackets.ItemType2_T.TYPE2_QUEST, isMoney: item.type2 === GamePackets.ItemType2_T.TYPE2_MONEY })), isFull);
+        for (const item of items)
+            if (this.strings.itemInfos[item.itemId]) entries.push(this.createInventoryEntry(item, item.isEquipped ? getEquipmentSlot(item.bodyPart, item.objectId, paperdoll) : -1)); // AddInventoryItem 0x1006e457
+
+        void this.inventoryWnd.setItems(entries, isFull);
     }
+
+    protected createInventoryEntry(item: GamePackets.InventoryItem_T, slot: number): InventoryEntry_T { return { objectId: item.objectId, itemId: item.itemId, name: this.strings.itemNames[item.itemId], icon: this.strings.itemIcons[item.itemId], count: item.count, enchant: item.enchantLevel, customType1: "customType1" in item ? item.customType1 : 0, customType2: item.customType2, itemClass: item.type2, bodyPart: item.bodyPart, info: this.strings.itemInfos[item.itemId], slot, isQuest: item.type2 === GamePackets.ItemType2_T.TYPE2_QUEST, isMoney: item.type2 === GamePackets.ItemType2_T.TYPE2_MONEY }; }
 
     public setPetInventory(items: GamePackets.InventoryItem_T[], isFull: boolean = false) {
         void this.petWnd.setItems(items.map(item => ({ objectId: item.objectId, itemId: item.itemId, name: this.strings.itemNames[item.itemId], icon: this.strings.itemIcons[item.itemId], count: item.count, enchant: item.enchantLevel, customType1: "customType1" in item ? item.customType1 : 0, customType2: item.customType2, itemClass: item.type2, bodyPart: item.bodyPart, info: this.strings.itemInfos[item.itemId], slot: -1, isEquipped: item.isEquipped, isQuest: item.type2 === GamePackets.ItemType2_T.TYPE2_QUEST, isMoney: item.type2 === GamePackets.ItemType2_T.TYPE2_MONEY })), isFull);

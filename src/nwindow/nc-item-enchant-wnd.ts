@@ -66,6 +66,7 @@ export class NCItemEnchantWnd {
         if (this.onHideTooltip) this.onHideTooltip();
     }
 
+    protected getTitle(name: string, label: string) { return `${name}(${label})`; }
     public async show(itemId: number, items: InventoryEntry_T[]) {
         this.setVisible(false);
         this.items = items;
@@ -73,7 +74,7 @@ export class NCItemEnchantWnd {
         if (this.items !== items) return;
 
         const manager = this.layer.getManager();
-        const title = `${manager.strings.itemNames[itemId]}(${manager.getSysString(SysString_T.ItemEnchant)})`;
+        const title = this.getTitle(manager.strings.itemNames[itemId], manager.getSysString(SysString_T.ItemEnchant));
 
         this.layer.renderText(this.caption, title, NWindowStyle.WINDOW_TITLE_COLOR);
         this.element.setAttribute("aria-label", title);

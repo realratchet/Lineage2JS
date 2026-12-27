@@ -397,8 +397,7 @@ export class NetworkItems {
         if (item) {
             item.isEquipped = change !== 0;
         }
-        if (isHand)
-            appearance.enchantLevel = change === 0 ? 0 : item.enchantLevel;
+        if (isHand) appearance.enchantLevel = change === 0 ? 0 : item.enchantLevel;
 
         this.updateInventory();
 
@@ -568,14 +567,18 @@ export class NetworkItems {
     }
 
     public onEtcStatusUpdate(packet: PacketReader) {
-        this.etcStatus = { charges: packet.d(), weightPenalty: packet.d(), messageRefusal: packet.d(), dangerArea: packet.d(), expertisePenalty: packet.d() };
+        const status = { charges: packet.d(), weightPenalty: packet.d(), messageRefusal: packet.d(), dangerArea: packet.d(), expertisePenalty: packet.d() };
+
+        if (packet.getRemaining()) throw new Error("Invalid EtcStatusUpdate payload.");
 
         const effects: GamePackets.AbnormalStatus_T[] = [];
-        const levels = [this.etcStatus.charges, this.etcStatus.weightPenalty, this.etcStatus.messageRefusal, this.etcStatus.dangerArea, this.etcStatus.expertisePenalty];
+        const levels = [status.charges, status.weightPenalty, status.messageRefusal, status.dangerArea, status.expertisePenalty];
 
         levels.forEach((value, i) => {
             if (value > 0) effects.push({ id: 4271 - i, level: i < 2 ? value : 1, duration: -1 });
         });
+
+        this.etcStatus = status;
         this.network.ui.setSecondaryAbnormalStatus(effects);
     }
 
