@@ -1,4 +1,5 @@
 import NCBroadcastObserverWnd from "@chronicle/nwindow/nc-broadcast-observer-wnd";
+import EventMatchMessageWnd from "@chronicle/nwindow/event-match-message-wnd";
 import NCBroadcastGMWnd from "./nc-broadcast-gm-wnd";
 import type { EventMatchState_T } from "../network/network-event-match";
 import NCPluginsWnd from "@chronicle/nwindow/nc-plugins-wnd";
@@ -222,6 +223,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
     protected cacheCrests = new Map<number, HTMLCanvasElement>();
     protected cacheServerCrests = new Map<number, Map<number, HTMLCanvasElement>>([[0, this.cacheCrests]]);
     protected broadcastObserverWnd: NCBroadcastObserverWnd = null;
+    protected eventMatchMessageWnd: EventMatchMessageWnd = null;
     protected broadcastGMWnd: NCBroadcastGMWnd = null;
     protected broadcastCommandWnd: NPCHtmlViewerView_T = null;
     protected observerWnd: ObserverWndView_T = null;
@@ -726,6 +728,8 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.messengerWnd.onSend = (peer, message) => network.sendFriendMessage(peer, message);
         this.chatWnd.onFriends = () => this.toggleFriends();
         this.broadcastObserverWnd = new NCBroadcastObserverWnd(this.layer);
+        this.broadcastObserverWnd.onSelect = (team, index) => network.eventMatch.selectFighter(team, index);
+        this.eventMatchMessageWnd = new EventMatchMessageWnd(this.layer);
         this.createBroadcastGMWnd(network);
         this.observerWnd = this.skin.createObserverWnd(this.layer);
         this.observerWnd.onReturn = () => network.observerReturn();
@@ -2049,6 +2053,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.summonedStatusWnd.tick(deltaTime);
         this.matchWnd.tick(deltaTime);
         this.broadcastObserverWnd.tick();
+        this.eventMatchMessageWnd.tick();
         this.partyRoomWnd.tick(deltaTime);
         this.optionWnd.updatePartyLootControl();
         this.commandInfoWnd.tick(deltaTime);
@@ -2374,7 +2379,9 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.gmDetailClan = null;
         this.olympiadControlWnd.setVisible(false);
         this.broadcastObserverWnd.setVisible(false);
-        this.broadcastGMWnd.setVisible(false);
+        this.eventMatchMessageWnd.hide();
+        this.broadcastGMWnd?.setVisible(false);
+        this.broadcastCommandWnd?.setVisible(false);
         this.observerWnd.setVisible(false);
         this.isOlympiadObserver = false;
         this.windowGroup = WindowGroup_T.Game;
@@ -2619,6 +2626,8 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.broadcastObserverWnd.setState(state);
         this.broadcastGMWnd?.setState(state.management, state.gmVisible);
     }
+
+    public showEventMatchMessage(type: GamePackets.EventMatchMessage_T, message: string): void { this.eventMatchMessageWnd?.show(type, message); }
 
     public setOlympiadMode(mode: GamePackets.OlympiadMode_T) {
         if (mode === GamePackets.OlympiadMode_T.Observer) {

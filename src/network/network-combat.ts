@@ -515,13 +515,20 @@ export class NetworkCombat {
     }
 
     public updateTeam(object: NetObject_T, team: number): void {
-        if (team < 0 || team > 2) return;
+        const state = this.getTeamAppendixState(object, team);
+
+        if (state === null) return;
         if (this.network.movement.mounts.has(object.objectId) && !this.network.movement.riders.has(object.objectId)) {
             object.pendingTeam = team;
             return;
         }
         object.pendingTeam = null;
-        this.updateAppendixState(object, (object.appendixState & ~(APPENDIX_TEAM_RED | APPENDIX_TEAM_BLUE)) | (team === 1 ? APPENDIX_TEAM_BLUE : team === 2 ? APPENDIX_TEAM_RED : 0));
+        this.updateAppendixState(object, state);
+        this.network.eventMatch.markFighter(object);
+    }
+
+    protected getTeamAppendixState(object: NetObject_T, team: number): number {
+        return team < 0 || team > 2 ? null : (object.appendixState & ~(APPENDIX_TEAM_RED | APPENDIX_TEAM_BLUE)) | (team === 1 ? APPENDIX_TEAM_BLUE : team === 2 ? APPENDIX_TEAM_RED : 0);
     }
 
     public updateAppendixState(object: NetObject_T, state: number = object.appendixState): void {
