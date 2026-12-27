@@ -1084,7 +1084,11 @@ export function readPledgeWar(packet: PacketReader, isCharFirst: boolean): Pledg
 export function readCrest(packet: PacketReader): Crest_T { // PledgeCrest/AllyCrest: d crestId, d size, b data.
     const crestId = packet.d(), size = packet.d();
 
-    if (crestId <= 0 || size < 0 || size !== packet.getRemaining()) throw new Error(`Invalid crest payload (crest ${crestId}, size ${size}).`);
+    if (crestId <= 0) { // Engine 0x10402c60
+        packet.skip(packet.getRemaining());
+        return null;
+    }
+    if (size < 0 || size !== packet.getRemaining()) throw new Error(`Invalid crest payload (crest ${crestId}, size ${size}).`);
 
     return { crestId, data: packet.b(size) };
 }
@@ -1092,7 +1096,7 @@ export function readCrest(packet: PacketReader): Crest_T { // PledgeCrest/AllyCr
 export function readPledgeCrestLarge(packet: PacketReader): PledgeCrestLarge_T { // d size 0 when the server has no data for crestId.
     const clanId = packet.d(), crestId = packet.d(), size = packet.d();
 
-    if (clanId <= 0 || crestId < 0 || size < 0 || size !== packet.getRemaining()) throw new Error(`Invalid ExPledgeCrestLarge payload (clan ${clanId}, crest ${crestId}, size ${size}).`);
+    if (clanId < 0 || crestId < 0 || size < 0 || size !== packet.getRemaining()) throw new Error(`Invalid ExPledgeCrestLarge payload (clan ${clanId}, crest ${crestId}, size ${size}).`);
 
     return { clanId, crestId, data: packet.b(size) };
 }
@@ -1539,8 +1543,14 @@ export function readSSQStatus(packet: PacketReader): SSQStatus_T {
     }
 }
 
+const MAX_CLAN_HALL_STATUS = 32; // UGameEngine::OnAgitInfo 0x10470990
+
 export function readClanHallDecoration(packet: PacketReader): ClanHallDecoration_T {
-    const clanHallId = packet.d(), status = packet.b(20), fields = new PacketReader(status);
+    const clanHallId = packet.d(), status = packet.b(Math.min(packet.getRemaining(), MAX_CLAN_HALL_STATUS)), bytes = new Uint8Array(MAX_CLAN_HALL_STATUS); // L2J C4 sends 20 bytes.
+
+    bytes.set(status);
+    const fields = new PacketReader(bytes);
+
     return {
         clanHallId,
         status,
@@ -1982,6 +1992,7 @@ export function readGMViewHennaInfo(packet: PacketReader): HennaStatus_T {
 export type EnchantSkill_T = { id: number, nextLevel: number, sp: number, exp: number };
 export type EnchantSkillInfo_T = { id: number, level: number, spCost: number, expCost: number, rate: number, requirements: AquireSkillRequirement_T[] };
 export type HeroEntry_T = { name: string, classId: number, clanName: string, clanCrestId: number, allyName: string, allyCrestId: number, count: number };
+export type CommandChannelInvite_T = { name: string };
 export type CommandChannelParty_T = { leaderName: string, memberCount: number };
 export type CommandChannelInfo_T = { leaderName: string, memberCount: number, partyCount?: number, parties: CommandChannelParty_T[] };
 export type OlympiadUserInfo_T = { side: OlympiadSide_T, objectId: number, name: string, classId: number, curHp: number, maxHp: number, curCp: number, maxCp: number };
@@ -2055,6 +2066,8 @@ export function readHeroList(packet: PacketReader): HeroEntry_T[] {
 
     return heroes;
 }
+
+export function readCommandChannelInvite(packet: PacketReader): CommandChannelInvite_T { return { name: packet.S() }; }
 
 export function readCommandChannelInfo(packet: PacketReader): CommandChannelInfo_T {
     const leaderName = packet.S(), memberCount = packet.d();

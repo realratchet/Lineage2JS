@@ -889,11 +889,12 @@ export class NetworkManager implements IEngineComponent<GameManager> {
                 break; // 0x73e620 -> NWindow 0x100023c0 (ret 4).
             case GamePackets.GameServerPacket_T.StartAllianceWar:
             case GamePackets.GameServerPacket_T.StopAllianceWar: {
-                const ally = packet.S(), character = packet.S(), messageId = opcode === GamePackets.GameServerPacket_T.StartAllianceWar ? SystemMessage_T.ConfirmAllianceWar : SystemMessage_T.ConfirmAllianceCeasefire;
+                const ally = packet.S(), character = packet.S();
+
                 if (packet.getRemaining()) throw new Error("Invalid alliance war payload.");
 
-                const message = this.ui.getSystemMessage(messageId).replace("$s1", ally).replace("$s2", character);
-                this.ui.showConfirm(messageId, message, null); // ReplyStartAllianceWar 0x6cb120 / ReplyStopAllianceWar 0x6cb160 return without sending.
+                if (opcode === GamePackets.GameServerPacket_T.StartAllianceWar) this.ui.showWarRequest(SystemMessage_T.ConfirmAllianceWar, [ally, character], 900000, null); // NWindow 0x1007a7d0, 0x10008b64
+                else this.ui.showWarRequest(SystemMessage_T.ConfirmAllianceCeasefire, [ally, character], 0, null); // NWindow 0x1007a8f0; the replies 0x6cb120, 0x6cb160 send nothing
                 break;
             }
             case GamePackets.GameServerPacket_T.DeleteRadar: this.community.onDeleteRadar(packet); break;
@@ -1036,8 +1037,16 @@ export class NetworkManager implements IEngineComponent<GameManager> {
             case GamePackets.GameServerPacket_T.ShortCutRegister: this.items.setShortCut(GamePackets.readShortCut(packet)); break;
             case GamePackets.GameServerPacket_T.ShortCutDelete: this.items.onShortCutDelete(packet); break;
             case GamePackets.GameServerPacket_T.ManagePledgePower: this.community.onManagePledgePower(packet); break;
-            case GamePackets.GameServerPacket_T.StartPledgeWar: this.community.pledgeWarStart = GamePackets.readPledgeWar(packet, true); break;
-            case GamePackets.GameServerPacket_T.StopPledgeWar: this.community.pledgeWarStop = GamePackets.readPledgeWar(packet, false); break;
+            case GamePackets.GameServerPacket_T.StartPledgeWar: { // C4 0x1007a4bd, the engine's answer 0x103fbd50 sends nothing
+                const request = this.community.pledgeWarStart = GamePackets.readPledgeWar(packet, true);
+
+                this.ui.showWarRequest(SystemMessage_T.ConfirmClanWar, [request.pledgeName, request.charName], 900000, null);
+                break;
+            }
+            case GamePackets.GameServerPacket_T.StopPledgeWar: // C4 0x1007a5ed
+                this.community.pledgeWarStop = GamePackets.readPledgeWar(packet, false);
+                this.ui.showWarRequest(SystemMessage_T.ConfirmClanCeasefire, [this.community.pledgeWarStop.pledgeName], 10000, null);
+                break;
             case GamePackets.GameServerPacket_T.SurrenderPledgeWar: this.community.pledgeWarSurrender = GamePackets.readPledgeWar(packet, false); break;
             case GamePackets.GameServerPacket_T.PledgeCrest: this.community.onPledgeCrest(packet); break;
             case GamePackets.GameServerPacket_T.AskJoinAlly: this.community.onAskJoinAlly(packet); break;
@@ -1124,13 +1133,15 @@ export class NetworkManager implements IEngineComponent<GameManager> {
                 this.ui.showSiegeInfo(this.community.siegeInfo);
                 break;
             case GamePackets.GameServerPacket_T.SiegeAttackerList:
-                this.community.siegeAttackers = GamePackets.readSiegeClanList(packet, false);
-                this.ui.addSiegeClans(false, this.community.siegeAttackers);
-                break;
-            case GamePackets.GameServerPacket_T.SiegeDefenderList:
-                this.community.siegeDefenders = GamePackets.readSiegeClanList(packet, true);
-                this.ui.addSiegeClans(true, this.community.siegeDefenders);
-                break;
+            case GamePackets.GameServerPacket_T.SiegeDefenderList: {
+                const isDefender = opcode === GamePackets.GameServerPacket_T.SiegeDefenderList;
+                const list = GamePackets.readSiegeClanList(packet, isDefender);
+
+                this.updateSiegePledges(list, packet);
+                if (isDefender) this.community.siegeDefenders = list;
+                else this.community.siegeAttackers = list;
+                this.ui.addSiegeClans(isDefender, list);
+            } break;
             case GamePackets.GameServerPacket_T.GameGuardQuery: this.community.onGameGuardQuery(packet); break;
             case GamePackets.GameServerPacket_T.RecipeBookItemList:
                 this.items.recipeBook = GamePackets.readRecipeBookItemList(packet);
@@ -1729,9 +1740,29 @@ export class NetworkManager implements IEngineComponent<GameManager> {
         return this.nextTick;
     }
 
+    protected updateSiegePledges(list: GamePackets.SiegeClanList_T, packet: PacketReader) {
+        if (packet.getRemaining()) throw new Error("Invalid siege clan list payload.");
+
+        for (const clan of list.clans) { // Engine 0x10428705
+            if (clan.clanId > 0) this.community.updatePledgeInfo(clan.clanId, clan.crestId, clan.allyId, clan.allyCrestId, 0);
+        }
+    }
+
+    protected tickTimeCheck(deltaTime: number): void {
+        const check = this.session.timeCheck;
+
+        if (!check) return;
+
+        check.count += Math.trunc(deltaTime);
+        if (check.count < check.interval) return;
+        if (this.actors.inWorld) this.session.game.sendTimeCheckPacket(check.interval, check.count);
+        this.session.timeCheck = null; // UGameEngine::Tick 0x10563280.
+    }
+
     public onEngineTick(currentTime: number, deltaTime: number): void {
         this.pingFrameTime = this.pingFrameTime === 0 ? deltaTime : Math.fround(this.pingFrameTime * 0.98 + deltaTime * 0.02); // 0x104107e1..0x104107f7.
         this.session.tickGMServerTransfer();
+        this.tickTimeCheck(deltaTime);
         if (this.session.getReplayRecordingTime() > 1800) this.session.stopReplayRecording(); // FL2ReplayManager::Tick 0x75f8a6.
         if (this.session.game?.isPlayingReplay() && !this.session.replayLoading) {
             if (this.session.replayStopAt >= 0) {

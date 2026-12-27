@@ -1,8 +1,9 @@
 import NCTooltip from "@chronicle/nwindow/nc-tooltip";
-import NCStatusWnd from "@chronicle/nwindow/nc-status-wnd";
+import NCStatusWnd, { fitName } from "@chronicle/nwindow/nc-status-wnd";
 import type NDomLayer from "./ndom";
 import type { NDomButton_T } from "./ndom";
 import NWindowStyle from "./nwindow-style";
+import SysString_T from "./sys-string";
 
 const TEX_BACK1 = "L2UI_CH3.SmallWnd.SmallWindow_Back1";
 const TEX_BACK2 = "L2UI_CH3.SmallWnd.SmallWindow_Back2";
@@ -19,12 +20,15 @@ const TEX_CLOSE_DOWN = "L2UI_CH3.FrameCtrl.FrameCloseOnBtn";
 const TEX_INFO = "L2UI_CH3.TargetWnd.Target_InfoButton";
 const TEX_INFO_DOWN = "L2UI_CH3.TargetWnd.Target_InfoButton_Down";
 const HEIGHT_COLLAPSED = 46;
-const HEIGHT_EXPANDED = 76;
+export const HEIGHT_EXPANDED = 76;
 const NAME_COLOR = NWindowStyle.DEFAULT_COLOR;
 
-export type TargetStatus_T = { npcId: number, name: string, curHp: number, maxHp: number, curMp: number, maxMp: number, showHp: boolean, showMp: boolean, levelDifference: number };
+export type TargetStatus_T = {
+    npcId: number, name: string, curHp: number, maxHp: number, curMp: number, maxMp: number, showHp: boolean, showMp: boolean, levelDifference: number,
+    isPlayer?: boolean, clanId?: number, clanName?: string, allyName?: string, clanCrest?: HTMLCanvasElement, allyCrest?: HTMLCanvasElement
+};
 
-function getConColor(difference: number): number { // 0x101136cd-0x1011371e, keyed by MyTargetSelected's level difference.
+export function getConColor(difference: number): number { // 0x101136cd-0x1011371e, keyed by MyTargetSelected's level difference.
     if (difference <= -9) return NWindowStyle.RED_COLOR;
     if (difference <= -6) return NWindowStyle.CON_LIGHT_RED_COLOR;
     if (difference <= -3) return NWindowStyle.CON_LIGHT_YELLOW_COLOR;
@@ -42,9 +46,13 @@ export class NCTargetStatusWnd extends NCStatusWnd { // NCTargetStatusWnd: NCCon
 
     protected readonly arrBars: HTMLDivElement[];
     protected readonly skills: HTMLDivElement;
+    protected readonly pledgeInfo: HTMLDivElement;
+    protected readonly pledgeNames: HTMLDivElement[];
+    protected readonly pledgeCrests: HTMLCanvasElement[];
     protected readonly infoButton: NDomButton_T;
     protected readonly closeButton: NDomButton_T;
     protected readonly tooltip = new NCTooltip();
+    protected readonly skillTooltipMinimumWidth: number = 144;
     protected hoveredTooltip: HTMLDivElement = null;
     protected target: TargetStatus_T = null;
     protected isExpanded = false;
@@ -60,6 +68,25 @@ export class NCTargetStatusWnd extends NCStatusWnd { // NCTargetStatusWnd: NCCon
         this.createSizeCtrl(0, 3);
         this.closeButton = layer.button(this.element, 0, 6, 15, 15, TEX_CLOSE, TEX_CLOSE_DOWN, null, null, () => { if (this.onClose) this.onClose(); });
         this.infoButton = layer.button(this.element, 1, 6, 11, 13, TEX_INFO, TEX_INFO, TEX_INFO, null, () => this.toggleExpanded());
+
+        const manager = layer.getManager();
+
+        this.pledgeInfo = layer.createWindow(0, 0, this.width, HEIGHT_EXPANDED, this.element);
+        this.pledgeInfo.style.pointerEvents = "none";
+        this.sizeCtrl.before(this.pledgeInfo);
+        layer.text(this.pledgeInfo, manager.getSysString(SysString_T.HeroClan), NWindowStyle.MUTED_LABEL_COLOR, undefined, 20, 43);
+        layer.text(this.pledgeInfo, manager.getSysString(SysString_T.Ally), NWindowStyle.MUTED_LABEL_COLOR, undefined, 20, 59);
+        this.pledgeNames = [43, 59].map(y => layer.text(this.pledgeInfo, "", NWindowStyle.VALUE_COLOR, undefined, 45, y));
+        this.pledgeCrests = [0, 1].map(index => {
+            const canvas = document.createElement("canvas");
+
+            canvas.width = index ? 8 : 16;
+            canvas.height = 12;
+            canvas.style.position = "absolute";
+            layer.place(canvas, index ? 53 : 45, 43 + index * 16);
+            this.pledgeInfo.appendChild(canvas);
+            return canvas;
+        });
         this.update();
     }
 
@@ -68,11 +95,15 @@ export class NCTargetStatusWnd extends NCStatusWnd { // NCTargetStatusWnd: NCCon
         this.restoreWidth();
     }
 
+    protected getBarWidth() { return this.width - 22; }
+
+    protected getSkills(npcId: number) { return (this.layer.getManager().strings.npcPassiveSkills[npcId] || []).map(id => `${id}:1`); }
+
     protected async loadIcons() {
         if (!this.target) return;
 
-        const strings = this.layer.getManager().strings, skills = strings.npcPassiveSkills[this.target.npcId] || [];
-        const icons = skills.map(id => strings.skillInfos[`${id}:1`]).filter(skill => skill && skill.icon).map(skill => skill.icon);
+        const strings = this.layer.getManager().strings, skills = this.getSkills(this.target.npcId);
+        const icons = skills.map(key => strings.skillInfos[key]).filter(skill => skill && skill.icon).map(skill => skill.icon);
 
         await this.layer.loadTextures(icons);
         this.updateSkills();
@@ -91,7 +122,7 @@ export class NCTargetStatusWnd extends NCStatusWnd { // NCTargetStatusWnd: NCCon
         const previousNpcId = this.target ? this.target.npcId : 0;
 
         this.target = target;
-        if (target && target.npcId !== previousNpcId) void this.loadIcons();
+        if (target?.npcId && target.npcId !== previousNpcId) void this.loadIcons();
         this.setVisible(!!target);
         this.update();
         if (!target || target.npcId !== previousNpcId) this.updateSkills();
@@ -102,7 +133,7 @@ export class NCTargetStatusWnd extends NCStatusWnd { // NCTargetStatusWnd: NCCon
         const target = this.target;
         const W = this.width;
         const H = this.isExpanded ? HEIGHT_EXPANDED : HEIGHT_COLLAPSED;
-        const barW = W - 22;
+        const barW = this.getBarWidth();
         const [hpBack, hp, mpBack, mp] = this.arrBars;
 
         this.layoutFrame(H, this.isExpanded ? [TEX_EX_BACK1, TEX_EX_BACK2, TEX_EX_BACK3] : [TEX_BACK1, TEX_BACK2, TEX_BACK3], H);
@@ -110,6 +141,8 @@ export class NCTargetStatusWnd extends NCStatusWnd { // NCTargetStatusWnd: NCCon
 
         for (const bar of this.arrBars) bar.hidden = true;
         this.setName(target ? target.name : "", target && target.showHp ? getConColor(target.levelDifference) : NAME_COLOR, 12, 9, W - 30, true);
+        this.pledgeInfo.hidden = !this.isExpanded || !target?.isPlayer;
+        if (!this.pledgeInfo.hidden) this.updatePledgeInfo();
 
         if (!target) return;
 
@@ -122,6 +155,26 @@ export class NCTargetStatusWnd extends NCStatusWnd { // NCTargetStatusWnd: NCCon
                 layer.placeTile(mp, 16, 33, barWidth(target.curMp, target.maxMp, barW), 6, 0, 0, 8, 6, TEX_MPBAR);
             }
         }
+    }
+
+    protected getClanColor(target: TargetStatus_T) { return target.clanName ? NWindowStyle.VALUE_COLOR : NWindowStyle.GRAY_COLOR; }
+    protected getClanName(target: TargetStatus_T) { return target.clanName ?? this.layer.getManager().getSysString(SysString_T.NoClan); }
+
+    protected updatePledgeInfo() { // NCTargetStatusWnd::OnPaint C4 0x101138d6.
+        const { target, layer } = this, manager = layer.getManager();
+        const names = [this.getClanName(target), target.allyName || manager.getSysString(SysString_T.NoAlliance)];
+        const crests = [target.clanCrest, target.allyCrest];
+        const colors = [this.getClanColor(target), target.allyName ? NWindowStyle.VALUE_COLOR : NWindowStyle.GRAY_COLOR];
+
+        this.pledgeCrests.forEach((canvas, index) => {
+            const crest = crests[index], context = canvas.getContext("2d", { willReadFrequently: true }), x = crest ? 63 : 45;
+
+            context.clearRect(0, 0, canvas.width, canvas.height);
+            canvas.hidden = !crest;
+            if (crest) context.drawImage(crest, 0, 4, canvas.width, canvas.height, 0, 0, canvas.width, canvas.height);
+            layer.renderText(this.pledgeNames[index], fitName(layer, names[index], this.width - 6 - x), colors[index]);
+            layer.place(this.pledgeNames[index], x, 43 + index * 16);
+        });
     }
 
     protected hideTooltip() {
@@ -137,10 +190,10 @@ export class NCTargetStatusWnd extends NCStatusWnd { // NCTargetStatusWnd: NCCon
         this.skills.replaceChildren();
         this.hideTooltip();
 
-        if (!target || !this.isExpanded) return;
+        if (!target?.npcId || !this.isExpanded) return;
 
-        (strings.npcPassiveSkills[target.npcId] || []).forEach((id, index) => {
-            const skill = strings.skillInfos[`${id}:1`];
+        this.getSkills(target.npcId).forEach((key, index) => {
+            const skill = strings.skillInfos[key];
 
             if (!skill || !skill.icon || !layer.hasTexture(skill.icon)) return;
 
@@ -150,7 +203,7 @@ export class NCTargetStatusWnd extends NCStatusWnd { // NCTargetStatusWnd: NCCon
             icon.style.pointerEvents = "auto";
             icon.addEventListener("mouseenter", () => {
                 this.hideTooltip();
-                this.hoveredTooltip = this.tooltip.createDOM(layer, this.element, parseFloat(this.element.style.left) + x, parseFloat(this.element.style.top) + y, { title: skill.name, lines: [], description: skill.description, minimumWidth: 144 });
+                this.hoveredTooltip = this.tooltip.createDOM(layer, this.element, parseFloat(this.element.style.left) + x, parseFloat(this.element.style.top) + y, { title: skill.name, lines: [], description: skill.description, minimumWidth: this.skillTooltipMinimumWidth });
             });
             icon.addEventListener("mouseleave", () => this.hideTooltip());
         });

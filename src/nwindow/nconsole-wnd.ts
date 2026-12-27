@@ -738,7 +738,10 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
             this.layer.place(abnormal, i === 0 ? 0 : Math.trunc(this.nwindow.canvas.width - parseFloat(player.element.style.width)), 47);
             player.onExpand = delta => this.layer.place(abnormal, parseFloat(abnormal.style.left), parseFloat(abnormal.style.top) + delta);
         }
-        this.targetStatusWnd.onClose = () => network.cancelTarget();
+        this.targetStatusWnd.onClose = () => { // NCTargetStatusWnd C4 0x1010d6f0
+            network.cancelTarget(true);
+            this.nwindow.playWindowCloseSound();
+        };
         this.restartMenuWnd.onRestart = type => network.requestRestartPoint(type);
         this.shortCutWnd.onUse = (page, slot) => network.useShortCut(page, slot, this.inputCtrl, this.inputShift);
         this.shortCutWnd.onMove = (page, slot, targetPage, targetSlot) => network.moveShortCut(page, slot, targetPage, targetSlot);
@@ -1657,7 +1660,8 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
     }
     public showTradeInvite(name: string, onAnswer: (isAccepted: boolean) => void) { this.yesNoDialogBox.show(this.formatSystemMessage(SystemMessage_T.TradeInvitation, name), DialogType_T.YES_NO, onAnswer, true, 10000, SystemMessage_T.TradeInvitation); }
     public showAllyInvite(requestor: string, allyName: string, onAnswer: (isAccepted: boolean) => void) { this.yesNoDialogBox.show(this.formatSystemMessage(SystemMessage_T.AllianceInvitation, requestor, allyName), DialogType_T.YES_NO, onAnswer, true, 10000, SystemMessage_T.AllianceInvitation); }
-    public showPledgeInvite(requestor: string, pledgeName: string, onAnswer: (isAccepted: boolean) => void) { this.yesNoDialogBox.show(this.formatSystemMessage(SystemMessage_T.ClanInvitation, requestor, pledgeName), DialogType_T.YES_NO, onAnswer, true, 10000, SystemMessage_T.ClanInvitation); }
+    public showPledgeInvite(requestor: string, invite: GamePackets.PledgeInvite_T, onAnswer: (isAccepted: boolean) => void) { this.yesNoDialogBox.show(this.formatSystemMessage(SystemMessage_T.ClanInvitation, requestor, invite.pledgeName), DialogType_T.YES_NO, onAnswer, true, 10000, SystemMessage_T.ClanInvitation); }
+    public showWarRequest(messageId: number, names: string[], duration: number, onAnswer: (isAccepted: boolean) => void) { this.yesNoDialogBox.show(this.formatSystemMessage(messageId, ...names), DialogType_T.YES_NO, onAnswer, true, duration, messageId); }
     public toggleFriends() {
         const visible = !this.messengerWnd.isVisible();
 
@@ -1665,7 +1669,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         if (visible) this.manNetwork.requestFriendList();
     }
 
-    public setFriends(friends: GamePackets.FriendEntry_T[]) { this.messengerWnd.setFriends(friends); }
+    public setFriends(friends: GamePackets.FriendEntry_T[], isReset = false) { this.messengerWnd.setFriends(friends, isReset); }
     public receiveFriendMessage(result: number, peer: string, message: string) { this.messengerWnd.receiveMessage(result, peer, message); }
 
     public showFriendInvite(name: string, onAnswer: (isAccepted: boolean) => void) { this.yesNoDialogBox.show(this.formatSystemMessage(SystemMessage_T.FriendInvitation, name), DialogType_T.YES_NO, onAnswer, true, 10000, SystemMessage_T.FriendInvitation); }
@@ -2681,7 +2685,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
 
         canvas.width = info.width;
         canvas.height = info.height;
-        canvas.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(info.buffer), info.width, info.height), 0, 0);
+        canvas.getContext("2d", { willReadFrequently: true }).putImageData(new ImageData(new Uint8ClampedArray(info.buffer), info.width, info.height), 0, 0);
         this.cacheCrests.set(crestId, canvas);
         return canvas;
     }
@@ -3304,7 +3308,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
             case "authorize":
                 if (!this.statusInfo || !(this.statusInfo.clanRelation & GamePackets.ClanRelation_T.PledgeMaster) || !member || !member.name) break;
                 if (!member.objectId) {
-                    dialog.show(this.nwindow.getSystemMessage(SystemMessage_T.TargetNotInGame), DialogType_T.OK_CANCEL, null, true, 0, SystemMessage_T.TargetNotInGame);
+                    dialog.show(this.nwindow.getSystemMessage(SystemMessage_T.TargetNotInGame), DialogType_T.OK, null, true, 0, SystemMessage_T.TargetNotInGame);
                     break;
                 }
 
@@ -3469,7 +3473,6 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
     public setMountable(canMount: boolean) { if (this.mainWnd) this.mainWnd.actionWnd.setMountable(canMount); }
 
     public setTarget(target: TargetStatus_T) {
-        if (!target && this.targetStatusWnd.isVisible()) this.nwindow.playWindowCloseSound();
         this.targetStatusWnd.setTarget(target);
     }
 

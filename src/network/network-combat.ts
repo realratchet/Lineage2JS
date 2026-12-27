@@ -16,6 +16,7 @@ import PacketReader from "@chronicle/network/packet-reader";
 import NPawnLightComponent from "@chronicle/rendering/components/pawn-light-component";
 import type { NetSkill_T, NetObject_T } from "./network-actors";
 import type { Vector3Arr } from "@l2js/engine";
+import type { TargetStatus_T } from "../nwindow/nc-target-status-wnd";
 import SystemMessage_T from "../nwindow/system-message";
 import { ActionType_T } from "@chronicle/network/command-parser";
 import { getProperty, type ScriptHost_T } from "../ue-script/vm";
@@ -788,10 +789,26 @@ export class NetworkCombat {
             return;
         }
 
-        const isNpc = object.kind === "npc";
-        const showHp = isNpc && !object.isSummon && object.isAttackable || object.kind === "user" || object.isSummon && object.objectId === this.network.actors.petInfo.objectId || isNpc && this.network.ui.getStrings().npcHpShowable[object.npcId]; // NCTargetStatusWnd paint 0x10113600; npcgrp hpshowable 0x1009d850.
+        this.network.ui.setTarget(this.getTargetStatus(object));
+    }
 
-        this.network.ui.setTarget({ npcId: object.npcId, name: object.name, curHp: object.curHp, maxHp: object.maxHp, curMp: object.curMp, maxMp: object.maxMp, showHp, showMp: !isNpc || object.isSummon || !object.isAttackable, levelDifference: object.levelDifference }); // 0x101137a3: no MP bar for attackable npcs.
+    protected getTargetStatus(object: NetObject_T): TargetStatus_T {
+        const isNpc = object.kind === "npc";
+        const showHp = isNpc && !object.isSummon && object.isAttackable || object.kind === "user" || object.isSummon && object.objectId === this.network.actors.petInfo.objectId || isNpc && this.network.ui.getStrings().npcHpShowable[object.npcId]; // NCTargetStatusWnd paint 0x10113600, npcgrp hpshowable 0x1009d850
+
+        const status: TargetStatus_T = { npcId: object.npcId, name: object.name, curHp: object.curHp, maxHp: object.maxHp, curMp: object.curMp, maxMp: object.maxMp, showHp, showMp: !isNpc || object.isSummon || !object.isAttackable, levelDifference: object.levelDifference }; // 0x101137a3
+
+        if (!isNpc) {
+            const pledge = this.network.community.pledgeInfos.get(object.clanId);
+
+            status.isPlayer = true;
+            status.clanId = object.clanId;
+            status.clanName = pledge?.name;
+            status.allyName = pledge?.allyName;
+            status.clanCrest = pledge?.crest;
+            status.allyCrest = pledge?.allyCrest;
+        }
+        return status;
     }
 
     public onPawnActionTarget(objectId: number, targetId: number) {
@@ -1058,7 +1075,7 @@ export class NetworkCombat {
         component.updateCombat(state.mode, state.animation);
         if (object.actor === this.network.getParent().getComponent("render").player) {
             this.network.ui.startFishingCombat(state.maxFishHp, state.maxTime, state.mode, state.lureType);
-            this.network.ui.updateFishing(state.fishHp, state.time, state.isGoodUse, state.mode, state.animation, state.penalty);
+            this.showFishing(state);
         }
     }
 

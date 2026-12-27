@@ -133,6 +133,7 @@ export class NetworkCommunity {
         if (speeds.airRunSpd !== undefined) actor.setAirSpeed((isRunning ? speeds.airRunSpd : speeds.airWalkSpd) * speeds.moveMultiplier);
         actor.setUnrealScriptProperty("AttackSpeedRate", speeds.attackSpeedMultiplier);
         actor.setUnrealScriptProperty("NonAttackSpeedRate", Math.fround(speeds.moveMultiplier)); // Engine 0x1047ab88: User+118 double to Pawn+5fc float.
+        if (speeds.castSpd !== undefined) actor.setUnrealScriptProperty("SkillSpeedRate", Math.fround(speeds.castSpd * Math.fround(1 / 333))); // Engine 0x1047aa8f: User+18c * 0x107c7a48.
         actor.setUnrealScriptProperty("GroundMaxSpeed", Math.fround(speeds.runSpd));
         actor.setUnrealScriptProperty("GroundMinSpeed", Math.fround(speeds.walkSpd));
         actor.setUnrealScriptProperty("WaterMaxSpeed", Math.fround(speeds.swimRunSpd));
@@ -156,12 +157,13 @@ export class NetworkCommunity {
 
         if (remaining !== 0 && remaining !== 2) throw new Error(`Invalid SignsSky payload size ${remaining}.`);
 
-        const sky = remaining === 2 ? packet.h() : 0, index = sky & 255;
-        if (index > 2) throw new Error(`Unsupported SignsSky environment ${index}.`);
+        const sky = remaining === 2 ? packet.h() : 0, index = (sky & 255) as 0 | 1 | 2;
+        const render = this.network.getParent().getComponent("render");
+
+        if (!render.getEnvironment().getEnv().setup.timeEnv[index]) return; // UL2NEnvManager::ChangeEnv 0x104ece40 finds no such type
 
         this.signsSky = sky;
-        const render = this.network.getParent().getComponent("render");
-        render.getEnvironment().setActiveEnv(index as 0 | 1 | 2);
+        render.getEnvironment().setActiveEnv(index);
         render.needsUpdate = true;
     }
 
@@ -263,13 +265,20 @@ export class NetworkCommunity {
         if (requestorId <= 0 || !pledgeName || packet.getRemaining()) throw new Error("Invalid AskJoinPledge payload.");
 
         const invite: GamePackets.PledgeInvite_T = { requestorId, pledgeName };
-        this.pledgeInvite = invite;
-        this.network.ui.showPledgeInvite(this.network.actors.objects.get(requestorId)?.name || String(requestorId), pledgeName, isAccepted => {
+        const requestor = this.network.actors.objects.get(requestorId);
+
+        if (!requestor) { // NWindow 0x1007a360
+            this.network.session.game.answerJoinPledge(false);
+            return;
+        }
+
+        this.network.ui.showPledgeInvite(requestor.name, invite, isAccepted => {
             if (this.pledgeInvite !== invite) return;
 
             this.pledgeInvite = null;
             this.network.session.game.answerJoinPledge(isAccepted);
         });
+        this.pledgeInvite = invite;
     }
 
     public onCommunityResult(opcode: GamePackets.GameServerPacket_T, packet: PacketReader) {
@@ -302,9 +311,10 @@ export class NetworkCommunity {
     public onJoinPledge(packet: PacketReader) {
         const pledgeId = packet.d();
 
-        if (pledgeId <= 0 || packet.getRemaining()) throw new Error("Invalid JoinPledge payload.");
+        if (pledgeId < 0 || packet.getRemaining()) throw new Error("Invalid JoinPledge payload.");
 
         this.pledgeJoinId = pledgeId;
+        if (!pledgeId) this.showSystemMessage(SystemMessage_T.ClanJoinFailed); // NWindow 0x10081190
     }
 
     public onAskJoinParty(packet: PacketReader) {
@@ -331,18 +341,18 @@ export class NetworkCommunity {
     }
 
     public onAskJoinFriend(packet: PacketReader) {
-        const name = packet.S(), unknown = packet.d();
+        const name = packet.S(), unknown = packet.getRemaining() ? packet.d() : 0; // C4 0x10406c40 reads only the name
 
         if (!name || unknown !== 0 || packet.getRemaining()) throw new Error("Invalid AskJoinFriend payload.");
 
         const invite: GamePackets.FriendInvite_T = { name };
-        this.friendInvite = invite;
         this.network.ui.showFriendInvite(name, isAccepted => {
             if (this.friendInvite !== invite) return;
 
             this.friendInvite = null;
             this.network.session.game.answerFriendInvite(isAccepted);
         });
+        this.friendInvite = invite;
     }
 
     public onPartyMemberPosition(packet: PacketReader) {
@@ -388,26 +398,43 @@ export class NetworkCommunity {
         this.network.ui.setGMCharacterInfo(this.gmCharacterInfo, clan ? { clanId, name: clan.name, crestId: clan.crestId } : null, clan ? clan.crest : null);
     }
 
+    @minChronicle("C1")
+    protected refreshPledgeTarget(clanId?: number) {
+        const target = this.network.actors.objects.get(this.network.getTargetId());
+
+        if (target && target.clanId > 0 && (clanId === undefined || target.clanId === clanId)) this.network.combat.updateTarget();
+    }
+
+    protected updatePledge(clanId?: number) {
+        this.updateGMCharacterInfo();
+        this.network.ui.updatePledge();
+        this.refreshPledgeTarget(clanId);
+    }
+
     public onPledgeInfo(packet: PacketReader) {
         const clanId = packet.d(), name = packet.S(), allyName = packet.S();
 
         if (packet.getRemaining()) throw new Error("Invalid PledgeInfo trailing data.");
+
         const info = this.pledgeInfos.get(clanId);
 
         if (clanId > 0 && info) {
             info.name = name;
             info.allyName = allyName;
-            this.updateGMCharacterInfo();
+            this.updatePledge(clanId);
         }
     }
 
     public updatePledgeInfo(clanId: number, crestId: number, allyId: number, allyCrestId: number, unknown: number) {
         const info = this.pledgeInfos.get(clanId);
 
-        this.pledgeInfos.set(clanId, { name: info ? info.name : "", allyName: info ? info.allyName : "", crestId, allyId, allyCrestId, unknown, crest: info ? info.crest : null, allyCrest: info ? info.allyCrest : null });
+        const crest = info && info.crestId === crestId ? info.crest : null;
+        const allyCrest = info && info.allyCrestId === allyCrestId ? info.allyCrest : null;
+
+        this.pledgeInfos.set(clanId, { ...info, name: info ? info.name : "", allyName: info ? info.allyName : "", crestId, allyId, allyCrestId, unknown, crest, allyCrest });
         if (!info || info.allyId !== allyId) this.network.session.game.requestPledgeInfo(clanId);
         this.seedPledgeCrests(clanId, crestId, allyCrestId);
-        this.updateGMCharacterInfo();
+        this.updatePledge(clanId);
     }
 
     public onPledgeStatusChanged(packet: PacketReader) {
@@ -460,11 +487,12 @@ export class NetworkCommunity {
 
         packet.d();
 
-        const allyId = packet.d(), allyName = packet.S(), allyCrestId = packet.d(), isAtWar = packet.d() !== 0, count = packet.d();
+        const allyId = packet.d(), allyName = packet.S(), allyCrestId = packet.d();
+        const isAtWar = packet.d() !== 0, count = packet.d();
 
-        if (count < 0 || count > 1000) throw new Error(`Invalid PledgeShowMemberListAll payload (count ${count}).`);
+        if (count < 0 || count > 1000 || count > packet.getRemaining() / 22) throw new Error(`Invalid PledgeShowMemberListAll payload (count ${count}).`);
 
-        const members = [];
+        const members: GamePackets.ClanMember_T[] = [];
         for (let i = 0; i < count; i++) members.push(this.readClanMember(packet));
         if (packet.getRemaining()) throw new Error("Invalid PledgeShowMemberListAll trailing data.");
 
@@ -520,7 +548,7 @@ export class NetworkCommunity {
     public onFriendList(packet: PacketReader) {
         if (packet.getRemaining() === 0) {
             this.friends.clear();
-            this.network.ui.setFriends([]);
+            this.network.ui.setFriends([], true);
             return;
         }
 
@@ -548,7 +576,7 @@ export class NetworkCommunity {
 
         this.friends.clear();
         for (const friend of friends) this.friends.set(friend.objectId, friend);
-        this.network.ui.setFriends([...this.friends.values()]);
+        this.network.ui.setFriends([...this.friends.values()], true); // C4 0x101681a0 rebuilds the friend tree
     }
 
     public onL2Friend(packet: PacketReader) {
@@ -641,13 +669,14 @@ export class NetworkCommunity {
     public onRelationChanged(packet: PacketReader) {
         const object = this.network.actors.objects.get(packet.d());
 
-        packet.d();
+        const relation = packet.d();
         const isAttackable = packet.d() !== 0;
         const karma = packet.d();
         const pvpFlag = packet.d() as GamePackets.PvpFlag_T;
 
         if (!object) return;
 
+        object.relation = relation; // 0x10429113; CharInfo leaves it alone, 0x10435d52.
         object.isAttackable = isAttackable;
         object.karma = karma;
         object.pvpFlag = pvpFlag;
@@ -833,6 +862,7 @@ export class NetworkCommunity {
     public onPledgeCrest(packet: PacketReader) {
         const crest = GamePackets.readCrest(packet);
 
+        if (!crest) return;
         this.pledgeCrests.set(crest.crestId, crest.data);
         this.bindImportedCrest(crest.crestId, this.network.ui.setPledgeCrest(crest.crestId, crest.data), false);
     }
@@ -840,6 +870,7 @@ export class NetworkCommunity {
     public onAllyCrest(packet: PacketReader) {
         const crest = GamePackets.readCrest(packet);
 
+        if (!crest) return;
         this.allyCrests.set(crest.crestId, crest.data);
         this.bindImportedCrest(crest.crestId, this.network.ui.setPledgeCrest(crest.crestId, crest.data), true);
     }
@@ -854,18 +885,26 @@ export class NetworkCommunity {
     }
 
     public onAskJoinAlly(packet: PacketReader) {
-        const requestorId = packet.d(), requestorName = packet.S(), unknown = packet.S(), allyName = packet.S();
+        const requestorId = packet.d(), requestorName = packet.S();
+        packet.S(); // C4 NWindow 0x1007a6b0 drops the second string.
+        const allyName = packet.S();
 
-        if (requestorId <= 0 || !requestorName || unknown || !allyName || packet.getRemaining()) throw new Error("Invalid AskJoinAlly payload.");
+        if (requestorId <= 0 || !requestorName || !allyName || packet.getRemaining()) throw new Error("Invalid AskJoinAlly payload.");
 
         const invite: GamePackets.AllyInvite_T = { requestorId, requestorName, allyName };
-        this.allyInvite = invite;
+
+        if (!this.network.actors.objects.has(requestorId)) { // NWindow 0x1007a6b0
+            this.network.session.game.answerJoinAlly(false);
+            return;
+        }
+
         this.network.ui.showAllyInvite(requestorName, allyName, isAccepted => {
             if (this.allyInvite !== invite) return;
 
             this.allyInvite = null;
             this.network.session.game.answerJoinAlly(isAccepted);
         });
+        this.allyInvite = invite;
     }
 
     public getPledgePower() { return this.pledgePower; }
