@@ -60,7 +60,7 @@ import NCPetStatusWnd from "@chronicle/nwindow/nc-pet-status-wnd";
 import NCPartyWnd from "@chronicle/nwindow/nc-party-wnd";
 import NCCalcWnd from "@chronicle/nwindow/nc-calc-wnd";
 import NCTutorialViewerWnd from "@chronicle/nwindow/nc-tutorial-viewer-wnd";
-import NCTutorialBtn from "./nc-tutorial-btn";
+import NCEffectButtonWnd, { EffectButton_T } from "./effect-button-wnd";
 import NCSiegeInfoMainWnd from "@chronicle/nwindow/nc-siege-info-wnd";
 import NCManorInfoWnd from "@chronicle/nwindow/nc-manor-info-wnd";
 import NCManorSeedInfoSettingWnd, { NCManorCropInfoSettingWnd } from "@chronicle/nwindow/nc-manor-setting-wnd";
@@ -151,7 +151,6 @@ export type PartyRoomWndView_T = Pick<NCPartyRoomWnd, "appendChat" | "clearChat"
 export type PawnCreateWndView_T = Pick<NCPawnCreateWnd, "element" | "getTemplate" | "onBack" | "onChange" | "onCreate" | "onRotate" | "onSystemMessage" | "onZoom" | "placeOnScreen" | "setTemplates" | "setVisible" | "showCreationFailure">;
 export type CalcWndView_T = Pick<NCCalcWnd, "element" | "isVisible" | "placeOnScreen" | "setVisible" | "show">;
 export type TutorialViewerWndView_T = Pick<NCTutorialViewerWnd, "element" | "hide" | "isVisible" | "onFile" | "onLink" | "onPassCmd" | "placeOnScreen" | "setVisible" | "show" | "tick">;
-export type TutorialBtnView_T = Pick<NCTutorialBtn, "element" | "hide" | "isVisible" | "onPress" | "placeOnScreen" | "setVisible" | "show" | "tick">;
 export type XMasSealWndView_T = Pick<NCXMasSealWnd, "element" | "isVisible" | "placeOnScreen" | "setVisible" | "toggle">;
 export type ManorSeedSettingWndView_T = Pick<NCManorSeedInfoSettingWnd, "changeWnd" | "element" | "isVisible" | "onConfirm" | "onSubmit" | "placeOnScreen" | "setAlertHandler" | "setVisible" | "show">;
 export type ManorCropSettingWndView_T = Pick<NCManorCropInfoSettingWnd, "changeWnd" | "element" | "isVisible" | "onConfirm" | "onSubmit" | "placeOnScreen" | "setAlertHandler" | "setVisible" | "show">;
@@ -166,7 +165,8 @@ export type PledgePowerWndView_T = Pick<NCPledgePowerWnd, "element" | "onSave" |
 export type PrivateBuyWndView_T = Pick<NCPrivateBuyWnd, "canMove" | "element" | "getGrid" | "getItems" | "getMaxCount" | "getOwnedCount" | "getOwnerId" | "getPressedItem" | "getTooltipCount" | "isOwnMode" | "isPreviewMode" | "isSellMode" | "isStoreMode" | "isVisible" | "needsPriceConfirmation" | "onClose" | "onConfirm" | "onFocusDialog" | "onHide" | "onHideTooltip" | "onMessage" | "onMove" | "onQuit" | "onSelect" | "onTooltip" | "placeOnScreen" | "setLimit" | "reset" | "setVisible" | "showBuyStore" | "showManageBuyStore" | "transfer">;
 export type PrivateShopWndView_T = Pick<NCPrivateShopWnd, "element" | "getGrid" | "getItems" | "getOriginalCount" | "getOwnerId" | "getPackageChecked" | "getPressedItem" | "isOwnMode" | "isPackageMode" | "isPreviewMode" | "isSellMode" | "isStoreMode" | "isVisible" | "needsPriceConfirmation" | "onClose" | "onConfirm" | "onFocusDialog" | "onHide" | "onHideTooltip" | "onMessage" | "onMove" | "onQuit" | "onSelect" | "onTooltip" | "placeOnScreen" | "setLimit" | "reset" | "setVisible" | "showManageStore" | "showStore" | "transfer">;
 export type QuestListInfoWndView_T = Pick<NCQuestListInfoWnd, "element" | "isVisible" | "onLocation" | "placeOnScreen" | "setVisible" | "show">;
-export type QuestWndView_T = Pick<NCQuestWnd, "clearLocation" | "element" | "getLocationChecked" | "onAbort" | "onHide" | "onLocationChange" | "onShow" | "setInventory" | "setStates" | "setStrings" | "setVisible">;
+export type EffectButtonView_T = Pick<NCEffectButtonWnd, "element" | "hide" | "isVisible" | "onPress" | "placeOnScreen" | "setAnchor" | "setVisible" | "show" | "tick">;
+export type QuestWndView_T = Pick<NCQuestWnd, "clearLocation" | "element" | "getLocationChecked" | "onAbort" | "onLocationChange" | "onShow" | "setInventory" | "setStates" | "setStrings" | "setVisible">;
 export type RecipeBookWndView_T = Pick<NCRecipeBookWnd, "element" | "getGrid" | "isVisible" | "onDelete" | "onDrop" | "onHide" | "onHideTooltip" | "onOpen" | "onTooltip" | "placeOnScreen" | "setLimits" | "setVisible" | "show">;
 export type RecipeBuyListWndView_T = Pick<NCRecipeBuyListWnd, "element" | "isVisible" | "onOpen" | "placeOnScreen" | "setVisible" | "show">;
 export type RecipeBuyManufactureWndView_T = Pick<NCRecipeBuyManufactureWnd, "element" | "getGrid" | "isVisible" | "onFocusDialog" | "onHide" | "onHideTooltip" | "onSelect" | "onShopBack" | "onShopCreate" | "onTooltip" | "onTree" | "placeOnScreen" | "setInventory" | "setVisible" | "showShop">;
@@ -206,6 +206,9 @@ export class Skin {
 
     public getTextures(strings: GameStrings_T): string[] {
         return [
+            ...NCEffectButtonWnd.getTextures(),
+            ...NCReplayWnd.getTextures(), ...NCReplayLogoWnd.getTextures(), ...NCItemEnchantWnd.getTextures(), ...NCPartyRoomMakingWnd.getTextures(), ...NCPartyRoomWnd.getTextures(), ...NCHeroTowerWnd.getTextures(), ...NCFishViewportWnd.getTextures(), ...NCCommandInfoWnd.getTextures(), ...NCOlympiadControlWnd.getTextures(), ...RecordMark.getTextures(), ...NCManorInfoWnd.getTextures(), ...NCManorSeedInfoSettingWnd.getTextures(), ...NCManorCropSellWnd.getTextures(), ...NCOlympiadPlayerWnd.getTextures(), ...NCOlympiadTargetWnd.getTextures(), ...NCQuestListInfoWnd.getTextures(), ...NCPetitionFeedBackWnd.getTextures(),
+            ...NCPledgePowerWnd.getTextures(), ...NCRecipeBookWnd.getTextures(), ...NCRecipeManufactureWnd.getTextures(), ...NCRecipeTreeWnd.getTextures(), ...NCRecipeShopWnd.getTextures(), ...NCRecipeBuyListWnd.getTextures(), ...NCHennaListWnd.getTextures(), ...NCHennaInfoWnd.getTextures(), ...NCObserverWnd.getTextures(), ...NCMacroWnd.getTextures(), ...NCCalcWnd.getTextures(), ...NCPetitionBeginWnd.getTextures(),
             ...NCPluginPanel.getTextures(),
             ...NCLoginWnd.getTextures(), ...NCLoginServerWnd.getTextures(), ...NCLobbyWnd.getTextures(), ...NCPawnCreateWnd.getTextures(), ...NCLoadingWnd.getTextures(), ...NCNPCHtmlViewer.getTextures(), ...NCCommunityWnd.getTextures(), ...NCInventoryWnd.getTextures(), ...["graded", "gradec", "gradeb", "gradea", "grades"].filter(key => Object.hasOwn(strings.symbols, key)).map(key => strings.symbols[key]), ...NCPetWnd.getTextures(), ...NCSummonedWnd.getTextures(), ...NCTradeWnd.getTextures(), ...NCShopWnd.getTextures(), ...NCSSQMainBoard.getTextures(), ...NCMatchWnd.getTextures(), ...NCTrainWnd.getTextures(), ...NCGMQuestWnd.getTextures(), ...NCGMDetailStatusWnd.getTextures(), ...NCGMClanWnd.getTextures(), ...NCGMWnd.getTextures(), ...NCBroadcastObserverWnd.getTextures(), ...EventMatchMessageWnd.getTextures(), ...NCPrivateBuyWnd.getTextures(), ...NCVIPShopWnd.getTextures(), ...NCSelectDeliverWnd.getTextures(), ...NCMenuWnd.getTextures(), ...NCMainWnd.getTextures(), ...NCMapWnd.getTextures(), ...NTownMapWnd.getTextures(), ...NCSystemMenuWnd.getTextures(), ...NCOptionWnd.getTextures(), ...NCZoneTitleWnd.getTextures(), ...NCPluginsWnd.getTextures(), ...NCMessageWnd.getTextures(), ...NCDialogBox.getTextures(), ...NDOM_EDIT_TEXTURES,
             ...NCPlayerStatusWnd.getTextures(), ...NCPetStatusWnd.getTextures(), ...NCPartyWnd.getTextures(), ...NCTutorialViewerWnd.getTextures(), ...NCSiegeInfoMainWnd.getTextures(), ...NCXMasSealWnd.getTextures(), ...NCAbnormalStatusWnd.getTextures(), ...NCTargetStatusWnd.getTextures(), ...NCShortCutWnd.getTextures(), ...MessengerWnd.getTextures(true), ...NCChatWnd.getTextures(), ...NCChatFilterWnd.getTextures(), ...NCPetitionWnd.getTextures(), ...NCGMSnoopWnd.getTextures(), ...NCRestartMenuWnd.getTextures()
@@ -272,7 +275,9 @@ export class Skin {
     public createPawnCreateWnd(...args: ConstructorParameters<typeof NCPawnCreateWnd>): PawnCreateWndView_T { return new NCPawnCreateWnd(...args); }
     public createCalcWnd(...args: ConstructorParameters<typeof NCCalcWnd>): CalcWndView_T { return new NCCalcWnd(...args); }
     public createTutorialViewerWnd(...args: ConstructorParameters<typeof NCTutorialViewerWnd>): TutorialViewerWndView_T { return new NCTutorialViewerWnd(...args); }
-    public createTutorialBtn(...args: ConstructorParameters<typeof NCTutorialBtn>): TutorialBtnView_T { return new NCTutorialBtn(...args); }
+    public createMailBtn(layer: NDomLayer): EffectButtonView_T { return new NCEffectButtonWnd(layer, EffectButton_T.Mail); }
+    public createQuestBtn(layer: NDomLayer): EffectButtonView_T { return new NCEffectButtonWnd(layer, EffectButton_T.Quest); }
+    public createTutorialBtn(layer: NDomLayer): EffectButtonView_T { return new NCEffectButtonWnd(layer, EffectButton_T.Tutorial); }
     public createXMasSealWnd(...args: ConstructorParameters<typeof NCXMasSealWnd>): XMasSealWndView_T { return new NCXMasSealWnd(...args); }
     public createManorSeedSettingWnd(...args: ConstructorParameters<typeof NCManorSeedInfoSettingWnd>): ManorSeedSettingWndView_T { return new NCManorSeedInfoSettingWnd(...args); }
     public createManorCropSettingWnd(...args: ConstructorParameters<typeof NCManorCropInfoSettingWnd>): ManorCropSettingWndView_T { return new NCManorCropInfoSettingWnd(...args); }

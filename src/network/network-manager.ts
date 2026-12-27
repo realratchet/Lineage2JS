@@ -744,8 +744,6 @@ export class NetworkManager implements IEngineComponent<GameManager> {
         this.items.enchantSkills = [];
         this.items.enchantSkillInfo = null;
         this.community.eventMatchMessageType = -1;
-        this.community.questMarkId = 0;
-        this.community.hasNewMail = false;
         this.community.heroes = [];
         this.community.partyRoomMode = GamePackets.PartyRoomRole_T.Closed;
         this.community.partyRoomMembers.clear();

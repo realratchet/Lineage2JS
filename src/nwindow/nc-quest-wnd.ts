@@ -58,7 +58,6 @@ export class NCQuestWnd {
     public static getTextures() { return ["QuestWndBack", "QuestWndToolTipBtn", "QuestWndPlusBtn", "QuestWndMinusBtn", "QuestWndDownBtn", "QuestWndUpBtn", "QUESTWNDPANEL1", "QUESTWNDPANEL2", "QUESTWNDPANEL3", ...Array.from({ length: 5 }, (_, i) => `QuestWndInfoIcon_${i + 1}`)].map(name => `${TEX_PATH}${name}`).concat([TEX_CHECK, TEX_CHECKED, TEX_SELECT, TEX_SELECT_END, TEX_OUTLINE, "L2UI_CH3.BUTTON.Btn1_normal", "L2UI_CH3.BUTTON.Btn1_normalOn", ...NDOM_SCROLL_TEXTURES, ...NCTooltip.getTextures()]); }
     public readonly element: HTMLDivElement;
     public onShow: () => void = null;
-    public onHide: () => void = null;
     public onAbort: (id: number) => void = null;
     public onLocationChange: (location: QuestLocation_T) => void = null;
     protected readonly list: NDomScrollPane_T;
@@ -124,7 +123,6 @@ export class NCQuestWnd {
         } else {
             this.element.hidden = true;
             this.hideHelp();
-            if (this.onHide) this.onHide();
         }
     }
 

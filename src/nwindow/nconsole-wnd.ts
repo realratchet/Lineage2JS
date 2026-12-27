@@ -47,9 +47,10 @@ import { encodeCrestImage, PLEDGE_CREST_WIDTH, PLEDGE_CREST_HEIGHT, PLEDGE_LARGE
 import NCTooltip from "@chronicle/nwindow/nc-tooltip";
 import { ItemConsumeType_T, ItemEtcType_T, SystemMessageGroup_T, type GameStrings_T } from "@chronicle/assets/decode-worker/decode-protocol";
 import type { IEngineComponent } from "../game/components";
-import Skin, { type AbnormalStatusWndView_T, type ChatWndView_T, type MessengerWndView_T, type ChatFilterWndView_T, type CommandInfoWndView_T, type CommunityWndView_T, type DeliverWndView_T, type DialogBoxView_T, type WarningDialogBoxView_T, type FishViewportWndView_T, type GMClanWndView_T, type GMDetailStatusWndView_T, type GMInventoryWndView_T, type GMMagicSkillWndView_T, type GMQuestWndView_T, type GMStoreWndView_T, type GMWndView_T, type GMSnoopWndView_T, type GMSnoopManagerView_T, type GMPetitionWndView_T, type HennaInfoWndView_T, type HennaListWndView_T, type HeroTowerWndView_T, type InventoryWndView_T, type ItemEnchantWndView_T, type LoadingWndView_T, type LobbyWndView_T, type LoginServerWndView_T, type LoginWndView_T, type ReplayWndView_T, type ReplayLogoWndView_T, type MacroWndView_T, type MainWndView_T, type ManorShopWndView_T, type MapWndView_T, type TownMapWndView_T, type MatchWndView_T, type MenuWndView_T, type MessageWndView_T, type NPCHtmlViewerView_T, type ObserverWndView_T, type OlympiadControlWndView_T, type OlympiadPlayerWndView_T, type OlympiadTargetWndView_T, type OptionWndView_T, type PartyRoomMakingWndView_T, type PartyRoomWndView_T, type PawnCreateWndView_T, type PetStatusWndView_T, type PetWndView_T, type PetitionBeginWndView_T, type PetitionWndView_T, type PetitionFeedBackWndView_T, type PartyWndView_T, type CalcWndView_T, type QuestListInfoWndView_T, type TutorialViewerWndView_T, type TutorialBtnView_T, type SiegeInfoWndView_T, type ManorInfoWndView_T, type ManorSeedSettingWndView_T, type ManorCropSettingWndView_T, type ManorCropSellWndView_T, type XMasSealWndView_T, type PlayerStatusWndView_T, type PledgePowerWndView_T, type PrivateBuyWndView_T, type PrivateShopWndView_T, type RecipeBookWndView_T, type RecipeBuyListWndView_T, type RecipeBuyManufactureWndView_T, type RecipeManufactureWndView_T, type RecipeShopWndView_T, type RecipeTreeWndView_T, type RecordMarkView_T, type RestartMenuWndView_T, type SSQMainBoardView_T, type SelectDeliverWndView_T, type ShopWndView_T, type ShortCutWndView_T, type SkillWndView_T, type StoreWndView_T, type SummonedWndView_T, type SystemMenuWndView_T, type TargetStatusWndView_T, type TradeWndView_T, type TrainWndView_T, type VIPShopWndView_T, type ZoneTitleWndView_T } from "@chronicle/nwindow/skin";
+import Skin, { type AbnormalStatusWndView_T, type ChatWndView_T, type MessengerWndView_T, type ChatFilterWndView_T, type CommandInfoWndView_T, type CommunityWndView_T, type DeliverWndView_T, type DialogBoxView_T, type WarningDialogBoxView_T, type FishViewportWndView_T, type GMClanWndView_T, type GMDetailStatusWndView_T, type GMInventoryWndView_T, type GMMagicSkillWndView_T, type GMQuestWndView_T, type GMStoreWndView_T, type GMWndView_T, type GMSnoopWndView_T, type GMSnoopManagerView_T, type GMPetitionWndView_T, type HennaInfoWndView_T, type HennaListWndView_T, type HeroTowerWndView_T, type InventoryWndView_T, type ItemEnchantWndView_T, type LoadingWndView_T, type LobbyWndView_T, type LoginServerWndView_T, type LoginWndView_T, type ReplayWndView_T, type ReplayLogoWndView_T, type MacroWndView_T, type MainWndView_T, type ManorShopWndView_T, type MapWndView_T, type TownMapWndView_T, type MatchWndView_T, type MenuWndView_T, type MessageWndView_T, type NPCHtmlViewerView_T, type ObserverWndView_T, type OlympiadControlWndView_T, type OlympiadPlayerWndView_T, type OlympiadTargetWndView_T, type OptionWndView_T, type PartyRoomMakingWndView_T, type PartyRoomWndView_T, type PawnCreateWndView_T, type PetStatusWndView_T, type PetWndView_T, type PetitionBeginWndView_T, type PetitionWndView_T, type PetitionFeedBackWndView_T, type PartyWndView_T, type CalcWndView_T, type QuestListInfoWndView_T, type TutorialViewerWndView_T, type EffectButtonView_T, type SiegeInfoWndView_T, type ManorInfoWndView_T, type ManorSeedSettingWndView_T, type ManorCropSettingWndView_T, type ManorCropSellWndView_T, type XMasSealWndView_T, type PlayerStatusWndView_T, type PledgePowerWndView_T, type PrivateBuyWndView_T, type PrivateShopWndView_T, type RecipeBookWndView_T, type RecipeBuyListWndView_T, type RecipeBuyManufactureWndView_T, type RecipeManufactureWndView_T, type RecipeShopWndView_T, type RecipeTreeWndView_T, type RecordMarkView_T, type RestartMenuWndView_T, type SSQMainBoardView_T, type SelectDeliverWndView_T, type ShopWndView_T, type ShortCutWndView_T, type SkillWndView_T, type StoreWndView_T, type SummonedWndView_T, type SystemMenuWndView_T, type TargetStatusWndView_T, type TradeWndView_T, type TrainWndView_T, type VIPShopWndView_T, type ZoneTitleWndView_T } from "@chronicle/nwindow/skin";
 import type GameManager from "../game/game-manager";
 import SystemMessage_T from "./system-message";
+import type NCQuestWnd from "./nc-quest-wnd";
 import NCRadarWnd from "./nc-radar-wnd";
 import SysString_T from "./sys-string";
 import { CommandType_T } from "@chronicle/network/command-parser";
@@ -151,7 +152,9 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
     protected calcWnd: CalcWndView_T = null;
     protected questListInfoWnd: QuestListInfoWndView_T = null;
     protected tutorialViewerWnd: TutorialViewerWndView_T = null;
-    protected tutorialBtn: TutorialBtnView_T = null;
+    protected tutorialBtn: EffectButtonView_T = null;
+    protected questBtn: EffectButtonView_T = null;
+    protected mailBtn: EffectButtonView_T = null;
     protected siegeInfoWnd: SiegeInfoWndView_T = null;
     protected manorInfoWnd: ManorInfoWndView_T = null;
     protected manorSeedSettingWnd: ManorSeedSettingWndView_T = null;
@@ -867,6 +870,10 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.tutorialViewerWnd.onFile = path => { void this.loadHtmlFile(this.tutorialViewerWnd, path); };
         this.tutorialBtn = this.skin.createTutorialBtn(this.layer);
         this.tutorialBtn.onPress = id => network.tutorialQuestionMark(id);
+        this.questBtn = this.skin.createQuestBtn(this.layer);
+        this.questBtn.onPress = id => this.openQuest(id);
+        this.mailBtn = this.skin.createMailBtn(this.layer);
+        this.mailBtn.onPress = () => this.communityWnd.openMail();
         this.npcItemHtmlViewer = this.skin.createNPCHtmlViewer(this.layer);
         this.npcItemHtmlViewer.onBypass = command => network.bypass(command);
         this.npcItemHtmlViewer.onLink = path => network.link(path);
@@ -1429,9 +1436,6 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.mainWnd.questWnd.onShow = () => network.requestQuestList();
         this.mainWnd.clanWnd.onAction = (action, member) => this.clanAction(action, member);
         this.mainWnd.questWnd.onAbort = id => this.showQuestAbort(id);
-        this.mainWnd.questWnd.onHide = () => {
-            if (this.dialogBox.owner === this.mainWnd.questWnd.element) this.dialogBox.hide();
-        };
         this.skillWnd = this.mainWnd.skillWnd;
         this.skillWnd.onShow = () => network.requestSkillList();
         this.skillWnd.onUse = id => network.useSkill(id, this.inputCtrl, this.inputShift);
@@ -1992,7 +1996,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.radarBoardWnd.setVisible(true);
         this.petWnd.setVisible(false);
         this.summonedWnd.setVisible(false);
-        for (const owner of [this.recipeBookWnd, this.recipeTreeWnd, this.recipeManufactureWnd, this.recipeShopWnd, this.recipeBuyListWnd, this.recipeBuyManufactureWnd, this.hennaListWnd, this.hennaInfoWnd, this.gmWnd, this.gmInventoryWnd, this.gmSkillWnd, this.gmDetailWnd, this.gmQuestWnd, this.gmStoreWnd, this.gmClanWnd, this.privateShopWnd, this.privateBuyWnd, this.optionWnd, this.petitionBeginWnd, this.calcWnd, this.pledgePowerWnd, this.townMapWnd, this.manorShopWnd, this.zoneTitleWnd, this.xmasSealWnd, this.manorInfoWnd, this.manorSeedSettingWnd, this.manorCropSettingWnd, this.manorCropSellWnd, this.manorCropSellWnd.changeWnd, this.manorSeedSettingWnd.changeWnd, this.manorCropSettingWnd.changeWnd, this.questListInfoWnd, this.commandInfoWnd, this.heroTowerWnd, this.olympiadTargetWnd, this.olympiadControlWnd, this.tutorialBtn, this.itemEnchantWnd]) this.setGroupWindowVisible(owner.element, false);
+        for (const owner of [this.recipeBookWnd, this.recipeTreeWnd, this.recipeManufactureWnd, this.recipeShopWnd, this.recipeBuyListWnd, this.recipeBuyManufactureWnd, this.hennaListWnd, this.hennaInfoWnd, this.gmWnd, this.gmInventoryWnd, this.gmSkillWnd, this.gmDetailWnd, this.gmQuestWnd, this.gmStoreWnd, this.gmClanWnd, this.privateShopWnd, this.privateBuyWnd, this.optionWnd, this.petitionBeginWnd, this.calcWnd, this.pledgePowerWnd, this.townMapWnd, this.manorShopWnd, this.zoneTitleWnd, this.xmasSealWnd, this.manorInfoWnd, this.manorSeedSettingWnd, this.manorCropSettingWnd, this.manorCropSellWnd, this.manorCropSellWnd.changeWnd, this.manorSeedSettingWnd.changeWnd, this.manorCropSettingWnd.changeWnd, this.questListInfoWnd, this.commandInfoWnd, this.heroTowerWnd, this.olympiadTargetWnd, this.olympiadControlWnd, this.tutorialBtn, this.questBtn, this.mailBtn, this.itemEnchantWnd, ...(this.broadcastGMWnd ? [this.broadcastGMWnd] : []), this.broadcastObserverWnd]) this.setGroupWindowVisible(owner.element, false);
         for (let i = 0; i < 2; i++) {
             this.olympiadPlayerWnds[i].setVisible(false);
             this.olympiadAbnormalWnds[i].setVisible(false);
@@ -2033,7 +2037,16 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
 
     public showTutorialHtml(html: string) { void this.tutorialViewerWnd.show(html); }
     public hideTutorialHtml() { this.tutorialViewerWnd.hide(); }
-    public showTutorialQuestionMark(id: number) { this.tutorialBtn.show(id, parseInt(this.chatWnd.element.style.top) - (this.options.game.systemMsgWnd ? 130 : 0)); }
+    public showTutorialQuestionMark(id: number) { this.tutorialBtn.show(id, ...this.getEffectButtonAnchor()); }
+    protected getEffectButtonAnchor(): [number, number] { return [parseInt(this.chatWnd.element.style.top) - (this.options.game.systemMsgWnd ? 130 : 0), 0]; } // C4 0x1005cf40
+    public showQuestArrived(id: number) { this.questBtn.show(id, ...this.getEffectButtonAnchor()); } // C4 0x10067870
+    public showMailArrived() { this.mailBtn.show(0, ...this.getEffectButtonAnchor()); } // C4 0x1006a0f0
+
+    protected openQuest(id: number) { // C4 0x100028c4: the tab toggles like Alt+U.
+        this.toggleSkillTab("quest");
+        (this.mainWnd.questWnd as NCQuestWnd).selectQuest(id);
+    }
+
     public setReplayRecording(visible: boolean) { this.recordMark.setVisible(visible && this.screen === "world"); }
 
     public tick(deltaTime: number) {
@@ -2063,7 +2076,11 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.communityWnd.viewer.tick(deltaSeconds);
         this.npcHtmlViewer.tick(deltaSeconds);
         this.tutorialViewerWnd.tick(deltaSeconds);
-        this.tutorialBtn.tick(deltaTime);
+        for (const button of [this.tutorialBtn, this.questBtn, this.mailBtn]) {
+            if (!button.isVisible()) continue;
+            button.setAnchor(...this.getEffectButtonAnchor());
+            button.tick(deltaTime);
+        }
         this.npcItemHtmlViewer.tick(deltaSeconds);
         this.helpWnd.tick(deltaSeconds);
         this.petitionBeginWnd.tick(deltaSeconds);
@@ -2324,7 +2341,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.abnormalStatusWnd.setVisible(false);
         this.npcHtmlViewer.hide();
         this.tutorialViewerWnd.hide();
-        this.tutorialBtn.hide();
+        for (const button of [this.tutorialBtn, this.questBtn, this.mailBtn]) button.hide();
         this.npcItemHtmlViewer.hide();
         this.communityWnd.hide();
         this.helpWnd.hide();
