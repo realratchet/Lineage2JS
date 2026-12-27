@@ -223,6 +223,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
     protected cacheServerCrests = new Map<number, Map<number, HTMLCanvasElement>>([[0, this.cacheCrests]]);
     protected broadcastObserverWnd: NCBroadcastObserverWnd = null;
     protected broadcastGMWnd: NCBroadcastGMWnd = null;
+    protected broadcastCommandWnd: NPCHtmlViewerView_T = null;
     protected observerWnd: ObserverWndView_T = null;
     protected olympiadControlWnd: OlympiadControlWndView_T = null;
     protected isOlympiadObserver = false;
@@ -725,8 +726,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.messengerWnd.onSend = (peer, message) => network.sendFriendMessage(peer, message);
         this.chatWnd.onFriends = () => this.toggleFriends();
         this.broadcastObserverWnd = new NCBroadcastObserverWnd(this.layer);
-        this.broadcastGMWnd = new NCBroadcastGMWnd(this.layer);
-        this.broadcastGMWnd.onCommand = command => network.sendBypassBuildCmd(command);
+        this.createBroadcastGMWnd(network);
         this.observerWnd = this.skin.createObserverWnd(this.layer);
         this.observerWnd.onReturn = () => network.observerReturn();
         this.chatWnd.onOptions = index => {
@@ -1569,6 +1569,22 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.creditWnd = new NCCreditWnd(this.layer, this.manNetwork.getParent().getComponent("asset"), this.manRender.audioManager, this.strings.credits);
         this.layer.setBackground(this.creditWnd.element);
         this.creditWnd.onExit = () => this.showLogin();
+    }
+
+    @minChronicle("C4")
+    protected createBroadcastGMWnd(network: NetworkManager) {
+        this.broadcastGMWnd = new NCBroadcastGMWnd(this.layer);
+        this.broadcastGMWnd.onCommand = command => network.sendBypassBuildCmd(command);
+        this.broadcastGMWnd.onAlert = (messageId, value) => this.dialogBox.show(value === undefined ? this.nwindow.getSystemMessage(messageId) : this.formatSystemMessage(messageId, value), DialogType_T.OK, null, true, 0, messageId);
+        this.broadcastGMWnd.onGetTargetName = () => this.manNetwork.actors.objects.get(this.manNetwork.getTargetId())?.name ?? null;
+        this.broadcastGMWnd.onGetConfig = () => this.manNetwork.getParent().getComponent("asset").getScriptConfig();
+        this.broadcastGMWnd.fenceWnd.onGetLocation = () => this.manNetwork.getPlayerLocation().toArray();
+        this.broadcastCommandWnd = this.skin.createNPCHtmlViewer(this.layer);
+        this.broadcastCommandWnd.onBypass = command => network.execCommand(command);
+        this.broadcastGMWnd.onShowCommands = commands => {
+            this.broadcastCommandWnd.setVisible(true);
+            void this.broadcastCommandWnd.show(`<html><body>${commands.map(command => `<a action="bypass ${command}">${command}</a><br1>`).join("")}</body></html>`);
+        };
     }
 
     protected getDOMWindows() { return [this.loginWnd, this.replayWnd, this.replayLogoWnd, this.loginServerWnd, this.lobbyWnd, this.pawnCreateWnd, this.loadingWnd, this.npcHtmlViewer, this.tutorialViewerWnd, this.tutorialBtn, this.npcItemHtmlViewer, this.communityWnd, this.helpWnd, this.inventoryWnd, this.tradeWnd, this.shopWnd, this.manorShopWnd, this.recipeBookWnd, this.recipeManufactureWnd, this.recipeTreeWnd, this.recipeShopWnd, this.recipeBuyListWnd, this.recipeBuyManufactureWnd, this.hennaListWnd, this.hennaInfoWnd, this.ssqMainBoard, this.itemEnchantWnd, this.matchWnd, this.partyRoomMakingWnd, this.partyRoomWnd, this.heroTowerWnd, this.fishViewportWnd, this.commandInfoWnd, this.trainWnd, this.gmSkillWnd, this.gmInventoryWnd, this.gmStoreWnd, this.gmQuestWnd, this.gmDetailWnd, this.gmClanWnd, this.gmWnd, this.olympiadControlWnd, this.broadcastObserverWnd, this.broadcastGMWnd, this.observerWnd, this.previewShopWnd, this.storeWnd, this.deliverWnd, this.privateShopWnd, this.privateBuyWnd, this.vipShopWnd, this.selectDeliverWnd, this.menuWnd, this.mainWnd, this.mapWnd, this.townMapWnd, this.macroWnd, this.pluginsWnd, this.systemMenuWnd, this.optionWnd, this.zoneTitleWnd, this.recordMark, this.messageWnd, this.warningDialogBox, this.godDialogBox, this.lobbyDialogBox, this.dialogBox, this.yesNoDialogBox, this.playerStatusWnd, this.petStatusWnd, this.partyWnd, this.calcWnd, this.questListInfoWnd, this.siegeInfoWnd, this.manorInfoWnd, this.manorSeedSettingWnd, this.manorCropSettingWnd, this.manorCropSellWnd, this.manorCropSellWnd.changeWnd, this.xmasSealWnd, this.summonedStatusWnd, this.abnormalStatusWnd, this.targetStatusWnd, this.restartMenuWnd, this.shortCutWnd, this.chatWnd, this.messengerWnd, this.chatFilterWnd, this.petitionBeginWnd, this.petitionWnd, this.petitionFeedBackWnd, this.gmPetitionWnd, this.gmSnoopManager, ...this.gmSnoopWnds, ...this.olympiadPlayerWnds, ...this.olympiadAbnormalWnds, this.olympiadTargetWnd]; }
@@ -2601,7 +2617,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         if (state.observing && this.windowGroup !== WindowGroup_T.BroadcastObserver) this.setWindowGroup(WindowGroup_T.BroadcastObserver);
         else if (!state.observing && this.windowGroup === WindowGroup_T.BroadcastObserver) this.setWindowGroup(WindowGroup_T.Game);
         this.broadcastObserverWnd.setState(state);
-        this.broadcastGMWnd.setState(state.management, state.gmVisible);
+        this.broadcastGMWnd?.setState(state.management, state.gmVisible);
     }
 
     public setOlympiadMode(mode: GamePackets.OlympiadMode_T) {
