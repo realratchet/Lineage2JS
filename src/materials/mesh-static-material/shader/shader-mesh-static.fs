@@ -925,7 +925,7 @@ void main() {
             #ifdef USE_SPECULAR_PASS
                 vec3 specularPass = specularMaskValue * specularColor * texModifierColor;
                 if (diffuseColor.a < alphaTest) {
-                    #ifndef USE_ALPHA_CORE
+                    #if !defined(USE_ALPHA_CORE) && !defined(USE_PAWN_SKIN_ATLAS)
                         if (max(specularPass.r, max(specularPass.g, specularPass.b)) < 1.0 / 255.0)
                     #endif
                     discard;
