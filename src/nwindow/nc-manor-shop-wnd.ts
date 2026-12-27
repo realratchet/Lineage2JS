@@ -40,10 +40,8 @@ export class NCManorShopWnd extends NCShopWnd {
     public getListId() { return this.listId; }
     public async showManor(isSell: boolean, money: number, listId: number, rows: ManorItem_T[]) {
         this.listId = listId;
-        const items = rows.filter(row => !!this.layer.getManager().strings.itemInfos[row.itemId]).map(row => {
-            const item = row as ManorItem_T & Partial<ShopItem_T>;
-
-            return { ...item, bodyPart: item.bodyPart ?? 0, enchantLevel: item.enchantLevel ?? 0, customType2: item.customType2 ?? 0, initialCount: row.count };
+        const items = rows.filter(row => !!this.layer.getManager().strings.itemInfos[row.itemId]).map(item => {
+            return { ...item, bodyPart: item.bodyPart ?? 0, enchantLevel: item.enchantLevel ?? 0, customType2: item.customType2 ?? 0, initialCount: item.count };
         });
         const painting = super.show(isSell, money, items);
 

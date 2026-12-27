@@ -1119,7 +1119,7 @@ export type MultiSellEntry_T = { entryId: number, mode: MultiSellMode_T, product
 export type MultiSellList_T = { listId: number, page: number, isFinished: boolean, pageSize: number, entries: MultiSellEntry_T[] };
 export type ShopPreviewItem_T = { itemId: number, type2: number, bodyPart: number, price: number };
 export type ShopPreviewList_T = { unknown: number, adena: number, listId: number, items: ShopPreviewItem_T[] };
-export type ManorItem_T = { type1: number, objectId: number, itemId: number, count: number, type2: number, price: number };
+export type ManorItem_T = { type1: number, objectId: number, itemId: number, count: number, type2: number, bodyPart?: number, enchantLevel?: number, customType2?: number, price: number };
 export type BuyListSeed_T = { adena: number, manorId: number, items: ManorItem_T[] };
 export type SellListProcure_T = { adena: number, listId: number, items: ManorItem_T[] };
 export type ItemCount_T = { objectId: number, count: number };
@@ -1331,15 +1331,20 @@ function readManorItems(packet: PacketReader, name: string): ManorItem_T[] {
     if (length > packet.getRemaining() / 22) throw new Error(`Invalid ${name} count '${length}'.`);
 
     return Array.from({ length }, () => {
-        const type1 = packet.h(), objectId = packet.d(), itemId = packet.d(), count = packet.d(), type2 = packet.h();
+        const item: ManorItem_T = { type1: packet.h(), objectId: packet.d(), itemId: packet.d(), count: packet.d(), type2: packet.h(), price: 0 };
 
         packet.h();
+        if (item.type1 <= 3) { // C4 0x103ff4f9
+            item.bodyPart = packet.d();
+            item.enchantLevel = packet.h();
+            packet.h();
+            item.customType2 = packet.h();
+        }
+        item.price = packet.d();
 
-        const price = packet.d();
+        if (item.objectId < 0 || item.itemId <= 0 || item.count < 0 || item.price < 0) throw new Error(`Invalid ${name} item '${item.itemId}'.`);
 
-        if (objectId < 0 || itemId <= 0 || count < 0 || price < 0) throw new Error(`Invalid ${name} item '${itemId}'.`);
-
-        return { type1, objectId, itemId, count, type2, price };
+        return item;
     });
 }
 
@@ -2005,7 +2010,7 @@ export enum FishingAnimation_T { None = 0, Pumping = 1, Reeling = 2, Bite = 3, C
 
 export type FishingState_T = { fishType: number, x: number, y: number, z: number, isFighting: boolean, time: number, maxTime: number, fishHp: number, maxFishHp: number, mode: FishingMode_T, lureType: FishingLureType_T, isGoodUse: boolean, animation: FishingAnimation_T, penalty: number };
 export type ManorEntry_T = { id: number, name: string };
-export type ManorRewards_T = { reward1Type: number, reward1ItemId: number, reward2Type: number, reward2ItemId: number };
+export type ManorRewards_T = { reward1ItemIds: number[], reward2ItemIds: number[] };
 export type ManorSeed_T = ManorRewards_T & { seedId: number, remaining: number, startAmount: number, price: number, level: number };
 export type ManorCrop_T = ManorRewards_T & { cropId: number, remaining: number, startAmount: number, price: number, rewardType: number, level: number };
 export type ManorDefaultCrop_T = ManorRewards_T & { cropId: number, level: number, seedPrice: number, cropPrice: number };
@@ -2032,11 +2037,17 @@ function readListCount(packet: PacketReader, size: number, name: string): number
     return count;
 }
 
+function readManorRewardItems(packet: PacketReader): number[] {
+    const length = packet.c();
+
+    if (length > packet.getRemaining() / 4) throw new Error(`Invalid manor reward count '${length}'.`);
+
+    return Array.from({ length }, () => packet.d());
+}
+
 function readManorRewards(packet: PacketReader, target: ManorRewards_T) {
-    target.reward1Type = packet.c();
-    target.reward1ItemId = packet.d();
-    target.reward2Type = packet.c();
-    target.reward2ItemId = packet.d();
+    target.reward1ItemIds = readManorRewardItems(packet); // C4 0x1040c820
+    target.reward2ItemIds = readManorRewardItems(packet);
 }
 
 export function readEnchantSkillList(packet: PacketReader): EnchantSkill_T[] {
@@ -2133,7 +2144,7 @@ export function readShowSeedInfo(packet: PacketReader): ManorSeedInfo_T {
 
     packet.d();
 
-    const count = readListCount(packet, 30, "ExShowSeedInfo");
+    const count = readListCount(packet, 22, "ExShowSeedInfo");
     const seeds: ManorSeed_T[] = [];
 
     for (let i = 0; i < count; i++) {
@@ -2155,7 +2166,7 @@ export function readShowCropInfo(packet: PacketReader): ManorCropInfo_T {
 
     packet.d();
 
-    const count = readListCount(packet, 31, "ExShowCropInfo");
+    const count = readListCount(packet, 23, "ExShowCropInfo");
     const crops: ManorCrop_T[] = [];
 
     for (let i = 0; i < count; i++) {
@@ -2173,7 +2184,7 @@ export function readShowCropInfo(packet: PacketReader): ManorCropInfo_T {
 export function readShowManorDefaultInfo(packet: PacketReader): ManorDefaultInfo_T {
     const isButtonHidden = packet.c() === 1; // NWindow 0x10135daa
 
-    const count = readListCount(packet, 26, "ExShowManorDefaultInfo");
+    const count = readListCount(packet, 18, "ExShowManorDefaultInfo");
     const crops: ManorDefaultCrop_T[] = [];
 
     for (let i = 0; i < count; i++) {
@@ -2190,7 +2201,7 @@ export function readShowManorDefaultInfo(packet: PacketReader): ManorDefaultInfo
 
 export function readShowSeedSetting(packet: PacketReader): ManorSeedSettings_T {
     const manorId = packet.d();
-    const count = readListCount(packet, 50, "ExShowSeedSetting");
+    const count = readListCount(packet, 42, "ExShowSeedSetting");
     const seeds: ManorSeedSetting_T[] = [];
 
     for (let i = 0; i < count; i++) {
@@ -2217,7 +2228,7 @@ export function readShowSeedSetting(packet: PacketReader): ManorSeedSettings_T {
 
 export function readShowCropSetting(packet: PacketReader): ManorCropSettings_T {
     const manorId = packet.d();
-    const count = readListCount(packet, 52, "ExShowCropSetting");
+    const count = readListCount(packet, 44, "ExShowCropSetting");
     const crops: ManorCropSetting_T[] = [];
 
     for (let i = 0; i < count; i++) {
@@ -2246,7 +2257,7 @@ export function readShowCropSetting(packet: PacketReader): ManorCropSettings_T {
 
 export function readShowSellCropList(packet: PacketReader): ManorSellCropList_T {
     const manorId = packet.d();
-    const count = readListCount(packet, 39, "ExShowSellCropList");
+    const count = readListCount(packet, 31, "ExShowSellCropList");
     const crops: ManorSellCrop_T[] = [];
 
     for (let i = 0; i < count; i++) {

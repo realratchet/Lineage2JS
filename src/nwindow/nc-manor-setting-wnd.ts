@@ -228,7 +228,7 @@ export class NCManorSeedInfoSettingWnd extends NCManorInfoSettingWnd { // NConso
         this.manorId = settings.manorId;
         this.arrSeeds = settings.seeds;
         this.list.setRows(settings.seeds.map(seed => {
-            const name = manager.strings.itemNames[seed.seedId];
+            const name = manager.strings.itemNames[seed.seedId] ?? "None";
 
             return { id: seed.seedId, cells: [name, String(seed.todaySales), String(seed.todayPrice), String(seed.nextSales), String(seed.nextPrice)], tooltip: getRewardTooltip(manager, name, seed.level, seed) }; // row type 0x80000
         }), true);
@@ -255,6 +255,8 @@ export class NCManorSeedInfoSettingWnd extends NCManorInfoSettingWnd { // NConso
     }
 }
 
+export const CROP_COLUMNS: ListColumn_T[] = [{ width: 141, label: SysString_T.CropName, numeric: false }, { width: 70, label: SysString_T.TodayBuy, numeric: true }, { width: 70, label: SysString_T.TodayCropPrice, numeric: true }, { width: 78, label: SysString_T.TodayReward, numeric: false }, { width: 70, label: SysString_T.NextBuy, numeric: true }, { width: 70, label: SysString_T.NextCropPrice, numeric: true }, { width: 87, label: SysString_T.NextReward, numeric: false }];
+
 export class NCManorCropInfoSettingWnd extends NCManorInfoSettingWnd { // NConsole 0x10063d27 (W*0.5-300, H*0.5-163, 600x326, sys1145), OnCreate 0x10130fc0
     public static getTextures(): string[] { return NCManorSeedInfoSettingWnd.getTextures(); }
 
@@ -262,8 +264,8 @@ export class NCManorCropInfoSettingWnd extends NCManorInfoSettingWnd { // NConso
     public onSubmit: (manorId: number, items: CropSettingRequest_T[]) => void = null;
     protected arrCrops: ManorCropSetting_T[] = [];
 
-    public constructor(layer: NDomLayer) {
-        super(layer, SysString_T.CropPurchase, [{ width: 141, label: SysString_T.CropName, numeric: false }, { width: 70, label: SysString_T.TodayBuy, numeric: true }, { width: 70, label: SysString_T.TodayCropPrice, numeric: true }, { width: 78, label: SysString_T.TodayReward, numeric: false }, { width: 70, label: SysString_T.NextBuy, numeric: true }, { width: 70, label: SysString_T.NextCropPrice, numeric: true }, { width: 87, label: SysString_T.NextReward, numeric: false }], [
+    public constructor(layer: NDomLayer, columns = CROP_COLUMNS) {
+        super(layer, SysString_T.CropPurchase, columns, [
             [8, SysString_T.EditSales, () => this.onChangeClick()], [88, SysString_T.SetAsToday, () => this.confirm(SystemMessage_T.ConfirmCopyTodayManorItems, () => this.setNextCells([4, 5, 6], (row, index) => row.cells[1 + index]))], [168, SysString_T.StopPurchase, () => this.confirm(SystemMessage_T.ConfirmClearTomorrowManorItems, () => this.setNextCells([4, 5, 6], () => "0"))], [438, SysString_T.OK, () => this.submit()], [518, SysString_T.Cancel, () => this.setVisible(false)]
         ]);
         this.changeWnd = new NCManorCropInfoChangeWnd(layer);

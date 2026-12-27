@@ -831,7 +831,9 @@ export class NetworkCommunity {
             if (isAlly) info.allyCrest = canvas;
             else info.crest = canvas;
         }
-        if (!isAlly) this.updateGMCharacterInfo();
+        if (isAlly) this.refreshPledgeTarget();
+        else this.updatePledge();
+        if (this.siegeInfo) this.network.ui.refreshSiegeCrests(crestId, isAlly);
     }
 
     protected seedPledgeCrests(clanId: number, crestId: number, allyCrestId: number) {

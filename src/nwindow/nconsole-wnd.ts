@@ -500,8 +500,16 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
     public showManorCropSetting(settings: GamePackets.ManorCropSettings_T) { this.manorCropSettingWnd.show(settings); }
     public showManorDefaultInfo(info: GamePackets.ManorDefaultInfo_T) { this.manorInfoWnd.showDefaultInfo(info); }
     public showManorSellCropList(info: GamePackets.ManorSellCropList_T) { this.manorCropSellWnd.showSellCropList(info); }
-    public showManorProcureCropDetail(detail: GamePackets.ManorProcureCropDetail_T) { this.manorCropSellWnd.changeWnd.showDetail(detail); }
-    public addSiegeClans(isDefender: boolean, list: GamePackets.SiegeClanList_T) { this.siegeInfoWnd.addClans(isDefender, list.clans); }
+    public showManorProcureCropDetail(detail: GamePackets.ManorProcureCropDetail_T) { this.manorCropSellWnd.showDetail(detail); }
+    public addSiegeClans(isDefender: boolean, list: GamePackets.SiegeClanList_T) {
+        if (this.manNetwork.getSiegeInfo()?.castleId !== list.castleId) return;
+        const [, pageCount, pageIndex] = list.unknown; // Engine 0x104285d2 / 0x1042874c sends start/end on page boundaries.
+
+        this.siegeInfoWnd.addClans(isDefender, list.clans, pageIndex, pageCount);
+    }
+
+    @minChronicle("C3")
+    public refreshSiegeCrests(crestId: number, isAlly: boolean) { this.siegeInfoWnd.refreshCrests(crestId, isAlly); }
 
     public setPetInfo(info: GamePackets.PetStatus_T) {
         this.petWnd.setInfo(info);
