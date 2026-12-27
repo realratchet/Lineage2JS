@@ -2656,20 +2656,25 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.olympiadTargetWnd.reset();
     }
 
-    public notifyOlympiadSkill(objectId: number, skillId: number) {
-        if (skillId < 0 || skillId > 1999) return;
+    public notifyOlympiadSkill(objectId: number, skillId: number, targetId = 0) {
+        if (skillId < 0 || skillId >= 2000) return; // C4 0x1012e930
         const skill = this.strings.skillInfos[`${skillId}:1`];
+
+        if (skill) this.broadcastObserverWnd?.addSkillMessage(objectId, targetId, skill.name);
         const message = this.formatSystemMessage(SystemMessage_T.UseSkill, skill ? skill.name : "");
 
         for (const wnd of this.olympiadPlayerWnds)
             if (wnd.getObjectId() === objectId) wnd.appendMessage(message);
     }
 
-    public notifyOlympiadAttack(attackerId: number, defenderId: number, attackerName: string, isMiss: boolean, isCritical: boolean) {
+    public notifyOlympiadAttack(attackerId: number, defenderId: number, attackerName: string, isMiss: boolean, isCritical: boolean, isShieldDefense = false) {
         for (const wnd of this.olympiadPlayerWnds) {
             if (wnd.getObjectId() === attackerId) {
                 if (isCritical) wnd.appendMessage(this.nwindow.getSystemMessage(SystemMessage_T.CriticalHit));
-            } else if (wnd.getObjectId() === defenderId && isMiss) wnd.appendMessage(this.formatSystemMessage(SystemMessage_T.AttackAvoided, attackerName));
+            } else if (wnd.getObjectId() === defenderId) {
+                if (isMiss) wnd.appendMessage(this.formatSystemMessage(SystemMessage_T.AttackAvoided, attackerName));
+                else if (isShieldDefense) wnd.appendMessage(this.nwindow.getSystemMessage(SystemMessage_T.ShieldDefenseSucceeded)); // C4 0x1013d542
+            }
         }
     }
     public setGMPledgeInfo(info: GamePackets.GMViewPledgeInfo_T) { this.gmClanWnd.setInfo(info); }

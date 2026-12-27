@@ -20,6 +20,7 @@ import type { TargetStatus_T } from "../nwindow/nc-target-status-wnd";
 import SystemMessage_T from "../nwindow/system-message";
 import { ActionType_T } from "@chronicle/network/command-parser";
 import { getProperty, type ScriptHost_T } from "../ue-script/vm";
+import { maxChronicle, minChronicle } from "../chronicle-range";
 
 const CUBIC_SKILLS = new Set([4049, 4050, 4051, 4052, 4053, 4054, 4055, 4164, 4165, 4166]);
 const FERRY_SOUNDS = new Set(["itemsound.ship_arrival_departure", "itemsound.ship_5min", "itemsound.ship_1min"]);
@@ -141,9 +142,12 @@ export class NetworkCombat {
         caster.pendingAttack = null;
         this.stopSkill(casterId);
         if (!this.network.ui.getStrings().skillRecords[`${id}:${level}`]) return;
-        if (controller) caster.actor.stopMove();
+        if (controller) this.stopRemainingSkillMove(caster.actor);
         this.startServerSkill(caster, targetObjectId, id, level, remaining, null, false, this.network.getParent().getCurrentTime()); // SetMagicInfo 0x79b469..0x79b47b stores remainSec, discards its fourth argument.
     }
+
+    @minChronicle("C3")
+    protected stopRemainingSkillMove(actor: BaseActor): void { actor.stopMove(); }
 
     protected readAttackHit(packet: PacketReader): NAttackActionParam_T {
         const targetObjectId = packet.d(), target = this.network.actors.getActionTarget(targetObjectId);
@@ -167,7 +171,7 @@ export class NetworkCombat {
             for (const hit of hits) {
                 const defender = this.network.actors.objects.get(hit.targetObjectId);
 
-                if (defender && defender.actor && defender.actor !== attacker.actor) this.network.ui.notifyOlympiadAttack(attacker.objectId, defender.objectId, attacker.name, hit.isMiss, hit.isCritical);
+                if (defender && defender.actor && defender.actor !== attacker.actor) this.notifyOlympiadAttack(attacker, defender, hit);
             }
     }
 
@@ -284,6 +288,7 @@ export class NetworkCombat {
 
         attack.castFromServer(targetActor, skill, cast.hitTime, cast.associatedActors, cast.associatedActors.length > 0, (this.network.getParent().getCurrentTime() - cast.receivedTime) / 1000, cast.locList);
         if (isTransient && visual?.transientRejected) this.stopSkill(caster.objectId);
+        if (target) this.notifyOlympiadSkill(caster.objectId, targetObjectId, cast.id); // at the packet, C4 0x10480948
 
         if (!skill.visual) {
             const [loaded, loadedTarget] = await Promise.all([visual ? { ...skill, visual } : asset.loadPawnSkill(actor, cast.id, cast.level, isTransient), targetActor || target?.actorReady]);
@@ -303,6 +308,12 @@ export class NetworkCombat {
             attack.attachSkillVisual(skill, loadedTarget, cast.hitTime, cast.associatedActors, (this.network.getParent().getCurrentTime() - cast.receivedTime) / 1000, cast.locList);
         }
     }
+
+    @minChronicle("C4")
+    protected notifyOlympiadSkill(casterId: number, targetId: number, skillId: number): void { this.network.ui.notifyOlympiadSkill(casterId, skillId, targetId); }
+
+    @minChronicle("C4")
+    protected notifyOlympiadAttack(attacker: NetObject_T, defender: NetObject_T, hit: NAttackActionParam_T): void { this.network.ui.notifyOlympiadAttack(attacker.objectId, defender.objectId, attacker.name, hit.isMiss, hit.isCritical, hit.isShieldDefense); }
 
     public onMagicSkillLaunched(packet: PacketReader) {
         const caster = this.network.actors.objects.get(packet.d());
@@ -428,9 +439,12 @@ export class NetworkCombat {
         if (object.kind !== "user") return;
 
         this.updateTarget();
-        this.network.cancelTarget(); // C4 0x1006fe67
+        this.cancelDeadTarget();
         this.network.ui.showDeath(options);
     }
+
+    @maxChronicle("C5")
+    protected cancelDeadTarget() { this.network.cancelTarget(); } // C4 0x1006fe67
 
     protected showSweepEffect(actor: BaseActor) {
         const lights = actor.findComponent<NPawnLightComponent>("nPawnLight") || actor.addComponent(new NPawnLightComponent());
@@ -798,17 +812,20 @@ export class NetworkCombat {
 
         const status: TargetStatus_T = { npcId: object.npcId, name: object.name, curHp: object.curHp, maxHp: object.maxHp, curMp: object.curMp, maxMp: object.maxMp, showHp, showMp: !isNpc || object.isSummon || !object.isAttackable, levelDifference: object.levelDifference }; // 0x101137a3
 
-        if (!isNpc) {
-            const pledge = this.network.community.pledgeInfos.get(object.clanId);
-
-            status.isPlayer = true;
-            status.clanId = object.clanId;
-            status.clanName = pledge?.name;
-            status.allyName = pledge?.allyName;
-            status.clanCrest = pledge?.crest;
-            status.allyCrest = pledge?.allyCrest;
-        }
+        if (!isNpc) this.setPlayerTargetStatus(object, status);
         return status;
+    }
+
+    @minChronicle("C1")
+    protected setPlayerTargetStatus(object: NetObject_T, status: TargetStatus_T) {
+        const pledge = this.network.community.pledgeInfos.get(object.clanId);
+
+        status.isPlayer = true;
+        status.clanId = object.clanId;
+        status.clanName = pledge?.name;
+        status.allyName = pledge?.allyName;
+        status.clanCrest = pledge?.crest;
+        status.allyCrest = pledge?.allyCrest;
     }
 
     public onPawnActionTarget(objectId: number, targetId: number) {
