@@ -1241,7 +1241,7 @@ export class NetworkCommunity {
     public onShowQuestMark(packet: PacketReader) {
         const questId = packet.d();
 
-        if (questId <= 0 || packet.getRemaining()) throw new Error("Invalid ExShowQuestMark payload.");
+        if (packet.getRemaining()) throw new Error("Invalid ExShowQuestMark payload.");
 
         this.questMarkId = questId;
     }

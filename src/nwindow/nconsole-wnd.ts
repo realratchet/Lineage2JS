@@ -2479,6 +2479,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.statusInfo = info;
         this.chatWnd.setPledgeChat(info.clanId, info.allyId);
         this.messengerWnd.setPlayerName(info.name);
+        this.mapWnd.setPlayerName(info.name);
         this.optionWnd.updateGMControls();
         this.trainWnd.setStatus(info);
         this.mainWnd.actionWnd.setClass(info.classId);
@@ -2778,8 +2779,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
 
     public showTownMap(info: GamePackets.TownMap_T) { void this.townMapWnd.show(info); }
 
-    public showMap(_mapId: number) { this.toggleMap(true); } // NWindow 0x1005bcf0..0x1005bd66: both packet branches play sound16.
-
+    public showMap(status: number) { this.mapWnd.setSSQStatus?.(status); this.toggleMap(true); } // NWindow 0x1005bcf0..0x1005bd66: both packet branches play sound16.
 
     public chooseInventoryItem(itemId: number) { void this.itemEnchantWnd.show(itemId, this.inventoryWnd.getEnchantItems()); }
     public clearInventoryChoice() { this.inventoryWnd.clearChoice(); this.itemEnchantWnd.setVisible(false); }
@@ -3309,14 +3309,18 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         } else transfer(1);
     }
 
-    protected showQuestAbort(id: number) {
-        this.dialogBox.show(this.nwindow.getSystemMessage(id > 0 ? SystemMessage_T.ConfirmQuitQuest : SystemMessage_T.SelectQuestToQuit), DialogType_T.OK_CANCEL, isOk => {
-            if (!isOk || id <= 0) return;
+    protected getOlympiadEffectsX(width: number) { return Math.trunc(width - parseFloat(this.olympiadPlayerWnds[1].element.style.width)); }
 
-            this.manNetwork.abortQuest(id);
-            this.mainWnd.questWnd.clearLocation();
+    protected showQuestAbort(id: number) {
+        this.dialogBox.show(this.nwindow.getSystemMessage(id > 0 ? SystemMessage_T.ConfirmQuitQuest : SystemMessage_T.SelectQuestToQuit), id > 0 ? DialogType_T.OK_CANCEL : DialogType_T.OK, isOk => { // kind 0x1f hides Cancel: C4 0x10008ad6
+            if (isOk && id > 0) this.confirmQuestAbort(id);
         }, true, 0, id > 0 ? SystemMessage_T.ConfirmQuitQuest : SystemMessage_T.SelectQuestToQuit);
         if (id > 0) this.dialogBox.owner = this.mainWnd.questWnd.element;
+    }
+
+    protected confirmQuestAbort(id: number) {
+        this.manNetwork.abortQuest(id);
+        this.mainWnd.questWnd.clearLocation();
     }
 
     public clanAction(action: string, member: GamePackets.ClanMember_T) {

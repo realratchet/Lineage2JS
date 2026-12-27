@@ -487,23 +487,19 @@ export class NetworkItems {
 
         if (count > Math.trunc(packet.getRemaining() / 8)) throw new Error(`Invalid QuestList count ${count}.`);
 
-        this.questStates.clear();
         const states: GamePackets.QuestState_T[] = [];
 
-        for (let i = 0; i < count; i++) {
-            const id = packet.d(), condition = packet.d();
-            const state = { id, condition };
+        for (let i = 0; i < count; i++) states.push({ id: packet.d(), condition: packet.d() });
 
-            this.questStates.set(id, state);
-            states.push(state);
-        }
         if (packet.getRemaining()) {
             const itemCount = packet.h();
 
             if (itemCount > Math.trunc(packet.getRemaining() / 16)) throw new Error(`Invalid QuestList item count ${itemCount}.`);
             packet.skip(itemCount * 16);
         }
-        if (packet.getRemaining()) throw new Error("Invalid QuestList trailing data.");
+
+        this.questStates.clear();
+        for (const state of states) this.questStates.set(state.id, state);
         this.network.ui.setQuestStates(states);
     }
 
