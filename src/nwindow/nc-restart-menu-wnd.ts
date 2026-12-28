@@ -47,6 +47,10 @@ export class NCRestartMenuWnd { // NCRestartMenuWnd: NCConsole 0x10064824 SetWin
     protected restart(type: RestartPointType_T) { // 0x100b62c0..0x100b6500: send the type, then hide.
         if (this.onRestart) this.onRestart(type);
 
+        this.deactivate();
+    }
+
+    public deactivate() {
         this.setVisible(false);
         this.isActive = false;
     }

@@ -56,7 +56,7 @@ import SysString_T from "./sys-string";
 import { CommandType_T } from "@chronicle/network/command-parser";
 import { EInputKey_T, EInputAction_T } from "@l2js/engine/contracts/input";
 import NWindowStyle from "./nwindow-style";
-import { minChronicle } from "../chronicle-range";
+import { maxChronicle, minChronicle } from "../chronicle-range";
 
 export type Nameplate_T = { actor: BaseActor, name: string, title: string, isNpc: boolean, questMarkType: number, isSummon: boolean, isAttackable: boolean, isSelf: boolean, isPartyMember: boolean, isPledgeMember: boolean, isDead: boolean, isSitting: boolean, isChairSitting: boolean, abnormalState: number, karma: number, pvpFlag: GamePackets.PvpFlag_T, relation: number, recommendations: number, nameColor: number, titleColor: number, isLookingForParty: boolean, clanCrestId: number, allyCrestId: number, isTarget: boolean, isMouseTarget: boolean, isChatRange: boolean, privateStoreType: GamePackets.PrivateStoreType_T, matchedStoreType: GamePackets.PrivateStoreType_T, storeMessage: string, chatMessage: string };
 export type PlateText_T = { title: string, titleColor: number, notice: string };
@@ -749,10 +749,11 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.olympiadPlayerWnds = [this.skin.createOlympiadPlayerWnd(this.layer, GamePackets.OlympiadSide_T.PlayerOne), this.skin.createOlympiadPlayerWnd(this.layer, GamePackets.OlympiadSide_T.PlayerTwo)];
         this.olympiadAbnormalWnds = [this.skin.createAbnormalStatusWnd(this.layer), this.skin.createAbnormalStatusWnd(this.layer)];
         this.olympiadTargetWnd = this.skin.createOlympiadTargetWnd(this.layer);
+        this.setOlympiadStyles(); // style 0x5002
         for (let i = 0; i < 2; i++) {
             const player = this.olympiadPlayerWnds[i], abnormal = this.olympiadAbnormalWnds[i].element;
 
-            this.layer.place(abnormal, i === 0 ? 0 : Math.trunc(this.nwindow.canvas.width - parseFloat(player.element.style.width)), 47);
+            this.layer.place(abnormal, i === 0 ? 0 : this.getOlympiadEffectsX(this.nwindow.canvas.width), 47);
             player.onExpand = delta => this.layer.place(abnormal, parseFloat(abnormal.style.left), parseFloat(abnormal.style.top) + delta);
         }
         this.targetStatusWnd.onClose = () => { // NCTargetStatusWnd C4 0x1010d6f0
@@ -1431,6 +1432,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
             }
         };
         this.mainWnd = this.skin.createMainWnd(this.layer, this.skillCoolTimes, this.skin);
+        this.mainWnd.detailStatusWnd.getPledge = clanId => network.community.pledgeInfos.get(clanId);
         this.pledgePowerWnd = this.skin.createPledgePowerWnd(this.layer);
         this.pledgePowerWnd.onSave = (objectId, power) => network.setMemberPledgePower(objectId, power);
         this.mainWnd.questWnd.onShow = () => network.requestQuestList();
@@ -2442,28 +2444,49 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.chatWnd.clear();
         this.messengerWnd.reset();
         this.chatFilterWnd.setVisible(false);
-        this.restartMenuWnd.setVisible(false);
+        this.hideDeath();
         this.targetStatusWnd.setTarget(null);
     }
 
 
     public showSSQStatus(status: GamePackets.SSQStatus_T) { this.ssqMainBoard.show(status); }
 
+    protected getActiveSkills(effects: GamePackets.AbnormalStatus_T[]) {
+        return new Set(effects.filter(effect => this.strings.skillInfos[`${effect.id}:${effect.level}`]?.isToggle).map(effect => `${effect.id}:${effect.level}`));
+    }
+
+    @maxChronicle("C4")
+    protected setOlympiadStyles() { this.olympiadAbnormalWnds.forEach(wnd => wnd.element.classList.remove("ndom-opaque")); } // C4 style 0x5002
+
+    protected getVisibleEffects(effects: GamePackets.AbnormalStatus_T[]) { return effects.slice(0, 31); }
+
     public setAbnormalStatus(effects: GamePackets.AbnormalStatus_T[]) {
-        const active = new Set(effects.filter(effect => this.strings.skillInfos[`${effect.id}:${effect.level}`]?.isToggle).map(effect => `${effect.id}:${effect.level}`));
+        const visible = this.getVisibleEffects(effects);
+        const active = this.getActiveSkills(effects);
 
         this.shortCutWnd.setActiveSkills(active);
         this.skillWnd.setActiveSkills(active);
-        this.abnormalStatusWnd.setEffects(effects.slice(0, 31));
+        this.abnormalStatusWnd.setEffects(visible);
+        this.showAbnormalStatus();
     }
-    public setSecondaryAbnormalStatus(effects: GamePackets.AbnormalStatus_T[]) { this.abnormalStatusWnd.setSecondaryEffects(effects); }
+
+    protected showAbnormalStatus() { // C4 0x10115af2, 0x10115cf8, 0x10117a9b show the window again with the first effect.
+        if (this.windowGroup === WindowGroup_T.Game && this.abnormalStatusWnd.hasEffects()) this.abnormalStatusWnd.setVisible(true);
+    }
+
+    public setSecondaryAbnormalStatus(effects: GamePackets.AbnormalStatus_T[]) {
+        this.abnormalStatusWnd.setSecondaryEffects(effects);
+        this.showAbnormalStatus();
+    }
+
     public setShortBuff(effect: GamePackets.AbnormalStatus_T) {
         const skill = this.strings.skillInfos[`${effect.id}:${effect.level}`];
 
         this.abnormalStatusWnd.setShortEffect(skill && skill.name && skill.name.charCodeAt(0) !== 0 ? effect : null);
+        this.showAbnormalStatus();
     }
 
-    public setSkillCoolTime(id: number, duration: number, remaining: number) { // retail keys by id and level and loses the cool time when the skill is upgraded, servers keep it.
+    public setSkillCoolTime(id: number, duration: number, remaining: number) {
         if (duration < 0 || remaining < 0 || remaining > duration) throw new Error(`Invalid skill reuse time ${duration}/${remaining}.`);
 
         if (remaining === 0) this.skillCoolTimes.delete(id);
@@ -2557,6 +2580,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.statusInfo.clanId = clanId;
         this.statusInfo.allyId = allyId;
         this.chatWnd.setPledgeChat(clanId, allyId);
+        this.updatePledge();
     }
 
     public updatePledge() { this.mainWnd.detailStatusWnd.setStatus(this.statusInfo); }
@@ -2688,7 +2712,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         const index = this.olympiadPlayerWnds.findIndex(wnd => wnd.getObjectId() === objectId);
 
         if (index < 0) return;
-        this.olympiadAbnormalWnds[index].setEffects(effects.slice(0, 31));
+        this.olympiadAbnormalWnds[index].setEffects(this.getVisibleEffects(effects));
         this.olympiadAbnormalWnds[index].setVisible(effects.length > 0);
     }
 
@@ -2784,7 +2808,9 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
 
         void this.gmInventoryWnd.setInventoryInfo(info, entries);
     }
-    public setSkills(skills: GamePackets.SkillEntry_T[]) { void this.skillWnd.setSkills(skills); }
+    public setSkills(skills: GamePackets.SkillEntry_T[]) {
+        void this.skillWnd.setSkills(skills);
+    }
     public setQuestStates(states: GamePackets.QuestState_T[]) { void this.mainWnd.questWnd.setStates(states); }
     public clearQuestLocation() { this.mainWnd.questWnd.clearLocation(); }
 
@@ -3694,11 +3720,23 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
     }
 
     public showDeath(options: boolean[]) {
+        this.dropDeathQuestion();
+        this.answerDeathQuestion();
+        if (!options.some(Boolean)) return; // C4 0x1006fee0
+
         this.restartMenuWnd.setOptions(options);
         this.restartMenuWnd.setVisible(true);
     }
 
-    public hideDeath() { this.restartMenuWnd.setVisible(false); }
+    @maxChronicle("C4")
+    protected dropDeathQuestion() { this.dialogBox.hide(); } // C4 0x10007cc0
+
+    @maxChronicle("C5")
+    protected answerDeathQuestion() { // C4 0x10006b30
+        if (this.yesNoDialogBox.isOpen()) this.yesNoDialogBox.close(false);
+    }
+
+    public hideDeath() { this.restartMenuWnd.deactivate(); } // OnRevive clears the active menu (C4 0x10066063).
 }
 
 export type GameGUI_T = Pick<NConsoleWnd, keyof NConsoleWnd>;

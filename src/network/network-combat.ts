@@ -28,6 +28,8 @@ const FISHING = 1312, PUMPING = 1313, REELING = 1314;
 const FISHING_REQUEST_TIMEOUT = 5000;
 const FISHING_REFUSALS = new Set([SystemMessage_T.FishingPoleNotEquipped, SystemMessage_T.BaitOnHookBeforeFishing, SystemMessage_T.CannotFishUnderWater, SystemMessage_T.CannotFishOnBoat, SystemMessage_T.CannotFishHere, SystemMessage_T.CannotFishWhileUsingRecipeBook]);
 
+const ACTION_STOP_STATES = GamePackets.AbnormalEffect_T.ABNORMAL_EFFECT_STUN | GamePackets.AbnormalEffect_T.ABNORMAL_EFFECT_SLEEP | GamePackets.AbnormalEffect_T.ABNORMAL_EFFECT_HOLD_1 | GamePackets.AbnormalEffect_T.ABNORMAL_EFFECT_HOLD_2; // FNAbnormalStat::Init calls NActionStop for these
+
 const tmpEarthquakePosition = new Vector3();
 const tmpSpoilLightPosition = new Vector3();
 const tmpSoundPosition = new Vector3();
@@ -485,7 +487,7 @@ export class NetworkCombat {
     }
 
     public updateAbnormalState(object: NetObject_T, abnormalState: number = object.abnormalState) {
-        const isHeld = abnormalState & ~object.abnormalState & (GamePackets.AbnormalEffect_T.ABNORMAL_EFFECT_HOLD_1 | GamePackets.AbnormalEffect_T.ABNORMAL_EFFECT_HOLD_2);
+        const stopsAction = abnormalState & ~object.abnormalState & ACTION_STOP_STATES;
         const actor = object.actor;
 
         object.abnormalState = abnormalState;
@@ -493,7 +495,7 @@ export class NetworkCombat {
             if (actor.ridePawn) this.setActorAbnormalState(actor.ridePawn, object.abnormalState & GamePackets.AbnormalEffect_T.ABNORMAL_EFFECT_BIG_HEAD); // FNAbnormalStat Init/Update/destructor select the flagged rider at APawn+660.
             this.setActorAbnormalState(actor, actor.ridePawn ? object.abnormalState & ~GamePackets.AbnormalEffect_T.ABNORMAL_EFFECT_BIG_HEAD : object.abnormalState);
         }
-        if (!isHeld) return;
+        if (!stopsAction) return;
 
         object.pendingAttack = null;
         this.stopSkill(object.objectId); // after the actor is frozen, the stop replays the idle animation
@@ -594,10 +596,13 @@ export class NetworkCombat {
         const actor = object.actor;
 
         if (actor) {
-            actor.stopMoving();
+            this.network.movement.stopActor(actor);
             if (waitType === GamePackets.WaitType_T.WT_SITTING && object.kind === "user") actor.stopRotating();
         }
 
+        if (object.waitType === GamePackets.WaitType_T.WT_START_FAKEDEATH && waitType === GamePackets.WaitType_T.WT_STANDING) return; // C4 0x1047fcbb, only a sitting pawn stands up
+
+        const deathAnimation = actor && waitType === GamePackets.WaitType_T.WT_START_FAKEDEATH ? actor.getComponent<NpcLifecycleComponent>("npcLifecycle").getStateDeathAnimation() : undefined; // 0x1047fdc9
         let field: string, rateField = "NonAttackSpeedRate";
 
         switch (waitType) {
@@ -619,7 +624,7 @@ export class NetworkCombat {
 
         if (!actor || isReplaySnapshot) return;
 
-        const animation = (actor.getUnrealScriptProperty(field) as string[])[actor.getUnrealScriptProperty("CurWeaponType") as number];
+        const animation = deathAnimation || (actor.getUnrealScriptProperty(field) as string[])[actor.getUnrealScriptProperty("CurWeaponType") as number];
         const rate = actor.getUnrealScriptProperty(rateField) as number;
 
         if (animation.toLowerCase() !== "none") actor.playAnimation(animation, 0.1, rate || 1, false, true); // OnChangeWaitType 0x74fb96..0x74fe58.
