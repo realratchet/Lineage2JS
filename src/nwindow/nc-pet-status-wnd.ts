@@ -4,14 +4,18 @@ import type { NDomButton_T } from "./ndom";
 import { PetStatusType_T, type PetStatus_T, type AbnormalStatus_T } from "@chronicle/network/game-packets";
 import SysString_T from "./sys-string";
 import NWindowStyle from "./nwindow-style";
+import { PET_STATUS_LAYOUT } from "@chronicle/nwindow/window-layout";
+import { minChronicle } from "../chronicle-range";
 
 const TEX_BACK = "L2UI_CH3.SmallWnd.smallwindow_back";
-const arrBars = ["HPBAR", "MPBAR", "FATIGUEBAR"].map(name => `L2UI_CH3.SmallWnd.${name}`);
+export const arrBars = ["HPBAR", "MPBAR", "FATIGUEBAR"].map(name => `L2UI_CH3.SmallWnd.${name}`);
 const TEX_BUTTON = "L2UI_CH3.Etc.pet_button";
-const HEIGHT = 46;
+const HEIGHT = PET_STATUS_LAYOUT.height;
 
 export class NCPetStatusWnd extends NCStatusWnd {
-    public static getTextures(): string[] { return [...NCStatusWnd.getTextures(), `${TEX_BACK}1`, `${TEX_BACK}2`, `${TEX_BACK}3_ex`, TEX_BUTTON, `${TEX_BUTTON}_down`, `?${TEX_BUTTON}_over`, ...arrBars, ...arrBars.map(path => `${path}_BACK`)]; }
+    public static getTextures(): string[] {
+        return [...NCStatusWnd.getTextures(), `${TEX_BACK}1`, `${TEX_BACK}2`, `${TEX_BACK}3_ex`, TEX_BUTTON, `${TEX_BUTTON}_down`, `?${TEX_BUTTON}_over`, ...arrBars, ...arrBars.map(path => `${path}_BACK`)];
+    }
 
     public onTargetAction: (objectId: number, shift: boolean) => void = null;
     protected readonly arrBarBacks: HTMLDivElement[];
@@ -27,20 +31,18 @@ export class NCPetStatusWnd extends NCStatusWnd {
     protected isGaugeInitialized = false;
 
     public constructor(layer: NDomLayer, protected readonly statusType = PetStatusType_T.Pet) {
-        super(layer, statusType === PetStatusType_T.Summon ? "SummonedStatusWnd" : "PetStatusWnd", 0, 76, HEIGHT);
+        super(layer, statusType === PetStatusType_T.Summon ? "SummonedStatusWnd" : "PetStatusWnd", PET_STATUS_LAYOUT.position[0], PET_STATUS_LAYOUT.position[1], HEIGHT);
 
-        this.arrBarBacks = arrBars.map(texture => layer.tile(this.element, 16, 0, 0, 5, 0, 0, 8, 6, `${texture}_BACK`));
-        this.arrBarFills = arrBars.map(texture => layer.tile(this.element, 16, 0, 0, 5, 0, 0, 8, 6, texture));
+        this.element.classList.remove("ndom-opaque"); // C4 style 0x5002
+        this.arrBarBacks = this.createBars("_BACK");
+        this.arrBarFills = this.createBars("");
         this.effects = layer.createWindow(0, 0, 0, 0, this.element);
         this.effects.style.pointerEvents = "none";
-        this.button = layer.button(this.element, 1, 6, 11, 13, TEX_BUTTON, `${TEX_BUTTON}_down`, null, null, () => { this.areEffectsVisible = !this.areEffectsVisible; this.update(); });
-        layer.tooltip(this.element, this.button, layer.getManager().getSysString(SysString_T.IndicatorOfTheAbnormalStateOfAPartyMember), 0);
-        this.button.addEventListener("mousedown", event => { if (event.detail > 1) event.stopImmediatePropagation(); }, true);
-        this.createSizeCtrl();
+        this.button = this.createEffectButton();
         this.element.addEventListener("mousedown", event => {
             const target = event.target as Node;
 
-            if (event.button !== 0 || event.detail > 1 || this.button.contains(target) || this.grip.contains(target) || this.sizeCtrl.contains(target) || !this.info || this.info.objectId <= 0) return;
+            if (event.button !== 0 || event.detail > 1 || this.button?.contains(target) || this.grip.contains(target) || this.sizeCtrl?.contains(target) || !this.info || this.info.objectId <= 0) return;
             if (layer.toUI(event.clientX) - layer.toUI(this.element.getBoundingClientRect().left) <= 13) return;
 
             if (this.onTargetAction) this.onTargetAction(this.info.objectId, event.shiftKey);
@@ -48,7 +50,24 @@ export class NCPetStatusWnd extends NCStatusWnd {
         this.update();
     }
 
+    protected createBars(suffix: string) { return arrBars.map(texture => this.layer.tile(this.element, 16, 0, 0, 5, 0, 0, 8, 6, `${texture}${suffix}`)); }
+
+    protected createEffectButton() {
+        const layer = this.layer, button = layer.button(this.element, 1, 6, 11, 13, TEX_BUTTON, `${TEX_BUTTON}_down`, null, null, () => this.toggleEffectIcons());
+
+        layer.tooltip(this.element, button, layer.getManager().getSysString(SysString_T.IndicatorOfTheAbnormalStateOfAPartyMember), 0);
+        button.addEventListener("mousedown", event => { if (event.detail > 1) event.stopImmediatePropagation(); }, true);
+        this.createSizeCtrl();
+        return button;
+    }
+
+    @minChronicle("C3")
     public placeOnScreen() { this.restoreWidth(); }
+
+    public toggleEffectIcons() {
+        this.areEffectsVisible = !this.areEffectsVisible;
+        this.update();
+    }
 
     public setInfo(info: PetStatus_T) {
         this.info = info;
@@ -67,6 +86,7 @@ export class NCPetStatusWnd extends NCStatusWnd {
         this.setEffects([]);
     }
 
+    @minChronicle("C3")
     public setEffects(effects: AbnormalStatus_T[]) {
         this.arrEffects = effects;
         void this.loadIcons();
@@ -113,27 +133,40 @@ export class NCPetStatusWnd extends NCStatusWnd {
         this.updateGauge();
     }
 
+    protected getBarWidth() { return this.width - 22; }
+
+    @minChronicle("C1")
     protected updateGauge() {
-        const barWidth = this.width - 22;
+        const barWidth = this.getBarWidth();
 
         if (!this.info || this.statusType !== PetStatusType_T.Summon) return;
         if (!this.gaugeMaximum) throw new Error(`Invalid summon gauge maximum ${this.gaugeMaximum}.`);
 
         const fill = (barWidth - Math.trunc((Math.imul(this.gaugeElapsed, barWidth) >>> 0) / this.gaugeMaximum)) | 0;
 
+        this.drawGauge(barWidth, fill);
+    }
+
+    protected drawGauge(barWidth: number, fill: number) {
         this.layer.placeTile(this.arrBarBacks[2], 16, 33, barWidth, 6, 0, 0, barWidth, 6, `${arrBars[2]}_BACK`);
         this.layer.placeTile(this.arrBarFills[2], 16, 33, fill, 6, 0, 0, barWidth, 6, arrBars[2]);
     }
 
+    protected getFill(current: number, maximum: number, barWidth: number) {
+        if (!maximum) throw new Error(`Invalid pet status bar maximum ${maximum}.`); // NWindow 0x1010f930/0x1010f950/0x1010f975 leave zero-maximum widths undefined.
+
+        return Math.trunc(Math.imul(current, barWidth) / maximum);
+    }
+
     protected update() {
-        const layer = this.layer, width = this.width, barWidth = width - 22, info = this.info;
+        const layer = this.layer, width = this.width, barWidth = this.getBarWidth(), info = this.info;
 
         this.layoutFrame(HEIGHT, [`${TEX_BACK}1`, `${TEX_BACK}2`, `${TEX_BACK}3_ex`], HEIGHT);
-        this.setName(info ? info.name || "" : "", NWindowStyle.DEFAULT_COLOR, 12, 6, width - 12);
+        this.setName(info ? info.name || "" : "", NWindowStyle.DEFAULT_COLOR, 12, 6, width - 12, true); // C4 0x1010f99a
         this.effects.replaceChildren();
 
         for (let i = 0; i < 3; i++) {
-            const isShown = !!info && i < (this.statusType === PetStatusType_T.Summon ? 2 : 3);
+            const isShown = !!info && info.statusType === this.statusType && i < (this.statusType === PetStatusType_T.Summon ? 2 : 3);
 
             this.arrBarBacks[i].hidden = this.arrBarFills[i].hidden = !isShown;
             if (!isShown) continue;
@@ -141,10 +174,7 @@ export class NCPetStatusWnd extends NCStatusWnd {
             const current = i === 0 ? info.curHp : i === 1 ? info.curMp : info.curFood;
             const maximum = i === 0 ? info.maxHp : i === 1 ? info.maxMp : info.maxFood;
 
-            // NWindow 0x1010f930/0x1010f950/0x1010f975 leave zero-maximum widths undefined.
-            if (!maximum) throw new Error(`Invalid pet status bar maximum ${maximum}.`);
-
-            const fill = Math.trunc(Math.imul(current, barWidth) / maximum), y = 19 + i * 7;
+            const fill = this.getFill(current, maximum, barWidth), y = 19 + i * 7;
 
             layer.placeTile(this.arrBarBacks[i], 16, y, barWidth, 5, 0, 0, 8, 6, `${arrBars[i]}_BACK`);
             layer.placeTile(this.arrBarFills[i], 16, y, fill, this.statusType === PetStatusType_T.Summon ? 5 : 6, 0, 0, 8, 6, arrBars[i]);
@@ -152,10 +182,16 @@ export class NCPetStatusWnd extends NCStatusWnd {
 
         this.updateGauge();
 
-        if (info && this.areEffectsVisible) for (let i = 0; i < Math.min(20, this.arrEffects.length); i++) {
+        if (info && this.areEffectsVisible) this.drawEffects(Math.min(20, this.arrEffects.length), width + 1);
+    }
+
+    protected drawEffects(count: number, x: number) {
+        const layer = this.layer;
+
+        for (let i = 0; i < count; i++) {
             const icon = this.getIcon(this.arrEffects[i].id), texture = icon && layer.hasTexture(icon) && layer.getManager().canvas.getTexture(icon);
 
-            if (texture) layer.tile(this.effects, width + 1 + i % 10 * 16, 5 + Math.trunc(i / 10) * 16, 16, 16, 0, 0, texture.width, texture.height, icon);
+            if (texture) layer.tile(this.effects, x + i % 10 * 16, 5 + Math.trunc(i / 10) * 16, 16, 16, 0, 0, texture.width, texture.height, icon);
         }
     }
 }

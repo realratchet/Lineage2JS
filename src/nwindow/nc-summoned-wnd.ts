@@ -1,5 +1,8 @@
 import NDomLayer, { NDomButton_T } from "./ndom";
-import NCFrameCtrl from "./nc-frame-ctrl";
+import NCFrameCtrl, { getFrameCrop } from "./nc-frame-ctrl";
+import { FRAME_CROPS, FRAME_METRICS, FRAME_TEXTURES } from "@chronicle/nwindow/frame-style";
+import { SUMMON_STYLE } from "@chronicle/nwindow/window-style";
+import { SUMMON_LAYOUT } from "@chronicle/nwindow/window-layout";
 import NCTooltip from "@chronicle/nwindow/nc-tooltip";
 import { FontType_T } from "./nwindow-canvas";
 import { ActionCategory_T, type GameStrings_T } from "@chronicle/assets/decode-worker/decode-protocol";
@@ -8,18 +11,14 @@ import type { InventoryWndView_T } from "./skin";
 import SysString_T from "./sys-string";
 import NWindowStyle from "./nwindow-style";
 
-const TEX_BACK = "L2UI_CH3.SummonWnd.summon_back";
-const TEX_TAB = "L2UI_CH3.SummonWnd.summon_tab2";
-const TEX_TAB_SELECTED = "L2UI_CH3.SummonWnd.summon_tab1";
-const TEX_FOLDED = "L2UI_CH3.SummonWnd.SummonIcon";
-const TEX_CAPTION = "NWindow.Icon.chatback";
-const TEX_OUTLINE = "L2UI_CH3.InventoryWnd.Inventory_OutLine";
-const TEX_PRESSED = "L2UI_CH3.InventoryWnd.Inventory_OutLine_down";
-const arrBars = ["ps_HPbar", "ps_MPbar"].map(name => `L2UI_CH3.PlayerStatusWnd.${name}`);
+const { header: TEX_HEADER, headerCrop, strip: arrStrip, panes: arrPanes, paneRect, tab: TEX_TAB, tabSelected: TEX_TAB_SELECTED, tabOver: arrTabOver, tabCrop, folded: TEX_FOLDED, caption: TEX_CAPTION, outline: TEX_OUTLINE, pressed: TEX_PRESSED, bars: arrBars, barCropHeight } = SUMMON_STYLE;
+const { position: [positionX, positionY], width: WIDTH, height: HEIGHT, headerY, headerHeight, paneY, paneHeight, tabX, tabY, tabPitch, tabSize: [tabWidth, tabHeight], cellWidth, actions: actionRect, stats: statsLayout } = SUMMON_LAYOUT;
 const arrLabels = [SysString_T.PhysicalAttack, SysString_T.PhysicalDefense, SysString_T.Accuracy, SysString_T.Critical, SysString_T.AttackSpeed, SysString_T.SoulshotUsed, SysString_T.MagicAttack, SysString_T.MagicDefense, SysString_T.Evasion, SysString_T.Speed, SysString_T.CastingSpeed, SysString_T.SpiritshotUsed];
 
 export class NCSummonedWnd {
-    public static getTextures(): string[] { return [`${TEX_BACK}1`, `${TEX_BACK}2`, `${TEX_BACK}31`, `${TEX_BACK}32`, TEX_TAB, TEX_TAB_SELECTED, `${TEX_TAB}_over`, TEX_FOLDED, TEX_CAPTION, TEX_OUTLINE, TEX_PRESSED, "L2UI.NWindow.Number", ...arrBars, ...NCFrameCtrl.getTextures(), ...NCTooltip.getTextures()]; }
+    public static getTextures(): string[] {
+        return [TEX_HEADER, ...arrStrip, ...arrPanes, TEX_TAB, TEX_TAB_SELECTED, ...arrTabOver, TEX_FOLDED, TEX_CAPTION, TEX_OUTLINE, TEX_PRESSED, "L2UI.NWindow.Number", ...arrBars, ...NCFrameCtrl.getTextures(), ...NCTooltip.getTextures()];
+    }
     public readonly element: HTMLDivElement;
     public onAction: (id: number, ctrl: boolean, shift: boolean) => void = null;
     protected readonly folded: HTMLDivElement;
@@ -38,12 +37,13 @@ export class NCSummonedWnd {
     public constructor(protected readonly layer: NDomLayer, protected readonly inventory: InventoryWndView_T) {
         const manager = layer.getManager();
 
-        this.element = layer.createWindow(172, 76, 256, 201);
+        this.element = layer.createWindow(positionX, positionY, WIDTH, HEIGHT);
         this.element.hidden = true;
         this.element.tabIndex = -1;
-        const title = NCFrameCtrl.createDOM(layer, this.element, 256, manager.getSysString(SysString_T.SummonInterface), false, () => this.setVisible(false));
+        const title = NCFrameCtrl.createDOM(layer, this.element, WIDTH, manager.getSysString(SysString_T.SummonInterface), false, () => this.setVisible(false));
         const frame = title.parentElement;
-        const minimize = layer.button(frame, 216, 3, 15, 15, "L2UI_CH3.FrameCtrl.FrameMiniBtn", "L2UI_CH3.FrameCtrl.FrameMiniOnBtn", null, null, () => this.minimize());
+        const minimizeCrop = FRAME_CROPS.minimize ? (path: string) => getFrameCrop(layer, path, 15, 15, FRAME_CROPS.minimize) : null, [minimizeX, minimizeY, minimizeWidth, minimizeHeight] = FRAME_METRICS.minimize;
+        const minimize = layer.button(frame, WIDTH - minimizeX, minimizeY, minimizeWidth, minimizeHeight, FRAME_TEXTURES.frameMinimize, FRAME_TEXTURES.frameMinimizeDown, null, null, () => this.minimize(), null, 15, minimizeCrop);
 
         minimize.setAttribute("aria-label", "Minimize");
         minimize.addEventListener("mousedown", event => event.stopPropagation());
@@ -53,27 +53,28 @@ export class NCSummonedWnd {
             event.stopImmediatePropagation();
             this.setVisible(false);
         }, true);
-        layer.tile(this.element, 0, 20, 256, 67, 0, 0, 256, 67, `${TEX_BACK}1`);
-        layer.tile(this.element, 0, 87, 256, 23, 0, 0, 256, 23, `${TEX_BACK}2`);
-        this.bars = [[35, 51], [35, 65]].map(([x, y], index) => layer.tile(this.element, x, y, 0, 12, 0, 0, 8, 12, arrBars[index]));
-        this.values = this.createValues(this.element, 256, 87);
+        layer.tile(this.element, 0, headerY, WIDTH, headerHeight, 0, 0, headerCrop[0], headerCrop[1], TEX_HEADER);
+        for (const texture of arrStrip) layer.tile(this.element, 0, tabY, 256, 23, 0, 0, 256, 23, texture);
+        this.bars = SUMMON_LAYOUT.bars.map(([x, y], index) => layer.tile(this.element, x, y, 0, 12, 0, 0, 8, barCropHeight, arrBars[index]));
+        this.values = this.createValues(this.element, WIDTH, paneY);
 
         for (let index = 0; index < 2; index++) {
-            const pane = layer.createWindow(0, 110, 256, 91, this.element);
+            this.panes.push(this.createPane(index));
+            const x = tabX + index * tabPitch;
+            const tab = layer.tab(this.element, x, tabY, tabCrop[0], tabCrop[1], TEX_TAB, TEX_TAB_SELECTED, manager.getSysString(this.getTabLabel(index)), null, () => this.selectTab(index));
 
-            layer.tile(pane, 0, 0, 256, 91, 0, 0, 256, 91, `${TEX_BACK}${31 + index}`);
-            this.panes.push(pane);
-            this.tabs.push(layer.tab(this.element, 12 + index * 75, 87, 74, 23, TEX_TAB, TEX_TAB_SELECTED, manager.getSysString(SysString_T.Information + index), null, () => this.selectTab(index)));
+            layer.place(tab, x, tabY, tabWidth, tabHeight);
+            this.tabs.push(tab);
         }
-        this.stats = this.createValues(this.panes[0], 256, 91);
-        this.actionGrid = layer.createWindow(18, 9, 219, 69, this.panes[1]);
+        this.stats = this.createValues(this.panes[0], WIDTH, paneHeight);
+        this.actionGrid = layer.createWindow(actionRect[0], actionRect[1], actionRect[2], actionRect[3], this.panes[1]);
         this.actionGrid.style.overflow = "hidden";
         this.selectTab(0);
 
-        this.folded = layer.createWindow(172, 76, 32, 32);
+        this.folded = layer.createWindow(positionX, positionY, 32, 32);
         this.folded.hidden = true;
         this.folded.tabIndex = -1;
-        this.folded.classList.add("ndom-opaque");
+        layer.setMinimized(this.folded, this.element);
         this.folded.setAttribute("aria-label", manager.getSysString(SysString_T.Servitors));
         layer.tile(this.folded, 0, 0, 32, 32, 0, 0, 32, 32, TEX_FOLDED);
         const captionText = manager.getSysString(SysString_T.Servitors);
@@ -102,7 +103,7 @@ export class NCSummonedWnd {
                 if (moved) { this.element.focus(); this.folded.blur(); return; }
                 if (up.type !== "mouseup" && up.type !== "pointerup" || (up as MouseEvent).button !== 0) return;
 
-                manager.playWindowSound();
+                manager.playRestoreSound();
                 this.setVisible(true);
                 this.element.focus();
             });
@@ -116,6 +117,8 @@ export class NCSummonedWnd {
             }
         }, true);
     }
+
+    protected getTabLabel(index: number): number { return SysString_T.Information + index; }
 
     protected createValues(parent: HTMLElement, width: number, height: number): HTMLDivElement {
         const values = this.layer.createWindow(0, 0, width, height, parent);
@@ -143,6 +146,7 @@ export class NCSummonedWnd {
     }
 
     protected minimize() {
+        this.layer.getManager().playMinimizeSound();
         this.layer.place(this.folded, Math.max(0, this.element.offsetLeft), this.element.offsetTop);
         this.setVisible(false);
         this.folded.hidden = false;
@@ -179,6 +183,29 @@ export class NCSummonedWnd {
         else this.layer.text(parent, text, color, FontType_T.SMALL, Math.trunc(x), Math.trunc(y));
     }
 
+    protected createPane(index: number) {
+        const pane = this.layer.createWindow(0, paneY, WIDTH, paneHeight, this.element);
+
+        this.layer.tile(pane, ...paneRect, arrPanes[index]);
+
+        return pane;
+    }
+
+    protected getBarWidth() { return 85; }
+
+    protected paintBar(bar: HTMLDivElement, index: number, width: number) {
+        const maximumWidth = this.getBarWidth(), overflow = index === 1 && width > maximumWidth, w = Math.min(width, maximumWidth), h = overflow ? 10 : 12;
+
+        this.layer.place(bar, ...SUMMON_LAYOUT.bars[index] as [number, number], w, h);
+        this.layer.setTile(bar, w, h, 0, 0, overflow ? 84 : 8, h, arrBars[index]);
+    }
+
+    protected drawGauge(panel: HTMLElement, y: number, current: number, maximum: number, x: number) {
+        this.drawText(panel, x - 10, y, String(current), NWindowStyle.DEFAULT_COLOR, "right", true);
+        this.drawText(panel, x, y, "/", NWindowStyle.DEFAULT_COLOR, "center", true);
+        this.drawText(panel, x + 6, y, String(maximum), NWindowStyle.DEFAULT_COLOR, "left", true);
+    }
+
     protected paint() {
         const panel = this.values, stats = this.stats, info = this.info;
 
@@ -188,33 +215,33 @@ export class NCSummonedWnd {
         this.bars.forEach(bar => bar.hidden = true);
         if (!info) return;
 
-        const widths = [info.maxHp ? Math.trunc(Math.imul(info.curHp, 85) / info.maxHp) : 0, info.maxMp ? Math.trunc(Math.imul(info.curMp, 85) / info.maxMp) : 0];
+        const maximumWidth = this.getBarWidth();
+        const widths = [info.maxHp ? Math.trunc(Math.imul(info.curHp, maximumWidth) / info.maxHp) : 0, info.maxMp ? Math.trunc(Math.imul(info.curMp, maximumWidth) / info.maxMp) : 0];
 
         widths.forEach((width, index) => {
             const bar = this.bars[index];
 
             bar.hidden = width <= 0;
-            if (bar.hidden) return;
-
-            const overflow = index === 1 && width > 85, w = Math.min(width, 85), h = overflow ? 10 : 12;
-
-            this.layer.place(bar, 35, index === 0 ? 51 : 65, w, h);
-            this.layer.setTile(bar, w, h, 0, 0, overflow ? 84 : 8, h, arrBars[index]);
+            if (!bar.hidden) this.paintBar(bar, index, width);
         });
-        this.drawText(panel, 15, 35, this.layer.getManager().getSysString(SysString_T.Level), NWindowStyle.MUTED_LABEL_COLOR);
-        this.drawText(panel, 33, 35, `${info.level} ${info.name || "(null)"}`, NWindowStyle.VALUE_COLOR);
-        for (const [y, current, maximum] of [[53, info.curHp, info.maxHp], [67, info.curMp, info.maxMp]]) {
-            this.drawText(panel, 67, y, String(current), NWindowStyle.DEFAULT_COLOR, "right", true);
-            this.drawText(panel, 77, y, "/", NWindowStyle.DEFAULT_COLOR, "center", true);
-            this.drawText(panel, 83, y, String(maximum), NWindowStyle.DEFAULT_COLOR, "left", true);
-        }
+        const { level: [labelX, nameX, levelY], gauges } = SUMMON_LAYOUT;
+
+        this.drawText(panel, labelX, levelY, this.layer.getManager().getSysString(SysString_T.Level), NWindowStyle.MUTED_LABEL_COLOR);
+        this.drawText(panel, nameX, levelY, `${info.level} ${info.name || "(null)"}`, NWindowStyle.VALUE_COLOR);
+        [[info.curHp, info.maxHp], [info.curMp, info.maxMp]].forEach(([current, maximum], index) => this.drawGauge(panel, gauges[index][1], current, maximum, gauges[index][0]));
         const values = [info.pAtk, info.pDef, info.accuracy, info.critical, info.attackSpeed, info.soulshotsUsed, info.mAtk, info.mDef, info.evasion, info.speed, info.castSpeed, info.spiritshotsUsed];
 
-        values.forEach((value, index) => {
-            const y = 3 + index % 6 * 14;
+        this.drawStats(stats, values, arrLabels, 3);
+    }
 
-            this.drawText(stats, index < 6 ? 17 : 132, y, this.layer.getManager().getSysString(arrLabels[index]), NWindowStyle.MUTED_LABEL_COLOR);
-            this.drawText(stats, index < 6 ? 89 : 214, y, String(value), NWindowStyle.VALUE_COLOR, "center");
+    protected drawStats(stats: HTMLDivElement, values: number[], labels: SysString_T[], top: number) {
+        const rows = values.length / 2;
+
+        values.forEach((value, index) => {
+            const y = top + index % rows * statsLayout.pitch;
+
+            this.drawText(stats, statsLayout.labelX[Number(index >= rows)], y, this.layer.getManager().getSysString(labels[index]), NWindowStyle.MUTED_LABEL_COLOR);
+            this.drawText(stats, statsLayout.valueX[Number(index >= rows)], y, String(value), NWindowStyle.VALUE_COLOR, "center");
         });
     }
 
@@ -250,7 +277,7 @@ export class NCSummonedWnd {
             button.dataset.actionId = id;
             button.dataset.icon = action.icon;
             button.setAttribute("aria-label", action.command);
-            this.layer.place(button, index % 6 * 37, Math.trunc(index / 6) * 35, 37, 35);
+            this.layer.place(button, index % 6 * cellWidth, Math.trunc(index / 6) * 35, cellWidth, 35);
             this.layer.tile(button, 1, 1, 32, 32, 0, 0, 32, 32, action.icon);
             this.layer.tile(button, 0, 0, 34, 34, 0, 0, 34, 34, TEX_OUTLINE);
             const pressed = this.layer.tile(button, 0, 0, 34, 34, 0, 0, 34, 34, TEX_PRESSED);

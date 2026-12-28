@@ -965,6 +965,7 @@ export class NetworkActors {
         this.updateMountable();
         const existing = this.objects.get(info.objectId);
         if (existing) {
+            keepNpcEquipment(info, existing.speeds as GamePackets.NpcInfo_T); // PetInfo 0x1042dbdd writes the item ids, no User::SetPawnResource
             existing.environment = info.environment;
             if (existing.actor) existing.actor.setUnrealScriptProperty("Environment", info.environment);
         }
@@ -993,11 +994,15 @@ export class NetworkActors {
     public onPetDelete(packet: PacketReader) { // Engine 0x103fefd0.
         const statusType = packet.d() as GamePackets.PetStatusType_T, objectId = packet.d();
 
+        this.clearPetStatus(statusType);
+        this.removeObject(objectId);
+        this.deletedPetId = objectId;
+    }
+
+    protected clearPetStatus(statusType: GamePackets.PetStatusType_T) {
         this.network.ui.hidePet();
         Object.assign(this.petInfo, { statusType, objectId: -1, x: 0, y: 0, z: 0 });
         this.updateMountable();
-        this.removeObject(objectId);
-        this.deletedPetId = objectId;
     }
 
     public onSetSummonRemainTime(packet: PacketReader) {

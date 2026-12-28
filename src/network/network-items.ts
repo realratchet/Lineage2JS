@@ -651,7 +651,7 @@ export class NetworkItems {
     public chooseInventoryItem(objectId: number) { if (this.network.actors.inWorld && (objectId === -1 || this.inventory.has(objectId))) this.network.session.game.requestEnchantItem(objectId); }
 
     protected readPetInventoryItem(packet: PacketReader, allowZeroCount: boolean = false): GamePackets.InventoryItem_T {
-        const item = { type1: packet.h(), objectId: packet.d(), itemId: packet.d(), count: packet.d(), type2: packet.h(), customType1: packet.h(), isEquipped: packet.h() !== 0, bodyPart: packet.d(), enchantLevel: packet.h(), customType2: packet.h() };
+        const item = GamePackets.readInventoryItem(packet);
 
         if (item.objectId <= 0 || item.itemId <= 0 || item.count < (allowZeroCount ? 0 : 1)) throw new Error(`Invalid pet inventory item '${item.itemId}'.`);
 

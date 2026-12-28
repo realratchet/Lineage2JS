@@ -545,7 +545,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         const wnd = statusType === GamePackets.PetStatusType_T.Summon ? this.summonedWnd : this.petWnd;
 
         wnd.setVisible(true);
-        this.nwindow.playWindowSound();
+        this.playPetSound(true);
         wnd.element.focus();
     }
     public hidePet() {
@@ -554,7 +554,13 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.petStatusWnd.setVisible(false);
         this.summonedStatusWnd.setVisible(false);
         this.summonedStatusWnd.resetGauge();
-        this.nwindow.playWindowCloseSound();
+        this.playPetSound(false);
+    }
+
+    @minChronicle("C1")
+    protected playPetSound(isOpen: boolean) {
+        if (isOpen) this.nwindow.playWindowSound();
+        else this.nwindow.playWindowCloseSound();
     }
     public isCorpseSelect() { return this.inputCorpseSelect; }
     public getInputModifiers() { return [this.inputCtrl, this.inputShift]; }
@@ -931,7 +937,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.inventoryWnd.onDropItem = (objectId, clientX, clientY, item) => {
             const target = document.elementFromPoint(clientX, clientY);
 
-            if (target && this.petWnd.element.contains(target) && item.slot < 0) {
+            if (target && item.slot < 0 && this.petWnd.element.contains(target)) {
                 this.transferPetItem(item, true);
                 return false;
             }
@@ -3343,25 +3349,39 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
     protected createInventoryEntry(item: GamePackets.InventoryItem_T, slot: number): InventoryEntry_T { return { objectId: item.objectId, itemId: item.itemId, name: this.strings.itemNames[item.itemId], icon: this.strings.itemIcons[item.itemId], count: item.count, enchant: item.enchantLevel, customType1: "customType1" in item ? item.customType1 : 0, customType2: item.customType2, itemClass: item.type2, bodyPart: item.bodyPart, info: this.strings.itemInfos[item.itemId], slot, isQuest: item.type2 === GamePackets.ItemType2_T.TYPE2_QUEST, isMoney: item.type2 === GamePackets.ItemType2_T.TYPE2_MONEY }; }
 
     public setPetInventory(items: GamePackets.InventoryItem_T[], isFull: boolean = false) {
-        void this.petWnd.setItems(items.map(item => ({ objectId: item.objectId, itemId: item.itemId, name: this.strings.itemNames[item.itemId], icon: this.strings.itemIcons[item.itemId], count: item.count, enchant: item.enchantLevel, customType1: "customType1" in item ? item.customType1 : 0, customType2: item.customType2, itemClass: item.type2, bodyPart: item.bodyPart, info: this.strings.itemInfos[item.itemId], slot: -1, isEquipped: item.isEquipped, isQuest: item.type2 === GamePackets.ItemType2_T.TYPE2_QUEST, isMoney: item.type2 === GamePackets.ItemType2_T.TYPE2_MONEY })), isFull);
+        const visible = items.filter(item => !!this.strings.itemInfos[item.itemId]);
+
+        void this.petWnd.setItems(visible.map(item => ({ ...this.createInventoryEntry(item, -1), isEquipped: item.isEquipped })), isFull);
     }
 
     protected transferPetItem(item: InventoryEntry_T, isGiving: boolean) { // NWindow 0x100979d6 / 0x100de644, kinds 54/55.
+        const { actors, items } = this.manNetwork, petId = actors.petInfo.objectId;
+        const source = isGiving ? items.inventory : items.petInventory;
+        const isAvailable = (count: number) => {
+            const current = source.get(item.objectId);
+
+            return petId >= 0 && actors.petInfo.objectId === petId && current?.itemId === item.itemId && (!isGiving || !current.isEquipped) && count > 0 && count <= current.count;
+        };
+
+        if (!isAvailable(item.count)) return;
         const consumeType = item.info.consumeType;
         const transfer = (count: number) => {
+            if (!isAvailable(count)) return;
             if (isGiving) this.manNetwork.giveItemToPet(item.objectId, count);
             else this.manNetwork.getItemFromPet(item.objectId, count);
         };
 
         if (consumeType >= ItemConsumeType_T.Charge && consumeType <= ItemConsumeType_T.Asset && item.count > 1) {
+            const messageId = SystemMessage_T.MoveItemQuantity;
+
             this.dialogBox.showQuantity(
-                this.formatSystemMessage(SystemMessage_T.MoveItemQuantity, item.name),
+                this.formatSystemMessage(messageId, item.name),
                 item.count,
                 consumeType,
                 transfer,
                 id => this.dialogBox.show(this.nwindow.getSystemMessage(id), DialogType_T.OK, null, true, 0, id),
                 false,
-                SystemMessage_T.MoveItemQuantity
+                messageId
             );
             this.dialogBox.owner = isGiving ? this.inventoryWnd.getItemOwner(item) : this.petWnd.getItemOwner();
         } else transfer(1);
