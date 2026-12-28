@@ -3,6 +3,7 @@ import getCommandTokens, { CommandType_T, getSkillCommandId } from "@chronicle/n
 import type NetworkManager from "./network-manager";
 import type { NetObject_T } from "./network-actors";
 import SystemMessage_T from "../nwindow/system-message";
+import { minChronicle } from "../chronicle-range";
 
 const CHAT_CHARACTER_DELAY = Math.fround(0.2);
 const TARGET_COMMAND_DELAY = Math.fround(0.001);
@@ -52,13 +53,14 @@ export class MacroExecutor {
     }
 
     public reset() { // NWindow 0x100a76c0.
-        for (const execution of this.executions.values()) {
-            if (!execution.active) continue;
+        for (const execution of this.executions.values())
+            if (execution.active) this.resetExecution(execution);
+    }
 
-            execution.active = false;
-            execution.current = 0;
-            for (const row of execution.rows) row.duration = row.start = row.elapsed = 0;
-        }
+    protected resetExecution(execution: MacroExecution_T) {
+        execution.active = false;
+        execution.current = 0;
+        for (const row of execution.rows) row.duration = row.start = row.elapsed = 0;
     }
 
     protected getMacroCommandType(text: string): number {
@@ -102,14 +104,17 @@ export class MacroExecutor {
             }
             case GamePackets.MacroCommandType_T.SHORTCUT: {
                 if (!GamePackets.isValidShortCut(command.data1, command.data2)) return;
+                // C4 0x100a81a7 rejects recursion before using the shortcut
+                if (this.shortcuts.get(command.data1 * GamePackets.SHORTCUT_SLOTS_PER_PAGE + command.data2)?.type === GamePackets.ShortCutType_T.TYPE_MACRO) {
+                    this.cancelRecursiveMacro(execution);
+                    return;
+                }
 
                 this.network.useShortCut(command.data1, command.data2, ctrl, shift);
-                if (this.shortcuts.get(command.data1 * GamePackets.SHORTCUT_SLOTS_PER_PAGE + command.data2)?.type === GamePackets.ShortCutType_T.TYPE_MACRO) this.cancelRecursiveMacro();
                 return;
             }
-            case GamePackets.MacroCommandType_T.ITEM: debugger; throw new Error(`Macro item row has no initialized retail object ID.`);
             case GamePackets.MacroCommandType_T.DELAY: row.duration = Math.fround(command.data1); return;
-            default: throw new Error(`Unknown macro row type ${command.type}.`);
+            default: return; // SetMacro leaves item rows without an object ID
         }
 
         const duration = player.getSocialAnimDuration(animation);
@@ -117,8 +122,14 @@ export class MacroExecutor {
         if (duration > 0) row.duration = Math.fround(duration);
     }
 
-    protected cancelRecursiveMacro() {
-        for (const execution of this.executions.values()) execution.active = false;
+    protected cancelRecursiveMacro(execution?: MacroExecution_T) {
+        if (execution) this.resetExecution(execution);
+        else for (const other of this.executions.values()) other.active = false; // /useshortcutforce and /useshortcutstand call MacroSetUsedAll(false)
+        this.showRecursiveMacroNotice();
+    }
+
+    @minChronicle("C3")
+    protected showRecursiveMacroNotice() {
         this.ui.showNotice(SystemMessage_T.MacroAssignedToShortcut); // NWindow 0x10075990, dialog kind 31.
         this.network.playSystemMessageSound(SystemMessage_T.MacroAssignedToShortcut);
     }
@@ -195,9 +206,7 @@ export class MacroExecutor {
                 const shortcut = GamePackets.isValidShortCut(command.data1, command.data2) ? this.shortcuts.get(command.data1 * GamePackets.SHORTCUT_SLOTS_PER_PAGE + command.data2) : null;
 
                 if (shortcut && shortcut.type === GamePackets.ShortCutType_T.TYPE_MACRO) {
-                    execution.active = false;
-                    execution.current = 0;
-                    this.cancelRecursiveMacro();
+                    this.cancelRecursiveMacro(execution);
                     continue;
                 }
                 if (shortcut && shortcut.type === GamePackets.ShortCutType_T.TYPE_SKILL) canAdvance = false;
@@ -228,9 +237,7 @@ export class MacroExecutor {
                     const shortcut = GamePackets.isValidShortCut(page, slot) ? this.shortcuts.get(page * GamePackets.SHORTCUT_SLOTS_PER_PAGE + slot) : null;
 
                     if (shortcut && shortcut.type === GamePackets.ShortCutType_T.TYPE_MACRO) {
-                        execution.active = false;
-                        execution.current = 0;
-                        this.cancelRecursiveMacro();
+                        this.cancelRecursiveMacro(execution);
                         continue;
                     }
                     if (shortcut && shortcut.type === GamePackets.ShortCutType_T.TYPE_SKILL) canAdvance = false;

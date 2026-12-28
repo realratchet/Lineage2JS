@@ -555,10 +555,10 @@ export class NetworkItems {
         this.isMacroListComplete = true;
         this.network.ui.setMacros(Array.from(this.macros.values()));
         for (const shortcut of this.shortcuts.values()) {
-            if (shortcut.type !== GamePackets.ShortCutType_T.TYPE_MACRO) continue;
+            if (shortcut.type !== GamePackets.ShortCutType_T.TYPE_MACRO || shortcut.id !== id) continue;
 
-            if (type === GamePackets.MacroListChange_T.DELETE && shortcut.id === id) this.deleteShortCut(Math.trunc(shortcut.slot / GamePackets.SHORTCUT_SLOTS_PER_PAGE), shortcut.slot % GamePackets.SHORTCUT_SLOTS_PER_PAGE);
-            else if (type === GamePackets.MacroListChange_T.UPDATE && shortcut.id === id) this.setShortCut(shortcut);
+            if (type === GamePackets.MacroListChange_T.DELETE) this.deleteShortCut(Math.trunc(shortcut.slot / GamePackets.SHORTCUT_SLOTS_PER_PAGE), shortcut.slot % GamePackets.SHORTCUT_SLOTS_PER_PAGE);
+            else if (type === GamePackets.MacroListChange_T.UPDATE) this.setShortCut(shortcut);
         }
     }
 

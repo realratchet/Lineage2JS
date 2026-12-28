@@ -14,6 +14,7 @@ export type QuestState_T = { id: number, condition: number };
 export type HennaSymbol_T = { symbolId: number, itemId: number };
 export type HennaStatus_T = { stats: number[], slots: number, symbols: HennaSymbol_T[] };
 export const MAX_MACRO_COMMANDS = 12;
+export const MAX_MACRO_TEXT_LENGTH = 255; // Lisvus and Mobius RequestMakeMacro sum the transmitted command strings.
 export enum MacroCommandType_T { SKILL = 1, ACTION = 2, CHAT = 3, SHORTCUT = 4, ITEM = 5, DELAY = 6 }
 export enum InventoryChange_T { ADD = 1, MODIFY = 2, REMOVE = 3 }
 export enum TradeChange_T { ADD = 1, REMOVE = 2, MODIFY = 3 }

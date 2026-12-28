@@ -326,7 +326,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
             case "map": this.toggleMap(); break;
             case "systemMenu": this.toggleSystemMenu(); break;
             case "community": this.communityWnd.toggle(); break;
-            case "macro": this.macroWnd.setVisible(!this.macroWnd.isVisible()); break;
+            case "macro": this.macroWnd.toggle(); break;
             case "friends": this.toggleFriends(); break;
             case "plugins": this.pluginsWnd.setVisible(!this.pluginsWnd.isVisible()); break;
             case "gm": this.gmWnd.toggle(); break;
@@ -1463,11 +1463,17 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.macroWnd.shortcuts = network.items.shortcuts;
         this.macroWnd.onSave = macro => network.makeMacro(macro);
         this.macroWnd.onUse = id => network.activateMacro(id);
-        this.macroWnd.onDelete = macro => this.dialogBox.show(this.formatSystemMessage(SystemMessage_T.ConfirmDeleteMacro, macro.name), DialogType_T.OK_CANCEL, isOk => { if (isOk) network.deleteMacro(macro.id); }, true, 0, SystemMessage_T.ConfirmDeleteMacro);
-        this.macroWnd.onError = id => {
-            this.addSystemMessage(this.nwindow.getSystemMessage(id), this.strings.systemMessageColors[id]);
-            network.playSystemMessageSound(id);
+        this.macroWnd.onDelete = (macro, onConfirmed) => {
+            this.dialogBox.show(this.formatSystemMessage(SystemMessage_T.ConfirmDeleteMacro, macro.name), DialogType_T.OK_CANCEL, isOk => {
+                if (!isOk) return;
+
+                network.deleteMacro(macro.id);
+                onConfirmed();
+            }, true, 0, SystemMessage_T.ConfirmDeleteMacro);
+            this.dialogBox.owner = this.macroWnd.element;
         };
+        this.macroWnd.onHide = () => { if (this.dialogBox.owner === this.macroWnd.element) this.dialogBox.hide(); }; // C4 0x1001e980
+        this.macroWnd.onError = id => this.showMacroError(id);
         this.macroWnd.onHelp = () => {
             this.helpWnd.setVisible(!this.helpWnd.isVisible());
             if (this.helpWnd.isVisible()) void this.loadHtmlFile(this.helpWnd, "help_macro.htm");
@@ -1551,7 +1557,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.systemMenuWnd.onSelect = item => {
             switch (item) {
                 case "community": this.communityWnd.toggle(); break;
-                case "macro": this.macroWnd.setVisible(!this.macroWnd.isVisible()); break;
+                case "macro": this.macroWnd.toggle(); break;
                 case "help": void this.toggleHelp(); break;
                 case "petition": this.petitionBeginWnd.setVisible(!this.petitionBeginWnd.isVisible()); if (this.petitionBeginWnd.isVisible()) this.petitionBeginWnd.focus(); break;
                 case "options": this.optionWnd.toggle(); break;
@@ -2576,6 +2582,15 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
     }
 
     public setMacros(macros: GamePackets.Macro_T[]) { this.macroWnd.setMacros(macros); }
+
+    protected showMacroError(id: SystemMessage_T) { this.showLocalMessage(id); }
+
+    protected showLocalMessage(id: SystemMessage_T) { // C4 0x1007d380
+        const isPopup = this.strings.systemMessageGroups[id] === SystemMessageGroup_T.Popup;
+
+        this.addSystemMessage(this.nwindow.getSystemMessage(id), this.strings.systemMessageColors[id], isPopup ? SystemMessageGroup_T.Popup : SystemMessageGroup_T.Default);
+        this.manNetwork.playSystemMessageSound(id);
+    }
 
     protected setGroupWindowVisible(wnd: HTMLElement, isVisible: boolean) {
         if (wnd === this.macroWnd.editor) {
