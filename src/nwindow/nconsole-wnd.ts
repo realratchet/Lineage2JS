@@ -1006,6 +1006,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
             }, id => this.dialogBox.show(this.nwindow.getSystemMessage(id), DialogType_T.OK, null, true, 0, id), true, SystemMessage_T.EnterManufacturingPrice);
             this.dialogBox.owner = this.recipeShopWnd.getGrid(0);
         };
+        this.recipeShopWnd.onHide = () => { if (this.dialogBox.owner === this.recipeShopWnd.getGrid(0)) this.dialogBox.hide(); };
         this.recipeShopWnd.onHideTooltip = () => this.inventoryWnd.hideTooltip();
         this.recipeShopWnd.onTooltip = (row, button, context, isDetailed) => {
             const recipe = row.recipe;

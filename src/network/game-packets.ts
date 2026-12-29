@@ -1693,7 +1693,8 @@ export function readRecipeShopSellList(packet: PacketReader): RecipeShopSellList
 }
 
 export function readRecipeShopItemInfo(packet: PacketReader): RecipeShopItemInfo_T {
-    const objectId = packet.d(), recipeId = packet.d(), curMp = packet.d(), maxMp = packet.d(), status = packet.d() as RecipeMakeStatus_T, price = packet.d();
+    const objectId = packet.d(), recipeId = packet.d(), curMp = packet.d(), maxMp = packet.d(), status = packet.d() as RecipeMakeStatus_T;
+    const price = packet.getRemaining() ? packet.d() : 0; // Engine.dll 0x104083e0 reads six integers, Lisvus sends five and ignores the returned price.
 
     if (objectId <= 0 || packet.getRemaining()) throw new Error("Invalid RecipeShopItemInfo payload.");
 

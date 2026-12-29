@@ -5,11 +5,10 @@ import type { RecipeInfo_T } from "@chronicle/assets/decode-worker/decode-protoc
 import type { RecipeBook_T } from "../network/game-packets";
 import SysString_T from "./sys-string";
 import NWindowStyle from "./nwindow-style";
+import { RECIPE_BOOK_STYLE } from "@chronicle/nwindow/window-style";
 
-const TEX_BACK = "L2UI_CH3.RecipeWnd.Recipe2_Back";
+const { back: TEX_BACK, backCrop, trash: TEX_TRASH, trashDrag: TEX_TRASH_DRAG, size: [WIDTH, HEIGHT], backY, label, counter: [counterRight, counterY], list: arrList, rowCount: ROW_COUNT, cellWidth, slotOffset, trashAt } = RECIPE_BOOK_STYLE;
 const TEX_SELECTED = "L2UI.NWindow.item_click";
-const TEX_TRASH = "L2UI_CH3.InventoryWnd.Inventory_trash";
-const TEX_TRASH_DRAG = "L2UI_CH3.InventoryWnd.Inventory_trash_Drag";
 
 export class NCRecipeBookWnd {
     public static getTextures() { return [TEX_BACK, TEX_SELECTED, TEX_TRASH, TEX_TRASH_DRAG, ...NCFrameCtrl.getTextures(), ...NDOM_SCROLL_TEXTURES]; }
@@ -39,17 +38,17 @@ export class NCRecipeBookWnd {
     protected generation = 0;
 
     public constructor(protected readonly layer: NDomLayer) {
-        this.element = layer.createWindow(0, 0, 256, 401);
+        this.element = layer.createWindow(0, 0, WIDTH, HEIGHT);
         this.element.tabIndex = -1;
         this.element.hidden = true;
-        layer.tile(this.element, 0, 20, 256, 381, 0, 0, 256, 381, TEX_BACK);
-        this.caption = NCFrameCtrl.createDOM(layer, this.element, 256, "", false, () => this.setVisible(false));
-        layer.text(this.element, layer.getManager().getSysString(SysString_T.RecipeBook), NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 11, 32);
-        this.counter = layer.text(this.element, "", NWindowStyle.VALUE_COLOR, FontType_T.SMALL, 246, 33);
-        this.list = layer.scrollPane(this.element, 9, 48, 239, 279, 35);
+        layer.tile(this.element, 0, backY, WIDTH, HEIGHT - backY, 0, 0, backCrop[0], backCrop[1], TEX_BACK);
+        this.caption = NCFrameCtrl.createDOM(layer, this.element, WIDTH, "", false, () => this.setVisible(false));
+        layer.text(this.element, layer.getManager().getSysString(SysString_T.RecipeBook), NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, label[0], label[1]);
+        this.counter = layer.text(this.element, "", NWindowStyle.VALUE_COLOR, FontType_T.SMALL, counterRight, counterY);
+        this.list = layer.scrollPane(this.element, arrList[0], arrList[1], arrList[2], arrList[3], 35);
         this.list.tabIndex = -1;
         this.list.addEventListener("scroll", () => this.showRecipeTooltip());
-        this.trash = layer.createWindow(208, 347, 34, 34, this.element);
+        this.trash = layer.createWindow(trashAt[0], trashAt[1], 34, 34, this.element);
         this.trashNormal = layer.tile(this.trash, 0, 0, 32, 32, 0, 0, 32, 32, TEX_TRASH);
         this.trashDrag = layer.tile(this.trash, 0, 0, 32, 32, 0, 0, 32, 32, TEX_TRASH_DRAG);
         this.trashDrag.hidden = true;
@@ -140,7 +139,7 @@ export class NCRecipeBookWnd {
 
             if (recipe && this.recipes.length < 160) this.recipes.push(recipe);
         }
-        const title = this.layer.getManager().getSysString(book.isDwarven ? SysString_T.DwarfRecipeBook : SysString_T.GeneralRecipeBook);
+        const title = this.layer.getManager().getSysString(this.getTitleId());
 
         this.layer.renderText(this.caption, title, NWindowStyle.WINDOW_TITLE_COLOR);
         this.element.setAttribute("aria-label", title);
@@ -153,7 +152,7 @@ export class NCRecipeBookWnd {
         if (generation !== this.generation) return;
 
         this.list.content.replaceChildren();
-        this.list.setContentHeight(279 + Math.max(0, Math.ceil(this.recipes.length / 6) - 8) * 35);
+        this.list.setContentHeight(arrList[3] + Math.max(0, Math.ceil(this.recipes.length / 6) - ROW_COUNT) * 35);
         this.recipes.forEach((recipe, index) => {
             const button = document.createElement("button");
 
@@ -162,7 +161,7 @@ export class NCRecipeBookWnd {
             button.className = "ndom-inventory-item";
             button.setAttribute("aria-label", strings.itemNames[recipe.itemId]);
             button.dataset.recipeId = String(recipe.id);
-            this.layer.place(button, index % 6 * 37, Math.trunc(index / 6) * 35, index % 6 === 5 ? 38 : 37, 35);
+            this.layer.place(button, slotOffset + index % 6 * cellWidth, slotOffset + Math.trunc(index / 6) * 35, index % 6 === 5 ? cellWidth + 1 : cellWidth, 35);
             const selected = this.layer.tile(button, 0, 0, 34, 34, 0, 0, 34, 34, TEX_SELECTED);
 
             selected.dataset.selected = "";
@@ -172,20 +171,23 @@ export class NCRecipeBookWnd {
         });
     }
 
+    protected getTitleId(): SysString_T { return this.isDwarven ? SysString_T.DwarfRecipeBook : SysString_T.GeneralRecipeBook; }
+    protected getLimit() { return this.isDwarven ? this.dwarfLimit : this.commonLimit; }
+
     protected drawCounter() {
-        const text = `(${this.recipes.length}/${this.isDwarven ? this.dwarfLimit : this.commonLimit})`;
+        const text = `(${this.recipes.length}/${this.getLimit()})`;
 
         this.layer.renderText(this.counter, text, NWindowStyle.VALUE_COLOR);
-        this.layer.place(this.counter, 246 - this.layer.measureText(text), 33);
+        this.layer.place(this.counter, counterRight - this.layer.measureText(text), counterY);
     }
     protected getIndex(event: MouseEvent) {
         const rect = this.list.getBoundingClientRect();
         const x = this.layer.toUI(event.clientX - rect.left);
         const y = this.layer.toUI(event.clientY - rect.top);
 
-        if (x < 0 || x > 222 || y < 0 || y > 280) return -1;
+        if (x < 0 || x > cellWidth * 6 || y < 0 || y > ROW_COUNT * 35) return -1;
 
-        return (Math.min(7, Math.trunc(y / 35)) + Math.trunc(this.list.getScroll() / 35)) * 6 + Math.min(5, Math.trunc(x / 37));
+        return (Math.min(ROW_COUNT - 1, Math.trunc(y / 35)) + Math.trunc(this.list.getScroll() / 35)) * 6 + Math.min(5, Math.trunc(x / cellWidth));
     }
     protected isOverTrash(event: MouseEvent) {
         const rect = this.trash.getBoundingClientRect();
