@@ -12,8 +12,22 @@ import NWindowStyle from "./nwindow-style";
 
 const TEX_BACK = "L2UI_ch3.PetitionWnd.petition1_back";
 
+export type PetitionBeginLayout_T = {
+    width: number, height: number, backY: number, background: string, labels: [x: number, y: number][],
+    help: [x: number, y: number, width: number, height: number], category: [x: number, y: number, width: number, height: number], message: [x: number, y: number, width: number, height: number],
+    buttonX: [submit: number, cancel: number], buttonY: number, buttonSize: [width: number, height: number]
+};
+
+const petitionBeginLayout: PetitionBeginLayout_T = {
+    width: 256, height: 401, backY: 20, background: TEX_BACK, labels: [[22, 30], [22, 53], [22, 226]],
+    help: [8, 79, 240, 141], category: [51, 50, 145, 17], message: [8, 241, 240, 124],
+    buttonX: [51, 131], buttonY: 372, buttonSize: [76, 23]
+};
+
 export class NCPetitionBeginWnd {
-    public static getTextures() { return [...NCComboBox.getTextures(), TEX_BACK, SKIN_SLOTS.button, SKIN_SLOTS.buttonDown, ...NCFrameCtrl.getTextures(), ...NCHtmlViewer.getTextures(), ...CHtmlMultiEdit.getTextures()]; }
+    public static getTextures() {
+        return [...NCComboBox.getTextures(), TEX_BACK, SKIN_SLOTS.button, SKIN_SLOTS.buttonDown, ...NCFrameCtrl.getTextures(), ...NCHtmlViewer.getTextures(), ...CHtmlMultiEdit.getTextures()];
+    }
     public readonly element: HTMLDivElement;
     public readonly category: NCComboBox;
     public readonly message: CHtmlMultiEdit;
@@ -24,33 +38,35 @@ export class NCPetitionBeginWnd {
     protected readonly help: NCHtmlViewer;
     protected generation = 0;
 
-    public constructor(protected readonly layer: NDomLayer, protected readonly categories: GameStrings_T["petitionCategories"]) {
-        const manager = layer.getManager();
+    public constructor(protected readonly layer: NDomLayer, categories: GameStrings_T["petitionCategories"]) {
+        const { width, height, backY, background, labels, help, category, message, buttonX, buttonY, buttonSize } = this.getLayout();
 
-        this.element = layer.createWindow(0, 0, 256, 401);
+        this.element = layer.createWindow(0, 0, width, height);
         this.element.hidden = true;
-        layer.tile(this.element, 0, 20, 256, 381, 0, 0, 256, 381, TEX_BACK);
-        NCFrameCtrl.createDOM(layer, this.element, 256, manager.getSysString(SysString_T.Petition), false, () => this.setVisible(false));
-        [[SysString_T.ViewingOfRelatedInformation, 22, 30], [SysString_T.PetitionType, 22, 53], [SysString_T.EnterAPetition, 22, 226]].forEach(([id, x, y]) => layer.text(this.element, manager.getSysString(id), NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, x, y));
-        this.help = new NCHtmlViewer(layer, this.element, 8, 79, 240, 141);
+
+        const manager = layer.getManager(), arrCategories = this.getCategories(categories);
+
+        layer.tile(this.element, 0, backY, width, height - backY, 0, 0, width, height - backY, background);
+        NCFrameCtrl.createDOM(layer, this.element, width, manager.getSysString(SysString_T.Petition), false, () => this.setVisible(false));
+        [SysString_T.ViewingOfRelatedInformation, SysString_T.PetitionType, SysString_T.EnterAPetition].forEach((id, index) => layer.text(this.element, manager.getSysString(id), NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, ...labels[index]));
+        this.help = new NCHtmlViewer(layer, this.element, ...help);
         this.help.onFile = path => { void this.showFile(path); };
-        this.category = new NCComboBox(layer, this.element, 51, 50, 145, 17);
-        this.category.setItems([manager.getSysString(SysString_T.SelectAType), ...categories.map(category => manager.getSysString(category.titleId))]);
+        this.category = new NCComboBox(layer, this.element, ...category);
+        this.category.setItems([manager.getSysString(SysString_T.SelectAType), ...arrCategories.map(category => manager.getSysString(category.titleId))]);
         this.category.setSelected(0);
-        this.category.onChange = index => {
-            if (index > 0) void this.showFile(categories[index - 1].link);
-            else { this.generation++; void this.help.setHtml(""); }
-        };
-        this.message = new CHtmlMultiEdit(layer, this.element, 8, 241, 240, 124);
-        layer.button(this.element, 51, 372, 76, 23, SKIN_SLOTS.button, SKIN_SLOTS.buttonDown, null, manager.getSysString(SysString_T.Submit), () => this.submit());
-        layer.button(this.element, 131, 372, 76, 23, SKIN_SLOTS.button, SKIN_SLOTS.buttonDown, null, manager.getSysString(SysString_T.CancelPetition), () => {
+        this.category.onChange = index => { if (index > 0) void this.showFile(arrCategories[index - 1].link); }; // C4 0x100e0df0 keeps the help for "select a type".
+        this.message = new CHtmlMultiEdit(layer, this.element, ...message);
+        layer.button(this.element, buttonX[0], buttonY, ...buttonSize, SKIN_SLOTS.button, SKIN_SLOTS.buttonDown, null, manager.getSysString(SysString_T.Submit), () => this.submit());
+        layer.button(this.element, buttonX[1], buttonY, ...buttonSize, SKIN_SLOTS.button, SKIN_SLOTS.buttonDown, null, manager.getSysString(SysString_T.CancelPetition), () => {
             if (this.onCancel) this.onCancel();
             this.reset();
             this.setVisible(false);
         });
     }
 
-    public placeOnScreen(width: number, height: number) { this.layer.place(this.element, Math.trunc(width * 0.5 - 128), Math.trunc(height * 0.5 - 200)); }
+    protected getLayout(): PetitionBeginLayout_T { return petitionBeginLayout; }
+    protected getCategories(categories: GameStrings_T["petitionCategories"]): Pick<GameStrings_T["petitionCategories"][number], "titleId" | "link">[] { return categories; }
+    public placeOnScreen(_width: number, height: number) { this.layer.place(this.element, 0, Math.trunc(height * 0.5 - 252)); } // C4 0x1006073f
     public isVisible() { return !this.element.hidden; }
     public setVisible(isVisible: boolean) {
         this.category.setOpen(false);
@@ -61,8 +77,13 @@ export class NCPetitionBeginWnd {
         }
     }
 
-    public focus() { this.layer.activate(this.element); this.message.input.focus(); }
-    public setMessage(text: string) { this.message.setValue(text); }
+    public focus() {
+        this.layer.activate(this.element);
+        this.message.input.focus();
+    }
+    public setMessage(text: string) {
+        this.message.setValue(text);
+    }
 
     protected async showFile(path: string) {
         const generation = ++this.generation, html = await this.getHtml(path.replace(/^\.\.[\\/]L2text[\\/]/i, ""));

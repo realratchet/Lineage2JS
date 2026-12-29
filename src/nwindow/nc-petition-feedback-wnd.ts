@@ -11,7 +11,9 @@ const TEX_BACK = "L2UI_CH3.PetitionWnd.petition_fb_back";
 const arrRadioTextures = ["L2UI_CH3.RadioCtrl.RadioButton1", "L2UI_CH3.RadioCtrl.RadioButton2"];
 
 export class NCPetitionFeedBackWnd {
-    public static getTextures() { return [TEX_BACK, ...arrRadioTextures, SKIN_SLOTS.button, SKIN_SLOTS.buttonDown, SKIN_SLOTS.checkBox, SKIN_SLOTS.checkBoxChecked, ...NCFrameCtrl.getTextures(), ...CHtmlMultiEdit.getTextures()]; }
+    public static getTextures() {
+        return [TEX_BACK, ...arrRadioTextures, SKIN_SLOTS.button, SKIN_SLOTS.buttonDown, SKIN_SLOTS.checkBox, SKIN_SLOTS.checkBoxChecked, ...NCFrameCtrl.getTextures(), ...CHtmlMultiEdit.getTextures()];
+    }
     public readonly element: HTMLDivElement;
     public readonly message: CHtmlMultiEdit;
     public onSubmit: (rating: number, text: string) => void = null;
@@ -20,10 +22,11 @@ export class NCPetitionFeedBackWnd {
     protected readonly arrRatings: NDomCheckBox_T[];
 
     public constructor(protected readonly layer: NDomLayer) {
-        const manager = layer.getManager();
-
         this.element = layer.createWindow(0, 0, 256, 401);
         this.element.hidden = true;
+
+        const manager = layer.getManager();
+
         layer.tile(this.element, 0, 20, 256, 381, 0, 0, 256, 381, TEX_BACK);
         NCFrameCtrl.createDOM(layer, this.element, 256, manager.getSysString(SysString_T.EvaluationOfPetitions), false, () => this.setVisible(false));
         [[SysString_T.CustomerSatisfactionRating, 22, 32], [SysString_T.OtherOpinions, 22, 151]].forEach(([id, x, y]) => layer.text(this.element, manager.getSysString(id), NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, x, y));
@@ -62,21 +65,29 @@ export class NCPetitionFeedBackWnd {
         if (isVisible) this.layer.activate(this.element);
         else {
             if (this.element.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
-            this.message.setValue("");
-            this.setRating(2);
+            this.reset();
             if (this.onClose) this.onClose();
         }
     }
 
     protected setRating(selected: number) { this.arrRatings.forEach((radio, index) => radio.setChecked(index === selected)); }
 
+    protected reset() {
+        this.message.setValue("");
+        this.setRating(2);
+    }
+
+    protected validate(text: string) {
+        if (text.length <= 512) return true; // Native 0x100e12c2..0x100e1308: English character bound avoids its unchecked ACP buffer read.
+
+        if (this.onValidation) this.onValidation(SystemMessage_T.TextLimit80Characters);
+        return false;
+    }
+
     public submit() {
         const text = this.message.getValue();
 
-        if (text.length > 512) { // Native 0x100e12c2..0x100e1308: English character bound avoids its unchecked ACP buffer read.
-            if (this.onValidation) this.onValidation(SystemMessage_T.TextLimit80Characters);
-            return;
-        }
+        if (!this.validate(text)) return;
         if (this.onSubmit) this.onSubmit(this.arrRatings.findIndex(radio => radio.getChecked()), text);
         this.setVisible(false);
     }

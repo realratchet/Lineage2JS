@@ -199,7 +199,7 @@ export type PetitionFeedBackWndView_T = Pick<NCPetitionFeedBackWnd, "element" | 
 
 export type GMPetitionWndView_T = Pick<NCPetitionWnd, "addString" | "element" | "focus" | "isVisible" | "onBegin" | "onEnd" | "onSay" | "placeOnScreen" | "reset" | "setVisible">;
 
-export type PetitionWndView_T = Pick<NCPetitionWnd, "addChat" | "addString" | "element" | "isVisible" | "onCancel" | "onEvaluate" | "onSay" | "placeOnScreen" | "reset" | "setEvaluationEnabled" | "setVisible">;
+export type PetitionWndView_T = Pick<NCPetitionWnd, "addChat" | "addString" | "element" | "isVisible" | "minimizedElement" | "onCancel" | "onEvaluate" | "onSay" | "placeOnScreen" | "reset" | "setEvaluationEnabled" | "setVisible" | "tick">;
 
 export class Skin {
     public constructor(public readonly textures: SkinTextures = new SkinTextures()) { }

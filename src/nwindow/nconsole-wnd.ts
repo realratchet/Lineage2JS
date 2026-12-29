@@ -865,6 +865,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.warningDialogBox = this.skin.createWarningDialogBox(this.layer);
         this.godDialogBox = this.skin.createDialogBox(this.layer);
         const godWindows = new Set(Array.from(this.layer.root.children).filter(wnd => !consoleWindows.has(wnd)));
+        if (this.petitionWnd.minimizedElement) godWindows.add(this.petitionWnd.minimizedElement);
 
         this.dialogBox = this.skin.createDialogBox(this.layer);
         this.yesNoDialogBox = this.skin.createDialogBox(this.layer);
@@ -1558,11 +1559,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.petitionWnd.onCancel = () => network.cancelPetition();
         this.petitionBeginWnd = this.skin.createPetitionBeginWnd(this.layer, this.strings.petitionCategories);
         this.petitionBeginWnd.getHtml = path => network.getParent().getComponent("asset").getL2Text(path);
-        this.petitionBeginWnd.onSubmit = (text, category) => {
-            network.petition(text, category);
-            this.petitionWnd.reset();
-            this.petitionWnd.addString(`${this.nwindow.getSysString(SysString_T.ContentsOfAPetition)} : ${text}`, NWindowStyle.DEFAULT_COLOR);
-        };
+        this.petitionBeginWnd.onSubmit = (text, category) => this.submitPetition(text, category);
         this.petitionBeginWnd.onCancel = () => network.cancelPetition();
         this.petitionBeginWnd.onValidation = id => this.dialogBox.show(this.nwindow.getSystemMessage(id), DialogType_T.OK, null, true, 0, id);
         this.pluginsWnd = new NCPluginsWnd(this.layer, network.plugins, text => this.reportPluginError(text));
@@ -1577,7 +1574,10 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
                 case "community": this.communityWnd.toggle(); break;
                 case "macro": this.macroWnd.toggle(); break;
                 case "help": void this.toggleHelp(); break;
-                case "petition": this.petitionBeginWnd.setVisible(!this.petitionBeginWnd.isVisible()); if (this.petitionBeginWnd.isVisible()) this.petitionBeginWnd.focus(); break;
+                case "petition":
+                    if (this.petitionBeginWnd.isVisible()) this.petitionBeginWnd.setVisible(false);
+                    else this.openPetitionBegin();
+                    break;
                 case "options": this.optionWnd.toggle(); break;
                 case "restart": this.dialogBox.show(this.nwindow.getSystemMessage(SystemMessage_T.ConfirmRestartGame), DialogType_T.OK_CANCEL, isOk => { if (isOk) network.requestRestart(); }, true, 0, SystemMessage_T.ConfirmRestartGame); break;
                 case "exit": this.dialogBox.show(this.nwindow.getSystemMessage(SystemMessage_T.ConfirmQuitGame), DialogType_T.OK_CANCEL, isOk => { if (isOk) network.logout(); }, true, 0, SystemMessage_T.ConfirmQuitGame); break;
@@ -1586,9 +1586,16 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
 
         godWindows.add(network.getParent().getComponent("ui").getStatsWindow());
         this.layer.setConsoleWindows(Array.from(this.layer.root.children).filter(wnd => !godWindows.has(wnd)) as HTMLElement[]);
-        this.layer.setRootWindows([this.lobbyWnd.element, this.pawnCreateWnd.element, this.characterLoadingStatus, this.loadingWnd.element, this.petitionWnd.element, this.petitionFeedBackWnd.element, this.layer.consoleRoot, this.layer.root, this.fishViewportWnd.element, this.replayLogoWnd.element]);
+        const minimizedPetition = this.petitionWnd.minimizedElement;
+        this.layer.setRootWindows([this.lobbyWnd.element, this.pawnCreateWnd.element, this.characterLoadingStatus, this.loadingWnd.element, this.petitionWnd.element, ...(minimizedPetition ? [minimizedPetition] : []), this.petitionFeedBackWnd.element, this.layer.consoleRoot, this.layer.root, this.fishViewportWnd.element, this.replayLogoWnd.element]);
         this.placeScreens();
         this.show(null);
+    }
+
+    protected openPetitionBegin() {
+        this.petitionBeginWnd.reset(); // C4 0x100b68dc
+        this.petitionBeginWnd.setVisible(true);
+        this.petitionBeginWnd.focus();
     }
 
     @minChronicle("C2")
@@ -2115,6 +2122,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.broadcastObserverWnd.tick();
         this.eventMatchMessageWnd.tick();
         this.partyRoomWnd.tick(deltaTime);
+        this.petitionWnd.tick(deltaTime);
         this.optionWnd.updatePartyLootControl();
         this.commandInfoWnd.tick(deltaTime);
         this.fishViewportWnd.tick(deltaTime / 1000);
@@ -3723,6 +3731,12 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.petitionBeginWnd.setMessage(text);
         this.petitionBeginWnd.setVisible(true);
         this.petitionBeginWnd.focus();
+    }
+
+    protected submitPetition(text: string, category: number) {
+        this.manNetwork.petition(text, category);
+        this.petitionWnd.reset();
+        this.petitionWnd.addString(`${this.nwindow.getSysString(SysString_T.ContentsOfAPetition)} : ${text}`, NWindowStyle.DEFAULT_COLOR);
     }
 
     public enablePetitionEvaluation() { this.petitionWnd.setEvaluationEnabled(true); }
