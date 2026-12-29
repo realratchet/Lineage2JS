@@ -6,6 +6,7 @@ import { SKIN_SLOTS } from "@chronicle/nwindow/skin-textures";
 import SysString_T from "./sys-string";
 import NWindowStyle from "./nwindow-style";
 
+const CELL_WIDTH = 37;
 const TEX_BACK = "L2UI_ch3.TradeWnd.Trade_Back";
 const TEX_OUTLINE = "L2ui_ch3.etc.iconbox";
 const TEX_SELECTED = "L2UI.NWindow.item_click";
@@ -26,6 +27,7 @@ export class NCTradeWnd {
     public onFocusDialog: () => void = null;
     public onTooltip: (item: TradeItem_T, button: HTMLElement, isDetailed: boolean) => void = null;
     public onHideTooltip: () => void = null;
+    public onHide: () => void = null;
     protected readonly layer: NDomLayer;
     protected readonly lists: NDomScrollPane_T[] = [];
     protected readonly names: HTMLDivElement[] = [];
@@ -37,7 +39,6 @@ export class NCTradeWnd {
     protected hoveredMode = TradePane_T.None;
     protected hoveredIndex = -1;
     protected readonly hoveredIndices = [-1, -1, -1];
-    protected readonly doubleClicked = [false, false, false];
     protected heldMode = TradePane_T.None;
     protected drag: TradeDrag_T = null;
 
@@ -58,8 +59,8 @@ export class NCTradeWnd {
             this.setVisible(false);
         });
         [35, 200, 295].forEach((y, mode) => {
-            const rows = mode === TradePane_T.Available ? 4 : 2;
-            const list = layer.scrollPane(this.element, 9, y, 239, rows * 35 - 1, 35);
+            const rows = this.getRows(mode);
+            const list = layer.scrollPane(this.element, 9, y, 239, this.getListHeight(mode), 35);
             const setScroll = list.setScroll;
 
             list.setScroll = position => {
@@ -77,7 +78,7 @@ export class NCTradeWnd {
                 setScroll(next * 35, false);
             }, true);
 
-            list.setContentHeight(rows * 35 - 1);
+            list.setContentHeight(this.getListHeight(mode));
             list.tabIndex = -1;
             list.style.outline = "none";
             this.lists.push(list);
@@ -97,7 +98,6 @@ export class NCTradeWnd {
 
                 if (mode === TradePane_T.Available) this.pressedIndex = index;
                 if (event.detail === 2) { // NCTradeItemWnd::OnLButtonDblClk 0x1011a250 replaces the second button-down.
-                    this.doubleClicked[mode] = true;
                     this.endDrag();
                     if (mode === TradePane_T.Available && index >= 0 && index < this.items[mode].length && this.onOffer) this.onOffer(this.items[mode][index], true);
                     return;
@@ -114,12 +114,9 @@ export class NCTradeWnd {
                 this.selectedItems[mode] = item;
 
                 if (mode === TradePane_T.Available) this.paintSelection();
-                if (this.doubleClicked[mode]) this.doubleClicked[mode] = false;
-                else {
-                    if (mode === TradePane_T.Available) this.drag = { item, icon: layer.getManager().strings.itemIcons[item.itemId], isDragging: false };
-                    if (this.onSelect) this.onSelect();
-                    layer.getManager().playPickupSound();
-                }
+                if (mode === TradePane_T.Available) this.drag = { item, icon: layer.getManager().strings.itemIcons[item.itemId], isDragging: false };
+                if (this.onSelect) this.onSelect();
+                layer.getManager().playPickupSound();
                 const button = list.content.children[index] as HTMLElement;
 
                 if (this.onTooltip) this.onTooltip(item, button, true);
@@ -179,6 +176,9 @@ export class NCTradeWnd {
         window.addEventListener("pointercancel", () => { this.heldMode = TradePane_T.None; this.endDrag(); });
     }
 
+    protected getRows(mode: TradePane_T): number { return mode === TradePane_T.Available ? 4 : 2; }
+    protected getListHeight(mode: TradePane_T) { return this.getRows(mode) * 35 - 1; }
+
     public placeOnScreen(width: number, height: number) { this.layer.place(this.element, width - 302, Math.trunc(height * 0.5 - 252)); }
     public isVisible() { return !this.element.hidden; }
     public setVisible(isVisible: boolean) {
@@ -193,6 +193,7 @@ export class NCTradeWnd {
             this.hoveredMode = TradePane_T.None;
             this.hoveredIndex = -1;
             if (this.onHideTooltip) this.onHideTooltip();
+            if (this.onHide) this.onHide();
         }
     }
 
@@ -219,10 +220,10 @@ export class NCTradeWnd {
     }
 
     public recalculateRows(mode: TradePane_T, itemCount: number) {
-        const rows = mode === TradePane_T.Available ? 4 : 2;
+        const rows = this.getRows(mode);
         const count = this.rowCounts[mode] = Math.ceil(itemCount / 6);
 
-        this.lists[mode].setContentHeight(rows * 35 - 1 + Math.max(0, count - rows) * 35, count < rows);
+        this.lists[mode].setContentHeight(this.getListHeight(mode) + Math.max(0, count - rows) * 35, count < rows);
     }
 
     public async setItems(mode: TradePane_T, items: TradeItem_T[], recalculatedItemCount = items.length) {
@@ -230,9 +231,11 @@ export class NCTradeWnd {
         if (recalculatedItemCount !== null) this.recalculateRows(mode, recalculatedItemCount);
         if (!items.includes(this.selectedItems[mode])) this.selectedItems[mode] = null;
         if (mode === this.hoveredMode && this.onHideTooltip) this.onHideTooltip();
-        const strings = this.layer.getManager().strings;
+        const strings = this.layer.getManager().strings, icons = new Set<string>();
 
-        await this.layer.loadTextures([...new Set(items.map(item => strings.itemIcons[item.itemId]))]);
+        for (const { itemId } of items)
+            if (strings.itemInfos[itemId] && strings.itemIcons[itemId]) icons.add(strings.itemIcons[itemId]);
+        await this.layer.loadTextures([...icons]);
         if (this.items[mode] !== items) return;
 
         const list = this.lists[mode];
@@ -246,10 +249,18 @@ export class NCTradeWnd {
             button.draggable = false;
             button.className = "ndom-inventory-item";
             button.dataset.objectId = String(item.objectId);
-            button.setAttribute("aria-label", strings.itemNames[item.itemId]);
-            this.layer.place(button, index % 6 * 37, Math.trunc(index / 6) * 35, index % 6 === 5 ? 38 : 37, 35);
+            this.layer.place(button, index % 6 * CELL_WIDTH, Math.trunc(index / 6) * 35, index % 6 === 5 ? CELL_WIDTH + 1 : CELL_WIDTH, 35);
             this.layer.tile(button, 0, 0, 34, 34, 0, 0, 34, 34, TEX_OUTLINE);
-            this.layer.tile(button, 1, 1, 32, 32, 0, 0, 32, 32, strings.itemIcons[item.itemId]);
+            if (strings.itemInfos[item.itemId]) {
+                button.setAttribute("aria-label", strings.itemNames[item.itemId]);
+                if (strings.itemIcons[item.itemId]) this.layer.tile(button, 1, 1, 32, 32, 0, 0, 32, 32, strings.itemIcons[item.itemId]);
+            } else {
+                const id = `#${item.itemId}`, count = `x${item.count}`;
+
+                button.setAttribute("aria-label", `${id} ${count}`);
+                this.layer.fitText(this.layer.text(button, id, NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 1, 1), 32);
+                this.layer.fitText(this.layer.text(button, count, NWindowStyle.VALUE_COLOR, FontType_T.SMALL, 1, 17), 32);
+            }
             if (mode === TradePane_T.Available) {
                 const frame = this.layer.tile(button, 0, 0, 34, 34, 0, 0, 34, 34, TEX_SELECTED);
 
@@ -262,7 +273,7 @@ export class NCTradeWnd {
                 if (this.hoveredMode !== mode) return;
 
                 this.hoveredMode = TradePane_T.None;
-        this.hoveredIndex = -1;
+                this.hoveredIndex = -1;
                 if (this.onHideTooltip) this.onHideTooltip();
             });
         });
@@ -276,11 +287,11 @@ export class NCTradeWnd {
 
     protected getItemIndex(mode: TradePane_T, event: MouseEvent) {
         const list = this.lists[mode], rect = list.getBoundingClientRect();
-        const x = this.layer.toUI(event.clientX - rect.left), y = this.layer.toUI(event.clientY - rect.top), rows = mode === TradePane_T.Available ? 4 : 2;
+        const x = this.layer.toUI(event.clientX - rect.left), y = this.layer.toUI(event.clientY - rect.top), rows = this.getRows(mode);
 
-        if (x < 0 || x > 222 || y < 0 || y > rows * 35) return -1;
+        if (x < 0 || x > CELL_WIDTH * 6 || y < 0 || y > rows * 35) return -1;
 
-        return (list.getScroll() / 35 + Math.min(rows - 1, Math.trunc(y / 35))) * 6 + Math.min(5, Math.trunc(x / 37));
+        return (list.getScroll() / 35 + Math.min(rows - 1, Math.trunc(y / 35))) * 6 + Math.min(5, Math.trunc(x / CELL_WIDTH));
     }
 
     protected hoverItem(mode: TradePane_T, index: number, buttons: number) {

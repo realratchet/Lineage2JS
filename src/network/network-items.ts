@@ -111,21 +111,23 @@ export class NetworkItems {
         this.updateInventory();
     }
 
-    protected readShopItem(packet: PacketReader, hasPrice: boolean, allowZeroObject: boolean, allowZeroCount: boolean): GamePackets.ShopItem_T {
-        const type1 = packet.h(), objectId = packet.d(), itemId = packet.d(), count = packet.d(), type2 = packet.h();
-
-        packet.h();
-
+    protected readItem(packet: PacketReader) {
+        const type1 = packet.h(), objectId = packet.d(), itemId = packet.d(), count = packet.d(), type2 = packet.h(), customType1 = packet.h();
         const bodyPart = packet.d(), enchantLevel = packet.h();
 
         packet.h();
 
-        const customType2 = packet.h(), price = hasPrice ? packet.d() : 0;
+        return { type1, objectId, itemId, count, type2, bodyPart, enchantLevel, customType1, customType2: packet.h() };
+    }
 
-        if (objectId < (allowZeroObject ? 0 : 1) || itemId <= 0 || count < (allowZeroCount ? 0 : 1) || price < 0)
-            throw new Error(`Invalid shop item '${itemId}'.`);
+    protected readShopItem(packet: PacketReader, allowZero: boolean): GamePackets.ShopItem_T {
+        const item = this.readItem(packet) as GamePackets.ShopItem_T;
 
-        return { type1, objectId, itemId, count, type2, bodyPart, enchantLevel, customType2, price };
+        item.price = packet.d();
+        if (item.objectId < (allowZero ? 0 : 1) || item.itemId <= 0 || item.count < (allowZero ? 0 : 1) || item.price < 0)
+            throw new Error(`Invalid shop item '${item.itemId}'.`);
+
+        return item;
     }
 
     public onSellList(packet: PacketReader) {
@@ -134,7 +136,7 @@ export class NetworkItems {
         if (money < 0 || npcId < 0 || count > Math.trunc(packet.getRemaining() / 32)) throw new Error(`Invalid SellList count '${count}'.`);
 
         const items: GamePackets.ShopItem_T[] = [];
-        for (let i = 0; i < count; i++) items.push(this.readShopItem(packet, true, false, false));
+        for (let i = 0; i < count; i++) items.push(this.readShopItem(packet, false));
         if (packet.getRemaining()) throw new Error("Invalid SellList trailing data.");
 
         this.shopSellMoney = money;
@@ -147,10 +149,10 @@ export class NetworkItems {
     public onBuyList(packet: PacketReader) {
         const money = packet.d(), listId = packet.d(), count = packet.h();
 
-        if (money < 0 || listId < 0 || count > Math.trunc(packet.getRemaining() / 32)) throw new Error(`Invalid BuyList count '${count}'.`);
+        if (money < 0 || listId < 0 || count > 0x7fff) throw new Error(`Invalid BuyList count '${count}'.`); // C4 0x103ff291
 
         const items: GamePackets.ShopItem_T[] = [];
-        for (let i = 0; i < count; i++) items.push(this.readShopItem(packet, true, true, true));
+        for (let i = 0; i < count && packet.getRemaining(); i++) items.push(this.readShopItem(packet, true)); // Lisvus counts sold-out items but omits their rows.
         if (packet.getRemaining()) throw new Error("Invalid BuyList trailing data.");
 
         this.shopBuyMoney = money;
@@ -162,21 +164,16 @@ export class NetworkItems {
 
     protected readTradeItem(packet: PacketReader, hasTradeType: boolean): GamePackets.TradeItem_T {
         const tradeType = hasTradeType ? packet.h() : 0;
-        const type1 = packet.h(), objectId = packet.d(), itemId = packet.d(), count = packet.d(), type2 = packet.h();
+        const item = this.readItem(packet) as GamePackets.TradeItem_T;
 
-        packet.h();
-
-        const bodyPart = packet.d(), enchantLevel = packet.h();
-
-        packet.h();
-
-        const customType2 = packet.h();
-
-        if (objectId <= 0 || itemId <= 0 || count < 0 || count === 0 && !hasTradeType ||
+        if (item.objectId <= 0 || item.itemId <= 0 || item.count < 0 || item.count === 0 && !hasTradeType ||
             hasTradeType && tradeType !== GamePackets.TradeChange_T.ADD && tradeType !== GamePackets.TradeChange_T.REMOVE && tradeType !== GamePackets.TradeChange_T.MODIFY)
-            throw new Error(`Invalid trade item '${itemId}'.`);
+            throw new Error(`Invalid trade item '${item.itemId}'.`);
 
-        return { tradeType, type1, objectId, itemId, count, initialCount: count, type2, bodyPart, enchantLevel, customType2 };
+        item.tradeType = tradeType;
+        item.initialCount = item.count;
+
+        return item;
     }
 
     protected readTradeItems(packet: PacketReader, count: number, hasTradeType: boolean): GamePackets.TradeItem_T[] {
@@ -197,9 +194,9 @@ export class NetworkItems {
             if (target.length >= 160) continue;
 
             const previous = target.find(entry => entry.objectId === item.objectId);
-            const consumeType = previous ? infos[previous.itemId].consumeType : ItemConsumeType_T.Normal;
+            const info = previous && infos[previous.itemId];
 
-            if (previous && consumeType >= ItemConsumeType_T.Charge && consumeType <= ItemConsumeType_T.Asset) previous.count += item.count;
+            if (info && infos[item.itemId] && info.consumeType >= ItemConsumeType_T.Charge && info.consumeType <= ItemConsumeType_T.Asset) previous.count += item.count;
             else target.push(item);
             this.network.ui.recalculateTradeRows(mode, target.length);
         }
@@ -315,7 +312,7 @@ export class NetworkItems {
         if (!object || !object.actor || !appearance) return;
 
         const paperdoll = appearance.paperdoll;
-        const slots = [GamePackets.Paperdoll_T.PAPERDOLL_HEAD, GamePackets.Paperdoll_T.PAPERDOLL_RHAND, GamePackets.Paperdoll_T.PAPERDOLL_LHAND, GamePackets.Paperdoll_T.PAPERDOLL_GLOVES, GamePackets.Paperdoll_T.PAPERDOLL_FEET, GamePackets.Paperdoll_T.PAPERDOLL_LEGS, GamePackets.Paperdoll_T.PAPERDOLL_CHEST, GamePackets.Paperdoll_T.PAPERDOLL_UNDER, GamePackets.Paperdoll_T.PAPERDOLL_LRHAND, GamePackets.Paperdoll_T.PAPERDOLL_HAIR];
+        const slots = [GamePackets.Paperdoll_T.PAPERDOLL_HEAD, GamePackets.Paperdoll_T.PAPERDOLL_RHAND, GamePackets.Paperdoll_T.PAPERDOLL_LHAND, GamePackets.Paperdoll_T.PAPERDOLL_GLOVES, GamePackets.Paperdoll_T.PAPERDOLL_FEET, GamePackets.Paperdoll_T.PAPERDOLL_LEGS, GamePackets.Paperdoll_T.PAPERDOLL_CHEST, GamePackets.Paperdoll_T.PAPERDOLL_UNDER, GamePackets.Paperdoll_T.PAPERDOLL_BACK, GamePackets.Paperdoll_T.PAPERDOLL_LRHAND, GamePackets.Paperdoll_T.PAPERDOLL_HAIR];
 
         for (const slot of slots) {
             const itemId = this.shopPreviewItems[slot];
@@ -334,7 +331,7 @@ export class NetworkItems {
                 case GamePackets.Paperdoll_T.PAPERDOLL_FEET:
                 case GamePackets.Paperdoll_T.PAPERDOLL_LEGS: {
                     const chest = paperdoll[GamePackets.Paperdoll_T.PAPERDOLL_CHEST];
-                    const bodyPart = chest > 0 ? this.network.ui.getStrings().itemInfos[chest].bodyPart : 0;
+                    const bodyPart = chest > 0 ? this.network.ui.getStrings().itemInfos[chest]?.bodyPart : 0;
 
                     if (bodyPart === CHARACTER_ALLDRESS_SLOT) {
                         paperdoll[GamePackets.Paperdoll_T.PAPERDOLL_GLOVES] = paperdoll[GamePackets.Paperdoll_T.PAPERDOLL_FEET] = 0;
@@ -955,7 +952,7 @@ export class NetworkItems {
     public requestTrade(objectId: number) { if (this.network.actors.inWorld) this.network.session.game.tradeRequest(objectId); }
 
     public canAddTradeItem(objectId: number) {
-        return this.network.actors.inWorld && this.tradePartnerId > 0 && this.tradeAvailableItems.some(item => item.objectId === objectId) &&
+        return this.network.actors.inWorld && this.tradePartnerId > 0 && (this.tradeAvailableItems.find(item => item.objectId === objectId)?.count ?? 0) > 0 &&
             !this.tradeOwnItems.some(item => item.objectId === objectId);
     }
 
@@ -1013,8 +1010,6 @@ export class NetworkItems {
     public setPrivateStoreListBuy(items: GamePackets.PrivateStoreBuyOffer_T[]) { if (this.network.actors.inWorld) this.network.session.game.setPrivateStoreListBuy(items); }
 
     public quitPrivateStoreBuy() { if (this.network.actors.inWorld) this.network.session.game.requestPrivateStoreQuitBuy(); }
-
-    public cancelPrivateStoreManageBuy() { if (this.network.actors.inWorld) this.network.session.game.requestPrivateStoreManageCancelBuy(); }
 
     public setPrivateStoreMsgBuy(message: string) { if (this.network.actors.inWorld) this.network.session.game.setPrivateStoreMsgBuy(message); }
 

@@ -21,22 +21,24 @@ export class NCPrivateShopWnd extends NCShopWnd {
     public constructor(layer: NDomLayer) {
         super(layer);
 
+        const { buttonY, buttonSize, quitX, messageX, startX } = this.getLayout();
+
         this.isStore = true;
         layer.renderText(this.caption, "", NWindowStyle.WINDOW_TITLE_COLOR);
         this.element.setAttribute("aria-label", "");
         this.element.tabIndex = -1;
-        layer.place(this.okButton, 164, 372);
+        layer.place(this.okButton, startX, buttonY);
         this.cancelButton.hidden = true;
-        this.quitButton = layer.button(this.element, 10, 372, 76, 23, "L2UI_CH3.Button.Btn1_Normal", "L2UI_CH3.Button.Btn1_NormalOn", null, layer.getManager().getSysString(SysString_T.Abort), () => {
+        this.quitButton = layer.button(this.element, quitX, buttonY, ...buttonSize, "L2UI_CH3.Button.Btn1_Normal", "L2UI_CH3.Button.Btn1_NormalOn", null, layer.getManager().getSysString(SysString_T.Abort), () => {
             if (this.onQuit) this.onQuit();
             this.setVisible(false);
+            this.playCancelSound(); // C4 0x100e3450
         });
         this.messageButton = layer.button(
             this.element,
-            87,
-            372,
-            76,
-            23,
+            messageX,
+            buttonY,
+            ...buttonSize,
             "L2UI_CH3.Button.Btn1_Normal",
             "L2UI_CH3.Button.Btn1_NormalOn",
             null,
@@ -55,13 +57,22 @@ export class NCPrivateShopWnd extends NCShopWnd {
     public getPackageChecked() { return this.packageCheckbox.getChecked(); }
     public getOriginalCount(item: ShopItem_T) { return (item as ShopItem_T & { originalCount: number }).originalCount; }
     public setLimit(limit: number) { this.maxCount = limit; this.drawTotal(); }
+
+    protected filterStoreItems<T extends { itemId: number }>(items: T[], isPackage = false) {
+        const { itemInfos } = this.layer.getManager().strings;
+        const available = items.filter(item => itemInfos[item.itemId]?.templateClass != null); // NWindow 0x1007c3d5
+
+        // A package must always include every item in the quoted price.
+        return isPackage && (available.length !== items.length || items.length > this.capacity) ? [] : available;
+    }
+
     public async showManageStore(list: PrivateStoreManageSell_T) {
         this.setOwnMode(true);
         const pending = this.show(
             false,
             list.adena,
-            list.items.map(item => ({ ...item, type1: item.type2, originalCount: item.count, referencePrice: item.price, price: 0 })),
-            list.listed.map(item => ({ ...item, type1: item.type2, originalCount: item.count }))
+            this.filterStoreItems(list.items).map(item => ({ ...item, type1: item.type2, originalCount: item.count, referencePrice: item.price, price: 0 })),
+            this.filterStoreItems(list.listed, list.isPackage).map(item => ({ ...item, type1: item.type2, originalCount: item.count }))
         );
 
         this.ownerId = list.playerId;
@@ -75,8 +86,11 @@ export class NCPrivateShopWnd extends NCShopWnd {
         super.reset();
     }
     public async showStore(list: PrivateStoreSellList_T) {
+        const items = this.filterStoreItems(list.items, list.isPackage);
+
+        if (list.items.length && !items.length) { this.setVisible(false); return; }
         this.setOwnMode(false);
-        const pending = this.show(false, list.adena, list.items.map(item => ({ ...item, type1: item.type2 })));
+        const pending = this.show(false, list.adena, items.map(item => ({ ...item, type1: item.type2 })));
         const title = this.layer.getManager().getSysString(SysString_T.PrivateStore) + (list.isPackage ? ` - ${this.layer.getManager().getSysString(SysString_T.PackageSale)}` : "");
 
         this.ownerId = list.storePlayerId;
@@ -122,15 +136,15 @@ export class NCPrivateShopWnd extends NCShopWnd {
         this.okButton.setLabel(this.layer.getManager().getSysString(isOwn ? SysString_T.Start : SysString_T.OK));
     }
     protected canAdd(item: ShopItem_T, count: number, itemId = item.itemId) {
-        const contribution = BigInt(count) * BigInt(item.price);
+        const limit = 2e9, contribution = BigInt(count) * BigInt(item.price);
 
-        if (contribution > 2000000000n || contribution < 0) return false;
+        if (contribution > limit || contribution < 0) return false;
         let existing = 0;
 
         for (const entry of this.items[1]) existing = existing + Math.imul(entry.count | 0, entry.itemId === itemId ? item.price : entry.price) | 0;
         const total = Number(contribution) + existing | 0;
 
-        return total >= 0 && total <= 2e9;
+        return total >= 0 && total <= limit;
     }
     protected getTransferCount(item: ShopItem_T, count: number) { return this.isOwn ? count : super.getTransferCount(item, count); }
     protected getLabelIds() { return this.isOwn ? [SysString_T.Inventory, SysString_T.ItemsOnSale, SysString_T.SellListPrice] : [SysString_T.ItemsOnSale, SysString_T.ItemsToBuy, SysString_T.BuyListPrice]; }
@@ -144,7 +158,8 @@ export class NCPrivateShopWnd extends NCShopWnd {
         this.layer.renderText(this.counter, text, NWindowStyle.VALUE_COLOR);
         this.layer.place(this.counter, 251 - this.layer.measureText(text), 198);
     }
-    protected drawAmount(element: HTMLDivElement, value: string, y: number) { super.drawAmount(element, BigInt.asIntN(32, BigInt(value)).toString(), y); }
+    protected drawAmount(element: HTMLDivElement, value: string, y: number) { super.drawAmount(element, this.wrapAmount(value), y); }
+    protected wrapAmount(value: string) { return BigInt.asIntN(32, BigInt(value)).toString(); }
 }
 
 export default NCPrivateShopWnd;

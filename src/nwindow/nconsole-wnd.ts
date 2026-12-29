@@ -209,6 +209,9 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
     protected heroTowerWnd: HeroTowerWndView_T = null;
     protected commandInfoWnd: CommandInfoWndView_T = null;
     protected trainWnd: TrainWndView_T = null;
+    protected readonly shopStockMessage: SystemMessage_T = SystemMessage_T.TransferQuantityExceeded;
+    protected readonly asksSingleSale: boolean = false;
+    protected readonly closesStoreOnCancel: boolean = true;
     protected options: AssetManager["userConfig"] & { audio: AudioConfig_T; game: GameOptions_T };
     protected privateShopWnd: PrivateShopWndView_T = null;
     protected privateBuyWnd: PrivateBuyWndView_T = null;
@@ -1101,11 +1104,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
             this.dialogBox.owner = this.privateShopWnd.getGrid(0);
         };
         this.privateBuyWnd = this.skin.createPrivateBuyWnd(this.layer);
-        this.privateBuyWnd.onQuit = () => {
-            network.cancelPrivateStoreManageBuy();
-            this.privateBuyWnd.setVisible(false);
-            this.nwindow.playWindowCloseSound();
-        };
+        this.privateBuyWnd.onQuit = () => network.quitPrivateStoreBuy(); // NWindow 0x100e3490, no close sound.
         this.privateBuyWnd.onClose = () => {
             if (!this.privateBuyWnd.isOwnMode()) return;
             network.quitPrivateStoreBuy();
@@ -1209,10 +1208,11 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
             );
             wnd.onSelect = () => { if (this.dialogBox.isOpen() && !this.dialogBox.isYesNo()) this.dialogBox.hide(); };
             wnd.onFocusDialog = () => { if (this.dialogBox.isOpen()) this.dialogBox.focus(); };
-            wnd.onHide = () => { if (this.dialogBox.owner === wnd.element || this.dialogBox.owner === wnd.getGrid(0) || this.dialogBox.owner === wnd.getGrid(1)) this.dialogBox.hide(); };
+            wnd.onHide = () => { if (this.dialogBox.owner === wnd.getGrid(0) || this.dialogBox.owner === wnd.getGrid(1)) this.dialogBox.hide(); }; // C4 0x1001e980
             if (wnd === this.manorShopWnd || wnd === this.gmStoreWnd) continue;
             wnd.onMove = (side, item, isPointer, isDrag) => {
                 if (wnd === this.privateBuyWnd && this.privateBuyWnd.isOwnMode()) {
+                    let chosenPrice = 0;
                     const quantity = () => {
                         const selected = wnd.getPressedItem(side);
 
@@ -1228,7 +1228,9 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
                         this.dialogBox.showQuantity(this.formatSystemMessage(messageId, this.strings.itemNames[selected.itemId]), allCount, consumeType, count => {
                             const current = wnd.getPressedItem(side);
 
-                            if (current && count > 0) wnd.transfer(side, current, Math.min(count, 1e8));
+                            if (!current || count <= 0) return;
+                            if (side === 0) current.price = chosenPrice;
+                            wnd.transfer(side, current, Math.min(count, 1e8));
                         }, id => { this.dialogBox.show(this.nwindow.getSystemMessage(id), DialogType_T.OK, null, true, 0, id); }, false, messageId);
                         this.dialogBox.owner = wnd.getGrid(side);
                     };
@@ -1238,7 +1240,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
                         const selected = wnd.getPressedItem(0);
 
                         if (!selected || price <= 0) return;
-                        selected.price = price;
+                        selected.price = chosenPrice = price;
                         const reference = (selected as GamePackets.ShopItem_T & { referencePrice: number }).referencePrice;
 
                         if (reference > 0 && (price <= Math.trunc(reference / 5) || price >= (reference * 5 | 0))) {
@@ -1250,21 +1252,22 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
                     return;
                 }
                 if (wnd === this.privateShopWnd && this.privateShopWnd.isOwnMode()) {
-                    const quantity = () => {
+                    let chosenPrice = 0;
+                    const quantity = (isConfirmed = false) => {
                         const selected = wnd.getPressedItem(side);
 
                         if (!selected) return;
                         const consumeType = this.strings.itemInfos[selected.itemId].consumeType;
-                        const needsQuantity = consumeType >= ItemConsumeType_T.Charge && consumeType <= ItemConsumeType_T.Asset && (side === 1 && isDrag ? this.privateShopWnd.getOriginalCount(selected) > 1 : selected.count > 1);
+                        const needsQuantity = consumeType >= ItemConsumeType_T.Charge && consumeType <= ItemConsumeType_T.Asset && (side === 1 && isDrag ? this.privateShopWnd.getOriginalCount(selected) > 1 : selected.count > 1 || side === 0 && !isConfirmed && this.asksSingleSale);
 
                         if (!needsQuantity) { wnd.transfer(side, selected, 1); return; }
                         this.dialogBox.showQuantity(this.formatSystemMessage(SystemMessage_T.MoveItemQuantity, this.strings.itemNames[selected.itemId]), selected.count, consumeType, count => {
                             const current = wnd.getPressedItem(side);
 
                             if (!current || count <= 0) return;
+                            if (side === 0) current.price = chosenPrice;
                             if (count > current.count) {
-                                this.addSystemMessage(this.nwindow.getSystemMessage(SystemMessage_T.InputQuantityExceeded), this.strings.systemMessageColors[SystemMessage_T.InputQuantityExceeded]);
-                                network.playSystemMessageSound(SystemMessage_T.InputQuantityExceeded);
+                                this.onQuantityExceeded();
                                 return;
                             }
                             wnd.transfer(side, current, count);
@@ -1277,11 +1280,11 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
                         const selected = wnd.getPressedItem(0);
 
                         if (!selected || price <= 0) return;
-                        selected.price = price;
+                        selected.price = chosenPrice = price;
                         const reference = (selected as GamePackets.ShopItem_T & { referencePrice: number }).referencePrice;
 
                         if (reference > 0 && (price <= Math.trunc(reference / 5) || price >= (reference * 5 | 0))) {
-                            this.dialogBox.show(this.nwindow.getSystemMessage(SystemMessage_T.ConfirmUnusualItemPrice), DialogType_T.OK_CANCEL, isOk => { if (isOk) quantity(); }, true, 0, SystemMessage_T.ConfirmUnusualItemPrice);
+                            this.dialogBox.show(this.nwindow.getSystemMessage(SystemMessage_T.ConfirmUnusualItemPrice), DialogType_T.OK_CANCEL, isOk => { if (isOk) quantity(true); }, true, 0, SystemMessage_T.ConfirmUnusualItemPrice);
                             this.dialogBox.owner = wnd.getGrid(0);
                         } else quantity();
                     }, id => { this.dialogBox.show(this.nwindow.getSystemMessage(id), DialogType_T.OK, null, true, 0, id); }, true, SystemMessage_T.EnterSalesPrice);
@@ -1294,19 +1297,8 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
                 const isStackable = consumeType >= ItemConsumeType_T.Charge && consumeType <= ItemConsumeType_T.Asset;
                 const needsQuantity = isStackable && (wnd === this.privateShopWnd || wnd === this.privateBuyWnd ? isPointer || side === 0 || item.count > 1 : side === 0 && !wnd.isSellMode() && !wnd.isStoreMode() || item.count > 1);
 
-                if (!needsQuantity) { wnd.transfer(side, item, 1); return; }
-
-                this.dialogBox.showQuantity(this.formatSystemMessage(SystemMessage_T.MoveItemQuantity, this.strings.itemNames[item.itemId]), item.count, consumeType, count => {
-                    const selected = wnd.getPressedItem(side);
-
-                    if (selected && (wnd === this.privateShopWnd && count > selected.count || wnd === this.privateBuyWnd && count > this.privateBuyWnd.getMaxCount(selected))) {
-                        this.addSystemMessage(this.nwindow.getSystemMessage(SystemMessage_T.InputQuantityExceeded), this.strings.systemMessageColors[SystemMessage_T.InputQuantityExceeded]);
-                        network.playSystemMessageSound(SystemMessage_T.InputQuantityExceeded);
-                        return;
-                    }
-                    if (selected) wnd.transfer(side, selected, count);
-                }, id => { this.dialogBox.show(this.nwindow.getSystemMessage(id), DialogType_T.OK, null, true, 0, id); }, false, SystemMessage_T.MoveItemQuantity);
-                this.dialogBox.owner = wnd.isStoreMode() ? wnd.getGrid(side) : wnd.element;
+                if (needsQuantity) this.askMoveQuantity(wnd, side, item);
+                else wnd.transfer(side, item, 1);
             };
             wnd.onConfirm = (isSell, items) => {
                 if (wnd === this.privateBuyWnd) {
@@ -1322,7 +1314,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
 
                     if (!this.privateBuyWnd.needsPriceConfirmation()) { send(); return; }
 
-                    this.dialogBox.show(this.nwindow.getSystemMessage(SystemMessage_T.ConfirmUnusualItemPrice), DialogType_T.OK_CANCEL, isOk => { if (isOk) send(); }, true, 0, SystemMessage_T.ConfirmUnusualItemPrice);
+                    this.dialogBox.show(this.nwindow.getSystemMessage(SystemMessage_T.ConfirmUnusualItemPrice), DialogType_T.OK_CANCEL, isOk => { if (isOk) this.answerStorePrice(wnd, send); }, true, 0, SystemMessage_T.ConfirmUnusualItemPrice);
                     this.dialogBox.owner = wnd.element;
                     return;
                 }
@@ -1342,7 +1334,10 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
                     this.dialogBox.show(
                         this.nwindow.getSystemMessage(SystemMessage_T.ConfirmUnusualItemPrice),
                         DialogType_T.OK_CANCEL,
-                        isOk => { if (isOk) send(); else wnd.setVisible(false); },
+                        isOk => {
+                            if (isOk) this.answerStorePrice(wnd, send);
+                            else if (this.closesStoreOnCancel) wnd.setVisible(false);
+                        },
                         true,
                         0,
                         SystemMessage_T.ConfirmUnusualItemPrice
@@ -1379,8 +1374,8 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
                     this.dialogBox.owner = wnd.element;
                     return;
                 }
-                if (!isSell && wnd.getItems(0).some(stock => stock.count > 0 && items.filter(item => item.itemId === stock.itemId).reduce((sum, item) => sum + item.count, 0) > stock.count)) {
-                    this.dialogBox.show(this.nwindow.getSystemMessage(SystemMessage_T.TransferQuantityExceeded), DialogType_T.OK, null, true, 0, SystemMessage_T.TransferQuantityExceeded);
+                if (!isSell && this.shopStockMessage && wnd.getItems(0).some(stock => stock.count > 0 && items.filter(item => item.itemId === stock.itemId).reduce((sum, item) => sum + item.count, 0) > stock.count)) {
+                    this.dialogBox.show(this.nwindow.getSystemMessage(this.shopStockMessage), DialogType_T.OK, null, true, 0, this.shopStockMessage);
                     this.dialogBox.owner = wnd.element;
                     return;
                 }
@@ -1391,8 +1386,25 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         }
         this.tradeWnd = this.skin.createTradeWnd(this.layer);
         this.tradeWnd.onConfirm = isConfirmed => network.confirmTrade(isConfirmed);
-        this.tradeWnd.onHideTooltip = () => this.inventoryWnd.hideTooltip();
+        let tradeTooltip: HTMLDivElement = null;
+        this.tradeWnd.onHideTooltip = () => {
+            this.inventoryWnd.hideTooltip();
+            tradeTooltip?.remove();
+            tradeTooltip = null;
+        };
         this.tradeWnd.onTooltip = (item, button, isDetailed) => {
+            if (!button || button.dataset.objectId !== String(item.objectId)) { // setItems refreshes the hover once textures finish loading.
+                this.tradeWnd.onHideTooltip();
+                return;
+            }
+            if (tradeTooltip) this.tradeWnd.onHideTooltip();
+            if (!this.strings.itemInfos[item.itemId]) {
+                this.inventoryWnd.hideTooltip();
+                const rect = button.getBoundingClientRect();
+
+                tradeTooltip = new NCTooltip().createDOM(this.layer, this.tradeWnd.element, this.layer.toUI(rect.left), this.layer.toUI(rect.top), button.getAttribute("aria-label"));
+                return;
+            }
             this.inventoryWnd.showTooltip(
                 { objectId: item.objectId, itemId: item.itemId, name: this.strings.itemNames[item.itemId], icon: this.strings.itemIcons[item.itemId], count: item.count, enchant: item.enchantLevel, customType1: "customType1" in item ? item.customType1 as number : 0, customType2: item.customType2, itemClass: item.type2, bodyPart: item.bodyPart, info: this.strings.itemInfos[item.itemId], slot: -1, isQuest: item.type2 === GamePackets.ItemType2_T.TYPE2_QUEST, isMoney: item.type2 === GamePackets.ItemType2_T.TYPE2_MONEY },
                 button,
@@ -1401,6 +1413,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         };
         this.tradeWnd.onSelect = () => { if (this.dialogBox.isOpen() && !this.dialogBox.isYesNo()) this.dialogBox.hide(); };
         this.tradeWnd.onFocusDialog = () => { if (this.dialogBox.isOpen()) this.dialogBox.focus(); };
+        this.tradeWnd.onHide = () => { if (this.dialogBox.owner === this.tradeWnd.element) this.dialogBox.hide(); }; // C4 0x1001e980
         this.tradeWnd.onOffer = (item, isDrop) => {
             if (!network.canAddTradeItem(item.objectId)) return;
 
@@ -1412,15 +1425,11 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
 
                     if (!pressed || count === 0) return;
 
-                    if (count > pressed.count) {
-                        this.addSystemMessage(this.nwindow.getSystemMessage(SystemMessage_T.InputQuantityExceeded), this.strings.systemMessageColors[SystemMessage_T.InputQuantityExceeded]);
-                        network.playSystemMessageSound(SystemMessage_T.InputQuantityExceeded);
-                        return;
-                    }
-
+                    if (count > pressed.count) return this.onQuantityExceeded();
                     network.addTradeItem(pressed.objectId, count);
                     this.tradeWnd.clearSelection();
                 }, id => this.dialogBox.show(this.nwindow.getSystemMessage(id), DialogType_T.OK, null, true, 0, id), false, SystemMessage_T.MoveItemQuantity);
+                this.dialogBox.owner = this.tradeWnd.element;
                 return;
             }
 
@@ -1607,6 +1616,29 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
             this.broadcastCommandWnd.setVisible(true);
             void this.broadcastCommandWnd.show(`<html><body>${commands.map(command => `<a action="bypass ${command}">${command}</a><br1>`).join("")}</body></html>`);
         };
+    }
+
+    protected askMoveQuantity(wnd: ShopWndView_T | StoreWndView_T | DeliverWndView_T | ManorShopWndView_T | GMStoreWndView_T | PrivateBuyWndView_T | PrivateShopWndView_T, side: number, item: GamePackets.ShopItem_T) {
+        this.dialogBox.showQuantity(this.formatSystemMessage(SystemMessage_T.MoveItemQuantity, this.strings.itemNames[item.itemId]), item.count, this.strings.itemInfos[item.itemId].consumeType, count => {
+            const selected = wnd.getPressedItem(side); // C4 0x101194b0, 0x10104fe0 clear the selection on a new list.
+
+            if (selected && (wnd === this.privateShopWnd && count > selected.count || wnd === this.privateBuyWnd && count > this.privateBuyWnd.getMaxCount(selected))) {
+                this.onQuantityExceeded();
+                return;
+            }
+            if (selected) wnd.transfer(side, selected, count);
+        }, id => { this.dialogBox.show(this.nwindow.getSystemMessage(id), DialogType_T.OK, null, true, 0, id); }, false, SystemMessage_T.MoveItemQuantity);
+        this.dialogBox.owner = wnd.getGrid(side);
+    }
+
+    protected answerStorePrice(wnd: PrivateBuyWndView_T | PrivateShopWndView_T, send: () => void) { // C4 0x100e4a00, 0x100e7d00 use the list shown when the player confirms.
+        if (!wnd.isOwnMode() && wnd.getItems(1).length) send();
+        else wnd.setVisible(false);
+    }
+
+    protected onQuantityExceeded() {
+        this.addSystemMessage(this.nwindow.getSystemMessage(SystemMessage_T.InputQuantityExceeded), this.strings.systemMessageColors[SystemMessage_T.InputQuantityExceeded]);
+        this.manNetwork.playSystemMessageSound(SystemMessage_T.InputQuantityExceeded);
     }
 
     protected getDOMWindows() { return [this.loginWnd, this.replayWnd, this.replayLogoWnd, this.loginServerWnd, this.lobbyWnd, this.pawnCreateWnd, this.loadingWnd, this.npcHtmlViewer, this.tutorialViewerWnd, this.tutorialBtn, this.npcItemHtmlViewer, this.communityWnd, this.helpWnd, this.inventoryWnd, this.tradeWnd, this.shopWnd, this.manorShopWnd, this.recipeBookWnd, this.recipeManufactureWnd, this.recipeTreeWnd, this.recipeShopWnd, this.recipeBuyListWnd, this.recipeBuyManufactureWnd, this.hennaListWnd, this.hennaInfoWnd, this.ssqMainBoard, this.itemEnchantWnd, this.matchWnd, this.partyRoomMakingWnd, this.partyRoomWnd, this.heroTowerWnd, this.fishViewportWnd, this.commandInfoWnd, this.trainWnd, this.gmSkillWnd, this.gmInventoryWnd, this.gmStoreWnd, this.gmQuestWnd, this.gmDetailWnd, this.gmClanWnd, this.gmWnd, this.olympiadControlWnd, this.broadcastObserverWnd, this.broadcastGMWnd, this.observerWnd, this.previewShopWnd, this.storeWnd, this.deliverWnd, this.privateShopWnd, this.privateBuyWnd, this.vipShopWnd, this.selectDeliverWnd, this.menuWnd, this.mainWnd, this.mapWnd, this.townMapWnd, this.macroWnd, this.pluginsWnd, this.systemMenuWnd, this.optionWnd, this.zoneTitleWnd, this.recordMark, this.messageWnd, this.warningDialogBox, this.godDialogBox, this.lobbyDialogBox, this.dialogBox, this.yesNoDialogBox, this.playerStatusWnd, this.petStatusWnd, this.partyWnd, this.calcWnd, this.questListInfoWnd, this.siegeInfoWnd, this.manorInfoWnd, this.manorSeedSettingWnd, this.manorCropSettingWnd, this.manorCropSellWnd, this.manorCropSellWnd.changeWnd, this.xmasSealWnd, this.summonedStatusWnd, this.abnormalStatusWnd, this.targetStatusWnd, this.restartMenuWnd, this.shortCutWnd, this.chatWnd, this.messengerWnd, this.chatFilterWnd, this.petitionBeginWnd, this.petitionWnd, this.petitionFeedBackWnd, this.gmPetitionWnd, this.gmSnoopManager, ...this.gmSnoopWnds, ...this.olympiadPlayerWnds, ...this.olympiadAbnormalWnds, this.olympiadTargetWnd]; }
@@ -2921,7 +2953,10 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
     public showAquireSkillList(skills: GamePackets.AquireSkillEntry_T[], mode: GamePackets.AquireSkillMode_T) { void this.trainWnd.showAquireList(skills, mode); }
     public showAquireSkillInfo(info: GamePackets.AquireSkillInfo_T) { void this.trainWnd.showAquireInfo(info); }
     public hideTrainWnd() { this.trainWnd.setVisible(false); }
-    public showManorShop(list: GamePackets.BuyListSeed_T | GamePackets.SellListProcure_T, isSell: boolean) { void this.manorShopWnd.showManor(isSell, list.adena, "manorId" in list ? list.manorId : list.listId, list.items); }
+    public showManorShop(list: GamePackets.BuyListSeed_T | GamePackets.SellListProcure_T, isSell: boolean) {
+        this.prepareShop(isSell);
+        void this.manorShopWnd.showManor(isSell, list.adena, "manorId" in list ? list.manorId : list.listId, list.items);
+    }
     public showEnchantSkillList(skills: GamePackets.EnchantSkill_T[]) { void this.trainWnd.showEnchantList(skills); }
     public showEnchantSkillInfo(info: GamePackets.EnchantSkillInfo_T) { void this.trainWnd.showEnchantInfo(info); }
     public showHennaList(list: GamePackets.HennaEquipList_T, isRemove = false) {
@@ -2936,7 +2971,15 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         void this.hennaInfoWnd.show(info, isRemove);
     }
 
-    public showShop(isSell: boolean, money: number, items: GamePackets.ShopItem_T[]) { void this.shopWnd.show(isSell, money, items); }
+    protected prepareShop(isSell: boolean, otherWnd: ShopWndView_T = null) { // C4 0x10066d10, 0x10066f00
+        this.npcHtmlViewer.setVisible(false);
+        if (otherWnd) otherWnd.setVisible(false);
+        if (isSell) this.inventoryWnd.setVisible(false);
+    }
+    public showShop(isSell: boolean, money: number, items: GamePackets.ShopItem_T[]) { // NConsoleWnd C4 0x100787d5 / 0x10078db5
+        this.prepareShop(isSell, this.previewShopWnd);
+        void this.shopWnd.show(isSell, money, items.filter(item => !!this.strings.itemInfos[item.itemId]));
+    }
     public showWarehouse(isWithdraw: boolean, list: GamePackets.WarehouseList_T) {
         this.npcHtmlViewer.setVisible(false);
         if (!isWithdraw) this.inventoryWnd.setVisible(false);
@@ -2945,9 +2988,16 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
     public showPackageTargets(targets: GamePackets.PackageTarget_T[]) { if (targets.length) this.selectDeliverWnd.show(targets); }
     public showPackage(list: GamePackets.PackageSendableList_T) { if (list.items.length) void this.deliverWnd.showPackage(list); }
     public showPreviewShop(list: GamePackets.ShopPreviewList_T) {
-        void this.previewShopWnd.show(false, list.adena, list.items.map(item => ({ ...item, type1: item.type2, type2: -1, objectId: 0, count: 0, enchantLevel: 0, customType2: 0 })));
+        const items = list.items.filter(item => !!this.strings.itemInfos[item.itemId]);
+
+        this.prepareShop(false, this.shopWnd);
+        void this.previewShopWnd.show(false, list.adena, items.map(item => ({ ...item, type1: item.type2, type2: -1, objectId: 0, count: 0, enchantLevel: 0, customType2: 0 })));
     }
-    public setTradeItems(mode: TradePane_T, items: GamePackets.TradeItem_T[], recalculatedItemCount = items.length) { void this.tradeWnd.setItems(mode, [...items], recalculatedItemCount); }
+    public setTradeItems(mode: TradePane_T, items: GamePackets.TradeItem_T[], recalculatedItemCount = items.length) {
+        const visible = mode === TradePane_T.Available ? items.filter(item => !!this.strings.itemInfos[item.itemId]) : [...items];
+
+        void this.tradeWnd.setItems(mode, visible, visible.length === items.length ? recalculatedItemCount : visible.length);
+    }
     public recalculateTradeRows(mode: TradePane_T, itemCount: number) { this.tradeWnd.recalculateRows(mode, itemCount); }
     public finishTrade() {
         this.tradeWnd.reset();

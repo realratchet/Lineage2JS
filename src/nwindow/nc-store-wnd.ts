@@ -20,7 +20,7 @@ export class NCStoreWnd extends NCShopWnd {
         this.isStore = true;
         this.capacity = 200;
         this.arrDestinations = [[this, 1], [this, 0]];
-        this.counter = layer.text(this.element, "", NWindowStyle.VALUE_COLOR, FontType_T.SMALL, 246, 198);
+        this.counter = layer.text(this.element, "", NWindowStyle.VALUE_COLOR, FontType_T.SMALL, 0, 198);
     }
 
     public placeOnScreen(_width: number, _height: number) { this.layer.place(this.element, 80, 156); }
@@ -44,14 +44,15 @@ export class NCStoreWnd extends NCShopWnd {
     public async showWarehouse(isWithdraw: boolean, list: WarehouseList_T) {
         this.type = list.type;
         const id = [0, SysString_T.PrivateWarehouse, SysString_T.ClanWarehouse, SysString_T.CastleWarehouse, SysString_T.Warehouse][list.type];
-        const title = this.layer.getManager().getSysString(id);
+        const manager = this.layer.getManager(), title = manager.getSysString(id);
+        const items = list.items.filter(item => !!manager.strings.itemInfos[item.itemId]);
 
         this.layer.renderText(this.caption, title, NWindowStyle.WINDOW_TITLE_COLOR);
         this.element.setAttribute("aria-label", title);
-        await this.show(isWithdraw, list.adena, list.items.map(item => ({ ...item, price: 0 })));
+        await this.show(isWithdraw, list.adena, items.map(item => ({ ...item, price: 0 })));
     }
 
-    protected getLabelIds() { return this.isSell ? [SysString_T.StoredItems, SysString_T.Inventory, SysString_T.WarehouseFee] : [SysString_T.Inventory, SysString_T.StoredItems, SysString_T.WarehouseFee]; }
+    protected getLabelIds() { return this.isSell ? [SysString_T.StoredItems, SysString_T.ItemsToRetrieve, SysString_T.WarehouseFee] : [SysString_T.Inventory, SysString_T.StoredItems, SysString_T.WarehouseFee]; }
     public getLogicalSide(side: number) { return this.isSell ? 1 - side : side; }
     protected getDestinationItems(side: number) {
         const [wnd, targetSide] = this.arrDestinations[this.getLogicalSide(side)];
@@ -62,13 +63,15 @@ export class NCStoreWnd extends NCShopWnd {
         const item = this.getPressedItem(side), list = this.lists[side], rect = list.getBoundingClientRect();
         const x = this.layer.toUI(event.clientX - rect.left), y = this.layer.toUI(event.clientY - rect.top);
 
-        if (!item || x >= 0 && x <= 239 && y >= 0 && y <= (side ? 104 : 139)) return;
+        const [, , width, height] = this.getLayout().lists[side];
+
+        if (!item || x >= 0 && x <= width && y >= 0 && y <= height) return;
         const target = document.elementFromPoint(event.clientX, event.clientY);
 
         if (target && this.onDrop && this.onDrop(side, target) && this.onMove) this.onMove(side, item, true, true);
     }
     protected drawTotal() {
-        this.drawAmount(this.total, String(this.isSell ? 0 : this.items[1].length * 30), 331);
+        this.drawAmount(this.total, String(this.isSell ? 0 : this.items[1].length * 30), this.getLayout().amountY[0]);
         this.counter.hidden = this.type === WarehouseType_T.Freight;
         const text = `(${this.items[this.isSell ? 0 : 1].length}/${this.type === WarehouseType_T.Private ? this.maxCount : 200})`;
 

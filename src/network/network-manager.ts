@@ -1545,7 +1545,6 @@ export class NetworkManager implements IEngineComponent<GameManager> {
     public requestPrivateStoreManageBuy() { return this.items.requestPrivateStoreManageBuy(); }
     public setPrivateStoreListBuy(items: GamePackets.PrivateStoreBuyOffer_T[]) { return this.items.setPrivateStoreListBuy(items); }
     public quitPrivateStoreBuy() { return this.items.quitPrivateStoreBuy(); }
-    public cancelPrivateStoreManageBuy() { return this.items.cancelPrivateStoreManageBuy(); }
     public setPrivateStoreMsgBuy(message: string) { return this.items.setPrivateStoreMsgBuy(message); }
     public getPrivateStoreMsgBuy() { return this.items.getPrivateStoreMsgBuy(); }
     public sellToPrivateStore(ownerId: number, items: GamePackets.PrivateStoreSellOffer_T[]) { return this.items.sellToPrivateStore(ownerId, items); }

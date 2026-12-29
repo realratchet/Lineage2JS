@@ -45,8 +45,8 @@ export type ClanMember_T = { name: string, level: number, classId: number, objec
 export type AquireSkillEntry_T = { id: number, nextLevel: number, maxLevel: number, spCost: number, requirements: number };
 export type AquireSkillRequirement_T = { type: number, itemId: number, count: number, unknown: number };
 export type AquireSkillInfo_T = { id: number, level: number, spCost: number, mode: AquireSkillMode_T, requirements: AquireSkillRequirement_T[] };
-export type TradeItem_T = { tradeType: number, type1: number, objectId: number, itemId: number, count: number, initialCount: number, type2: number, bodyPart: number, enchantLevel: number, customType2: number };
-export type ShopItem_T = { type1: number, objectId: number, itemId: number, count: number, type2: number, bodyPart: number, enchantLevel: number, customType2?: number, price: number };
+export type TradeItem_T = { tradeType: number, type1: number, objectId: number, itemId: number, count: number, initialCount: number, type2: number, bodyPart: number, enchantLevel: number, customType1: number, customType2: number };
+export type ShopItem_T = { type1: number, objectId: number, itemId: number, count: number, type2: number, bodyPart: number, enchantLevel: number, customType1?: number, customType2?: number, price: number };
 export type StorageMaxCount_T = { inventory: number, warehouse: number, freight: number, privateSell: number, privateBuy: number, recipeDwarf: number, recipe: number };
 
 export enum AttackFlags_T {
@@ -1106,10 +1106,10 @@ export type StorageItem_T = { type1: number, objectId: number, itemId: number, c
 export type WarehouseList_T = { type: WarehouseType_T, adena: number, items: StorageItem_T[] };
 export type PackageSendableList_T = { targetId: number, adena: number, items: StorageItem_T[] };
 export type PackageTarget_T = { objectId: number, name: string };
-export type PrivateStoreSellItem_T = { type2: number, objectId: number, itemId: number, count: number, enchantLevel: number, customType2: number, bodyPart: number, price: number, referencePrice: number };
+export type PrivateStoreSellItem_T = { type2: number, objectId: number, itemId: number, count: number, enchantLevel: number, customType1: number, customType2: number, bodyPart: number, price: number, referencePrice: number };
 export type PrivateStoreManageSell_T = { playerId: number, isPackage: boolean, adena: number, items: PrivateStoreSellItem_T[], listed: PrivateStoreSellItem_T[] };
 export type PrivateStoreSellList_T = { storePlayerId: number, isPackage: boolean, adena: number, items: PrivateStoreSellItem_T[] };
-export type PrivateStoreBuyItem_T = { objectId: number, itemId: number, enchantLevel: number, count: number, referencePrice: number, bodyPart: number, type2: number, price: number, maxCount: number };
+export type PrivateStoreBuyItem_T = { objectId: number, itemId: number, enchantLevel: number, count: number, referencePrice: number, bodyPart: number, type2: number, customType2: number, price: number, maxCount: number };
 export type PrivateStoreManageBuy_T = { playerId: number, adena: number, items: PrivateStoreBuyItem_T[], listed: PrivateStoreBuyItem_T[] };
 export type PrivateStoreBuyList_T = { storePlayerId: number, adena: number, items: PrivateStoreBuyItem_T[] };
 export type MultiSellProduct_T = { itemId: number, bodyPart: number, type2: number, count: number, enchantLevel: number };
@@ -1187,15 +1187,12 @@ export function readPackageToList(packet: PacketReader): PackageTarget_T[] {
 }
 
 function readPrivateStoreSellItem(packet: PacketReader, hasReferencePrice: boolean): PrivateStoreSellItem_T {
-    const type2 = packet.d(), objectId = packet.d(), itemId = packet.d(), count = packet.d();
-
-    packet.h();
-
+    const type2 = packet.d(), objectId = packet.d(), itemId = packet.d(), count = packet.d(), customType1 = packet.h();
     const enchantLevel = packet.h(), customType2 = packet.h(), bodyPart = packet.d(), price = packet.d(), referencePrice = hasReferencePrice ? packet.d() : 0;
 
     if (objectId <= 0 || itemId <= 0 || count < 0 || price < 0) throw new Error(`Invalid private store item '${itemId}'.`);
 
-    return { type2, objectId, itemId, count, enchantLevel, customType2, bodyPart, price, referencePrice };
+    return { type2, objectId, itemId, count, enchantLevel, customType1, customType2, bodyPart, price, referencePrice };
 }
 
 function readPrivateStoreSellItems(packet: PacketReader, hasReferencePrice: boolean): PrivateStoreSellItem_T[] {
@@ -1209,25 +1206,25 @@ function readPrivateStoreSellItems(packet: PacketReader, hasReferencePrice: bool
 export function readPrivateStoreManageListSell(packet: PacketReader): PrivateStoreManageSell_T {
     const playerId = packet.d(), isPackage = packet.d(), adena = packet.d();
 
-    if (isPackage !== 0 && isPackage !== 1 || adena < 0) throw new Error("Invalid PrivateStoreManageListSell header.");
+    if (adena < 0) throw new Error("Invalid PrivateStoreManageListSell header.");
 
     const items = readPrivateStoreSellItems(packet, false), listed = readPrivateStoreSellItems(packet, true);
 
     if (packet.getRemaining()) throw new Error("Invalid PrivateStoreManageListSell trailing data.");
 
-    return { playerId, isPackage: isPackage === 1, adena, items, listed };
+    return { playerId, isPackage: isPackage !== 0, adena, items, listed };
 }
 
 export function readPrivateStoreListSell(packet: PacketReader): PrivateStoreSellList_T {
     const storePlayerId = packet.d(), isPackage = packet.d(), adena = packet.d();
 
-    if (storePlayerId <= 0 || isPackage !== 0 && isPackage !== 1 || adena < 0) throw new Error("Invalid PrivateStoreListSell header.");
+    if (storePlayerId <= 0 || adena < 0) throw new Error("Invalid PrivateStoreListSell header.");
 
     const items = readPrivateStoreSellItems(packet, true);
 
     if (packet.getRemaining()) throw new Error("Invalid PrivateStoreListSell trailing data.");
 
-    return { storePlayerId, isPackage: isPackage === 1, adena, items };
+    return { storePlayerId, isPackage: isPackage !== 0, adena, items };
 }
 
 function readPrivateStoreBuyItem(packet: PacketReader, isStoreList: boolean, hasPrice: boolean): PrivateStoreBuyItem_T {
@@ -1236,9 +1233,10 @@ function readPrivateStoreBuyItem(packet: PacketReader, isStoreList: boolean, has
     const type2 = isStoreList ? type1 : category,
         price = isStoreList ? finalPrice : hasPrice ? firstPrice : 0,
         referencePrice = !isStoreList && hasPrice ? finalPrice : firstPrice;
-    if (isStoreList && objectId <= 0 || itemId <= 0 || count < 0 || price < 0) throw new Error(`Invalid private store buy item '${itemId}'.`);
+    // Lisvus and Mobius include requests for items the visitor lacks as disabled rows.
+    if (isStoreList && objectId < (count === 0 ? 0 : 1) || itemId <= 0 || count < 0 || price < 0) throw new Error(`Invalid private store buy item '${itemId}'.`);
 
-    return { objectId, itemId, enchantLevel, count, referencePrice, bodyPart, type2, price, maxCount };
+    return { objectId, itemId, enchantLevel, count, referencePrice, bodyPart, type2, customType2: isStoreList ? category : 0, price, maxCount };
 }
 
 function readPrivateStoreBuyItems(packet: PacketReader, isStoreList: boolean, hasPrice: boolean): PrivateStoreBuyItem_T[] {
@@ -1310,12 +1308,10 @@ export function readShopPreviewList(packet: PacketReader): ShopPreviewList_T {
     return { unknown, adena, listId, items };
 }
 
-const arrShopPreviewSlots = [Paperdoll_T.PAPERDOLL_REAR, Paperdoll_T.PAPERDOLL_LEAR, Paperdoll_T.PAPERDOLL_NECK, Paperdoll_T.PAPERDOLL_RFINGER, Paperdoll_T.PAPERDOLL_LFINGER, Paperdoll_T.PAPERDOLL_HEAD, Paperdoll_T.PAPERDOLL_RHAND, Paperdoll_T.PAPERDOLL_LHAND, Paperdoll_T.PAPERDOLL_GLOVES, Paperdoll_T.PAPERDOLL_CHEST, Paperdoll_T.PAPERDOLL_LEGS, Paperdoll_T.PAPERDOLL_FEET, Paperdoll_T.PAPERDOLL_UNDER, Paperdoll_T.PAPERDOLL_LRHAND, Paperdoll_T.PAPERDOLL_HAIR];
+const arrShopPreviewSlots = [Paperdoll_T.PAPERDOLL_REAR, Paperdoll_T.PAPERDOLL_LEAR, Paperdoll_T.PAPERDOLL_NECK, Paperdoll_T.PAPERDOLL_RFINGER, Paperdoll_T.PAPERDOLL_LFINGER, Paperdoll_T.PAPERDOLL_HEAD, Paperdoll_T.PAPERDOLL_RHAND, Paperdoll_T.PAPERDOLL_LHAND, Paperdoll_T.PAPERDOLL_GLOVES, Paperdoll_T.PAPERDOLL_CHEST, Paperdoll_T.PAPERDOLL_LEGS, Paperdoll_T.PAPERDOLL_FEET, Paperdoll_T.PAPERDOLL_BACK, Paperdoll_T.PAPERDOLL_LRHAND, Paperdoll_T.PAPERDOLL_HAIR];
 
 export function readShopPreviewInfo(packet: PacketReader): number[] { // Item ids indexed by Paperdoll_T.
-    const count = packet.d();
-
-    if (count !== arrShopPreviewSlots.length) throw new Error(`Invalid ShopPreviewInfo slot count '${count}'.`);
+    packet.d(); // C4 0x10409e20 ignores the slot count, 0x1047f240 puts the 13th item in the cloak slot.
 
     const items = new Array<number>(Paperdoll_T.PAPERDOLL_HAIR + 1).fill(0);
 
