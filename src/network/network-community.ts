@@ -73,6 +73,7 @@ export class NetworkCommunity {
     public gmQuestList: GamePackets.GMViewQuestList_T = null;
     public gmItemList: GamePackets.GMViewItemList_T = null;
     public gmWarehouseList: GamePackets.GMViewWarehouseWithdrawList_T = null;
+    public gmHennaTarget = "";
     public gmHennaStatus: GamePackets.HennaStatus_T = null;
     public readonly snoops = new Map<number, GamePackets.Snoop_T[]>();
     public eventMatchMessageType = -1;

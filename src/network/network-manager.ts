@@ -739,6 +739,7 @@ export class NetworkManager implements IEngineComponent<GameManager> {
         this.community.gmQuestList = null;
         this.community.gmItemList = null;
         this.community.gmWarehouseList = null;
+        this.community.gmHennaTarget = "";
         this.community.gmHennaStatus = null;
         this.community.snoops.clear();
         this.items.enchantSkills = [];
@@ -1195,6 +1196,7 @@ export class NetworkManager implements IEngineComponent<GameManager> {
             case GamePackets.GameServerPacket_T.TutorialEnableClientEvent: this.community.tutorialClientEvents = packet.d(); break;
             case GamePackets.GameServerPacket_T.GMViewCharacterInfo:
                 this.community.gmCharacterInfo = GamePackets.readGMViewCharacterInfo(packet);
+                this.community.gmHennaTarget = this.community.gmCharacterInfo.name;
                 this.community.updateGMCharacterInfo();
                 break;
             case GamePackets.GameServerPacket_T.GMViewPledgeInfo:
@@ -1215,13 +1217,21 @@ export class NetworkManager implements IEngineComponent<GameManager> {
                 break;
             case GamePackets.GameServerPacket_T.GMViewItemList:
                 this.community.gmItemList = GamePackets.readGMViewItemList(packet);
+                this.community.gmHennaTarget = this.community.gmItemList.charName;
                 this.ui.setGMInventoryInfo(this.community.gmItemList);
                 break;
             case GamePackets.GameServerPacket_T.GMViewWarehouseWithdrawList:
                 this.community.gmWarehouseList = GamePackets.readGMViewWarehouseWithdrawList(packet);
                 this.ui.setGMWarehouseInfo(this.community.gmWarehouseList);
                 break;
-            case GamePackets.GameServerPacket_T.GMViewHennaInfo: this.community.gmHennaStatus = GamePackets.readGMViewHennaInfo(packet); break;
+            case GamePackets.GameServerPacket_T.GMViewHennaInfo: { // RequestGMCommand sends this nameless packet after status or inventory.
+                const name = this.community.gmHennaTarget;
+
+                this.community.gmHennaTarget = "";
+                this.community.gmHennaStatus = GamePackets.readGMViewHennaInfo(packet);
+                if (name) this.ui.setGMHenna(name, this.community.gmHennaStatus);
+                break;
+            }
             case GamePackets.GameServerPacket_T.Snoop: this.community.onSnoop(packet); break;
             case GamePackets.GameServerPacket_T.Extended:
                 const extendedOpcode = packet.h();

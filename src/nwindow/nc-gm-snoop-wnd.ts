@@ -6,8 +6,6 @@ import { SKIN_SLOTS } from "./skin-textures";
 import SysString_T from "./sys-string";
 import NWindowStyle from "./nwindow-style";
 
-const ROW_HEIGHT = 17; // NCListBox::OnPaint 0x10020cf5.
-const VISIBLE_ROWS = 11; // The 195px Snoop viewport fits eleven rows.
 const TEX_BACK = "L2UI.etcwnd.Petitionback";
 const arrChannels = [[Say2_T.TRADE, SysString_T.TradeChatFilter, 15, 240, NWindowStyle.CHAT_TRADE_COLOR], [Say2_T.CLAN, SysString_T.ClanChatFilter, 84, 240, NWindowStyle.CHAT_CLAN_COLOR], [Say2_T.PARTY, SysString_T.PartyChatFilter, 153, 240, NWindowStyle.GREEN_COLOR], [Say2_T.SHOUT, SysString_T.Shout, 222, 240, NWindowStyle.CHAT_SHOUT_COLOR], [Say2_T.TELL, SysString_T.Whisper, 15, 254, NWindowStyle.MAGENTA_COLOR], [Say2_T.ALL, SysString_T.GeneralChatFilter, 84, 254, NWindowStyle.DEFAULT_COLOR], [Say2_T.ALLIANCE, SysString_T.AllianceChatFilter, 153, 254, NWindowStyle.CHAT_ALLIANCE_COLOR]];
 type SnoopLine_T = { text: string, color: number, indent: number };
@@ -30,7 +28,7 @@ export class NCGMSnoopWnd {
         this.element.addEventListener("mousedown", () => this.activate());
         layer.tile(this.element, 0, 21, 300, 280, 0, 0, 300, 280, TEX_BACK);
         this.caption = NCFrameCtrl.createDOM(layer, this.element, 300, manager.getSysString(SysString_T.Surveillance), false, () => this.setVisible(false));
-        this.chat = layer.scrollPane(this.element, 15, 38, 282, 195, ROW_HEIGHT, false, VISIBLE_ROWS);
+        this.chat = layer.scrollPane(this.element, 15, 38, 282, 195, this.getRows().rowHeight, false, this.getRows().rows);
         this.chat.content.setAttribute("role", "log");
         const setScroll = this.chat.setScroll;
 
@@ -92,17 +90,21 @@ export class NCGMSnoopWnd {
                 this.lines.push({ text, color, indent: index ? 12 : 0 });
                 if (this.lines.length > 200) this.lines.shift();
             });
-            this.chat.setContentHeight(this.lines.length * ROW_HEIGHT);
-            this.chat.setScroll(Math.max(0, this.lines.length - VISIBLE_ROWS) * ROW_HEIGHT);
+            const { rowHeight, rows } = this.getRows();
+
+            this.chat.setContentHeight(this.lines.length * rowHeight);
+            this.chat.setScroll(Math.max(0, this.lines.length - rows) * rowHeight);
         }
         this.setVisible(true);
     }
 
+    protected getRows() { return { rowHeight: 17, rows: 11 }; } // NCListBox::OnPaint 0x10020cf5, the 195px viewport fits eleven rows
+
     protected paintChat() {
         this.chat.content.replaceChildren();
-        const first = Math.trunc(this.chat.getScroll() / ROW_HEIGHT), canvas = this.layer.getManager().canvas;
+        const { rowHeight, rows } = this.getRows(), first = Math.trunc(this.chat.getScroll() / rowHeight), canvas = this.layer.getManager().canvas;
 
-        this.lines.slice(first, first + VISIBLE_ROWS).forEach((line, index) => this.layer.text(this.chat.content, line.text, line.color, FontType_T.SMALL, 2 + line.indent, 9 - Math.trunc(canvas.getLineHeight() / 2) + index * ROW_HEIGHT));
+        this.lines.slice(first, first + rows).forEach((line, index) => this.layer.text(this.chat.content, line.text, line.color, FontType_T.SMALL, 2 + line.indent, Math.trunc(rowHeight / 2) + 1 - Math.trunc(canvas.getLineHeight() / 2) + index * rowHeight));
     }
 
     protected activate() {

@@ -55,6 +55,7 @@ export class NCGMWnd {
     public setVisible(visible: boolean) { this.element.hidden = !visible; }
     public getButtons() { return this.buttons; }
     public setPlayerName(name: string) { this.playerName = name; }
+    public fillTarget(name: string) { if (this.isVisible()) this.target.setValue(name); }
     public toggle() {
         if (this.isVisible()) { this.setVisible(false); return; }
 

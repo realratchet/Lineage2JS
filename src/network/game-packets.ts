@@ -1719,9 +1719,7 @@ export function readHennaEquipList(packet: PacketReader): HennaEquipList_T {
     for (let i = 0; i < count; i++) {
         const symbolId = packet.d(), dyeItemId = packet.d(), dyeCount = packet.d(), price = packet.d(), isAvailable = packet.d();
 
-        if (isAvailable !== 0 && isAvailable !== 1) throw new Error(`Invalid HennaEquipList availability '${isAvailable}'.`);
-
-        hennas.push({ symbolId, dyeItemId, dyeCount, price, isAvailable: isAvailable === 1 });
+        hennas.push({ symbolId, dyeItemId, dyeCount, price, isAvailable: isAvailable !== 0 });
     }
 
     return { adena, slots, hennas };
@@ -1736,9 +1734,9 @@ export function readHennaItemInfo(packet: PacketReader): HennaItemInfo_T {
         equippedStats.push(packet.c());
     }
 
-    if (isAvailable !== 0 && isAvailable !== 1 || packet.getRemaining()) throw new Error("Invalid HennaItemInfo payload.");
+    if (packet.getRemaining()) throw new Error("Invalid HennaItemInfo payload.");
 
-    return { symbolId, dyeItemId, dyeCount, price, isAvailable: isAvailable === 1, adena, stats, equippedStats };
+    return { symbolId, dyeItemId, dyeCount, price, isAvailable: isAvailable !== 0, adena, stats, equippedStats };
 }
 
 export function readPartyMatchList(packet: PacketReader): PartyMatchList_T {
@@ -1983,7 +1981,7 @@ export function readGMViewWarehouseWithdrawList(packet: PacketReader): GMViewWar
 export function readGMViewHennaInfo(packet: PacketReader): HennaStatus_T {
     const stats: number[] = [];
 
-    for (let i = 0; i < 6; i++) stats.push(packet.c());
+    for (let i = 0; i < 6; i++) stats.push(packet.c() << 24 >> 24);
 
     const slots = packet.d(), count = packet.d();
 

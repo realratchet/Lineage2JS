@@ -775,6 +775,7 @@ export class NetworkCombat {
         if (object) object.levelDifference = levelDifference;
 
         this.updateTarget();
+        if (object && (object.kind === "user" || object.kind === "player")) this.network.ui.onPlayerSelected(object.name);
         return true;
     }
 

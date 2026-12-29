@@ -2784,6 +2784,12 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
     }
     public setGMPledgeInfo(info: GamePackets.GMViewPledgeInfo_T) { this.gmClanWnd.setInfo(info); }
 
+    @minChronicle("C2")
+    public setGMHenna(name: string, henna: GamePackets.HennaStatus_T) {
+        this.gmDetailWnd.setGMHenna(name, henna);
+        this.gmInventoryWnd.setGMHenna(name, henna);
+    }
+
     public setGMCharacterInfo(info: GamePackets.GMViewCharacterInfo_T, clan: GMClanInfo_T, crest: CanvasImageSource) {
         this.gmDetailClan = clan;
         this.gmDetailWnd.setClan(clan, crest);
@@ -2831,10 +2837,12 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
     }
     public setGMQuestList(info: GamePackets.GMViewQuestList_T) { void this.gmQuestWnd.setQuestList(info); }
     public setGMSkillInfo(info: GamePackets.GMViewSkillInfo_T) { void this.gmSkillWnd.setSkillInfo(info); }
-    public setGMWarehouseInfo(info: GamePackets.GMViewWarehouseWithdrawList_T) { void this.gmStoreWnd.setWarehouseInfo(info); }
+    public setGMWarehouseInfo(info: GamePackets.GMViewWarehouseWithdrawList_T) {
+        void this.gmStoreWnd.setWarehouseInfo({ ...info, items: info.items.filter(item => !!this.strings.itemInfos[item.itemId]) });
+    }
     public setGMInventoryInfo(info: GamePackets.GMViewItemList_T) {
         let hasEar = false, hasRing = false;
-        const entries = info.items.map(item => {
+        const entries = info.items.filter(item => !!this.strings.itemInfos[item.itemId]).map(item => {
             let slot = -1;
 
             if (item.isEquipped) {
@@ -2842,7 +2850,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
                 else if (item.bodyPart & 0x30) { slot = hasRing ? InventoryEquipmentSlot_T.RightFinger : InventoryEquipmentSlot_T.LeftFinger; hasRing = true; }
                 else if (item.bodyPart !== 131072) slot = equipmentSlots[item.bodyPart] ?? -1;
             }
-            return { objectId: item.objectId, itemId: item.itemId, name: this.strings.itemNames[item.itemId], icon: this.strings.itemIcons[item.itemId], count: item.count, enchant: item.enchantLevel, customType1: item.customType1, customType2: item.customType2, itemClass: item.type2, bodyPart: item.bodyPart, info: this.strings.itemInfos[item.itemId], slot, isQuest: item.type2 === GamePackets.ItemType2_T.TYPE2_QUEST, isMoney: item.type2 === GamePackets.ItemType2_T.TYPE2_MONEY };
+            return this.createInventoryEntry(item, slot);
         });
 
         void this.gmInventoryWnd.setInventoryInfo(info, entries);
@@ -3680,6 +3688,8 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
     public setTarget(target: TargetStatus_T) {
         this.targetStatusWnd.setTarget(target);
     }
+
+    public onPlayerSelected(name: string) { this.gmWnd.fillTarget(name); } // C4 0x10071cf0
 
     public startFishing() { this.fishViewportWnd.start(); }
     public startFishingCombat(hp: number, time: number, mode: GamePackets.FishingMode_T, lureType: GamePackets.FishingLureType_T) {
