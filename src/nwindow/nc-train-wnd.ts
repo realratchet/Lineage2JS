@@ -1,6 +1,6 @@
 import NCFrameCtrl from "./nc-frame-ctrl";
 import NDomLayer, { NDOM_SCROLL_TEXTURES, NDomScrollPane_T } from "./ndom";
-import EXPERIENCE_TABLE from "@chronicle/game/experience";
+import EXPERIENCE_TABLE, { MAX_PLAYER_LEVEL } from "@chronicle/game/experience";
 import { FontType_T } from "@chronicle/nwindow/nwindow-canvas";
 import { AquireSkillMode_T, type EnchantSkill_T, type EnchantSkillInfo_T, type AquireSkillEntry_T, type AquireSkillInfo_T } from "@chronicle/network/game-packets";
 import { SKIN_SLOTS } from "@chronicle/nwindow/skin-textures";
@@ -18,10 +18,24 @@ const TEX_BUTTON = SKIN_SLOTS.button;
 const TEX_BUTTON_DOWN = SKIN_SLOTS.buttonDown;
 const TEX_DEFAULT_ICON = "NWindow.BlackTexture";
 
+export type TrainLayout_T = {
+    width: number, height: number, viewY: number, listBack: string, infoBack: string,
+    listTitle: [x: number, y: number], infoTitle: [x: number, y: number], conditionY: number, spRight: number, spY: number,
+    learnX: number, listX: number, buttonY: number, buttonSize: [width: number, height: number], rowHeight: number
+};
+
+const trainLayout: TrainLayout_T = {
+    width: 256, height: 401, viewY: 20, listBack: TEX_LIST, infoBack: TEX_INFO,
+    listTitle: [11, 12], infoTitle: [11, 12], conditionY: 155, spRight: 224, spY: 326,
+    learnX: 51, listX: 131, buttonY: 352, buttonSize: [76, 23], rowHeight: 40
+};
+
 type TrainStatus_T = { level: number, exp: number, sp: number };
 
 export class NCTrainWnd {
-    public static getTextures() { return [TEX_LIST, TEX_INFO, TEX_AQUIRE_INFO, TEX_OUTLINE, TEX_OUTLINE_DOWN, TEX_SELECT, TEX_SELECT_END, TEX_BUTTON, TEX_BUTTON_DOWN, TEX_DEFAULT_ICON, ...NCFrameCtrl.getTextures(), ...NDOM_SCROLL_TEXTURES]; }
+    public static getTextures() {
+        return [TEX_LIST, TEX_INFO, TEX_AQUIRE_INFO, TEX_OUTLINE, TEX_OUTLINE_DOWN, TEX_SELECT, TEX_SELECT_END, TEX_BUTTON, TEX_BUTTON_DOWN, TEX_DEFAULT_ICON, ...NCFrameCtrl.getTextures(), ...NDOM_SCROLL_TEXTURES];
+    }
     public readonly element: HTMLDivElement;
     public readonly list: NDomScrollPane_T;
     public readonly listView: HTMLDivElement;
@@ -36,6 +50,8 @@ export class NCTrainWnd {
     protected readonly listSp: HTMLDivElement;
     protected readonly infoSp: HTMLDivElement;
     protected readonly infoSpLabel: HTMLDivElement;
+    protected readonly title: HTMLDivElement;
+    protected readonly listSpLabel: HTMLDivElement;
     protected readonly infoExp: HTMLDivElement;
     protected rows: (EnchantSkill_T | AquireSkillEntry_T)[] = [];
     protected info: EnchantSkillInfo_T | AquireSkillInfo_T = null;
@@ -44,60 +60,71 @@ export class NCTrainWnd {
     protected generation = 0;
     protected isEnchantList = true;
     protected isEnchantInfo = true;
-    protected aquireMode = AquireSkillMode_T.Class;
+    protected aquireMode: AquireSkillMode_T = AquireSkillMode_T.Class;
 
     public constructor(protected readonly layer: NDomLayer, parent?: HTMLElement) {
         const manager = layer.getManager();
+        const { width, height, viewY, listBack, infoBack, listTitle, infoTitle, conditionY, spRight, spY, learnX, listX, buttonY, buttonSize } = this.getLayout(), viewHeight = height - viewY;
 
-        this.element = layer.createWindow(0, 0, 256, 401, parent);
+        this.element = layer.createWindow(0, 0, width, height, parent);
         this.element.hidden = true;
         this.element.setAttribute("aria-label", manager.getSysString(SysString_T.SkillTrainer));
-        NCFrameCtrl.createDOM(layer, this.element, 256, manager.getSysString(SysString_T.SkillTrainer), false, () => this.setVisible(false));
-        this.listView = layer.createWindow(0, 20, 256, 381, this.element);
-        layer.tile(this.listView, 0, 0, 256, 381, 0, 0, 256, 381, TEX_LIST);
-        layer.text(this.listView, manager.getSysString(SysString_T.SkillList), NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 11, 12);
-        layer.text(this.listView, manager.getSysString(SysString_T.SP), NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 130, 326);
-        this.listSp = layer.text(this.listView, "", NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 224, 326);
-        this.list = layer.scrollPane(this.listView, 20, 27, 230, 274, 40);
+        this.title = NCFrameCtrl.createDOM(layer, this.element, width, manager.getSysString(SysString_T.SkillTrainer), false, () => this.setVisible(false));
+        this.listView = layer.createWindow(0, viewY, width, viewHeight, this.element);
+        layer.tile(this.listView, 0, 0, width, viewHeight, 0, 0, width, viewHeight, listBack);
+        layer.text(this.listView, manager.getSysString(SysString_T.SkillList), NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, ...listTitle);
+        this.listSpLabel = layer.text(this.listView, manager.getSysString(SysString_T.SP), NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 130, spY);
+        this.listSp = layer.text(this.listView, "", NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, spRight, spY);
+        this.list = this.createList();
         this.list.addEventListener("mousedown", event => {
             if (event.button !== 0 || event.detail === 2 || !this.list.content.contains(event.target as Node) && event.target !== this.list) return;
 
             event.preventDefault();
-            const rect = this.list.getBoundingClientRect(), x = layer.toUI(event.clientX - rect.left), y = layer.toUI(event.clientY - rect.top);
-
-            if (x < 0 || x > 230 || y < 0 || y > 274) this.selected = -1;
-            else if (x < 230 && y >= 1) {
-                const visible = Math.trunc((y - 1) / 40), index = this.list.getScroll() / 40 + visible;
-
-                if (visible < 7 && index < this.rows.length) this.selected = index;
-            }
+            this.selectRow(event);
             this.paintRows();
             const row = this.rows[this.selected];
 
-            if (!row) return;
-
-            if (this.isEnchantList) {
-                if (this.onInfo) this.onInfo(row.id, row.nextLevel);
-            } else if (this.onAquireInfo) this.onAquireInfo(row.id, row.nextLevel, this.aquireMode);
+            if (row) this.requestInfo(row);
         });
-        this.infoView = layer.createWindow(0, 20, 256, 381, this.element);
+        this.infoView = layer.createWindow(0, viewY, width, viewHeight, this.element);
         this.infoView.hidden = true;
-        this.infoBack = layer.tile(this.infoView, 0, 0, 256, 381, 0, 0, 256, 381, TEX_INFO);
-        layer.text(this.infoView, manager.getSysString(SysString_T.SkillExplanation), NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 11, 12);
-        this.learningHeading = layer.text(this.infoView, manager.getSysString(SysString_T.LearningCondition), NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 11, 155);
-        this.details = layer.createWindow(0, 0, 256, 349, this.infoView);
+        this.infoBack = layer.tile(this.infoView, 0, 0, width, viewHeight, 0, 0, width, viewHeight, infoBack);
+        layer.text(this.infoView, manager.getSysString(SysString_T.SkillExplanation), NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, ...infoTitle);
+        this.learningHeading = layer.text(this.infoView, manager.getSysString(SysString_T.LearningCondition), NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, infoTitle[0], conditionY);
+        this.details = layer.createWindow(0, 0, width, viewHeight - 32, this.infoView);
         this.infoExp = layer.text(this.infoView, "", NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 224, 306);
-        this.infoSp = layer.text(this.infoView, "", NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 224, 326);
+        this.infoSp = layer.text(this.infoView, "", NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, spRight, spY);
         this.infoSpLabel = layer.text(this.infoView, manager.getSysString(SysString_T.SP), NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 130, 326);
         this.infoSpLabel.hidden = true;
-        layer.button(this.infoView, 51, 352, 76, 23, TEX_BUTTON, TEX_BUTTON_DOWN, null, manager.getSysString(SysString_T.Learn), () => {
+        layer.button(this.infoView, learnX, buttonY, ...buttonSize, TEX_BUTTON, TEX_BUTTON_DOWN, null, manager.getSysString(SysString_T.Learn), () => {
             if (!this.info) return;
 
             if (this.isEnchantInfo) {
                 if (this.onEnchant) this.onEnchant(this.info.id, this.info.level);
             } else if (this.onAquire) this.onAquire(this.info.id, this.info.level, (this.info as AquireSkillInfo_T).mode);
         });
-        layer.button(this.infoView, 131, 352, 76, 23, TEX_BUTTON, TEX_BUTTON_DOWN, null, manager.getSysString(SysString_T.SkillListButton), () => this.showList());
+        layer.button(this.infoView, listX, buttonY, ...buttonSize, TEX_BUTTON, TEX_BUTTON_DOWN, null, manager.getSysString(SysString_T.SkillListButton), () => this.showList());
+    }
+
+    protected getLayout(): TrainLayout_T { return trainLayout; }
+    protected createList() { return this.layer.scrollPane(this.listView, 20, 27, 230, 274, 40); }
+    protected requestInfo(row: EnchantSkill_T | AquireSkillEntry_T) {
+        if (this.isEnchantList) this.onInfo?.(row.id, row.nextLevel);
+        else this.onAquireInfo?.(row.id, row.nextLevel, this.aquireMode);
+    }
+    protected focus() {
+        this.layer.activate(this.element);
+        this.element.focus();
+    }
+    protected selectRow(event: MouseEvent) {
+        const rect = this.list.getBoundingClientRect(), x = this.layer.toUI(event.clientX - rect.left), y = this.layer.toUI(event.clientY - rect.top);
+
+        if (x < 0 || x > 230 || y < 0 || y > 274) this.selected = -1;
+        else if (x < 230 && y >= 1) {
+            const visible = Math.trunc((y - 1) / 40), index = this.list.getScroll() / 40 + visible;
+
+            if (visible < 7 && index < this.rows.length) this.selected = index;
+        }
     }
 
     public placeOnScreen(_width: number, height: number) { this.layer.place(this.element, 0, Math.trunc(height * 0.5 - 252)); }
@@ -112,13 +139,13 @@ export class NCTrainWnd {
     public setStatus(status: TrainStatus_T) {
         this.status = status;
         this.infoSpLabel.hidden = this.isEnchantInfo || !status;
-        const layer = this.layer;
+        const layer = this.layer, { spRight, spY } = this.getLayout();
         const sp = status ? String(status.sp) : "";
-        const exp = status && status.level >= 1 && status.level <= 78 ? String(status.exp - EXPERIENCE_TABLE[status.level]) : "";
+        const exp = status && status.level >= 1 && status.level <= MAX_PLAYER_LEVEL ? String(status.exp - EXPERIENCE_TABLE[status.level]) : "";
 
-        [[this.listSp, sp, 326], [this.infoSp, sp, 326], [this.infoExp, exp, 306]].forEach(([element, value, y]) => {
+        [[this.listSp, sp, spY], [this.infoSp, sp, spY], [this.infoExp, exp, 306]].forEach(([element, value, y]) => {
             layer.renderText(element as HTMLDivElement, value as string, NWindowStyle.DEFAULT_COLOR);
-            layer.place(element as HTMLDivElement, 224 - layer.measureText(value as string), y as number);
+            layer.place(element as HTMLDivElement, spRight - layer.measureText(value as string), y as number);
         });
     }
     public showList() {
@@ -130,7 +157,7 @@ export class NCTrainWnd {
         this.isEnchantList = true;
         await this.showRows(rows);
     }
-    public async showAquireList(rows: AquireSkillEntry_T[], mode = AquireSkillMode_T.Class) {
+    public async showAquireList(rows: AquireSkillEntry_T[], mode: AquireSkillMode_T = AquireSkillMode_T.Class) {
         this.isEnchantList = false;
         this.aquireMode = mode;
         await this.showRows(rows);
@@ -142,12 +169,11 @@ export class NCTrainWnd {
         this.info = null;
         this.selected = -1;
         this.details.replaceChildren();
-        this.list.setContentHeight(this.rows.length * 40);
+        this.list.setContentHeight(this.rows.length * this.getLayout().rowHeight);
         this.list.setScroll(0);
         this.showList();
         this.setVisible(true);
-        this.layer.activate(this.element);
-        this.element.focus();
+        this.focus();
         this.paintRows();
         await this.layer.loadTextures([...new Set(this.rows.map(row => strings.skillInfos[`${row.id}:${row.nextLevel}`]?.icon || (this.isEnchantList ? strings.skillIcons[row.id] : null)).filter(path => !!path))]);
         if (generation !== this.generation) return;
@@ -168,20 +194,22 @@ export class NCTrainWnd {
         const icon = skill?.icon || (this.isEnchantInfo ? strings.skillIcons[info.id] : null);
 
         this.info = info;
-        this.layer.setTile(this.infoBack, 256, 381, 0, 0, 256, 381, this.isEnchantInfo ? TEX_INFO : TEX_AQUIRE_INFO);
-        this.layer.place(this.learningHeading, 11, this.isEnchantInfo ? 155 : 200);
+        this.paintInfoBack();
         this.infoExp.hidden = !this.isEnchantInfo;
         this.infoSpLabel.hidden = this.isEnchantInfo || !this.status;
         this.listView.hidden = true;
         this.infoView.hidden = false;
         this.setVisible(true);
-        this.layer.activate(this.element);
-        this.element.focus();
+        this.focus();
         this.paintInfo();
         await this.layer.loadTextures([...new Set([icon, ...this.getRequirements().map(row => strings.itemIcons[row.itemId])].filter(path => !!path))]);
         if (generation !== this.generation) return;
 
         this.paintInfo();
+    }
+    protected paintInfoBack() {
+        this.layer.setTile(this.infoBack, 256, 381, 0, 0, 256, 381, this.isEnchantInfo ? TEX_INFO : TEX_AQUIRE_INFO);
+        this.layer.place(this.learningHeading, 11, this.isEnchantInfo ? 155 : 200);
     }
     protected paintRows() {
         const layer = this.layer, strings = layer.getManager().strings;
@@ -234,7 +262,7 @@ export class NCTrainWnd {
             layer.text(this.details, skill?.enchantName || "", NWindowStyle.VALUE_COLOR, FontType_T.SMALL, 51, 48);
             layer.text(this.details, rateLabel, NWindowStyle.MUTED_LABEL_COLOR, FontType_T.SMALL, 13, 68);
             layer.text(this.details, `${enchantInfo.rate}%`, NWindowStyle.VALUE_COLOR, FontType_T.SMALL, 18 + layer.measureText(rateLabel), 68);
-            this.drawWrapped(skill?.enchantDescription || "", 13, 91, 230, NWindowStyle.DESCRIPTION_COLOR);
+            layer.wrappedText(this.details, 13, 91, NWindowStyle.DESCRIPTION_COLOR, skill?.enchantDescription || "", 230);
             this.drawCost(this.details, SysString_T.RequiredEXP, enchantInfo.expCost, 13, 175);
             this.drawCost(this.details, SysString_T.RequiredSP, info.spCost, 13, 191);
         } else {
@@ -244,17 +272,22 @@ export class NCTrainWnd {
             layer.text(this.details, level, NWindowStyle.VALUE_COLOR, FontType_T.SMALL, x, 48);
             layer.text(this.details, skill ? manager.getSysString(skill.type) : "", NWindowStyle.VALUE_COLOR, FontType_T.SMALL, x + layer.measureText(level) + 10, 48);
             this.drawCost(this.details, SysString_T.MPCost, skill ? skill.mpConsume : 0, 13, 68);
-            if (skill && skill.hpConsume > 0) this.drawCost(this.details, SysString_T.Range, skill.hpConsume, 13, 80);
-            this.drawWrapped(skill?.description || "", 13, 102, 230, NWindowStyle.DESCRIPTION_COLOR);
+            if (skill && skill.range >= 0) this.drawCost(this.details, SysString_T.Range, skill.range, 13, 80); // C4 NWindow 0x1011d600
+            layer.wrappedText(this.details, 13, 102, NWindowStyle.DESCRIPTION_COLOR, skill?.description || "", 230);
             this.drawCost(this.details, SysString_T.RequiredSP, info.spCost, 13, 220);
         }
+        this.paintRequirements(13, 49, this.isEnchantInfo ? 213 : 242);
+    }
+    protected paintRequirements(iconX: number, textX: number, top: number) {
+        const layer = this.layer, strings = layer.getManager().strings;
+
         this.getRequirements().forEach((row, index) => {
-            const y = (this.isEnchantInfo ? 213 : 242) + index * 34;
+            const y = top + index * 34;
             const requested = strings.itemIcons[row.itemId];
             const texture = requested && layer.hasTexture(requested) ? requested : TEX_DEFAULT_ICON;
 
-            layer.tile(this.details, 13, y, 32, 32, 0, 0, 32, 32, texture);
-            this.drawWrapped(`${strings.itemNames[row.itemId] || ""} X ${row.count}`, 49, y, 140, NWindowStyle.DEFAULT_COLOR);
+            layer.tile(this.details, iconX, y, 32, 32, 0, 0, 32, 32, texture);
+            this.drawWrapped(`${strings.itemNames[row.itemId] || ""} X ${row.count}`, textX, y, 140, NWindowStyle.DEFAULT_COLOR);
         });
     }
     protected drawCost(parent: HTMLElement, id: number, value: number, x: number, y: number) {
@@ -269,11 +302,7 @@ export class NCTrainWnd {
 
         return this.info.requirements.filter(row => !!strings.itemInfos[row.itemId]).slice(0, 4);
     }
-    protected drawWrapped(text: string, x: number, y: number, width: number, color: number) {
-        const canvas = this.layer.getManager().canvas;
-
-        canvas.wrapText(text, width).forEach((line, index) => this.layer.text(this.details, line, color, FontType_T.SMALL, x, y + index * canvas.getLineHeight(FontType_T.SMALL)));
-    }
+    protected drawWrapped(text: string, x: number, y: number, width: number, color: number) { this.layer.wrappedText(this.details, x, y, color, text, width); } // C4 NWindow 0x1011db52
 }
 
 export default NCTrainWnd;

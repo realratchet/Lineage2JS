@@ -1,20 +1,26 @@
 import NCTooltip from "@chronicle/nwindow/nc-tooltip";
+import { PAGE_LAYOUT, SKILL_LAYOUT } from "@chronicle/nwindow/window-layout";
 import { type default as NDomLayer, NDOM_SCROLL_TEXTURES, type NDomButton_T, type NDomScrollPane_T } from "./ndom";
 import type { SkillEntry_T } from "../network/game-packets";
+import type { GameStrings_T } from "@chronicle/assets/decode-worker/decode-protocol";
 import type NCCoolTimeIcon from "./nc-cool-time-icon";
 import SysString_T from "./sys-string";
 import NCItemSearch from "./nc-item-search";
+import { SKILL_STYLE } from "@chronicle/nwindow/window-style";
 
-const TEX_BACK = "L2UI_CH3.SkillWnd.Skill_Back";
-const TEX_TAB = "L2UI_CH3.SkillWnd.Skill_Tab2";
-const TEX_TAB_SELECTED = "L2UI_CH3.SkillWnd.Skill_Tab1";
+const { back: TEX_BACK, tab: TEX_TAB, tabSelected: TEX_TAB_SELECTED } = SKILL_STYLE;
 const TEX_OUTLINE = "L2UI.NWindow.Icon_Back";
 const TEX_PRESSED = "L2UI.NWindow.Icon_Click";
 const TEX_SELECTED = "L2UI.NWindow.item_click";
 const TEX_TOGGLE = "L2_SkillTime.ToggleEffect.ToggleEffect001";
+const TEX_DEFAULT_ICON = "NWindow.BlackTexture"; // NCSkillItemWnd C4 0x100ae843
+
+function getSkillIcon(strings: GameStrings_T, skill: SkillEntry_T) {
+    return strings.skillInfos[`${skill.id}:${skill.level}`]?.icon || strings.skillIcons[skill.id] || TEX_DEFAULT_ICON;
+}
 
 export class NCSkillWnd {
-    public static getTextures() { return [TEX_BACK, TEX_TAB, TEX_TAB_SELECTED, `${TEX_TAB}_over`, TEX_OUTLINE, TEX_PRESSED, TEX_SELECTED, TEX_TOGGLE, ...NCItemSearch.getTextures(), ...NDOM_SCROLL_TEXTURES, ...NCTooltip.getTextures()]; }
+    public static getTextures() { return [TEX_BACK, TEX_TAB, TEX_TAB_SELECTED, ...SKILL_STYLE.tabOver, TEX_OUTLINE, TEX_PRESSED, TEX_SELECTED, TEX_TOGGLE, ...NCItemSearch.getTextures(), ...NDOM_SCROLL_TEXTURES, ...NCTooltip.getTextures()]; }
     public readonly element: HTMLDivElement;
     public onShow: () => void = null;
     public onUse: (id: number, ctrl: boolean, shift: boolean) => void = null;
@@ -33,10 +39,10 @@ export class NCSkillWnd {
 
     public constructor(layer: NDomLayer, protected readonly coolTimes: Map<number, NCCoolTimeIcon>, parent: HTMLElement) {
         this.layer = layer;
-        this.element = layer.createWindow(0, 66, 256, 335, parent);
+        this.element = layer.createWindow(0, SKILL_LAYOUT.y, PAGE_LAYOUT.width, SKILL_LAYOUT.height, parent);
         this.element.hidden = true;
-        layer.tile(this.element, 0, 0, 256, 335, 0, 0, 256, 335, TEX_BACK);
-        this.list = layer.scrollPane(this.element, 9, 40, 239, 280, 35); // NCSkillWnd item grid on NCScrollWnd.
+        layer.tile(this.element, 0, 0, PAGE_LAYOUT.width, SKILL_LAYOUT.height, 0, 0, PAGE_LAYOUT.width, SKILL_LAYOUT.height, TEX_BACK);
+        this.list = layer.scrollPane(this.element, SKILL_LAYOUT.listX, SKILL_LAYOUT.listY, SKILL_LAYOUT.listWidth, SKILL_LAYOUT.listHeight, 35);
         this.list.setAttribute("role", "tabpanel");
         this.list.tabIndex = -1;
         for (const type of ["wheel", "mousedown"]) this.list.addEventListener(type, () => this.element.querySelectorAll(".ndom-tooltip").forEach(element => element.remove()));
@@ -53,7 +59,7 @@ export class NCSkillWnd {
                 this.paintSkills();
                 this.list.focus();
             };
-            const tab = layer.tab(this.element, 12 + index * 94, 8, 94, 23, TEX_TAB, TEX_TAB_SELECTED, label, null, select);
+            const tab = layer.tab(this.element, SKILL_LAYOUT.tabX + index * SKILL_LAYOUT.tabPitch, SKILL_LAYOUT.tabY, SKILL_LAYOUT.tabWidth, SKILL_LAYOUT.tabHeight, TEX_TAB, TEX_TAB_SELECTED, label, null, select);
 
             this.skillTabs.push(tab);
         });
@@ -80,7 +86,9 @@ export class NCSkillWnd {
 
         const strings = this.layer.getManager().strings, info = strings.skillInfos[`${id}:${skill.level}`];
 
-        return `/${strings.commands[24]} ${info ? info.name : strings.skillNames[id]}`;
+        const name = info ? info.name : strings.skillNames[id];
+
+        return name ? `/${strings.commands[24]} ${name}` : null;
     }
 
     public async setSkills(skills: SkillEntry_T[]) {
@@ -88,7 +96,7 @@ export class NCSkillWnd {
 
         const strings = this.layer.getManager().strings;
 
-        await this.layer.loadTextures([...new Set(skills.map(skill => strings.skillInfos[`${skill.id}:${skill.level}`]?.icon || strings.skillIcons[skill.id]))]);
+        await this.layer.loadTextures([...new Set(skills.map(skill => getSkillIcon(strings, skill)))]);
         if (this.pendingSkills !== skills) return;
 
         this.skills = skills;
@@ -102,9 +110,27 @@ export class NCSkillWnd {
         this.pressedSelection = this.pressedFrame = null;
     }
 
+    protected getToggleKey(key: string) { return key; }
+    protected isToggleActive(key: string) { return this.activeSkills.has(this.getToggleKey(key)); }
+
     public setActiveSkills(skills: Set<string>) {
         this.activeSkills = skills;
-        for (const [key, icon] of this.toggleIcons) icon.hidden = !skills.has(key);
+        for (const [key, icon] of this.toggleIcons) icon.hidden = !this.isToggleActive(key);
+    }
+
+    public hasCoolTime(coolTime: NCCoolTimeIcon) {
+        if (!this.isVisible()) return false;
+
+        for (const [id, current] of this.coolTimes) {
+            if (current !== coolTime) continue;
+
+            const icon = this.coolTimeIcons.get(id);
+            if (!icon) continue;
+
+            const y = parseFloat(icon.parentElement.style.top) - this.list.getScroll();
+            if (y >= 0 && y < parseFloat(this.list.style.height)) return true;
+        }
+        return false;
     }
 
     public renderCoolTimes() {
@@ -148,13 +174,13 @@ export class NCSkillWnd {
             button.draggable = false;
             button.className = "ndom-inventory-item";
             button.dataset.skillId = String(skill.id);
-            button.dataset.icon = strings.skillInfos[`${skill.id}:${skill.level}`]?.icon || strings.skillIcons[skill.id];
+            button.dataset.icon = getSkillIcon(strings, skill);
             const info = NCTooltip.skill(strings, skill.id, skill.level);
 
             button.setAttribute("aria-label", info.title);
-            button.dataset.searchName = strings.skillInfos[`${skill.id}:${skill.level}`]?.name || strings.skillNames[skill.id];
+            button.dataset.searchName = strings.skillInfos[`${skill.id}:${skill.level}`]?.name || strings.skillNames[skill.id] || "";
             layer.tooltip(this.element, button, info);
-            layer.place(button, index % 6 * 37, Math.trunc(index / 6) * 35, index % 6 === 5 ? 38 : 37, 35);
+            layer.place(button, index % 6 * PAGE_LAYOUT.cellPitch, Math.trunc(index / 6) * 35, index % 6 === 5 ? 38 : PAGE_LAYOUT.cellPitch, 35);
             const selection = layer.tile(button, 1, 1, 32, 32, 0, 0, 32, 32, TEX_SELECTED);
 
             selection.hidden = true;
@@ -168,7 +194,7 @@ export class NCSkillWnd {
             if (strings.skillInfos[`${skill.id}:${skill.level}`]?.isToggle) {
                 const toggle = layer.tile(button, 1, 1, 32, 32, 0, 0, 32, 32, TEX_TOGGLE);
 
-                toggle.hidden = !this.activeSkills.has(`${skill.id}:${skill.level}`);
+                toggle.hidden = !this.isToggleActive(`${skill.id}:${skill.level}`);
                 this.toggleIcons.set(`${skill.id}:${skill.level}`, toggle);
             }
 
@@ -187,7 +213,7 @@ export class NCSkillWnd {
                 this.pressedSelection = selection;
                 this.pressedFrame = frame;
                 selection.hidden = false;
-                layer.getManager().playPickupSound();
+                this.layer.getManager().playPickupSound();
                 if (frame) frame.hidden = false;
             });
             button.addEventListener("click", use);

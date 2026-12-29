@@ -644,7 +644,7 @@ export class NetworkManager implements IEngineComponent<GameManager> {
         this.community.clanMembers.clear();
         this.ui.setClan(null);
         this.ui.clearClanMembers();
-        this.items.aquireSkillFishing = false;
+        this.items.aquireSkillMode = GamePackets.AquireSkillMode_T.Class;
         this.items.aquireSkills = [];
         this.items.aquireSkillInfo = null;
         this.items.tradePartnerId = 0;
@@ -1606,8 +1606,8 @@ export class NetworkManager implements IEngineComponent<GameManager> {
     public abortQuest(questId: number) { return this.items.abortQuest(questId); }
     public makeMacro(macro: GamePackets.Macro_T) { return this.items.makeMacro(macro); }
     public deleteMacro(id: number) { return this.items.deleteMacro(id); }
-    public requestAquireSkillInfo(id: number, level: number, mode = Number(this.items.aquireSkillFishing)) { return this.items.requestAquireSkillInfo(id, level, mode); }
-    public aquireSkill(id: number, level: number, mode = Number(this.items.aquireSkillFishing)) { return this.items.aquireSkill(id, level, mode); }
+    public requestAquireSkillInfo(id: number, level: number, mode = this.items.aquireSkillMode) { return this.items.requestAquireSkillInfo(id, level, mode); }
+    public aquireSkill(id: number, level: number, mode = this.items.aquireSkillMode) { return this.items.aquireSkill(id, level, mode); }
     public deleteShortCut(page: number, slot: number) { return this.items.deleteShortCut(page, slot); }
     public requestEnchantSkillInfo(id: number, level: number) { return this.items.requestEnchantSkillInfo(id, level); }
     public enchantSkill(id: number, level: number) { return this.items.enchantSkill(id, level); }

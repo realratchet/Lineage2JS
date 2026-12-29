@@ -22,7 +22,7 @@ export class NetworkItems {
     public isMacroListComplete = true;
     public macroListReceived = 0;
     public readonly macros = new Map<number, GamePackets.Macro_T>();
-    public aquireSkillFishing = false;
+    public aquireSkillMode: GamePackets.AquireSkillMode_T = GamePackets.AquireSkillMode_T.Class;
     public aquireSkills: GamePackets.AquireSkillEntry_T[] = [];
     public aquireSkillInfo: GamePackets.AquireSkillInfo_T = null;
     public tradePartnerId = 0;
@@ -423,39 +423,45 @@ export class NetworkItems {
         for (let i = 0; i < count; i++) {
             const isPassive = packet.d() !== 0, level = packet.d(), id = packet.d();
 
-            this.skills.set(id, { id, level, isPassive });
+            if (level > 0) this.skills.set(id, { id, level, isPassive }); // NConsoleWnd 0x1007060f
         }
         this.network.ui.setSkills([...this.skills.values()]);
         for (const shortcut of this.shortcuts.values())
             if (shortcut.type === GamePackets.ShortCutType_T.TYPE_SKILL && shortcut.characterType !== 2 && this.skills.has(shortcut.id)) this.setShortCut(shortcut);
-        void this.preloadSkills();
 
         if (this.resolveSkillList) this.resolveSkillList();
+        else if (!this.skillListLoad && this.network.actors.inWorld) void this.preloadSkills();
         this.resolveSkillList = null;
     }
 
     public async preloadSkills() {
         const asset = this.network.getParent().getComponent("asset"), player = this.network.getParent().getComponent("render").player;
+        const actors = this.network.actors, game = this.network.session.game, userId = actors.userId;
 
-        for (const skill of this.skills.values()) {
-            if (skill.isPassive) continue;
+        await actors.userAppearanceLoad;
+
+        const shortcuts = [...this.shortcuts.values()].filter(shortcut => shortcut.type === GamePackets.ShortCutType_T.TYPE_SKILL && shortcut.characterType !== 2 && this.skills.has(shortcut.id)).sort((a, b) => a.slot - b.slot);
+
+        for (const skill of new Set([...shortcuts.map(shortcut => this.skills.get(shortcut.id)), ...this.skills.values()])) { // retail loads the effect inside the first cast, SetMagicInfo C4 0x104cb43c
+            if (!actors.inWorld || this.network.session.game !== game || actors.userId !== userId) return;
+            if (skill.isPassive || !this.network.ui.getStrings().skillRecords[`${skill.id}:${skill.level}`]) continue;
 
             await asset.preloadPawnSkill(player, skill.id, skill.level);
         }
     }
 
     public onAquireSkillList(packet: PacketReader) {
-        const fishing = packet.d() as GamePackets.AquireSkillMode_T, count = packet.d();
+        const mode = packet.d() as GamePackets.AquireSkillMode_T, count = packet.d();
 
-        if (fishing !== GamePackets.AquireSkillMode_T.Class && fishing !== GamePackets.AquireSkillMode_T.Fishing || count < 0 || count > Math.trunc(packet.getRemaining() / 20)) throw new Error(`Invalid AquireSkillList payload (count ${count}).`);
+        if (count < 0 || count > Math.trunc(packet.getRemaining() / 20)) throw new Error(`Invalid AquireSkillList payload (count ${count}).`);
 
         const skills: GamePackets.AquireSkillEntry_T[] = [];
         for (let i = 0; i < count; i++) skills.push({ id: packet.d(), nextLevel: packet.d(), maxLevel: packet.d(), spCost: packet.d(), requirements: packet.d() });
         if (packet.getRemaining()) throw new Error("Invalid AquireSkillList trailing data.");
 
-        this.aquireSkillFishing = fishing !== GamePackets.AquireSkillMode_T.Class;
+        this.aquireSkillMode = mode;
         this.aquireSkills = skills;
-        this.network.ui.showAquireSkillList(skills, fishing);
+        this.network.ui.showAquireSkillList(skills, mode);
     }
 
     public onAquireSkillInfo(packet: PacketReader) {
@@ -1148,9 +1154,9 @@ export class NetworkItems {
 
     public deleteMacro(id: number) { if (this.network.actors.inWorld && this.macros.has(id)) this.network.session.game.requestDeleteMacro(id); }
 
-    public requestAquireSkillInfo(id: number, level: number, mode = Number(this.aquireSkillFishing)) { if (this.network.actors.inWorld) this.network.session.game.requestAquireSkillInfo(id, level, mode); }
+    public requestAquireSkillInfo(id: number, level: number, mode = this.aquireSkillMode) { if (this.network.actors.inWorld) this.network.session.game.requestAquireSkillInfo(id, level, mode); }
 
-    public aquireSkill(id: number, level: number, mode = Number(this.aquireSkillFishing)) { if (this.network.actors.inWorld) this.network.session.game.requestAquireSkill(id, level, mode); }
+    public aquireSkill(id: number, level: number, mode = this.aquireSkillMode) { if (this.network.actors.inWorld) this.network.session.game.requestAquireSkill(id, level, mode); }
 
     public deleteShortCut(page: number, slot: number) {
         const index = page * GamePackets.SHORTCUT_SLOTS_PER_PAGE + slot;
