@@ -27,6 +27,7 @@ const FISHING_REFUSALS = new Set([SystemMessage_T.FishingPoleNotEquipped, System
 
 const tmpEarthquakePosition = new Vector3();
 const tmpSpoilLightPosition = new Vector3();
+const tmpSoundPosition = new Vector3();
 
 const tmpEarthquakeRotationAmplitude = new Vector3(0, 0.1, 0);
 
@@ -631,7 +632,7 @@ export class NetworkCombat {
         for (const sound of this.network.ui.getStrings().socialSounds[skillId] || []) {
             const uri = await asset.loadSound(sound.sound);
 
-            void this.network.getParent().getComponent("audio").playOneShotSound(uri, actor.position, sound.volume / 255, 1, sound.radius, sound.radius * 100);
+            void this.network.getParent().getComponent("audio").playOneShotSound(uri, actor.getWorldPosition(tmpSoundPosition).setZ(tmpSoundPosition.z + actor.getCollisionHeight()), sound.volume / 255, 1, sound.radius, sound.radius * 100, true, undefined, false, actor, sound.sound);
         }
     }
 
@@ -645,7 +646,7 @@ export class NetworkCombat {
 
         effect.position.copy(actor.position);
         render.addTransientEffect(effect, actor);
-        void this.network.getParent().getComponent("audio").playOneShotSound(uri, actor.position, 1, 1, 300, 300 * 100);
+        void this.network.getParent().getComponent("audio").playOneShotSound(uri, actor.getWorldPosition(tmpSoundPosition).setZ(tmpSoundPosition.z + actor.getCollisionHeight()), 1, 1, 300, 300 * 100, true, undefined, false, actor, "ItemSound2.race_end");
     }
 
     public async onPlaySound(packet: PacketReader) {
@@ -690,7 +691,7 @@ export class NetworkCombat {
         const name = duration <= 7 ? "MonSound3.antaras_earthquake" : "MonSound3.antaras_earthquake_2";
         const uri = await this.network.getParent().getComponent("asset").loadSound(name);
 
-        await this.network.getParent().getComponent("audio").playOneShotSound(uri, render.player.position, 1, 1, 80, 8000, true, undefined, true);
+        await this.network.getParent().getComponent("audio").playOneShotSound(uri, render.player.position, 1, 1, 80, 8000, true, undefined, true, render.player, name);
     }
 
     public setTarget(objectId: number, levelDifference: number = 0) {

@@ -115,7 +115,7 @@ export class NCPlayerStatusWnd extends NCStatusWnd { // NCPlayerStatusWnd: NCCon
 
         const levelStart = EXPERIENCE_TABLE[status.level], levelEnd = EXPERIENCE_TABLE[status.level + 1];
         const expW = levelEnd ? Math.min(Math.trunc((status.exp - levelStart) * barW / (levelEnd - levelStart)), barW) : 0;
-        const hpW = status.curHp ? Math.trunc(status.curHp * barW / status.maxHp) : 0, isWarning = status.curHp < Math.trunc(status.maxHp / 10) * 3; // NCStatusBarCtrl 0x10112be0: warning below 30% of max, max/10 truncated first.
+        const hpW = barWidth(status.curHp, status.maxHp, barW), isWarning = status.curHp < Math.trunc(status.maxHp / 10) * 3; // NCStatusBarCtrl 0x10112be0: warning below 30% of max (truncated)
         const [cpBack, mpBack, expBack, cp, mp, exp, hpBack, hp, hpFill, hpWarn] = this.arrBars;
         const fillW = this.regenAmount !== 0 ? Math.min(Math.trunc(barW * this.regenAmount / status.maxHp), barW - hpW) : 0; // overlay clipped by the gauge SetClip
 

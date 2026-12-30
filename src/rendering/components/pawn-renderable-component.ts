@@ -348,7 +348,6 @@ export class PawnRenderableComponent extends ObjectComponent<BaseActor> {
         try {
             this.releaseBatches();
             this.meshes = meshes;
-            this.lastRenderTime = -Infinity;
             this.batches = createPawnMeshes([...meshes, ...this.equipmentMeshes], this.renderManager.renderer);
 
             for (const batch of this.batches) {

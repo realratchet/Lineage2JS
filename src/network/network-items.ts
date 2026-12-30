@@ -1012,8 +1012,6 @@ export class NetworkItems {
 
     public quitPrivateStoreBuy() { if (this.network.actors.inWorld) this.network.session.game.requestPrivateStoreQuitBuy(); }
 
-    public cancelPrivateStoreManageBuy() { if (this.network.actors.inWorld) this.network.session.game.requestPrivateStoreManageCancelBuy(); }
-
     public setPrivateStoreMsgBuy(message: string) { if (this.network.actors.inWorld) this.network.session.game.setPrivateStoreMsgBuy(message); }
 
     public getPrivateStoreMsgBuy() { return this.privateStoreBuyMsgs.get(this.network.actors.userId) ?? ""; }

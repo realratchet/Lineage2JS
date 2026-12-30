@@ -10,6 +10,7 @@ import type { EnvWind_T } from "@l2js/engine/contracts/config";
 import type TerrainWind from "../rendering/terrain-wind";
 import { encompassesVolume } from "../physics/volume-bsp";
 import { GameObject } from "../game/components";
+import type VolumeCollisionComponent from "../physics/components/volume-collision-component";
 import PhysicsVolume from "./physics-volume";
 import type MovableObject from "./movable-object";
 import { isPortalBlocked } from "../rendering/door-portals";
@@ -44,6 +45,7 @@ const traceQuery: CollisionQuery_T = { location: tmpTraceStart, delta: tmpTraceD
 const tmpColorByte = new ColorByte();
 const tmpColorByte2 = new ColorByte();
 const tmpVec3 = new Vector3();
+const tmpMusicPosition = new Vector3();
 const tmpVec4 = new Vector4();
 const tmpSphere = new Sphere();
 const tmpActorBox = new Box3();
@@ -1653,23 +1655,17 @@ export class SectorObject extends GameObject {
     public setSun(sunMaterial: any) { this.sunTexture = sunMaterial; }
 
     public getMusicIdAt(position: THREE.Vector3): { musicId: number | null, isLooped: boolean, isForced: boolean } {
-        let highestPriority = -Infinity;
-        let selectedMusicId: number | null = null;
-        let isLooped = false, isForced = false;
+        const hits = this.musicVolumeActors[0]?.findComponent<VolumeCollisionComponent>("volumeCollision")?.pointCheck(tmpMusicPosition.copy(position).addScalar(0.01)) ?? this.levelActorUuids; // a point exactly on an octree plane hits nothing
+        let selected: IMusicVolumeDecodeInfo = null;
 
-        if (this.musicVolumes) {
-            for (const vol of this.musicVolumes) {
-                if (vol.priority <= highestPriority) continue; // seems that it's first match, previous implementation used order in which export table was created this made it seem like its working fine but after it was changed to use from level it caused a regression i didn't notce until now
-                if (!encompassesVolume(position, vol.bsp)) continue;
+        // ALevelInfo::GetMusicVolume C4 0x1058e8e0: the first hit, then every later forced one; the octree lists its hits last to first
+        for (let i = hits.length - 1; i >= 0 && this.musicVolumes; i--) {
+            const volume = this.musicVolumes.find(info => info.uuid === hits[i]);
 
-                highestPriority = vol.priority;
-                selectedMusicId = vol.musicId;
-                isLooped = vol.isMusicLooped;
-                isForced = vol.isMusicForced;
-            }
+            if (volume && (!selected || volume.isMusicForced) && encompassesVolume(position, volume.bsp)) selected = volume;
         }
 
-        return { musicId: selectedMusicId, isLooped, isForced };
+        return { musicId: selected ? selected.musicId : null, isLooped: !!selected?.isMusicLooped, isForced: !!selected?.isMusicForced };
     }
 
     public getWaterVolumeAt(position: THREE.Vector3): IWaterVolumeDecodeInfo | null {

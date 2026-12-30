@@ -16,7 +16,6 @@ export class NCPrivateBuyWnd extends NCPrivateShopWnd {
     public async showManageBuyStore(list: PrivateStoreManageBuy_T) {
         this.setVisible(false);
         this.setOwnMode(true);
-        if (!list.items.length && !list.listed.length) return;
 
         const strings = this.layer.getManager().strings;
         const items = list.items.filter(item => strings.itemInfos[item.itemId]?.templateClass != null).map(item => this.makeManageItem(item, false));

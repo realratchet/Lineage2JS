@@ -649,7 +649,7 @@ export class AudioManager implements IEngineComponent<GameManager> {
         for (const nodes of this.arrActorChannels) { // ALAudio.dll UALAudioSubsystem::Update 0x1000d1ea..0x1000d217
             if (!nodes.actorRange) continue;
 
-            nodes.owner.getWorldPosition(nodes.position).add(nodes.offset);
+            if (nodes.owner.parent) nodes.owner.getWorldPosition(nodes.position).add(nodes.offset); // NoteDestroy 0x10009230 forget actor
             this.updateSoundPan(nodes);
         }
 
@@ -1339,7 +1339,7 @@ export class AudioManager implements IEngineComponent<GameManager> {
         if (!buffer || this.gameManager.isWorldLoading()) return;
         if (skipIfPlaying && owner && this.isPlaying(owner, soundName)) return;
 
-        if (owner) {
+        if (owner && owner.parent) {
             owner.getWorldPosition(tmpPosition);
             x = tmpPosition.x + dx;
             y = tmpPosition.y + dy;

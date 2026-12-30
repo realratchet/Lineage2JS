@@ -960,9 +960,9 @@ export class NetworkMovement {
         if (object.environment !== null) rider.setUnrealScriptProperty("Environment", object.environment);
         rider.teleportTo(position, true);
         rider.copyRotation(mount);
+        if (!object.isDead) rider.getComponent<NpcLifecycleComponent>("npcLifecycle").resetDeath(); // RiderEnd plays only GetCurWaitAnimName: C4 0x105e44f1.
         this.network.combat.setIdleAnimation(object);
         if (object.isDead) rider.playDeathAnimation(() => { });
-        else if (rider.getComponent<NpcLifecycleComponent>("npcLifecycle").isDead()) rider.revive();
         if (!object.isDead) rider.copyMovement(mount);
         for (const movement of this.network.getParent().getComponent("physics").getPhysicsComponents<PawnMovementComponent>("pawnMovement")) {
             movement.replaceTarget(mount, rider);

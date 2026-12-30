@@ -1695,6 +1695,7 @@ export class InputManager implements IEngineComponent<GameManager> {
             if (!pickup && hit && hit.actor !== this.renderManager.player as ICollidable && network.getActorObjectId(hit.actor)) actor = hit.actor;
 
             cursor = pickup ? 3 : network.getMouseCursor(actor);
+            if ((actor as CollidingMesh)?.isStaticMeshActor && !(actor as CollidingMesh | StaticMeshActor).isWarm()) actor = null; // highlighted by a later trace
         }
 
         if (actor === this.mouseTarget && pickup === this.mousePickup && cursor === this.mouseCursor) return;

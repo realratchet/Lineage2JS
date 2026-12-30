@@ -44,8 +44,10 @@ export class NCFrameCtrl {
         }
         element.addEventListener("keydown", event => {
             if (event.key !== "Escape") return;
-            if (hasClose) closeWindow();
-            else if (hasMinimize && onMinimize) onMinimize();
+            if (hasClose) {
+                if (onBeforeClose) onBeforeClose();
+                closeWindow();
+            } else if (hasMinimize && onMinimize) onMinimize();
         });
         frame.addEventListener("mousedown", event => {
             if (event.button !== 0 || close?.contains(event.target as Node)) return;

@@ -280,6 +280,8 @@ export class CollidingMesh extends LitActorMesh implements ICollidable {
         if (actor !== this) this.hasChangedCollisionActors = true;
     }
 
+    public isWarm(): boolean { return !(Array.isArray(this.material) ? this.material : [this.material]).some(material => (material as any).isSectorFallbackMaterial); }
+
     public setHighlight(actor: CollidingMesh | StaticMeshActor, visible: boolean): void {
         if (this.highlightMesh) {
             this.remove(this.highlightMesh);

@@ -148,7 +148,7 @@ export class GroundPickup extends Object3D {
     protected playDropSound(): void {
         if (!this.dropSound) return;
 
-        void this.renderManager.getParent().getComponent("audio").playOneShotSound(this.dropSound, this.position, 1, 1, 50, 5000);
+        void this.renderManager.getParent().getComponent("audio").playOneShotSound(this.dropSound, this.position, 1, 1, 50, 5000, true, undefined, false, this, "dropSound");
         this.dropSound = null;
     }
 
@@ -226,7 +226,7 @@ export class GroundPickup extends Object3D {
                 this.mover = new L2NMover(this.origin || tmpStart, target ? target.position : this.landingPosition, this.origin ? 300 : 100, this.origin ? 100 : 0, target);
                 this.position.copy(this.mover.position);
                 this.visible = true;
-                if (this.throwSound) void this.renderManager.getParent().getComponent("audio").playOneShotSound(this.throwSound, this.position, 0.5, 1, 50, 5000);
+                if (this.throwSound) void this.renderManager.getParent().getComponent("audio").playOneShotSound(this.throwSound, this.position, 0.5, 1, 50, 5000, true, undefined, false, this, "throwSound"); // OnDropItem C4 0x1047d8d3 passes the pickup, the sound flies with it
                 return;
             }
             this.updateMatrixWorld(true);

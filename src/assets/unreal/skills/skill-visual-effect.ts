@@ -48,12 +48,15 @@ type SkillPhase_T = {
     associatedUpdate?: boolean;
 };
 
+// SkillEffectShot C4 0x104d4880 gives the sound to the caster instead, or to the effect spawned along with m_u003_b and s_u019_c.
+const silentShotEffects = new Set(["e_u064_a", "e_u066_a", "e_u802_fallback", "e_u802_refract", "m_u003_b", "m_u028_b", "p_u004_a", "s_u001_b", "s_u006_b", "s_u019_c", "s_u513_b", "s_u513_c"].map(name => `LineageEffect.${name}`));
+
 export class SkillVisualEffect implements SkillScriptHost_T {
     public readonly scriptClassId = "SkillVisualEffect";
     public readonly scriptProperties = new Map<string, any>();
     protected readonly placement: SkillEffectPlacement;
     protected readonly pendingEffects: SkillPhase_T[] = [];
-    protected readonly pendingSounds: { dueTime: number, sound: NpcSkillSound_T, pawn: SkillActor_T, assets: NpcSkillAttack_T["assets"] }[] = [];
+    protected readonly pendingSounds: { dueTime: number, sound: NpcSkillSound_T, pawn: SkillActor_T, effect: SkillActor_T | null, assets: NpcSkillAttack_T["assets"] }[] = [];
     protected readonly preparedProjectiles: SkillActor_T[] = [];
     protected readonly castingEffects: SkillActor_T[] = [];
     protected readonly associatedActions: { frame: SkillPhase_T, action: NpcSkillEffectAction_T, actors: readonly SkillActor_T[] }[] = [];
@@ -86,7 +89,7 @@ export class SkillVisualEffect implements SkillScriptHost_T {
 
             if (pending.dueTime > currentTime) continue;
             this.pendingSounds.splice(i, 1);
-            if (this.host.isAlive(pending.pawn)) this.host.playSkillSound(pending.pawn, pending.sound, undefined, pending.assets);
+            if (this.host.isAlive(pending.pawn)) this.host.playSkillSound(pending.pawn, pending.sound, pending.effect, pending.assets);
         }
     }
 
@@ -381,10 +384,10 @@ export class SkillVisualEffect implements SkillScriptHost_T {
         // Engine.dll 0x7af128..0x7af1ec / 0x7b003f..0x7b03c6 retain effect order within each target.
         const targets = targetMode === "primaryPerAssociated" ? associatedActors.filter(actor => actor).map(() => target)
             : targetMode === "all" ? associatedActors
-            : targetMode === "primaryAndSecondary" ? [target, ...associatedActors.filter(actor => actor !== target)]
-            : !cast.targetExcepted || !targetMode ? [target]
-            : targetMode === "targetExceptedAndPrimary" ? [...associatedActors, target]
-            : associatedActors;
+                : targetMode === "primaryAndSecondary" ? [target, ...associatedActors.filter(actor => actor !== target)]
+                    : !cast.targetExcepted || !targetMode ? [target]
+                        : targetMode === "targetExceptedAndPrimary" ? [...associatedActors, target]
+                            : associatedActors;
 
         for (const effectTarget of targets)
             for (let i = frame.first; i < frame.end; i++) {
@@ -422,6 +425,7 @@ export class SkillVisualEffect implements SkillScriptHost_T {
                     for (let j = this.preparedProjectiles.length - 1; j >= 0; j--)
                         if (this.preparedProjectiles[j] === projectile) this.preparedProjectiles.splice(j, 1);
                     frame.effectSpawned = true;
+                    frame.lastEffect = projectile;
                     if (release !== true && !release.spawn) continue;
                     effectSource = projectile;
                 }
@@ -429,6 +433,7 @@ export class SkillVisualEffect implements SkillScriptHost_T {
                 const continuePhase = this.placement.spawn(effect, skill, caster, effectTarget, effect.lifeSpan === "firstShotTime" ? cast.firstShotTime : cast.shotTime, actor => {
                     // Engine.dll 0x7af1f1 / 0x7aa343 / 0x7ab0dd / 0x7ab2cb.
                     if (phase === "explosion" || effect.projectile || frame.primaryAssociated || effect.associatedActors || !cast.targetExcepted) frame.effectSpawned = true;
+                    if (this.carriesSound(frame, effect.effectClass)) frame.lastEffect = actor;
                     // Engine.dll SpawnSkillEffect 0x79869a..0x7986b0.
                     if (phase === "casting" && skill.castStyle !== 0 && effect.adjustParticleLife !== false) this.host.adjustParticleLife(actor, cast.shotTime + (effect.adjustParticleLife === "shotTime" ? 0 : 1));
                     if (effect.projectile) {
@@ -443,6 +448,8 @@ export class SkillVisualEffect implements SkillScriptHost_T {
             }
         return true;
     }
+
+    protected carriesSound({ phase, soundWithoutEffect }: SkillPhase_T, effectClass: string): boolean { return phase !== "shot" || !soundWithoutEffect && !silentShotEffects.has(effectClass); }
 
     protected initProjectile(actor: SkillActor_T, effect: NativeSkillEffect_T, target: SkillActor_T, frame: SkillPhase_T): void {
         const { cast, phase } = frame;
@@ -491,7 +498,7 @@ export class SkillVisualEffect implements SkillScriptHost_T {
             // Engine.dll 0x795e94..0x795ebe / 0x796a11 / 0x796ca8.
             if (phase === "explosion" && (!target?.isActor || !frame.lastEffect)) return;
             for (const sound of skill.sounds)
-                if (sound.phase === phase) this.host.playSkillSound(phase === "explosion" ? target : caster, sound, undefined, skill.assets);
+                if (sound.phase === phase) this.host.playSkillSound(phase === "explosion" ? target : caster, sound, phase === "explosion" && sound.charClassId === undefined ? frame.lastEffect : null, skill.assets); // TriggerExplosion C4 0x104c5ebe passes the last effect
             return;
         }
         // Engine.dll 0x7b0e26..0x7b0e33.
@@ -511,8 +518,12 @@ export class SkillVisualEffect implements SkillScriptHost_T {
         if ((native?.soundPhases ?? skill.visual.soundPhases).includes(phase))
             for (const sound of skill.sounds) {
                 if (sound.phase !== phase) continue;
-                if (frame.dueTime > this.lastTime) this.pendingSounds.push({ dueTime: frame.dueTime, sound, pawn: soundPawn, assets: skill.assets });
-                else this.host.playSkillSound(soundPawn, sound, undefined, skill.assets);
+                const effect = sound.charClassId === undefined && phase !== "casting" // SkillEffectExplosion C4 0x104c1b03, SkillEffectShot C4 0x104e0e33: the sound belongs to the spawned effect
+                    ? frame.lastEffect
+                    : null;
+
+                if (frame.dueTime > this.lastTime) this.pendingSounds.push({ dueTime: frame.dueTime, sound, pawn: soundPawn, effect, assets: skill.assets });
+                else this.host.playSkillSound(soundPawn, sound, effect, skill.assets);
             }
     }
 }

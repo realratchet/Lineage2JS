@@ -335,7 +335,7 @@ export class NetworkCommunity {
     }
 
     public onAskJoinFriend(packet: PacketReader) {
-        const name = packet.S(), unknown = packet.d();
+        const name = packet.S(), unknown = packet.getRemaining() ? packet.d() : 0; // 0x10406c40 name only
 
         if (!name || unknown !== 0 || packet.getRemaining()) throw new Error("Invalid AskJoinFriend payload.");
 

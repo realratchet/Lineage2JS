@@ -37,6 +37,7 @@ export class StaticMeshActor extends Actor implements ICollidable {
     public getCollisionPrimitive(): CollisionPrimitive_T { return this.primitive; }
     public getCollisionRadius(): number { return this.collisionProfile.collisionRadius; }
     public getCollisionHeight(): number { return this.collisionProfile.collisionHeight; }
+    public isWarm(): boolean { return this.collisionOwner.isWarm(); }
     public setUnrealScriptProperty(id: string, value: ScriptValue_T): void { this.collisionOwner.setActorProperty(this, id, value); }
 
     public callUnrealNative(call: ScriptNativeCall_T): ScriptValue_T {

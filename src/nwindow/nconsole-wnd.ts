@@ -430,7 +430,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
             if (this.screen === "world") this.shortCutWnd.onKeyDown(event);
         }, true);
         window.addEventListener("keydown", event => { // UL2Console 0x100760e7..0x10076126.
-            if (event.isComposing || event.key !== "Escape" || this.screen !== "world") return;
+            if (event.isComposing || event.key !== "Escape" || this.screen !== "world" || !network.actors.inWorld) return;
             if ((event.target as HTMLElement).closest(".ndom-item-search")) return;
             if (asset.playerController.scriptProperties.get("bCameraWalking")) return;
 
@@ -1068,11 +1068,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
             this.dialogBox.owner = this.privateShopWnd.getGrid(0);
         };
         this.privateBuyWnd = this.skin.createPrivateBuyWnd(this.layer);
-        this.privateBuyWnd.onQuit = () => {
-            network.cancelPrivateStoreManageBuy();
-            this.privateBuyWnd.setVisible(false);
-            this.nwindow.playWindowCloseSound();
-        };
+        this.privateBuyWnd.onQuit = () => network.quitPrivateStoreBuy(); // NWindow 0x100e3490, no close sound.
         this.privateBuyWnd.onClose = () => {
             if (!this.privateBuyWnd.isOwnMode()) return;
             network.quitPrivateStoreBuy();

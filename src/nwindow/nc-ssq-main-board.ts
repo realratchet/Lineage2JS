@@ -193,7 +193,7 @@ export class NCSSQMainBoard {
         this.requested.add(index);
         this.request(arrStatusPages[index]);
     }
-    protected cabal(cabal: number) { return this.layer.getManager().getSysString(cabal === 1 ? SysString_T.LordsOfDawn : cabal === 2 ? SysString_T.ArmyOfDusk : SysString_T.None); }
+    protected cabal(cabal: number) { return this.layer.getManager().getSysString(cabal === 1 ? SysString_T.ArmyOfDusk : cabal === 2 ? SysString_T.LordsOfDawn : SysString_T.None); } // 0x1006c680.
     protected seal(seal: number) { return this.layer.getManager().getSysString(seal >= 1 && seal <= 3 ? SysString_T.ArmyOfDusk + seal : SysString_T.None); }
     protected text(parent: HTMLElement, text: string, x: number, y: number, color = WHITE) { return this.layer.text(parent, text, color, FontType_T.SMALL, x, y); }
     protected lines(parent: HTMLElement, text: string, x: number, y: number, width: number, color = GRAY, isSpaced = false) { // UCanvas::DrawNormalText / GetTextSize: each new line adds the 'A' height, plus 6 when spaced.
@@ -262,7 +262,7 @@ export class NCSSQMainBoard {
 
         this.text(content, total, 11, 168);
         this.text(content, ` - ${manager.getSysString(this.period === SSQPeriod_T.PERIOD_SEAL_VALIDATION ? SysString_T.LastWeekSTotal : SysString_T.CurrentTotal)}`, 11 + layer.measureText(total), 168, GOLD);
-        [record.dusk, record.dawn].forEach((score, index) => {
+        [record.dawn, record.dusk].forEach((score, index) => {
             const y = 192 + index * 18;
 
             this.text(content, this.cabal(index === 0 ? 2 : 1), 14, y, GOLD);
@@ -271,7 +271,7 @@ export class NCSSQMainBoard {
             this.text(content, this.cabal(index === 0 ? 2 : 1), index === 0 ? 82 : 166, 237, GRAY);
         });
         [SysString_T.CollectedSealStones, SysString_T.Festival, SysString_T.TotalScore].forEach((id, row) => this.text(content, manager.getSysString(id), 14, 252 + row * (height + 8), GRAY));
-        [record.dusk, record.dawn].forEach((score, column) => {
+        [record.dawn, record.dusk].forEach((score, column) => {
             [score.stoneScore, score.festivalScore, score.totalScore].forEach((value, row) => {
                 const x = column === 0 ? 78 : 166, y = 250 + row * 19;
 
@@ -347,7 +347,7 @@ export class NCSSQMainBoard {
                     layer.tile(panel, 0, 1 + row * 16, 211, 15, 0, 0, 8, 15, TEX_TEXT_BACK);
                 let row = 0;
 
-                for (const [cabal, score, members] of [[1, festival.dawnScore, dawnMembers], [2, festival.duskScore, duskMembers]] as [number, number, string[]][]) {
+                for (const [cabal, score, members] of [[2, festival.dawnScore, dawnMembers], [1, festival.duskScore, duskMembers]] as [number, number, string[]][]) {
                     this.text(panel, this.cabal(cabal), 5, 3 + row * (height + 4), GRAY);
                     this.text(panel, manager.getSysString(SysString_T.HighestScore), 5, 3 + (row + 1) * (height + 4), GRAY);
                     this.text(panel, String(score), 9 + layer.measureText(manager.getSysString(SysString_T.HighestScore)), 3 + (row + 1) * (height + 4), GOLD);
@@ -389,7 +389,7 @@ export class NCSSQMainBoard {
             this.text(list.content, ownerLabel, 15, y, GRAY);
             this.text(list.content, this.cabal(seal.owner), 19 + layer.measureText(ownerLabel), y, GOLD);
             y += height + 7;
-            [seal.duskPercent, seal.dawnPercent].forEach((percent, index) => {
+            [seal.dawnPercent, seal.duskPercent].forEach((percent, index) => {
                 const cabal = index === 0 ? 2 : 1, limit = seal.owner === cabal ? this.retainLimit : this.claimLimit;
                 const scale = scoreBarScale, text = `${percent}%`, label = this.cabal(cabal);
 

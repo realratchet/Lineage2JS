@@ -26,6 +26,7 @@ const BEND_STIFFNESS = 2.4; // NCBoneSimul::Init2 0x77e8da.
 const BEND_DAMPING = 0.8; // NCBoneSimul::Init2 0x77e8e4.
 const INTEGRATION_SCALE = 4; // NCBoneSimul::EulerIntegrate 0x76b380.
 const SIMULATION_STEP = Math.fround(0.1); // NCBoneSimul::NCBoneSimul 0x76d048.
+const MAX_DELTA = 0.4; // ULevel::Tick C4 0x1059ba8a.
 const SIMULATION_TIME_SCALE = 15; // NCBoneSimul::Simulate caller 0x1068bde5.
 const STABILITY_LENGTH_SCALE = 6; // NCBoneSimul::CheckBalsan 0x76bf10.
 const COLLISION_RESOLVE_LIMIT = 100; // NCBoneSimul::Simulate 0x7745a0.
@@ -270,7 +271,7 @@ export class DynamicHairSimulation {
     public update(deltaTime: number, animationName: string, animationFrame: number, attackState: NActionList_T, attackEffectFrame: number, attackEndEffectFrame: number, isMoving: boolean, isRunning: boolean, isDying: boolean, isBowRunning: boolean, isSpecialAttack: boolean): void {
         if (!this.bones || deltaTime < 0 || !Number.isFinite(deltaTime)) throw new Error(`Invalid dynamic hair delta '${deltaTime}'.`);
 
-        deltaTime = Math.fround(deltaTime);
+        deltaTime = Math.fround(Math.min(deltaTime, MAX_DELTA));
         this.cacheWorldMatrices.frame++;
         for (let i = 0, len = this.parts.length; i < len; i++) evaluateDeferredPose(this.parts[i]);
         this.updateAction(animationName, animationFrame, attackState, attackEffectFrame, attackEndEffectFrame, isDying, isBowRunning, isSpecialAttack);

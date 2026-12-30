@@ -202,11 +202,12 @@ export class GameManager implements IEngineComponent<GameManager> {
         }
 
         if (document.hidden || !document.hasFocus()) {
-            const url = URL.createObjectURL(new Blob(["setInterval(() => postMessage(0), 1000 / 30);"], { type: "text/javascript" }));
+            const url = URL.createObjectURL(new Blob(["let isReady = true; onmessage = () => isReady = true; setInterval(() => { if (isReady) postMessage(0); isReady = false; }, 1000 / 30);"], { type: "text/javascript" }));
             const worker = this.backgroundWorker = new Worker(url);
 
             URL.revokeObjectURL(url);
             worker.onmessage = () => {
+                worker.postMessage(0); // a tick slower than the interval must not fill the queue, the page stops answering
                 if ((document.hidden || !document.hasFocus()) && this.backgroundWorker === worker) this.tick(performance.now());
             };
         } else this.animationFrameHandle = requestAnimationFrame(this.animationFrameCallback);

@@ -1519,7 +1519,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
         this.pawnRelightDistanceSq = distance * distance;
     }
 
-    public setUseTrilinear(enabled: boolean) { setUseTrilinear(enabled); }
+    public setUseTrilinear(enabled: boolean) { setUseTrilinear(this.renderer, enabled); }
 
     public setTextureDetail(detail: number) { setTextureDetail(this.renderer, detail); }
 

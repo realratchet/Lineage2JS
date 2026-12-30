@@ -397,7 +397,7 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
                 if (floorHit) {
                     this.getHitNormal(floorHit, tmpNormal);
 
-                    if (tmpNormal.z >= MIN_FLOOR_Z) {
+                    if (tmpNormal.z >= MIN_FLOOR_Z && !this.getWaterVolume(tmpWaterEnd.copy(position).addScaledVector(floorMovement, floorHit.time))) { // over water the pawn falls in
                         position.addScaledVector(floorMovement, floorHit.time).addScaledVector(tmpUp, FLOOR_DISTANCE);
                         this.isGrounded = true;
                         this.physicsMode = "walking";

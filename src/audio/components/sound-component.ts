@@ -73,9 +73,9 @@ export class SoundComponent extends ObjectComponent<BaseActor> {
 
         if (!soundName) throw new Error(`Skill sound '${info.sound}' failed to decode.`);
 
-        // Engine.dll 0x797e6f..0x797e98: sound position is the receiving Pawn's Location.
+        // Engine.dll 0x797e6f..0x797e98 starts pawn's location; ALAudio.dll 0x1000d541 from the sound actor
         actor.getWorldPosition(tmpPosition);
-        tmpPosition.z += actor.getCollisionHeight();
+        if (actor.isActor) tmpPosition.z += actor.getCollisionHeight();
         // Engine.dll APawn::PlaySkillSound 0x797e55: volume / 255, table radius, pitch 1.
         this.play(soundName, info.volume / 255, 1, info.radius, info.radius * 100, true, `Skill sound '${info.sound}'`, tmpPosition, library, onStarted, true, false, actor);
     }

@@ -571,6 +571,7 @@ export class NetworkManager implements IEngineComponent<GameManager> {
         const lifecycle = render.player.findComponent<NpcLifecycleComponent>("npcLifecycle");
 
         if (this.actors.inWorld) { // ServerClose at character select reaches here with a lobby pawn that has no script host
+            this.manGame.getComponent("asset").stopPlayerSkill(render); // the player pawn stays, a cast in progress would fire without its target
             if (lifecycle) lifecycle.resetDeath();
             for (const name of ["PhysicsVolume", "HeadVolume", "FootVolume"]) render.player.setUnrealScriptProperty(name, null); // sector volumes unload with the world
             render.player.setUnrealScriptProperty("bGetOnVehicle", false);
@@ -1534,7 +1535,6 @@ export class NetworkManager implements IEngineComponent<GameManager> {
     public requestPrivateStoreManageBuy() { return this.items.requestPrivateStoreManageBuy(); }
     public setPrivateStoreListBuy(items: GamePackets.PrivateStoreBuyOffer_T[]) { return this.items.setPrivateStoreListBuy(items); }
     public quitPrivateStoreBuy() { return this.items.quitPrivateStoreBuy(); }
-    public cancelPrivateStoreManageBuy() { return this.items.cancelPrivateStoreManageBuy(); }
     public setPrivateStoreMsgBuy(message: string) { return this.items.setPrivateStoreMsgBuy(message); }
     public getPrivateStoreMsgBuy() { return this.items.getPrivateStoreMsgBuy(); }
     public sellToPrivateStore(ownerId: number, items: GamePackets.PrivateStoreSellOffer_T[]) { return this.items.sellToPrivateStore(ownerId, items); }
