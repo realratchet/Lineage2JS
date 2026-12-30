@@ -658,13 +658,23 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
             } else remainingTime = 0;
 
             const floorMovement = tmpMovement.set(0, 0, -FLOOR_CHECK_DISTANCE);
-            let floorHit = this.castShape(position, floorMovement);
+            let floorHit = this.castShape(position, floorMovement), slide = false;
 
-            if (floorHit && floorHit.normal.z < MIN_FLOOR_Z && this.getBaseActor() && floorHit.actor !== this.getBaseActor()) {
-                const support = this.traceExtent(position, floorMovement, 0, this.collisionHeight);
+            if (floorHit && floorHit.normal.z < MIN_FLOOR_Z) {
+                const dot = deltaX * floorHit.normal.x + deltaY * floorHit.normal.y;
+                const support = this.getStepSupport(position, floorMovement, floorHit, dot);
+                slide = dot < 0;
 
-                if (support && support.actor === this.getBaseActor() && support.normal.z >= MIN_FLOOR_Z && support.time * FLOOR_CHECK_DISTANCE <= MAX_FLOOR_DISTANCE)
-                    floorHit = support;
+                if (support) {
+                    const distance = support.time * FLOOR_CHECK_DISTANCE, onBase = support.actor === this.getBaseActor();
+
+                    if (onBase && distance <= MAX_FLOOR_DISTANCE)
+                        floorHit = support;
+                    else if (onBase && !slide && floorHit.normal.z > 0 && distance <= MAX_STEP_HEIGHT && distance - (position.z - tmpWalkingSubStart.z) <= MAX_FLOOR_DISTANCE)
+                        slide = true;
+                    else if (dot !== 0 && this.hasStepFloor(position, floorHit, distance, tmpDesiredMove, slide ? null : support.actor))
+                        floorHit = support;
+                }
             }
 
             if (floorHit) {
@@ -690,7 +700,7 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
                     continue;
                 }
 
-                if (deltaX * tmpNormal.x + deltaY * tmpNormal.y < 0) {
+                if (slide) {
                     tmpStepUp.copy(tmpUp).multiplyScalar(MAX_STEP_HEIGHT).addScaledVector(tmpNormal, -MAX_STEP_HEIGHT * tmpNormal.z).multiplyScalar(-1);
 
                     const slopeHit = this.moveSwept(position, tmpStepUp);
@@ -723,6 +733,33 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
 
         this.velocity.copy(position).sub(tmpWalkingStart).multiplyScalar(1 / deltaTime);
         this.velocity.z = 0;
+    }
+
+    protected getStepSupport(position: Vector3, movement: Vector3, hit: CheckResult_T, dot: number): CheckResult_T | null {
+        const base = this.getBaseActor();
+
+        if (!base || (hit.actor === base && (dot <= 0 || hit.normal.z <= 0))) return null;
+
+        const support = this.traceExtent(position, movement, 0, this.collisionHeight);
+
+        if (!support || support.normal.z < MIN_FLOOR_Z || support.actor === hit.actor) return null;
+
+        return support.actor === base || hit.actor === base ? support : null;
+    }
+
+    protected hasStepFloor(position: Vector3, hit: CheckResult_T, distance: number, direction: Vector3, stepDown: ICollidable = null): boolean {
+        if (hit.normal.z <= 0 || distance > MAX_STEP_HEIGHT) return false;
+
+        tmpLedgeDir.copy(direction).normalize().multiplyScalar(LEDGE_PROBE);
+        tmpLedgeEnd.copy(position);
+
+        if (!stepDown) tmpLedgeEnd.z += MAX_STEP_HEIGHT - distance;
+
+        if (this.castShape(tmpLedgeEnd, tmpLedgeDir)) return false;
+
+        const floor = this.castShape(tmpLedgeEnd.add(tmpLedgeDir), tmpLedgeDrop.set(0, 0, -MAX_STEP_HEIGHT));
+
+        return !!floor && floor.actor === (stepDown || hit.actor) && floor.time > 0 && floor.normal.z >= MIN_FLOOR_Z;
     }
 
     protected moveWalking(position: Vector3, movement: Vector3) {

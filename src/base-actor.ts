@@ -225,7 +225,7 @@ export class BaseActor extends GameObject implements ICollidable {
     public ignoreOverlappingActors(actors: Iterable<ICollidable>): void { this.movementComponent.ignoreOverlappingActors(actors); }
     public moveSmooth(movement: Vector3): void { this.movementComponent.moveSmooth(movement); }
     public moveActor(position: Vector3, movement: Vector3): CheckResult_T | null { return this.movementComponent.moveActor(position, movement); }
-    public isInteractive(): boolean { return this.movementComponent.isInteractive(); }
+    public isInteractive(): boolean { return !this.isPendingDelete && this.movementComponent.isInteractive(); }
     public isEnterRising(): boolean { return this.movementComponent.isEnterRising(); }
 
     public checkLoadingResource(includeZero = true): boolean {

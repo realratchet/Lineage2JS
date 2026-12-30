@@ -1531,6 +1531,7 @@ export class CollisionWorld {
 
         if (source.isPawn && target.isPawn && actor.isEnterRising?.()) return false;
         if (target.worldGeometry) return source.collideWorld;
+        if (!zeroExtent && source.isPawn && target.isPawn && target.collisionRadius === 0 && target.collisionHeight === 0) return false; // xmas tree
         if (!target.collideActors || !source.collideActors) return false;
         if (!(source.isPawn ? target.blockPlayers : target.blockActors)) return false;
 

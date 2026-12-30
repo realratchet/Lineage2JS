@@ -1008,6 +1008,7 @@ export class NetworkActors {
         this.network.movement.advancePendingMovement(object);
         this.attachActor(object, actor, this.findNpcSpawnLocation(object, actor, object.environment ?? (info as GamePackets.PetInfo_T).environment));
         if (info.spawnType === 2 && npc.enterEvent) actor.spawnEnterEvent(npc.enterEvent);
+        render.player.ignoreOverlappingActors([actor]);
         if (!isSameNpcEquipment(speeds as GamePackets.NpcInfo_T, info)) void this.loadNpcEquipment(object, speeds as GamePackets.NpcInfo_T);
     }
 
