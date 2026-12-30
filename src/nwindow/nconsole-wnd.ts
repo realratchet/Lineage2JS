@@ -27,6 +27,7 @@ import NDomLayer from "./ndom";
 import NCCreditWnd from "./credit-wnd";
 import type { TargetStatus_T } from "./nc-target-status-wnd";
 import type { ShortcutEntry_T } from "@chronicle/nwindow/shortcut-wnd";
+import { getMacroIconTexture } from "@chronicle/nwindow/nc-macro-wnd";
 import NCCoolTimeIcon from "./nc-cool-time-icon";
 import { listReplayFiles, readReplayFile, saveReplayFile, deleteReplayFile } from "../network/replay-files";
 import L2ReplayFile from "@chronicle/network/l2-replay-file";
@@ -77,6 +78,7 @@ const equipmentSlots: Record<number, number> = { // NWindow 0x100744e0, primary 
     4096: InventoryEquipmentSlot_T.Feet, 8192: InventoryEquipmentSlot_T.Back, 16384: InventoryEquipmentSlot_T.RightHand,
     32768: InventoryEquipmentSlot_T.Chest, 65536: InventoryEquipmentSlot_T.Hair, 131072: InventoryEquipmentSlot_T.Chest
 };
+const ACTION_REPEAT_DELAYS: Record<number, number> = { 2: 200, 5: 500 }; // Attack and pickup: C4 0x10109cbf
 const tmpNameplateAnchor = new Vector3();
 const tmpBalloonAnchor = new Vector3();
 const tmpBalloonUp = new Vector3();
@@ -209,6 +211,8 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
     protected heroTowerWnd: HeroTowerWndView_T = null;
     protected commandInfoWnd: CommandInfoWndView_T = null;
     protected trainWnd: TrainWndView_T = null;
+    protected readonly repeatedItems: number[][] = [[734, 735], [1060, 1061], [1374, 1375], [1463, 1467], [1539, 1540], [1831, 1835], [2509, 2514], [3947, 3952], [4677, 4680], [5234, 5234], [5591, 5790], [6035, Infinity]]; // Potions and shots: C4 0x1006b700
+    protected readonly toggleRepeatDelay: number = 1000;
     protected readonly shopStockMessage: SystemMessage_T = SystemMessage_T.TransferQuantityExceeded;
     protected readonly asksSingleSale: boolean = false;
     protected readonly closesStoreOnCancel: boolean = true;
@@ -338,6 +342,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         }
     }
 
+    protected isRepeatedItem(itemId: number) { return this.repeatedItems.some(([first, last]) => itemId >= first && itemId <= last); }
     public setParent(parent: GameManager): this { this.manGame = parent; return this; }
     public getParent(): GameManager { return this.manGame; }
     public isCreated() { return this.nwindow !== null; }
@@ -2505,6 +2510,8 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
     @maxChronicle("C4")
     protected setOlympiadStyles() { this.olympiadAbnormalWnds.forEach(wnd => wnd.element.classList.remove("ndom-opaque")); } // C4 style 0x5002
 
+    protected getToggleKey(id: number, level: number, _isToggle: boolean) { return `${id}:${level}`; }
+
     protected getVisibleEffects(effects: GamePackets.AbnormalStatus_T[]) { return effects.slice(0, 31); }
 
     public setAbnormalStatus(effects: GamePackets.AbnormalStatus_T[]) {
@@ -2540,16 +2547,23 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         else this.skillCoolTimes.set(id, new NCCoolTimeIcon(duration, remaining, this.manNetwork.getParent().getCurrentTime()));
     }
 
-    public render() {
-        const now = this.manNetwork.getParent().getCurrentTime();
-
+    protected updateCoolTimes(now: number) {
         for (const [key, coolTime] of this.skillCoolTimes) {
             const wasFinishing = coolTime.isFinishing;
 
             coolTime.update(now);
-            if (coolTime.isFinishing && !wasFinishing && coolTime.texture && this.shortCutWnd.hasCoolTime(key)) void this.manNetwork.getParent().getComponent("audio").playInterfaceSound("ItemSound.cooltime_end"); // NCShortCutWnd::OnPaint, NWindow RVA 0x106d2d.
-            if (!coolTime.texture) this.skillCoolTimes.delete(key);
+            if (coolTime.isExpired) this.skillCoolTimes.delete(key);
+            if (wasFinishing || !coolTime.isFinishing || !coolTime.texture) continue;
+
+            if (this.shortCutWnd.hasCoolTime(key) || this.skillWnd && this.skillWnd.hasCoolTime(coolTime))
+                void this.manNetwork.getParent().getComponent("audio").playInterfaceSound("ItemSound.cooltime_end"); // NCShortCutWnd 0x10106d2d, NCSkillItemWnd 0x100adb4d.
         }
+    }
+
+    public render() {
+        const now = this.manNetwork.getParent().getCurrentTime();
+
+        this.updateCoolTimes(now);
         if (this.skillWnd) this.skillWnd.renderCoolTimes();
         if (this.shortCutWnd) this.shortCutWnd.renderCoolTimes();
 
@@ -3779,38 +3793,60 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
     public clearShortCuts() { this.shortCutWnd.clearSlots(); }
     public removeShortCut(slot: number) { this.shortCutWnd.setSlot(Math.trunc(slot / GamePackets.SHORTCUT_SLOTS_PER_PAGE), slot % GamePackets.SHORTCUT_SLOTS_PER_PAGE, null); }
 
+    protected getItemShortCutTooltip(item: InventoryEntry_T): ShortcutEntry_T["tooltip"] {
+        return NCTooltip.shortcutItem(this.inventoryWnd.getItemTitle(item), item.info.crystalType);
+    }
+
+    protected getSkillShortCutTooltip(id: number, level: number): ShortcutEntry_T["tooltip"] { return NCTooltip.shortcutSkill(this.strings, id, level); }
+
+    protected getItemShortCut(item: GamePackets.InventoryItem_T, isAutoSoulShot: boolean, name = this.strings.itemNames[item.itemId]): ShortcutEntry_T {
+        const tooltip = name && this.strings.itemInfos[item.itemId] ? this.getItemShortCutTooltip(this.createInventoryEntry(item, -1)) : name || "";
+
+        return { icon: this.strings.itemIcons[item.itemId], label: name || "", tooltip, isAutoSoulShot };
+    }
+
+    @minChronicle("C4")
+    protected setMissingRecipeIcon(entry: ShortcutEntry_T) { entry.icon = "NWindow.BlackTexture"; }
+
     public setShortCut(shortcut: GamePackets.ShortCut_T, item: GamePackets.InventoryItem_T = null, isAutoSoulShot = false, macro: GamePackets.Macro_T = null) {
         const strings = this.strings;
         let entry: ShortcutEntry_T = null;
 
         switch (shortcut.type) {
             case GamePackets.ShortCutType_T.TYPE_ITEM:
-                if (item) entry = { icon: strings.itemIcons[item.itemId], label: strings.itemNames[item.itemId], tooltip: `${strings.itemNames[item.itemId]} (${item.count.toLocaleString("en-US")})`, isAutoSoulShot };
+                if (item) entry = { ...this.getItemShortCut(item, isAutoSoulShot), repeatDelay: this.isRepeatedItem(item.itemId) ? 200 : 0 };
                 break;
             case GamePackets.ShortCutType_T.TYPE_SKILL: {
-                const info = NCTooltip.shortcutSkill(strings, shortcut.id, shortcut.level);
+                const info = this.getSkillShortCutTooltip(shortcut.id, shortcut.level);
+                const skillKey = `${shortcut.id}:${shortcut.level}`, skill = strings.skillInfos[skillKey];
 
-                entry = { icon: strings.skillInfos[`${shortcut.id}:${shortcut.level}`]?.icon || strings.skillIcons[shortcut.id], label: info.title, tooltip: info, skillKey: `${shortcut.id}:${shortcut.level}`, skillId: shortcut.id, isPluginActive: shortcut.characterType !== 2 && this.manNetwork.plugins.isArmed(shortcut.id) };
+                entry = { icon: skill?.icon || strings.skillIcons[shortcut.id], label: typeof info === "string" ? info : info.title, tooltip: info, skillKey, skillId: shortcut.id, repeatDelay: skill?.isToggle ? this.toggleRepeatDelay : 0, toggleKey: this.getToggleKey(shortcut.id, shortcut.level, skill?.isToggle), isPluginActive: shortcut.characterType !== 2 && this.manNetwork.plugins.isArmed(shortcut.id) };
                 break;
             }
             case GamePackets.ShortCutType_T.TYPE_ACTION: {
-                const action = strings.actions[shortcut.id];
+                const action = strings.actions[shortcut.id], label = action?.command || "";
 
-                entry = { icon: action.icon, label: action.command, tooltip: action.command, isPluginActive: this.manNetwork.plugins.isArmed(shortcut.id, true) };
+                // A server shortcut can lack a local action row (C4 0x10080854).
+                entry = { icon: action?.icon, label, tooltip: label, repeatDelay: ACTION_REPEAT_DELAYS[shortcut.id] || 0, isPluginActive: this.manNetwork.plugins.isArmed(shortcut.id, true) };
                 break;
             }
             case GamePackets.ShortCutType_T.TYPE_MACRO:
-                if (macro) entry = { icon: `L2UI.MacroWnd.Macro_Icon${macro.icon + 1}`, label: macro.name, tooltip: macro.name, acronym: macro.acronym };
+                if (macro) entry = { icon: getMacroIconTexture(macro.icon), label: macro.name, tooltip: macro.name, acronym: macro.acronym };
                 break;
             case GamePackets.ShortCutType_T.TYPE_RECIPE: {
-                const recipe = strings.recipes.find(recipe => recipe.id === shortcut.id);
+                const recipe = strings.recipes.find(recipe => recipe.id === shortcut.id), label = recipe && strings.itemNames[recipe.itemId] || "";
 
-                if (recipe) entry = { icon: strings.itemIcons[recipe.productId], label: strings.itemNames[recipe.itemId], tooltip: strings.itemNames[recipe.itemId] };
+                entry = { icon: recipe && strings.itemIcons[recipe.productId], label, tooltip: label, isRecipe: true };
                 break;
             }
             default: break;
         }
 
+        // Registered slots stay usable without a local icon (C4 0x10109ae8).
+        if (entry && !entry.icon) {
+            if (entry.isRecipe) this.setMissingRecipeIcon(entry);
+            else entry.icon = "NWindow.BlackTexture";
+        }
         this.shortCutWnd.setSlot(Math.trunc(shortcut.slot / GamePackets.SHORTCUT_SLOTS_PER_PAGE), shortcut.slot % GamePackets.SHORTCUT_SLOTS_PER_PAGE, entry && entry.icon ? entry : null);
     }
 

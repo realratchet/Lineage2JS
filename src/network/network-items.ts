@@ -887,7 +887,7 @@ export class NetworkItems {
             case GamePackets.ShortCutType_T.TYPE_ACTION: this.network.useAction(shortcut.id, ctrl, shift); break;
             case GamePackets.ShortCutType_T.TYPE_ITEM:
                 if (shortcut.characterType === 2) this.usePetItem(shortcut.id);
-                else if ((shortcut.characterType ?? 1) === 1) this.useItem(shortcut.id);
+                else if ((shortcut.characterType ?? 1) === 1) this.network.ui.useShortCutItem(shortcut.id);
                 break;
             case GamePackets.ShortCutType_T.TYPE_MACRO: this.network.activateMacro(shortcut.id); break;
             case GamePackets.ShortCutType_T.TYPE_RECIPE: this.network.session.game.requestRecipeItemMakeInfo(shortcut.id); break;
