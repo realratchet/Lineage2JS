@@ -1,3 +1,5 @@
+import { getClientStorageKey } from "../game-version";
+import { getShaderOption, setShaderOption } from "@chronicle/game/shader-options";
 import NCBroadcastObserverWnd from "@chronicle/nwindow/nc-broadcast-observer-wnd";
 import EventMatchMessageWnd from "@chronicle/nwindow/event-match-message-wnd";
 import NCBroadcastGMWnd from "./nc-broadcast-gm-wnd";
@@ -11,12 +13,12 @@ import { setLoadingProgress, hideLoadingProgress, loadingTexts } from "../loadin
 import * as GamePackets from "@chronicle/network/game-packets";
 import { EDrawType_T } from "@l2js/engine/contracts/actor";
 import { SHADER_OPTIONS, getAmbientOcclusionMode, type AudioConfig_T } from "@chronicle/assets/unreal/contracts/config";
-import type { GameOptions_T } from "../game/game-options";
+import { WaterEffect_T, type GameOptions_T } from "../game/game-options";
 import { WINDOW_ACTIONS, getDefaultWindowKeyBindings, getWindowKeyChord, validateWindowKeyBindings } from "../game/window-key-bindings";
 import { Vector3 } from "three";
 import { GAMMA_STEPS } from "../rendering/display-gamma";
 import NWindowManager from "@chronicle/nwindow/nwindow-manager";
-import { NAMEPLATE_FONT, type default as NWindowCanvas } from "./nwindow-canvas";
+import { NAMEPLATE_FONT, UI_SCALES, type default as NWindowCanvas } from "./nwindow-canvas";
 import type BaseActor from "../base-actor";
 import type RenderManager from "../rendering/render-manager";
 import Nameplate from "../rendering/nameplate";
@@ -39,7 +41,7 @@ import { convertDDSTextureInfo } from "@l2js/engine/dds/dxt-decode";
 import type { MenuButton_T } from "./nc-menu-wnd";
 import type { MainTab_T } from "./nc-main-wnd";
 import type { MapPartyMember_T } from "./nc-map-wnd";
-import { UI_SCALES, PAWN_LIMITS } from "@chronicle/nwindow/nc-option-wnd";
+import { PAWN_LIMITS } from "@chronicle/nwindow/nc-option-wnd";
 import { DialogType_T } from "./nc-dialog-box";
 import type NetworkManager from "../network/network-manager";
 import type AssetManager from "../assets/asset-manager";
@@ -54,6 +56,7 @@ import SystemMessage_T from "./system-message";
 import type NCQuestWnd from "./nc-quest-wnd";
 import NCRadarWnd from "./nc-radar-wnd";
 import SysString_T from "./sys-string";
+import { TEX_HELP_BACK } from "@chronicle/nwindow/nc-npc-html-viewer";
 import { CommandType_T } from "@chronicle/network/command-parser";
 import { EInputKey_T, EInputAction_T } from "@l2js/engine/contracts/input";
 import NWindowStyle from "./nwindow-style";
@@ -62,6 +65,7 @@ import { maxChronicle, minChronicle } from "../chronicle-range";
 export type Nameplate_T = { actor: BaseActor, name: string, title: string, isNpc: boolean, questMarkType: number, isSummon: boolean, isAttackable: boolean, isSelf: boolean, isPartyMember: boolean, isPledgeMember: boolean, isDead: boolean, isSitting: boolean, isChairSitting: boolean, abnormalState: number, karma: number, pvpFlag: GamePackets.PvpFlag_T, relation: number, recommendations: number, nameColor: number, titleColor: number, isLookingForParty: boolean, clanCrestId: number, allyCrestId: number, isTarget: boolean, isMouseTarget: boolean, isChatRange: boolean, privateStoreType: GamePackets.PrivateStoreType_T, matchedStoreType: GamePackets.PrivateStoreType_T, storeMessage: string, chatMessage: string };
 export type PlateText_T = { title: string, titleColor: number, notice: string };
 
+const waterReflectionKey = getClientStorageKey("option:WaterReflection");
 const TEX_TARGET_BRACKET = "L2ui.NWindow.target";
 const TEX_MOUSE_TARGET_BRACKET = "L2ui.NWindow.normal"; // UCanvas::Init 0x7f0769, TargetRenderType 1
 const arrGaugeTextures = ["L2UI_CH3.Etc.Minibar_Magic", "L2UI_CH3.Etc.Minibar_Arrow", "L2UI_CH3.Etc.Minibar_water", "L2UI_CH3.Etc.Minibar_Food"];
@@ -211,8 +215,10 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
     protected heroTowerWnd: HeroTowerWndView_T = null;
     protected commandInfoWnd: CommandInfoWndView_T = null;
     protected trainWnd: TrainWndView_T = null;
+    protected readonly defaultWaterEffect: WaterEffect_T = WaterEffect_T.None;
     protected readonly repeatedItems: number[][] = [[734, 735], [1060, 1061], [1374, 1375], [1463, 1467], [1539, 1540], [1831, 1835], [2509, 2514], [3947, 3952], [4677, 4680], [5234, 5234], [5591, 5790], [6035, Infinity]]; // Potions and shots: C4 0x1006b700
     protected readonly toggleRepeatDelay: number = 1000;
+    protected readonly helpTitleId: number = SysString_T.Help;
     protected readonly shopStockMessage: SystemMessage_T = SystemMessage_T.TransferQuantityExceeded;
     protected readonly asksSingleSale: boolean = false;
     protected readonly closesStoreOnCancel: boolean = true;
@@ -383,7 +389,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         const render = this.manGame.getComponent("render");
 
         this.manNetwork = network;
-        this.options = { ...asset.userConfig, game: { ...asset.userConfig.game, extendedShadows: false, extendedGroundDetail: false, enhancedFog: false, invertMouseWheel: false, forceAttackKey: "ctrl", fixedAttackKey: "shift", corpseSelectKey: "shift", windowKeyBindings: getDefaultWindowKeyBindings(), titleStatus: true, titleStatusCp: false, titleStatusHp: true, titleStatusMp: true }, audio: { ...asset.userConfig.audio, backgroundAudio: "notices", enhancedAudio: false }, display: { ...asset.userConfig.display } };
+        this.options = { ...asset.userConfig, game: { ...asset.userConfig.game, waterReflection: render.hasWaterReflection() ? this.defaultWaterEffect : WaterEffect_T.None, extendedShadows: false, extendedGroundDetail: false, enhancedFog: false, invertMouseWheel: false, useJoystick: true, forceAttackKey: "ctrl", fixedAttackKey: "shift", corpseSelectKey: "shift", windowKeyBindings: getDefaultWindowKeyBindings(), titleStatus: true, titleStatusCp: false, titleStatusHp: true, titleStatusMp: true }, audio: { ...asset.userConfig.audio, backgroundAudio: "notices", enhancedAudio: false }, display: { ...asset.userConfig.display } };
         this.manRender = render;
         this.nwindow = new NWindowManager(asset, this.skin.textures);
         this.nwindow.canvas.onSkinImageError = text => this.reportPluginError(text);
@@ -395,7 +401,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
             window.addEventListener(type, (event: KeyboardEvent | MouseEvent) => {
                 const { forceAttackKey, fixedAttackKey, corpseSelectKey } = this.options.game;
 
-                this.inputCtrl = event[`${forceAttackKey}Key`];
+                this.inputCtrl = this.isJoypadForceAttack || event[`${forceAttackKey}Key`];
                 this.inputShift = event[`${fixedAttackKey}Key`];
                 this.inputCorpseSelect = event[`${corpseSelectKey}Key`] && (!this.inputCtrl || corpseSelectKey === forceAttackKey);
                 if (type === "mousedown" && (event as MouseEvent).button === 0) network.resetMacros();
@@ -923,7 +929,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
 
             if (this.screen === "world" && this.communityWnd.isVisible()) await this.communityWnd.viewer.setHtml(html);
         };
-        this.helpWnd = this.skin.createNPCHtmlViewer(this.layer, 311, 145, "L2UI_ch3.NpcWnd.Npc2_back");
+        this.helpWnd = this.skin.createNPCHtmlViewer(this.layer, 311, this.helpTitleId, TEX_HELP_BACK);
         this.helpWnd.onLink = path => network.link(path);
         this.helpWnd.onFile = path => { void this.loadHtmlFile(this.helpWnd, path); };
         this.inventoryWnd = this.skin.createInventoryWnd(this.layer);
@@ -1528,6 +1534,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         for (const wnd of this.layer.root.children)
             if (!beforeOptions.has(wnd)) godWindows.add(wnd);
         this.optionWnd.getOptions = () => this.getGameOptions();
+        this.optionWnd.hasJoystick = () => this.manGame.getComponent("input").joypad.isConnected();
         this.optionWnd.onApply = options => this.setGameOptions(options);
         this.optionWnd.getAudioOptions = () => this.getAudioOptions();
         this.optionWnd.onApplyAudio = options => this.setAudioOptions(options);
@@ -1535,11 +1542,14 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.optionWnd.onApplyGamma = gamma => this.setGamma(gamma);
         this.optionWnd.getFogPreset = () => Number(this.manNetwork.getParent().getComponent("ui").fogPreset);
         this.optionWnd.onApplyFogPreset = preset => this.manNetwork.getParent().getComponent("ui").setFogPreset(String(preset));
-        this.optionWnd.getPawnRange = () => this.manRender.getPawnRange();
+        this.optionWnd.getPawnRange = () => this.manRender.getConfiguredPawnRange();
+        this.optionWnd.getMinimumFrameRate = () => this.manRender.isMinimumFrameRateEnabled();
+        this.optionWnd.onApplyMinimumFrameRate = enabled => this.manRender.setMinimumFrameRate(enabled);
         this.optionWnd.onApplyPawnRange = range => this.setPawnRange(range);
         this.optionWnd.canChangePartyLoot = () => !network.isInParty() && !this.partyRoomWnd.isVisible();
         this.optionWnd.canUseGMControls = () => this.screen === "world" && !!this.statusInfo && this.statusInfo.gmLevel > 0 && this.statusInfo.gmLevel < 7;
         this.optionWnd.getAntiAliasingLevels = () => this.manRender.getAntiAliasingLevels();
+        this.optionWnd.hasWaterReflection = () => this.manRender.hasWaterReflection();
         this.optionWnd.getUIScale = () => this.nwindow.canvas.uiScale;
         this.optionWnd.getUIScales = () => UI_SCALES.filter(scale => scale === this.nwindow.canvas.uiScale || this.nwindow.canvas.fitsScreen(scale));
         this.optionWnd.onApplyUIScale = scale => this.setUIScale(scale);
@@ -3200,8 +3210,13 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         const game = localStorage.getItem("option:*"), audio = localStorage.getItem("audio:*"), gamma = localStorage.getItem("gamma:*");
 
         const options = game === null ? {} : JSON.parse(game);
+        const reflection = localStorage.getItem(waterReflectionKey);
+        const shader = getShaderOption(options);
 
+        if (shader !== undefined) options.postProcessType = shader;
+        if (reflection !== null) options.waterReflection = JSON.parse(reflection);
         delete options.screenshotQuality;
+        delete options.screenShotQuality;
         if (typeof options.shadowRangeScale === "number") {
             options.extendedShadows = options.shadowRangeScale > 1;
             delete options.shadowRangeScale;
@@ -3260,6 +3275,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
                 case "oldChatting":
                 case "enterChatting":
                 case "invertMouseWheel":
+                case "useJoystick":
                 case "titleStatus":
                 case "titleStatusCp":
                 case "titleStatusHp":
@@ -3274,10 +3290,15 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
                     break;
                 case "antiAliasing":
                 case "textureDetail":
+                case "waterReflection":
                     if (!Number.isInteger(value) || (value as number) < 0 || (value as number) > 2) throw new Error(`Invalid game option '${key}'.`);
                     break;
                 case "renderActorLimitOpt":
                     if (!Number.isInteger(value) || (value as number) < 1 || (value as number) > 6) throw new Error(`Invalid game option '${key}'.`);
+                    break;
+                case "modelDetail":
+                case "skipAnim":
+                    if (value !== 0 && value !== 1) throw new Error(`Invalid game option '${key}'.`);
                     break;
                 case "partyLooting":
                     if (!Number.isInteger(value) || (value as number) < GamePackets.PartyLootType_T.ITEM_LOOTER || (value as number) > GamePackets.PartyLootType_T.ITEM_ORDER_SPOIL) throw new Error(`Invalid game option '${key}'.`);
@@ -3304,8 +3325,9 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         }
 
         const asset = this.manNetwork.getParent().getComponent("asset");
+        const waterReflection = this.manRender.hasWaterReflection() ? options.waterReflection ?? this.options.game.waterReflection ?? this.defaultWaterEffect : WaterEffect_T.None;
 
-        this.options.game = { ...asset.userConfig.game, staticMeshLod: asset.userConfig.game.staticMeshLod ?? false, skillEffectLighting: "pawnOnly", extendedShadows: false, extendedGroundDetail: false, enhancedFog: false, invertMouseWheel: false, forceAttackKey: "ctrl", fixedAttackKey: options.forceAttackKey === "shift" ? "ctrl" : "shift", corpseSelectKey: "shift", titleStatus: true, titleStatusCp: false, titleStatusHp: true, titleStatusMp: true, ...options, windowKeyBindings: options.windowKeyBindings === undefined ? getDefaultWindowKeyBindings() : validateWindowKeyBindings(options.windowKeyBindings) };
+        this.options.game = { ...asset.userConfig.game, staticMeshLod: asset.userConfig.game.staticMeshLod ?? false, skillEffectLighting: "pawnOnly", extendedShadows: false, extendedGroundDetail: false, enhancedFog: false, invertMouseWheel: false, useJoystick: true, forceAttackKey: "ctrl", fixedAttackKey: options.forceAttackKey === "shift" ? "ctrl" : "shift", corpseSelectKey: "shift", titleStatus: true, titleStatusCp: false, titleStatusHp: true, titleStatusMp: true, modelDetail: 0, skipAnim: 0, ...options, waterReflection, windowKeyBindings: options.windowKeyBindings === undefined ? getDefaultWindowKeyBindings() : validateWindowKeyBindings(options.windowKeyBindings) };
         this.nwindow.setWindowKeyBindings(this.options.game.windowKeyBindings);
 
         for (const wnd of [this.inventoryWnd, this.menuWnd, this.mainWnd, this.systemMenuWnd]) {
@@ -3315,8 +3337,10 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         asset.playerController.isEnterChatting = this.options.game.enterChatting;
 
         this.manGame.getComponent("input").setInvertMouseWheel(this.options.game.invertMouseWheel);
+        this.manGame.getComponent("input").joypad.setUsed(this.options.game.useJoystick);
         this.manRender.setPawnLimit(PAWN_LIMITS[this.options.game.renderActorLimitOpt - 1]);
         this.manRender.setPawnShadow(this.options.game.pawnShadow, this.options.game.extendedShadows);
+        this.manRender.setWaterReflection(this.options.game.waterReflection);
         this.manRender.setStaticMeshLod(this.options.game.staticMeshLod);
         this.manRender.setAmbientOcclusion(this.options.game.ambientOcclusion);
         this.manRender.setLightShafts(this.options.game.lightShafts);
@@ -3328,6 +3352,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.manRender.setRenderDeco(this.options.game.renderDeco, this.options.game.extendedGroundDetail);
         this.manRender.setUseTrilinear(this.options.game.useTrilinear);
         this.manRender.setTextureDetail(this.options.game.textureDetail);
+        this.manRender.setPawnDetail(this.options.game.modelDetail === 1, this.options.game.skipAnim === 1);
         this.manRender.setAntiAliasing(this.options.game.antiAliasing);
         this.manRender.setPostProcessType(this.options.game.postProcessType);
 
@@ -3360,9 +3385,17 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         localStorage.setItem("option:UIScale", String(scale));
     }
 
+    protected saveGameOptions(options: Partial<GameOptions_T>) {
+        const { waterReflection, ...common } = options;
+        setShaderOption(common, options.postProcessType);
+
+        if (waterReflection !== undefined && this.manRender.hasWaterReflection()) localStorage.setItem(waterReflectionKey, String(waterReflection));
+        localStorage.setItem("option:*", JSON.stringify(common));
+    }
+
     public setGameOptions(options: Partial<GameOptions_T>) {
         this.applyGameOptions(options);
-        localStorage.setItem("option:*", JSON.stringify(options));
+        this.saveGameOptions(options);
         if (this.helpPath && this.helpWnd.isVisible()) void this.loadHtmlFile(this.helpWnd, this.helpPath);
     }
 

@@ -7,12 +7,16 @@ export type ModifierKey_T = "ctrl" | "alt" | "shift";
 export type GameOptions_T = GameConfig_T & {
     extendedShadows: boolean;
     extendedGroundDetail: boolean;
+    waterReflection: WaterEffect_T;
     enhancedFog: boolean;
     invertMouseWheel: boolean;
+    useJoystick: boolean;
     forceAttackKey: ModifierKey_T;
     fixedAttackKey: ModifierKey_T;
     corpseSelectKey: ModifierKey_T;
     windowKeyBindings: WindowKeyBindings_T;
+    modelDetail?: number;
+    skipAnim?: number;
     titleStatus: boolean;
     titleStatusCp: boolean;
     titleStatusHp: boolean;
