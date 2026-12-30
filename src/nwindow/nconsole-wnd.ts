@@ -279,6 +279,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
     protected areHudWindowsAdded = false;
     protected screen: Screen_T = null;
     protected inputCtrl = false;
+    protected isJoypadForceAttack = false;
     protected inputShift = false;
     protected inputCorpseSelect = false;
     protected skillPointerDrag: SkillPointerDrag_T = null;
@@ -571,6 +572,12 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         else this.nwindow.playWindowCloseSound();
     }
     public isCorpseSelect() { return this.inputCorpseSelect; }
+    public setJoypadForceAttack(isForced: boolean) {
+        if (this.isJoypadForceAttack !== isForced) this.inputCtrl = isForced;
+        this.isJoypadForceAttack = isForced;
+    }
+    public useShortcutSlot(slot: number) { this.shortCutWnd.onUse(this.shortCutWnd.getPage(), slot, this.inputCtrl, this.inputShift); }
+    public turnShortcutPage(step: number) { this.shortCutWnd.setPage((this.shortCutWnd.getPage() + step + GamePackets.SHORTCUT_PAGE_COUNT) % GamePackets.SHORTCUT_PAGE_COUNT); }
     public getInputModifiers() { return [this.inputCtrl, this.inputShift]; }
     public sendMacroText(text: string) { this.chatWnd.sendText(text, this.inputShift); }
 
@@ -785,6 +792,13 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
             document.documentElement.classList.toggle("ndom-item-drag", !!entry);
         };
         this.shortCutWnd.onAutoSoulShot = (page, slot) => network.toggleShortCut(page, slot);
+
+        const joypad = this.manGame.getComponent("input").joypad;
+
+        joypad.onActive = isActive => this.shortCutWnd.setJoypadOn(isActive);
+        joypad.onExtend = (index, isPressed) => this.shortCutWnd.setJoypadSide(index, isPressed);
+        this.shortCutWnd.setJoypadOn(joypad.getActive());
+
         this.playerStatusWnd.onClick = () => network.requestAction(render.player, this.inputShift);
         this.chatWnd.onSend = (text, type, target) => network.say(text, type, target);
         this.chatWnd.onBuildCommand = command => network.sendBypassBuildCmd(command);

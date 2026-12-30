@@ -53,6 +53,8 @@ export class PlayerController extends GameObject implements ScriptHost_T {
     public readonly scriptClassId: string;
     public readonly scriptProperties = new Map<string, ScriptValue_T>();
     public isEnterChatting = false;
+    protected joypadAxes = [0, 0];
+    protected readonly joypadInterval: number = 2;
     protected readonly scriptVM: UnScriptVM;
 
     public constructor(library: DecodeLibrary, vm: UnScriptVM = new UnScriptVM(library)) {
@@ -300,7 +302,54 @@ export class PlayerController extends GameObject implements ScriptHost_T {
             resetLatentAction(this);
             properties.set("bKeyboardMoving", false);
             properties.set("bDesiredKeyboardMoving", false);
+            properties.set("bJoypadMoving", false);
+            properties.set("bDesiredJoypadMoving", false);
         }
+    }
+
+    public resetJoypadMoving(x: number, y: number, threshold: number): Vector3Arr | null | undefined { // ALineagePlayerController::ResetJoypadMoving 0x10539600
+        const properties = this.scriptProperties, pawn = properties.get("Pawn") as BaseActor;
+
+        if (!pawn) return undefined;
+        if (Math.abs(x) < threshold && Math.abs(y) < threshold) {
+            if (!properties.get("bJoypadMoving") && !properties.get("bDesiredJoypadMoving")) return undefined;
+            if (properties.get("bJoypadMoving")) pawn.stopPlayerMove();
+            properties.set("bJoypadMoving", false);
+            properties.set("bDesiredJoypadMoving", false);
+            properties.set("TurningPendingTime", 0);
+            pawn.setUnrealScriptProperty("bTurning", false);
+            this.joypadAxes = [x, y];
+            return null;
+        }
+        if (Math.abs(x - this.joypadAxes[0]) <= threshold && Math.abs(y - this.joypadAxes[1]) <= threshold) return undefined;
+
+        properties.set("JoypadMovingPendingTime", 0);
+        properties.set("ShouldTurnToMovingDir", false);
+        properties.set("JoypadMovingDir", Math.trunc(Math.atan2(y, x) * 32768 / Math.PI + 16384 + (properties.get("Rotation") as Vector3Arr)[1]) | 0);
+        properties.set("bDesiredJoypadMoving", true);
+        properties.set("TurningPendingTime", 0);
+        this.joypadAxes = [x, y];
+        return this.getJoypadDestination(pawn);
+    }
+
+    protected getJoypadDestination(pawn: BaseActor): Vector3Arr {
+        const velocity = UNativeRegistry.getNativeFunc("Rotator2Vector")([0, this.scriptProperties.get("JoypadMovingDir") as number, 0]) as Vector3Arr, distance = (pawn.getUnrealScriptProperty("GroundSpeed") as number) * 5;
+
+        return (pawn.getUnrealScriptProperty("Location") as Vector3Arr).map((value, index) => f(value + f(velocity[index] * distance))) as Vector3Arr;
+    }
+
+    public tickJoypadMoving(deltaTime: number): Vector3Arr | null { // ALineagePlayerController::Tick 0x10597404
+        const properties = this.scriptProperties, pawn = properties.get("Pawn") as BaseActor;
+
+        if (!pawn || !properties.get("bJoypadMoving")) return null;
+
+        if (getLatentAction(this) || pawn.isLocomoting()) {
+            const pending = (properties.get("JoypadMovingPendingTime") as number) + deltaTime;
+
+            properties.set("JoypadMovingPendingTime", f(pending > this.joypadInterval ? pending - this.joypadInterval : pending));
+            if (pending <= this.joypadInterval) return null;
+        }
+        return this.getJoypadDestination(pawn);
     }
 
     public tickKeyboardMoving(deltaTime: number, network: boolean): Vector3Arr {

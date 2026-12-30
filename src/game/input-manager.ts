@@ -29,6 +29,7 @@ import { PStopType_T } from "../objects/components/npc-lifecycle-component";
 import InputBindings, { parseInputCommand, parseInputNumber, parseInputToken } from "./input-bindings";
 import type { InputCommandExecutor_T } from "./input-bindings";
 import type ConfigCache from "../ue-script/config-cache";
+import JoypadInput from "@chronicle/game/joypad-input";
 import { isReplayCameraInput } from "../network/l2-replay-input";
 
 const CLICK_MAX_MOVEMENT_SQ = 16;
@@ -217,6 +218,7 @@ export class InputManager implements IEngineComponent<GameManager> {
     protected readonly mouseMoveHandler: (event: MouseEvent) => void;
     protected readonly mouseUpHandler: (event: MouseEvent) => void;
     protected readonly inputCommandExecutor: InputCommandExecutor_T;
+    public readonly joypad = new JoypadInput(this);
 
     public constructor() {
         this.keyDownHandler = this.onHandleKeyDown.bind(this);
@@ -234,6 +236,7 @@ export class InputManager implements IEngineComponent<GameManager> {
     public getParent(): GameManager { return this.manGame; }
     public initBindings(config: ConfigCache): void {
         this.inputBindings = new InputBindings(config);
+        this.joypad.init(config, this.inputBindings);
     }
 
     public async onInit(): Promise<this> {
@@ -748,6 +751,7 @@ export class InputManager implements IEngineComponent<GameManager> {
             if (action === EInputAction_T.IST_Press) this.applyCameraZoom(name === "ZoomInPress", parseInputNumber(rest, "Speed=", true, 1));
             return true;
         }
+        if (this.joypad.execute(command, action, amount)) return true;
         if (viewport) {
             if (parseInputCommand(command, "StopMouse") !== null || parseInputCommand(command, "MoveMouse") !== null) return true; // UWindowsViewport::Exec 0x11107f00 pins and hides the cursor
             for (const name of arrCameraCommands) {
@@ -900,6 +904,7 @@ export class InputManager implements IEngineComponent<GameManager> {
                     actorDelta = Math.fround(Math.max(MIN_ACTOR_DELTA, Math.min(MAX_ACTOR_DELTA, Math.fround(Math.fround(deltaTime / 1000) * (level.getUnrealScriptProperty("TimeDilation") as number)))));
 
                 if (!controller.scriptProperties.get("PlayerInput")) controller.initInputSystem();
+                this.joypad.update(deltaTime);
                 this.readInput(actorDelta);
                 if (controller.scriptProperties.get("PlayerInput")) controller.call("PlayerTick", [actorDelta]);
                 this.readInput(-1);
@@ -907,7 +912,7 @@ export class InputManager implements IEngineComponent<GameManager> {
                 controller.updateTimers(actorDelta);
 
                 const game = network.getGameClient(),
-                    destination = controller.tickKeyboardMoving(Math.fround(deltaTime / 1000), !game.isPlayingReplay());
+                    destination = controller.tickJoypadMoving(Math.fround(deltaTime / 1000)) || controller.tickKeyboardMoving(Math.fround(deltaTime / 1000), !game.isPlayingReplay());
 
                 if (destination) {
                     const pawn = controller.scriptProperties.get("Pawn") as BaseActor;
