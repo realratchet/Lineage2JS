@@ -22,6 +22,7 @@ import { ScriptComponent, ScriptObjectFactory_T } from "./game/script-component"
 import { findScriptPropertyKey, getScriptPropertyName } from "./ue-script/script-properties";
 import type { Vector3Arr } from "@l2js/engine";
 
+const GUILTY_NAME_BLINK_TIME = Math.fround(0.2);
 const tmpUp = new Vector3(0, 0, 1);
 const tmpScriptLocation = new Vector3();
 const arrVehicleClass: ScriptValue_T[] = ["Vehicle"];
@@ -43,6 +44,8 @@ export class BaseActor extends GameObject implements ICollidable {
     protected scriptComponent: ScriptComponent<BaseActor> = null;
     protected isPendingDelete = false;
     protected isDeleted = false;
+    protected guiltyNameBlinkTime = 0;
+    protected showGuiltyName = false;
     public scriptClassId: string = null;
     public scriptProperties: Map<string, ScriptValue_T> = null;
 
@@ -225,7 +228,7 @@ export class BaseActor extends GameObject implements ICollidable {
     public ignoreOverlappingActors(actors: Iterable<ICollidable>): void { this.movementComponent.ignoreOverlappingActors(actors); }
     public moveSmooth(movement: Vector3): void { this.movementComponent.moveSmooth(movement); }
     public moveActor(position: Vector3, movement: Vector3): CheckResult_T | null { return this.movementComponent.moveActor(position, movement); }
-    public isInteractive(): boolean { return this.movementComponent.isInteractive(); }
+    public isInteractive(): boolean { return !this.isPendingDelete && this.movementComponent.isInteractive(); }
     public isEnterRising(): boolean { return this.movementComponent.isEnterRising(); }
 
     public checkLoadingResource(includeZero = true): boolean {
@@ -253,6 +256,16 @@ export class BaseActor extends GameObject implements ICollidable {
 
     public updatePresentation(currentTime: number, deltaTime: number) {
         this.updateComponents(currentTime, deltaTime);
+    }
+
+    public getGuiltyNamePhase() { return this.showGuiltyName; }
+
+    public tickGuiltyName(deltaTime: number): void { // APawn::Tick C4 0x10596322.
+        this.guiltyNameBlinkTime = Math.fround(this.guiltyNameBlinkTime + deltaTime);
+        if (this.guiltyNameBlinkTime <= GUILTY_NAME_BLINK_TIME) return;
+
+        this.guiltyNameBlinkTime = 0;
+        this.showGuiltyName = !this.showGuiltyName;
     }
 
     public update(_renderManager: RenderManager, currentTime: number, deltaTime: number) {

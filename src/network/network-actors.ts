@@ -1601,7 +1601,13 @@ export class NetworkActors {
             });
         }
 
-        return plates;
+        return this.network.eventMatch.getState().observing ? this.hideMatchNames(plates) : plates;
+    }
+
+    protected hideMatchNames(plates: Nameplate_T[]): Nameplate_T[] { // UCanvas::DrawTargetName 0x1051dd51
+        const ids = new Map(this.network.eventMatch.getState().teams.flat().map(player => [this.objects.get(player.objectId)?.actor, player.objectId]));
+
+        return plates.map(plate => ids.has(plate.actor) && this.network.ui.isMatchNameHidden(ids.get(plate.actor)) ? { ...plate, isNpc: true, isAttackable: false, name: "", title: "", relation: GamePackets.UserRelation_T.None, clanCrestId: 0, allyCrestId: 0, isTarget: false, isMouseTarget: false } : plate);
     }
 }
 

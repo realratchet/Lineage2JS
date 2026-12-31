@@ -138,6 +138,7 @@ export class PawnCrowdComponent {
             if (pawn !== player && !pawn.isInteractive()) continue;
             if (pawn.isInStasis(currentTime)) continue;
 
+            pawn.tickGuiltyName(actorDelta);
             component.tickActorView(actorDelta);
 
             if (!pawn.visible && !(pawn as any).isPlayer && !pawn.findComponent("npcSimulation")) {

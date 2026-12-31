@@ -23,13 +23,14 @@ import type BaseActor from "../base-actor";
 import type RenderManager from "../rendering/render-manager";
 import Nameplate from "../rendering/nameplate";
 import GroundItemLabel from "../rendering/ground-item-label";
-import ChatBalloon from "@chronicle/rendering/chat-balloon";
+import ChatBalloon, { CHAT_BALLOON_TEXTURES } from "@chronicle/rendering/chat-balloon";
 import LandmarkComponent from "../rendering/components/landmark-component";
 import NDomLayer from "./ndom";
 import NCCreditWnd from "./credit-wnd";
 import type { TargetStatus_T } from "./nc-target-status-wnd";
 import type { ShortcutEntry_T } from "@chronicle/nwindow/shortcut-wnd";
 import { getMacroIconTexture } from "@chronicle/nwindow/nc-macro-wnd";
+import { getRelationMarks, RELATION_TEXTURES } from "@chronicle/nwindow/nameplate-marks";
 import NCCoolTimeIcon from "./nc-cool-time-icon";
 import { listReplayFiles, readReplayFile, saveReplayFile, deleteReplayFile } from "../network/replay-files";
 import L2ReplayFile from "@chronicle/network/l2-replay-file";
@@ -72,7 +73,6 @@ const TEX_MOUSE_TARGET_BRACKET = "L2ui.NWindow.normal"; // UCanvas::Init 0x7f076
 const arrGaugeTextures = ["L2UI_CH3.Etc.Minibar_Magic", "L2UI_CH3.Etc.Minibar_Arrow", "L2UI_CH3.Etc.Minibar_water", "L2UI_CH3.Etc.Minibar_Food"];
 const arrGaugeBack = ["L2UI_CH3.Etc.Minibar_Back21", "L2UI_CH3.Etc.Minibar_Back22", "L2UI_CH3.Etc.Minibar_Back23"];
 const arrGaugeOrder = [GamePackets.GaugeColor_T.CYAN, GamePackets.GaugeColor_T.RED, GamePackets.GaugeColor_T.BLUE, GamePackets.GaugeColor_T.GREEN];
-const arrBalloonTextures = ["L2UI_ch3.ChatBack.balloon1_1", "L2UI_ch3.ChatBack.balloon1_2", "L2UI_ch3.ChatBack.balloon1_3", "L2UI_ch3.ChatBack.balloon1_4", "L2UI_ch3.ChatBack.balloon2_1", "L2UI_ch3.ChatBack.balloon2_2", "L2UI_ch3.ChatBack.balloon2_3", "L2UI_ch3.ChatBack.balloon2_4"];
 const storeMatchColors: Record<number, [number, number]> = { [GamePackets.PrivateStoreType_T.STORE_PRIVATE_SELL]: [NWindowStyle.GREEN_COLOR, NWindowStyle.STORE_SELL_MATCH_COLOR], [GamePackets.PrivateStoreType_T.STORE_PRIVATE_BUY]: [NWindowStyle.CYAN_COLOR, NWindowStyle.STORE_BUY_MATCH_COLOR], [GamePackets.PrivateStoreType_T.STORE_PRIVATE_MANUFACTURE]: [NWindowStyle.YELLOW_COLOR, NWindowStyle.STORE_MANUFACTURE_MATCH_COLOR], [GamePackets.PrivateStoreType_T.STORE_PRIVATE_PACKAGE_SELL]: [NWindowStyle.STORE_PACKAGE_SELL_COLOR, NWindowStyle.STORE_PACKAGE_SELL_MATCH_COLOR] };
 const arrChatStoreTypes = [GamePackets.PrivateStoreType_T.STORE_PRIVATE_NONE, GamePackets.PrivateStoreType_T.STORE_PRIVATE_SELL_MANAGE, GamePackets.PrivateStoreType_T.STORE_PRIVATE_BUY_MANAGE, GamePackets.PrivateStoreType_T.STORE_PRIVATE_MANUFACTURE_MANAGE];
 const storeBalloons: Record<number, [SysString_T, number]> = { [GamePackets.PrivateStoreType_T.STORE_PRIVATE_SELL]: [SysString_T.PrivateStoreSell, NWindowStyle.CHAT_TRADE_COLOR], [GamePackets.PrivateStoreType_T.STORE_PRIVATE_BUY]: [SysString_T.PrivateStoreBuy, NWindowStyle.STORE_BUY_BALLOON_COLOR], [GamePackets.PrivateStoreType_T.STORE_PRIVATE_MANUFACTURE]: [SysString_T.PrivateCreation, NWindowStyle.STORE_MANUFACTURE_BALLOON_COLOR], [GamePackets.PrivateStoreType_T.STORE_PRIVATE_PACKAGE_SELL]: [SysString_T.PrivateStoreSaleByBulk, NWindowStyle.STORE_PACKAGE_SELL_BALLOON_COLOR] }; // FDynamicActor::DrawChat 0x106185ef..0x1061889d: sysstring label, text colour.
@@ -96,27 +96,7 @@ const tmpGaugePosition = new Vector3();
 const tmpDropPoint = new Vector3();
 const tmpMapDirection = new Vector3();
 
-function getNameColor(plate: Nameplate_T): number { // User::GetNameColor 0x10466690. The server nameColor alpha byte is forced opaque: L2J sends 0x00RRGGBB.
-    if (plate.karma > 0) {
-        const k = Math.min(255, Math.max(plate.karma, Math.trunc(plate.karma / 16) + 100));
-
-        return (NWindowStyle.RED_COLOR | (255 - k) << 8 | (255 - k)) >>> 0;
-    }
-
-    if (plate.pvpFlag === GamePackets.PvpFlag_T.Flagged) return NWindowStyle.MAGENTA_COLOR;
-    if (!plate.isNpc && plate.nameColor !== 0xffffffff) return (0xff000000 | plate.nameColor) >>> 0;
-    if (plate.recommendations >= 1 && plate.recommendations <= 255) return (NWindowStyle.BLUE_COLOR | (255 - plate.recommendations) << 16 | (255 - Math.trunc(plate.recommendations / 2)) << 8) >>> 0;
-
-    return NWindowStyle.WHITE_COLOR;
-}
-
-function getTitleColor(plate: Nameplate_T): number { // DrawTargetName 0x1051e746: nonzero NPC colour overrides green; summons blue, players cyan.
-    if (plate.isNpc) return plate.isSummon ? NWindowStyle.SUMMON_TITLE_COLOR : plate.titleColor || NWindowStyle.NPC_TITLE_COLOR;
-
-    return NWindowStyle.CHARACTER_TITLE_COLOR;
-}
-
-type Screen_T = "login" | "replay" | "servers" | "lobby" | "create" | "loading" | "world";
+export type Screen_T = "login" | "replay" | "servers" | "lobby" | "create" | "loading" | "world";
 type SkillPointerDrag_T = { type: "skill" | "action", id: number, pointerId: number, icon: string, button: HTMLElement, isDragging: boolean };
 enum WindowGroup_T { Game = 0, BroadcastObserver = 1, OlympiadObserver = 2 }
 
@@ -294,6 +274,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
     protected readonly nameplates = new Map<BaseActor, Nameplate>();
     protected readonly balloons = new Map<BaseActor, ChatBalloon>();
     protected pickupLabel: GroundItemLabel = null;
+    protected readonly pickupLabelColor: number = NWindowStyle.DEFAULT_COLOR;
 
     protected manRender: RenderManager;
 
@@ -1987,9 +1968,29 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
 
         this.areHudWindowsAdded = true;
         this.petStatusWnd.onTargetAction = this.summonedStatusWnd.onTargetAction = objectId => this.manNetwork.requestPetAction(objectId, this.inputShift);
-        this.partyWnd.onAction = objectId => this.manNetwork.requestPartyMemberAction(objectId, this.inputShift, this.inputCtrl);
-        this.partyWnd.onAssist = objectId => this.manNetwork.requestPartyMemberTarget(objectId);
-        void this.nwindow.canvas.loadTextures([TEX_TARGET_BRACKET, TEX_MOUSE_TARGET_BRACKET, ...arrGaugeTextures, ...arrGaugeBack, ...arrBalloonTextures]);
+        this.partyWnd.onAction = objectId => this.onPartyAction(objectId);
+        this.partyWnd.onAssist = objectId => this.manNetwork.requestPartyMemberTarget(objectId, this.inputShift); // KeyDown(Shift) in C4 0x10071ac9.
+        this.loadHudTextures([TEX_TARGET_BRACKET, TEX_MOUSE_TARGET_BRACKET]);
+    }
+
+    protected onPartyAction(objectId: number) { this.manNetwork.requestPartyMemberAction(objectId, this.inputShift, this.inputCtrl); }
+
+    protected loadHudTextures(targetTextures: string[]) { void this.nwindow.canvas.loadTextures([...targetTextures, ...arrGaugeTextures, ...arrGaugeBack, ...CHAT_BALLOON_TEXTURES, ...RELATION_TEXTURES]); }
+    protected isNameFlagged(plate: Nameplate_T): boolean { return plate.pvpFlag === GamePackets.PvpFlag_T.Flagged || plate.pvpFlag === GamePackets.PvpFlag_T.Expiring && plate.actor.getGuiltyNamePhase(); }
+
+    protected getRecommendationShade(recommendations: number): number { return Math.trunc(recommendations / 2); } // C4 0x1046671b
+    protected getNameColor(plate: Nameplate_T): number { // User::GetNameColor 0x10466690. The alpha byte is forced opaque.
+        if (plate.karma > 0) {
+            const k = Math.min(255, Math.max(plate.karma, Math.trunc(plate.karma / 16) + 100));
+
+            return (NWindowStyle.RED_COLOR | (255 - k) << 8 | (255 - k)) >>> 0;
+        }
+
+        if (this.isNameFlagged(plate)) return NWindowStyle.MAGENTA_COLOR;
+        if (!plate.isNpc && plate.nameColor !== 0xffffffff) return (0xff000000 | plate.nameColor) >>> 0;
+        if (plate.recommendations >= 1 && plate.recommendations <= 255) return (NWindowStyle.BLUE_COLOR | (255 - plate.recommendations) << 16 | (255 - this.getRecommendationShade(plate.recommendations)) << 8) >>> 0;
+
+        return NWindowStyle.WHITE_COLOR;
     }
 
     public showWorld() {
@@ -2190,7 +2191,49 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
 
     public hasNameplate(actor: BaseActor): boolean { return this.nameplates.get(actor)?.visible === true; }
 
-    public updateNameplates() { // FDynamicActor::Render anchor (cylinder top) and DrawTargetName 0x1051d780 layout, LargeFont.
+    protected formatPickupCount(count: number) { return count.toLocaleString("en-US"); }
+
+    protected getRideNameOffset(type: number): number { return type === GamePackets.MountType_T.STRIDER ? 8 : type === GamePackets.MountType_T.WYVERN ? 28 : 0; }
+
+    protected getTitleColor(plate: Nameplate_T): number { // DrawTargetName 0x1051e746: nonzero NPC colour overrides green; summons blue, players cyan.
+        if (plate.isNpc) return plate.isSummon ? NWindowStyle.SUMMON_TITLE_COLOR : plate.titleColor || NWindowStyle.NPC_TITLE_COLOR;
+
+        return NWindowStyle.CHARACTER_TITLE_COLOR;
+    }
+
+    protected getPlateText(plate: Nameplate_T): PlateText_T { // C4 0x1051e82d
+        if (plate.isLookingForParty) return { title: this.nwindow.getSysString(SysString_T.LookingForParty), titleColor: NWindowStyle.YELLOW_COLOR, notice: "" };
+
+        return { title: plate.title, titleColor: this.getTitleColor(plate), notice: "" };
+    }
+
+    protected getBalloonRise(hasTitle: boolean): number { return hasTitle ? 35 : 25; } // FDynamicActor::DrawChat 0x106183c6..0x10618516
+
+    protected getBalloonStoreType(type: GamePackets.PrivateStoreType_T): GamePackets.PrivateStoreType_T { return type; }
+
+    public isMatchNameHidden(objectId: number) { return this.broadcastObserverWnd.isNameHidden(objectId); }
+
+    protected placeTeamIcons() {
+        const { camera, renderer } = this.manRender, pixels = Math.max(1, Math.floor(renderer.getPixelRatio()));
+        const width = renderer.domElement.width / pixels, height = renderer.domElement.height / pixels;
+
+        this.broadcastObserverWnd.placeTeamIcons(objectId => {
+            const nameplate = this.nameplates.get(this.manNetwork.actors.objects.get(objectId)?.actor);
+
+            if (!nameplate?.visible) return null;
+
+            tmpNameplateAnchor.copy(nameplate.position).project(camera);
+
+            return { x: Math.round((tmpNameplateAnchor.x + 1) * 0.5 * width), y: Math.round((1 - tmpNameplateAnchor.y) * 0.5 * height) };
+        });
+    }
+
+    public updateNameplates() {
+        this.drawNameplates();
+        if (this.broadcastObserverWnd) this.placeTeamIcons();
+    }
+
+    protected drawNameplates() { // FDynamicActor::Render anchor (cylinder top) and DrawTargetName 0x1051d780 layout, LargeFont.
         if (this.pickupLabel) {
             this.pickupLabel.visible = false;
             if (this.screen !== "world") {
@@ -2233,7 +2276,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
                 }
                 const label = this.pickupLabel;
 
-                label.setLabel(canvas, pickup.stackable ? `${itemName}(${pickup.count.toLocaleString("en-US")})` : itemName);
+                label.setLabel(canvas, pickup.stackable ? `${itemName}(${this.formatPickupCount(pickup.count)})` : itemName, this.pickupLabelColor);
                 tmpNameplateAnchor.x = Math.trunc((tmpNameplateAnchor.x + 1) * 0.5 * width) / width * 2 - 1;
                 tmpNameplateAnchor.y = 1 - Math.trunc((1 - tmpNameplateAnchor.y) * 0.5 * height) / height * 2;
                 label.position.copy(tmpNameplateAnchor.unproject(camera));
@@ -2268,7 +2311,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
 
                 tmpNameplateAnchor.z += (box.max.z - box.min.z) * 0.5; // FDynamicActor::Render 0x10620f61..0x10621025; USkeletalMesh::GetRenderBoundingBox 0x1066f950.
             }
-            if (plate.actor.ridePawn) tmpNameplateAnchor.z += plate.actor.rideType === GamePackets.MountType_T.STRIDER ? 8 : plate.actor.rideType === GamePackets.MountType_T.WYVERN ? 28 : 0; // 0x1062109f..0x106210cb.
+            if (plate.actor.ridePawn) tmpNameplateAnchor.z += this.getRideNameOffset(plate.actor.rideType); // 0x1062109f..0x106210cb.
             tmpNameplateAnchor.z += Number(plate.actor.getUnrealScriptProperty("NameOffset")) + (plate.isDead ? Number(plate.actor.getUnrealScriptProperty("DeadNameOffset")) : 0); // FDynamicActor::Render 0x10621096 / 0x106210ce.
             tmpBalloonAnchor.copy(tmpNameplateAnchor);
             tmpNameplateAnchor.project(camera);
@@ -2291,17 +2334,20 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
                     this.nameplates.set(plate.actor, nameplate);
                     this.manRender.nameplateScene.add(nameplate);
                 }
+                const marks = getRelationMarks(plate), text = this.getPlateText(plate);
                 const bracket = plate.isTarget ? TEX_TARGET_BRACKET : plate.isMouseTarget ? TEX_MOUSE_TARGET_BRACKET : null;
 
                 nameplate.update(
                     canvas,
                     plate.name,
-                    plate.title,
-                    getNameColor(plate),
-                    getTitleColor(plate),
+                    text.title,
+                    this.getNameColor(plate),
+                    text.titleColor,
                     bracket && canvas.hasTexture(bracket) ? bracket : null,
                     this.getCachedCrest(plate.clanCrestId),
-                    this.getCachedCrest(plate.allyCrestId)
+                    this.getCachedCrest(plate.allyCrestId),
+                    marks && marks.every(path => canvas.hasTexture(path)) ? marks : null,
+                    text.notice
                 );
                 tmpNameplateAnchor.x = sx / width * 2 - 1;
                 tmpNameplateAnchor.y = 1 - sy / height * 2;
@@ -2324,13 +2370,13 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
                 }
             }
 
-            const store = plate.isSitting ? storeBalloons[plate.privateStoreType] : null, isChat = arrChatStoreTypes.includes(plate.privateStoreType);
+            const storeType = this.getBalloonStoreType(plate.privateStoreType), store = plate.isSitting ? storeBalloons[storeType] : null, isChat = arrChatStoreTypes.includes(storeType);
             const text = store ? (plate.storeMessage ? `${this.nwindow.getSysString(store[0])}\n${plate.storeMessage}` : this.nwindow.getSysString(store[0])) : isChat ? plate.chatMessage : null;
 
-            if (!text || !plate.isChatRange || !arrBalloonTextures.every(path => canvas.hasTexture(path))) continue;
+            if (!text || !plate.isChatRange || !CHAT_BALLOON_TEXTURES.every(path => canvas.hasTexture(path))) continue;
 
             tmpBalloonUp.set(0, 1, 0).applyQuaternion(camera.quaternion);
-            tmpBalloonAnchor.addScaledVector(tmpBalloonUp, Math.trunc(tmpBalloonAnchor.distanceTo(camera.position)) / 1000 * (plate.title ? 35 : 25)).project(camera); // FDynamicActor::DrawChat 0x106183c6..0x10618516: 35 with a title, else 25.
+            tmpBalloonAnchor.addScaledVector(tmpBalloonUp, Math.trunc(tmpBalloonAnchor.distanceTo(camera.position)) / 1000 * this.getBalloonRise(!!plate.title)).project(camera);
 
             if (tmpBalloonAnchor.z < -1 || tmpBalloonAnchor.z >= 1 || Math.abs(tmpBalloonAnchor.x) > 1 || Math.abs(tmpBalloonAnchor.y) > 1) continue;
 
@@ -2347,7 +2393,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
             balloon.setText(canvas, text, isChat ? NWindowStyle.WHITE_COLOR : matchColors ? matchColors[1] : store[1], isChat, matchColors ? matchColors[0] : 0);
             tmpBalloonAnchor.x = Math.trunc((tmpBalloonAnchor.x + 1) * 0.5 * width) / width * 2 - 1;
             tmpBalloonAnchor.y = 1 - Math.trunc((1 - tmpBalloonAnchor.y) * 0.5 * height) / height * 2;
-            balloon.position.copy(tmpBalloonAnchor.unproject(camera));
+            balloon.position.copy(tmpBalloonAnchor.unproject(camera)).lerp(camera.position, 1e-4); // FDynamicActor::Render 0x106215e6 draws it after the name of the same actor
             balloon.scale.set(balloon.width * scale, balloon.height * scale, 1);
             balloon.visible = true;
         }
@@ -2369,14 +2415,31 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.nwindow.invalidate();
     }
 
+    protected hasGaugeTextures(canvas: NWindowCanvas): boolean { return arrGaugeBack.every(path => canvas.getTexture(path)); }
+
+    protected drawGauge(canvas: NWindowCanvas, color: GamePackets.GaugeColor_T, x: number, y: number, fill: number): boolean {
+        const [left, middle, right] = arrGaugeBack.map(path => canvas.getTexture(path)), texture = canvas.getTexture(arrGaugeTextures[color]);
+
+        if (!texture) return false;
+
+        // UCanvas::DrawDepthBar 0x7f9f26..0x7fa23d: 96x2 fill and three background pieces.
+        canvas.drawTile(x - 1, y - 1, left.width, 4, 0, 0, left.width, left.height, arrGaugeBack[0], 128);
+        canvas.drawTile(x - 1 + left.width, y - 1, 98 - left.width - right.width, 4, 0, 0, middle.width, middle.height, arrGaugeBack[1], 128);
+        canvas.drawTile(x + 97 - right.width, y - 1, right.width, 4, 0, 0, right.width, right.height, arrGaugeBack[2], 128);
+        canvas.drawTile(x, y, fill, 2, 0, 0, texture.width, texture.height, arrGaugeTextures[color], 128);
+
+        return true;
+    }
+
+    protected stepGauge(anchor: Vector3, down: Vector3, distance: number) { anchor.add(down.multiplyScalar(distance)); }
+
     protected paintGauges(canvas: NWindowCanvas) {
         if (this.gauges.size === 0) return;
 
         const camera = this.manRender.camera, player = this.manRender.player;
         const now = this.manNetwork.getParent().getCurrentTime();
-        const left = canvas.getTexture(arrGaugeBack[0]), middle = canvas.getTexture(arrGaugeBack[1]), right = canvas.getTexture(arrGaugeBack[2]);
 
-        if (!left || !middle || !right) return;
+        if (!this.hasGaugeTextures(canvas)) return;
 
         tmpGaugeAnchor.copy(player.position);
         tmpGaugeAnchor.z += player.getCollisionHeight() * 2;
@@ -2402,20 +2465,8 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
 
             const x = (tmpGaugePosition.x + 1) * 0.5 * canvas.width - 44, y = (1 - tmpGaugePosition.y) * 0.5 * canvas.height;
             const fill = Math.trunc(96 * remaining / gauge.maximum);
-            const texture = canvas.getTexture(arrGaugeTextures[color]);
 
-            if (!texture) continue;
-
-            // UCanvas::DrawDepthBar 0x7f9f26..0x7fa23d: 96x2 fill and three background pieces.
-            canvas.drawTile(x - 1, y - 1, left.width, 4, 0, 0, left.width, left.height, arrGaugeBack[0], 128);
-            canvas.drawTile(x - 1 + left.width, y - 1, 98 - left.width - right.width, 4, 0, 0, middle.width, middle.height, arrGaugeBack[1], 128);
-            canvas.drawTile(x + 97 - right.width, y - 1, right.width, 4, 0, 0, right.width, right.height, arrGaugeBack[2], 128);
-            canvas.drawTile(x, y, fill, 2, 0, 0, texture.width, texture.height, arrGaugeTextures[color], 128);
-
-            if (color === GamePackets.GaugeColor_T.CYAN || color === GamePackets.GaugeColor_T.RED) {
-                tmpGaugeDown.multiplyScalar(distance * 3);
-                tmpGaugeAnchor.add(tmpGaugeDown);
-            }
+            if (this.drawGauge(canvas, color, x, y, fill) && (color === GamePackets.GaugeColor_T.CYAN || color === GamePackets.GaugeColor_T.RED)) this.stepGauge(tmpGaugeAnchor, tmpGaugeDown, distance * 3);
         }
 
         if (this.gauges.size === 0) this.updateGaugeOverlay();
