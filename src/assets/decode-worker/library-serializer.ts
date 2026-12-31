@@ -15,7 +15,7 @@ const decodeYieldChannel = new MessageChannel();
 
 decodeYieldChannel.port1.onmessage = () => decodeYieldQueue.shift()!();
 
-function yieldDecode(): Promise<void> {
+export function yieldDecode(): Promise<void> {
     return new Promise(resolve => {
         decodeYieldQueue.push(resolve);
         decodeYieldChannel.port2.postMessage(0);
@@ -46,7 +46,9 @@ type LibraryChunkSource_T = { kind: number, bytes: Uint8Array | Blob, offset?: n
 type LibraryBlobRange_T = { file: Blob, offset: number, end: number, padding: number };
 type LibraryChunkRange_T = { offset: number, end: number, refs: LibraryChunkRef_T[] };
 export type LibraryBytes_T = { parts: (Uint8Array | Blob)[], byteLength: number };
-export type SeekableLibrary_T = { file: Blob, library: any, entries: LibraryChunkEntry_T[], values: Map<number, any>, packageBuffers?: Set<ArrayBuffer> };
+type ReadRange_T = (target: Uint8Array, offset: number) => void;
+export type LibraryReader_T = (consume: (read: ReadRange_T) => void | Promise<void>) => Promise<boolean>;
+export type SeekableLibrary_T = { file: Blob, library: any, entries: LibraryChunkEntry_T[], values: Map<number, any>, packageBuffers?: Set<ArrayBuffer>, readRanges?: LibraryReader_T, read?: ReadRange_T };
 
 const TYPED_ARRAY_KINDS: (new (buffer: ArrayBuffer, byteOffset?: number, length?: number) => ArrayBufferView)[] = [
     Int8Array, Uint8Array, Uint8ClampedArray,
@@ -210,7 +212,8 @@ export function serializeLibraryParts(root: any, seekable: SeekableLibrary_T = n
 }
 
 export async function serializeLibraryBuffer(root: any, seekable: SeekableLibrary_T = null): Promise<ArrayBuffer> {
-    const { parts, byteLength } = serializeLibraryParts(root, seekable);
+    const offsets = new Map<Blob, number>();
+    const { parts, byteLength } = encodeLibrary(root, seekable, true, offsets) as LibraryBytes_T;
     const bytes = new Uint8Array(byteLength), blobs: { blob: Blob, offset: number }[] = [];
     let offset = 0;
 
@@ -223,12 +226,23 @@ export async function serializeLibraryBuffer(root: any, seekable: SeekableLibrar
 
     if (offset !== byteLength) throw new Error(`Serialized library has ${offset} bytes, expected ${byteLength}`);
 
-    for (const { blob, offset } of blobs) bytes.set(new Uint8Array(await blob.arrayBuffer()), offset);
+    const copied = offsets.size && seekable.readRanges && await seekable.readRanges(read => {
+        for (const { blob, offset } of blobs) {
+            const position = offsets.get(blob);
+            if (position !== undefined) read(bytes.subarray(offset, offset + blob.size), position);
+        }
+    });
+
+    for (const { blob, offset } of blobs) {
+        if (copied && offsets.has(blob)) continue;
+        for (let i = 0; i < blob.size; i += RANGE_SIZE)
+            bytes.set(new Uint8Array(await readBlob(blob.slice(i, i + RANGE_SIZE))), offset + i);
+    }
 
     return bytes.buffer;
 }
 
-function encodeLibrary(root: any, seekable: SeekableLibrary_T, asBlob: boolean): Uint8Array | LibraryBytes_T {
+function encodeLibrary(root: any, seekable: SeekableLibrary_T, asBlob: boolean, offsets: Map<Blob, number> = null): Uint8Array | LibraryBytes_T {
     const writer = new ByteWriter();
     const memo = new Map<any, number>();
     const chunks: LibraryChunkSource_T[] = [];
@@ -357,7 +371,9 @@ function encodeLibrary(root: any, seekable: SeekableLibrary_T, asBlob: boolean):
     function flushRange() {
         if (!range) return;
 
-        parts.push(range.file.slice(range.offset, range.end));
+        const blob = range.file.slice(range.offset, range.end);
+        if (offsets) offsets.set(blob, range.offset);
+        parts.push(blob);
         if (range.padding) parts.push(new Uint8Array(range.padding));
         range = null;
     }
@@ -867,8 +883,17 @@ export async function hydrateLibraryFile(seekable: SeekableLibrary_T, root: any 
     const refs = collectChunkRefs(root, seekable.values, containers);
     const ranges = buildChunkRanges(seekable, refs);
 
-    for (const range of ranges) {
-        const buffer = await readBlob(seekable.file.slice(range.offset, range.end));
+    const copied = ranges.length > 2 && seekable.readRanges && await seekable.readRanges(read => {
+        for (const range of ranges) {
+            const bytes = new Uint8Array(range.end - range.offset);
+            read(bytes, range.offset);
+            hydrateLibraryRange(seekable, range, bytes.buffer);
+        }
+    });
+
+    if (!copied) for (const range of ranges) {
+        const blob = seekable.file.slice(range.offset, range.end);
+        const buffer = seekable.readRanges && ranges.length <= 2 ? await blob.arrayBuffer() : await readBlob(blob);
         hydrateLibraryRange(seekable, range, buffer);
     }
 
@@ -881,7 +906,8 @@ export function hydrateLibraryFileSync(seekable: SeekableLibrary_T, root: any = 
     const refs = collectChunkRefs(root, seekable.values, containers);
     const ranges = buildChunkRanges(seekable, refs);
     for (const range of ranges) {
-        const buffer = fileReader.readAsArrayBuffer(seekable.file.slice(range.offset, range.end));
+        const buffer = seekable.read ? new ArrayBuffer(range.end - range.offset) : fileReader.readAsArrayBuffer(seekable.file.slice(range.offset, range.end));
+        if (seekable.read) seekable.read(new Uint8Array(buffer), range.offset);
         hydrateLibraryRange(seekable, range, buffer);
     }
     return replaceChunkRefs(root, seekable.values, containers);
