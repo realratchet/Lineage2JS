@@ -42,6 +42,7 @@ import type { MenuButton_T } from "./nc-menu-wnd";
 import type { MainTab_T } from "./nc-main-wnd";
 import type { MapPartyMember_T } from "./nc-map-wnd";
 import { PAWN_LIMITS } from "@chronicle/nwindow/nc-option-wnd";
+import { PARTY_INVITATIONS } from "@chronicle/nwindow/party-loot-options";
 import { DialogType_T } from "./nc-dialog-box";
 import type NetworkManager from "../network/network-manager";
 import type AssetManager from "../assets/asset-manager";
@@ -1768,16 +1769,14 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
     }
 
     public showPartyInvite(name: string, onAnswer: (isAccepted: boolean) => void, itemDistribution = 0) {
-        this.yesNoDialogBox.show(
-            this.formatSystemMessage([SystemMessage_T.PartyInvitationFindersKeepers, SystemMessage_T.PartyInvitationRandom, SystemMessage_T.PartyInvitationRandomIncludingSpoil, SystemMessage_T.PartyInvitationByTurn, SystemMessage_T.PartyInvitationByTurnIncludingSpoil][itemDistribution], name),
-            DialogType_T.YES_NO,
-            onAnswer,
-            true,
-            10000,
-            [SystemMessage_T.PartyInvitationFindersKeepers, SystemMessage_T.PartyInvitationRandom, SystemMessage_T.PartyInvitationRandomIncludingSpoil, SystemMessage_T.PartyInvitationByTurn, SystemMessage_T.PartyInvitationByTurnIncludingSpoil][itemDistribution]
-        );
+        const message = PARTY_INVITATIONS[itemDistribution];
+
+        this.yesNoDialogBox.show(this.formatSystemMessage(message, name), DialogType_T.YES_NO, onAnswer, true, 10000, message);
     }
-    public showTradeInvite(name: string, onAnswer: (isAccepted: boolean) => void) { this.yesNoDialogBox.show(this.formatSystemMessage(SystemMessage_T.TradeInvitation, name), DialogType_T.YES_NO, onAnswer, true, 10000, SystemMessage_T.TradeInvitation); }
+    public showTradeInvite(name: string, onAnswer: (isAccepted: boolean) => void) {
+        this.yesNoDialogBox.show(this.formatSystemMessage(SystemMessage_T.TradeInvitation, name), DialogType_T.YES_NO, onAnswer, true, 10000, SystemMessage_T.TradeInvitation);
+        return true;
+    }
     public showAllyInvite(requestor: string, allyName: string, onAnswer: (isAccepted: boolean) => void) { this.yesNoDialogBox.show(this.formatSystemMessage(SystemMessage_T.AllianceInvitation, requestor, allyName), DialogType_T.YES_NO, onAnswer, true, 10000, SystemMessage_T.AllianceInvitation); }
     public showPledgeInvite(requestor: string, invite: GamePackets.PledgeInvite_T, onAnswer: (isAccepted: boolean) => void) { this.yesNoDialogBox.show(this.formatSystemMessage(SystemMessage_T.ClanInvitation, requestor, invite.pledgeName), DialogType_T.YES_NO, onAnswer, true, 10000, SystemMessage_T.ClanInvitation); }
     public showWarRequest(messageId: number, names: string[], duration: number, onAnswer: (isAccepted: boolean) => void) { this.yesNoDialogBox.show(this.formatSystemMessage(messageId, ...names), DialogType_T.YES_NO, onAnswer, true, duration, messageId); }
@@ -1792,7 +1791,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
     public receiveFriendMessage(result: number, peer: string, message: string) { this.messengerWnd.receiveMessage(result, peer, message); }
 
     public showFriendInvite(name: string, onAnswer: (isAccepted: boolean) => void) { this.yesNoDialogBox.show(this.formatSystemMessage(SystemMessage_T.FriendInvitation, name), DialogType_T.YES_NO, onAnswer, true, 10000, SystemMessage_T.FriendInvitation); }
-    public showCommandChannelInvite(name: string, onAnswer: (isAccepted: boolean) => void) { this.yesNoDialogBox.show(this.formatSystemMessage(SystemMessage_T.CommandChannelInvitation, name), DialogType_T.YES_NO, onAnswer, true, 0, SystemMessage_T.CommandChannelInvitation); }
+    public showCommandChannelInvite(name: string, onAnswer: (isAccepted: boolean) => void) { this.yesNoDialogBox.show(this.formatSystemMessage(SystemMessage_T.CommandChannelInvitation, name), DialogType_T.YES_NO, onAnswer, true, 10000, SystemMessage_T.CommandChannelInvitation); }
 
     protected formatSystemMessage(id: SystemMessage_T, ...params: string[]): string {
         let template = this.nwindow.getSystemMessage(id);
@@ -2043,7 +2042,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
             this.recipeShopWnd.reset();
         }
         if (this.tradeWnd.isVisible()) this.manNetwork.confirmTrade(false);
-        if (this.partyRoomWnd.isVisible()) this.partyRoomWnd.terminate();
+        this.leaveHUDPartyRoom();
         this.optionWnd.setVisible(false);
         this.petitionWnd.setVisible(false);
 
@@ -2052,8 +2051,18 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         else this.hide();
     }
 
-    public showHUD() { // NCConsole::Show 0x1005c530.
-        this.layer.consoleRoot.hidden = false;
+    protected leaveHUDPartyRoom() { if (this.partyRoomWnd.isVisible()) this.partyRoomWnd.terminate(); }
+
+    protected resetHUDTarget() { this.targetStatusWnd.setVisible(false); }
+
+    protected resetHUDDialogs() {
+        const modals = this.layer.getModalWindows();
+
+        for (const dialog of [this.dialogBox, this.yesNoDialogBox])
+            if (!modals.includes(dialog.element)) dialog.hide();
+    }
+
+    protected showConsoleWindows() {
         let wnd = this.layer.getNextWindow(this.layer.consoleRoot);
 
         while (wnd) {
@@ -2061,7 +2070,11 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
             else if (!this.messengerWnd.setChildVisible(wnd, false)) this.setGroupWindowVisible(wnd, true);
             wnd = this.layer.getNextWindow(this.layer.consoleRoot, wnd);
         }
+    }
 
+    public showHUD() { // NCConsole::Show 0x1005c530.
+        this.layer.consoleRoot.hidden = false;
+        this.showConsoleWindows();
         for (const owner of [this.siegeInfoWnd, this.deliverWnd, this.selectDeliverWnd, this.gmPetitionWnd, this.petitionWnd, this.mainWnd, this.ssqMainBoard, this.communityWnd, this.macroWnd, this.pluginsWnd]) this.setGroupWindowVisible(owner.element, false);
         this.macroWnd.setInfoVisible(false);
         this.macroWnd.setEditorVisible(false);
@@ -2069,10 +2082,9 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.shortCutWnd.setVisible(true);
         this.chatWnd.setVisible(true);
         this.inventoryWnd.setVisible(false);
-        this.targetStatusWnd.setVisible(false);
+        this.resetHUDTarget();
         this.playerStatusWnd.setVisible(true);
-        this.dialogBox.hide();
-        this.yesNoDialogBox.hide();
+        this.resetHUDDialogs();
         this.menuWnd.setVisible(true);
 
         for (const owner of [this.systemMenuWnd, this.storeWnd, this.shopWnd, this.previewShopWnd, this.vipShopWnd, this.tradeWnd, this.npcHtmlViewer, this.npcItemHtmlViewer, this.trainWnd, this.matchWnd, this.partyRoomMakingWnd, this.partyRoomWnd, this.mapWnd, this.tutorialViewerWnd]) this.setGroupWindowVisible(owner.element, false);
@@ -2987,7 +2999,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
     }
     public showPartyMatchList(list: GamePackets.PartyMatchList_T) { this.matchWnd.show(list); }
     public showPartyMatchDetail(detail: GamePackets.PartyMatchDetail_T) {
-        this.matchWnd.setVisible(false);
+        if (!this.partyRoomWnd.minimized.isVisible()) this.matchWnd.setVisible(false); // C4 0x100b1c10
         this.partyRoomWnd.show(detail);
     }
     public setPartyRoomMembers(mode: GamePackets.PartyRoomRole_T, members: GamePackets.PartyRoomMember_T[], isReset: boolean) {

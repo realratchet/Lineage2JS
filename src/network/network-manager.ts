@@ -751,7 +751,7 @@ export class NetworkManager implements IEngineComponent<GameManager> {
         this.community.isInCommandChannel = false;
         this.community.commandChannel = null;
         this.ui.closeCommandChannel();
-        this.community.commandChannelInviter = null;
+        this.community.commandChannelInvite = null;
         this.community.olympiadMode = GamePackets.OlympiadMode_T.None;
         this.community.olympiadUsers.clear();
         this.community.olympiadEffects.clear();

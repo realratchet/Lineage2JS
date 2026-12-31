@@ -82,7 +82,7 @@ export class NetworkCommunity {
     public readonly partyRoomMembers = new Map<number, GamePackets.PartyRoomMember_T>();
     public isInCommandChannel = false;
     public commandChannel: GamePackets.CommandChannelInfo_T = null;
-    public commandChannelInviter: string = null;
+    public commandChannelInvite: GamePackets.CommandChannelInvite_T = null;
     public olympiadMode = GamePackets.OlympiadMode_T.None;
     public readonly olympiadUsers = new Map<number, GamePackets.OlympiadUserInfo_T>();
     public readonly olympiadEffects = new Map<number, GamePackets.AbnormalStatus_T[]>();
@@ -254,6 +254,8 @@ export class NetworkCommunity {
     public onPartySmallWindowUpdate(packet: PacketReader) {
         const member = this.readPartyMember(packet, false);
 
+        if (!this.partyMembers.has(member.objectId)) return; // NCPartyWnd 0x101107c0 only updates an existing slot.
+
         this.partyMembers.set(member.objectId, member);
         this.applyPartyMember(member);
         this.network.ui.updatePartyMember(member);
@@ -324,13 +326,13 @@ export class NetworkCommunity {
         if (!name || itemDistribution < 0 || itemDistribution > 4 || packet.getRemaining()) throw new Error("Invalid AskJoinParty payload.");
 
         const invite: GamePackets.PartyInvite_T = { name, itemDistribution };
-        this.partyInvite = invite;
         this.network.ui.showPartyInvite(name, isAccepted => {
             if (this.partyInvite !== invite) return;
 
             this.partyInvite = null;
             this.network.session.game.answerJoinParty(isAccepted);
         }, itemDistribution);
+        this.partyInvite = invite;
     }
 
     public onJoinParty(packet: PacketReader) {
@@ -339,6 +341,7 @@ export class NetworkCommunity {
         if (response !== 0 && response !== 1 || packet.getRemaining()) throw new Error("Invalid JoinParty payload.");
 
         this.partyJoinResult = response;
+        if (!response) this.showSystemMessage(SystemMessage_T.PartyInviteDeclined); // NWindow 0x10081480
     }
 
     public onAskJoinFriend(packet: PacketReader) {
@@ -1261,16 +1264,16 @@ export class NetworkCommunity {
     }
 
     public onAskJoinMPCC(packet: PacketReader) {
-        const name = packet.S();
+        const invite = GamePackets.readCommandChannelInvite(packet);
 
-        if (!name || packet.getRemaining()) throw new Error("Invalid ExAskJoinMPCC payload.");
+        if (!invite.name || packet.getRemaining()) throw new Error("Invalid ExAskJoinMPCC payload.");
 
-        this.commandChannelInviter = name;
-        this.network.ui.showCommandChannelInvite(name, isAccepted => {
-            if (this.commandChannelInviter !== name) return;
+        this.network.ui.showCommandChannelInvite(invite.name, isAccepted => {
+            if (this.commandChannelInvite !== invite) return;
 
             this.answerCommandChannelInvite(isAccepted);
         });
+        this.commandChannelInvite = invite;
     }
 
     public onOlympiadMode(packet: PacketReader) {
@@ -1315,9 +1318,9 @@ export class NetworkCommunity {
     public requestOlympiadMatchList() { if (this.network.actors.inWorld) this.network.session.game.requestOlympiadMatchList(); }
 
     public answerCommandChannelInvite(isAccepted: boolean) {
-        if (!this.network.actors.inWorld || !this.commandChannelInviter) return;
+        if (!this.network.actors.inWorld || !this.commandChannelInvite) return;
 
-        this.commandChannelInviter = null;
+        this.commandChannelInvite = null;
         this.network.session.game.requestExAcceptJoinMPCC(isAccepted);
     }
 }

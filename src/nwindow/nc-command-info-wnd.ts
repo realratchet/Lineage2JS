@@ -171,7 +171,7 @@ export class NCCommandInfoWnd {
         const text = this.input.getValue();
 
         if (text.length >= 255) this.appendChat(this.layer.getManager().getSystemMessage(SystemMessage_T.PetitionTooLong), NWindowStyle.DEFAULT_COLOR);
-        else if (this.onSay) this.onSay(text, this.isAllMembers ? Say2_T.PARTYROOM_COMMANDER : Say2_T.CHANNEL_ALL);
+        else if (text && this.onSay) this.onSay(text, this.isAllMembers ? Say2_T.PARTYROOM_COMMANDER : Say2_T.CHANNEL_ALL);
         this.input.setValue("");
     }
     protected appendChat(text: string, color: number) {

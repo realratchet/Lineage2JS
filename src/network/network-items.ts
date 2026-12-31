@@ -275,8 +275,7 @@ export class NetworkItems {
             return;
         }
 
-        this.network.ui.showTradeInvite(sender.name, isAccepted => this.answerTradeRequest(isAccepted));
-        this.tradeRequestId = senderId;
+        if (this.network.ui.showTradeInvite(sender.name, isAccepted => this.answerTradeRequest(isAccepted))) this.tradeRequestId = senderId;
     }
 
     public onSendTradeDone(packet: PacketReader) {

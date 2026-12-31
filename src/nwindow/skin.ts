@@ -137,7 +137,7 @@ export type MainWndView_T = Pick<NCMainWnd, "updateKeyBindings" | "element" | "g
 export type ManorShopWndView_T = Pick<NCManorShopWnd, "element" | "getGrid" | "getItems" | "getPressedItem" | "isPreviewMode" | "isSellMode" | "isStoreMode" | "isVisible" | "onConfirm" | "onFocusDialog" | "onHide" | "onHideTooltip" | "onMove" | "onQuantity" | "onSelect" | "onSubmit" | "onTooltip" | "placeOnScreen" | "setVisible" | "showManor" | "transfer">;
 export type TownMapWndView_T = Pick<NTownMapWnd, "element" | "isVisible" | "placeOnScreen" | "setVisible" | "show">;
 export type MapWndView_T = Pick<NCMapWnd, "element" | "isVisible" | "getQuestLocation" | "onHide" | "onShow" | "openPosition" | "placeOnScreen" | "setFacing" | "setPartyMembers" | "setPlayerName" | "setPosition" | "setQuestLocation" | "setTargetLocations" | "setTime" | "setVisible" | "showGuidePosition"> & { setSSQStatus?: (status: number) => void, setWorldMap?: (mapId: number) => void };
-export type MatchWndView_T = Pick<NCMatchWnd, "element" | "isVisible" | "onConfig" | "onCreate" | "onJoin" | "placeOnScreen" | "resetFilters" | "setVisible" | "show" | "tick">;
+export type MatchWndView_T = Pick<NCMatchWnd, "element" | "isVisible" | "onClose" | "onConfig" | "onCreate" | "onJoin" | "placeOnScreen" | "resetFilters" | "setVisible" | "show" | "tick">;
 export type MenuWndView_T = Pick<NCMenuWnd, "updateKeyBindings" | "element" | "onSelect" | "placeOnScreen" | "setVisible">;
 export type MessageWndView_T = Pick<NCMessageWnd, "element" | "hide" | "placeOnScreen" | "show">;
 export type NPCHtmlViewerView_T = Pick<NCNPCHtmlViewer, "element" | "hide" | "isVisible" | "onBypass" | "onConfirm" | "onFile" | "onLink" | "placeOnScreen" | "setVisible" | "show" | "showPacket" | "tick">;

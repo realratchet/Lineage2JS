@@ -1740,7 +1740,7 @@ export function readHennaItemInfo(packet: PacketReader): HennaItemInfo_T {
 }
 
 export function readPartyMatchList(packet: PacketReader): PartyMatchList_T {
-    const page = packet.d(), count = packet.d();
+    const page = packet.d(), count = packet.getRemaining() ? packet.d() : 0;
 
     if (count < 0 || count > packet.getRemaining() / 28) throw new Error(`Invalid PartyMatchList count '${count}'.`);
 
