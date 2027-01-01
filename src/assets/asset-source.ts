@@ -4,23 +4,22 @@ import type CabinetFileReader from "./cabinet-file-reader";
 import { startLoadingStep } from "../loading-profile";
 import { modulo111, modulo121 } from "@l2js/core/crypto/keys/modulo";
 import { ASSET_EXTENSIONS, isPackageFile } from "@l2js/core/supported-extensions";
-import gameVersion, { GameVersion_T, getClientStorageKey, getGameVersionName, parseGameVersion } from "../game-version";
+import gameVersion, { clientVersion, corePackageVersion, getClientStorageKey, getGameVersionName, parseGameVersion } from "../game-version";
 
 export type AssetFiles_T = [string, File][];
-export type ClientVersion_T = Lowercase<keyof typeof GameVersion_T>;
+export type ClientVersion_T = typeof clientVersion;
 export type ServedAssets_T = { files: Record<string, string>; version: string; clientVersion?: ClientVersion_T; fallbacks?: string[]; };
 
 type AssetEntry_T = { path: string; file?: File; cacheSource?: boolean; read(): Promise<Blob | Uint8Array>; open?(): Promise<CabinetFileReader>; };
 export type AssetList_T = { supported: Record<string, string>; unsupported: string[]; };
 
-declare const CLIENT_VERSION: ClientVersion_T;
 const ASSET_PATH = /^(?:\.\/|\/)?assets\//i;
 const httpSourceId = getClientStorageKey("http");
 
 let assetFiles: AssetFiles_T = null;
 let assetSourceId = httpSourceId;
 let assetIndex: Map<string, AssetEntry_T> = null;
-let servedAssets: ServedAssets_T = { files: Object.create(null), version: "", clientVersion: CLIENT_VERSION };
+let servedAssets: ServedAssets_T = { files: Object.create(null), version: "", clientVersion };
 let servedFallbacks = new Set<string>();
 let openExternalAssetFile: (path: string) => Promise<File | null> = null;
 let httpAssetList: Promise<AssetList_T> = null;
@@ -107,7 +106,7 @@ function createAssetList(index: Map<string, AssetEntry_T>) {
 
 export function getAssetFiles() { return assetFiles; }
 export function shouldCacheAssetSource(path: string) { return assetIndex?.get(path.replace(ASSET_PATH, "").toLowerCase())?.cacheSource !== false; }
-export function getClientVersion(): ClientVersion_T { return CLIENT_VERSION; }
+export function getClientVersion(): ClientVersion_T { return clientVersion; }
 export function getAssetFile(path: string) { return isServedAsset(path) ? null : assetIndex?.get(path.replace(ASSET_PATH, "").toLowerCase())?.file ?? null; }
 
 function getHttpAssetList(): Promise<AssetList_T> {
@@ -149,7 +148,7 @@ export function setServedAssets(assets: ServedAssets_T) {
     if (!assets || typeof assets.version !== "string" || !assets.files || typeof assets.files !== "object" || Array.isArray(assets.files))
         throw new Error(`Invalid served asset manifest.`);
     const version = parseGameVersion(assets.clientVersion ?? "c4");
-    if (version !== gameVersion) throw new Error(`Served assets are from the '${getGameVersionName(version)}' client, but this build is for '${CLIENT_VERSION}'.`);
+    if (version !== gameVersion) throw new Error(`Served assets are from the '${getGameVersionName(version)}' client, but this build is for '${clientVersion}'.`);
 
     for (const [key, path] of Object.entries(assets.files))
         if (typeof path !== "string" || key !== path.toLowerCase() || path.startsWith("/") || path.includes("\\") || path.split("/").some(part => !part || part === "." || part === ".."))
@@ -159,7 +158,7 @@ export function setServedAssets(assets: ServedAssets_T) {
     if (!Array.isArray(fallbacks) || fallbacks.some(key => typeof key !== "string" || !Object.prototype.hasOwnProperty.call(assets.files, key)))
         throw new Error(`Invalid served asset fallbacks.`);
 
-    servedAssets = { files: Object.assign(Object.create(null), assets.files), version: assets.version, clientVersion: CLIENT_VERSION, fallbacks: fallbacks.slice() };
+    servedAssets = { files: Object.assign(Object.create(null), assets.files), version: assets.version, clientVersion, fallbacks: fallbacks.slice() };
     servedFallbacks = new Set(fallbacks);
 }
 export function isServedAsset(path: string) { return !!getServedPath(path.replace(ASSET_PATH, "").toLowerCase()); }
@@ -186,8 +185,8 @@ async function checkCoreVersion(data: Blob | Uint8Array): Promise<void> {
 
     if (header.getUint32(0, true) !== 0x9e2a83c1) throw new Error(`Invalid Core.u signature.`);
 
-    if (header.getUint32(4, true) !== 0x001b007b)
-        throw new Error(`Expected C4 Core.u, got package version ${header.getUint16(4, true)}:${header.getUint16(6, true)}.`);
+    if (header.getUint32(4, true) !== corePackageVersion)
+        throw new Error(`Expected ${clientVersion.toUpperCase()} Core.u, got package version ${header.getUint16(4, true)}:${header.getUint16(6, true)}.`);
 }
 
 async function fetchCoreHeader(core: string): Promise<Uint8Array> {

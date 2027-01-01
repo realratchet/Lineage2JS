@@ -7,7 +7,7 @@ const TerserPlugin = require("terser-webpack-plugin");
 const { initChunkerMiddleware } = require("./chunker-middleware");
 const { walkSync, readServedAssetRules, findServedAssets } = require("./served-assets");
 const { ASSET_EXTENSIONS } = require("@l2js/core/src/supported-extensions");
-const { clientVersion, ChronicleResolverPlugin, ChronicleImportCheckPlugin } = require("./chronicles");
+const { clientVersion, ChronicleResolverPlugin, ChronicleImportCheckPlugin, ChronicleBundlePlugin, isChronicleModule } = require("./chronicles");
 const dirAssets = path.resolve(__dirname, `../assets-${clientVersion}`) + path.sep;
 const assetListPath = path.resolve(__dirname, clientVersion === "c4" ? "../asset-list.json" : `../build/asset-list-${clientVersion}.json`);
 const prebuiltClasses = process.env.PREBUILT_CLASSES !== "0" && (process.env.PREBUILT_CLASSES === "1" || process.env.CLASS_CABINET_SOURCE || fs.existsSync(dirAssets)) ? require("./prebuild-classes") : null;
@@ -33,7 +33,7 @@ function createModuleConfig({ name, resolve, entry: _entry, library, isWorker })
             LOGIN_EXIT_URL: JSON.stringify(loginExitUrl),
             CLIENT_DOWNLOAD_URL: JSON.stringify(clientDownloadUrl)
         })];
-        plugins.push(new ChronicleImportCheckPlugin());
+        plugins.push(new ChronicleImportCheckPlugin(), new ChronicleBundlePlugin(isWorker));
         const servedAssets = { files: Object.create(null), version: "", clientVersion };
         if (prebuiltClasses) plugins.push(new prebuiltClasses.PrebuiltClassesPlugin());
         const dirThreeWasm = path.resolve(__dirname, "../node_modules/three-wasm/src");
@@ -131,7 +131,7 @@ function createModuleConfig({ name, resolve, entry: _entry, library, isWorker })
             filename: "[name].bundle.js",
             path: dirOutput ? dirOutput : path.resolve(__dirname, "../bin"),
             // Client and worker compilers share bin/.
-            chunkFilename: isWorker ? "worker.[name].chunk.js" : "[name].chunk.js"
+            chunkFilename: isWorker ? "worker.[name].chunk.js?v=[contenthash]" : "[name].chunk.js?v=[contenthash]"
         };
 
         if (library) {
@@ -226,6 +226,15 @@ function createModuleConfig({ name, resolve, entry: _entry, library, isWorker })
             resolve: !isWorker ? { ...resolve, alias: { ...resolve.alias, "three$": path.resolve(__dirname, "../node_modules/three/src/Three.js"), "three": path.resolve(__dirname, "../node_modules/three") } } : resolve,
             optimization: {
                 minimize,
+                chunkIds: "named",
+                moduleIds: "named",
+                mangleExports: false,
+                realContentHash: true,
+                splitChunks: {
+                    cacheGroups: {
+                        chronicle: { name: "chronicle", filename: "chronicle.bundle.js", test: isChronicleModule, chunks: "all", enforce: true }
+                    }
+                },
                 minimizer: [new TerserPlugin({ terserOptions: { keep_classnames: true, keep_fnames: true } })] // decoded classes are looked up by constructor name
             },
             module: { rules },

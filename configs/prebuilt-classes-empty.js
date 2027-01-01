@@ -1,1 +1,1 @@
-module.exports = function getPrebuiltClass() { return null; };
+export default function createPrebuiltClasses() { return function getPrebuiltClass() { return null; }; }

@@ -1,26 +1,29 @@
-import { makePrebuiltLayout } from "@l2js/core/unreal/un-struct";
-const definitions = Object.create(null);
-const data = [];
-__DEFINITIONS__
 const signatures = __SIGNATURES__;
 const cacheSignatures = new WeakMap();
-export default function getPrebuiltClass(struct, native) {
-    const variants = definitions[struct.name.toLowerCase()];
-    if (!variants) return null;
-    for (const definition of variants) {
-        if (!isCompatible(definition, native)) continue;
-        const value = getData(definition.data);
 
-        value.create = definition.create;
-        return value;
+export default function createPrebuiltClasses(makePrebuiltLayout) {
+    const definitions = Object.create(null);
+    const data = [];
+    __DEFINITIONS__
+
+    function getData(index) {
+        const value = data[index];
+
+        return typeof value === "function" ? data[index] = value() : value;
     }
-    return null;
-}
 
-function getData(index) {
-    const value = data[index];
+    return function getPrebuiltClass(struct, native) {
+        const variants = definitions[struct.name.toLowerCase()];
+        if (!variants) return null;
+        for (const definition of variants) {
+            if (!isCompatible(definition, native)) continue;
+            const value = getData(definition.data);
 
-    return typeof value === "function" ? data[index] = value() : value;
+            value.create = definition.create;
+            return value;
+        }
+        return null;
+    };
 }
 
 function isCompatible(definition, native) {

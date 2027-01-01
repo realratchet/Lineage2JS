@@ -1,5 +1,6 @@
 import "./un-object-mixin";
-import getPrebuiltClass from "@generated/classes";
+import createPrebuiltClasses from "@generated/classes";
+import { makePrebuiltLayout } from "@l2js/core/unreal/un-struct";
 import { ANativePackage, APackage, type CorePackage_T, type EnginePackage_T, type NativeTypes_T, type UExport, type UImport, type UName, type UObject as CoreUObject, type UStruct, addClassDependency, addPackageDependendency } from "@l2js/core";
 import UObject from "./un-object";
 import UAActor from "./un-aactor";
@@ -96,6 +97,8 @@ import UMeshAnimation from "./skeletal-mesh/un-mesh-animation";
 import USkillVisualEffect, { USkillAction, FSkillActionInfo, USkillActionLocateEffect, USkillActionSwordTrail } from "./un-skill-visual-effect";
 import * as AnimNotify from "@chronicle/assets/unreal/skeletal-mesh/un-anim-notify";
 import USceneManager, { UMatAction, UActionMoveCamera, UInterpolationPoint } from "./un-scene-manager";
+
+const getPrebuiltClass = createPrebuiltClasses(makePrebuiltLayout);
 
 export type NativeClientTypes_T =
     | NativeTypes_T

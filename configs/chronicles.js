@@ -119,6 +119,51 @@ class ChronicleImportCheckPlugin { // an import that bypasses an override silent
     }
 }
 
+const chronicleFiles = new Set([path.join(dirSource, "game-version.ts")]);
+
+for (const entry of fs.readdirSync(dirSource, { recursive: true, withFileTypes: true })) {
+    if (!entry.isFile() || !Object.hasOwn(chains, path.basename(entry.parentPath))) continue;
+
+    const area = path.dirname(entry.parentPath);
+
+    chronicleFiles.add(path.join(entry.parentPath, entry.name));
+
+    // A shared fallback must switch with the overrides that replace it.
+    if (Object.values(chains).some(chain => !chain.some(name => fs.existsSync(path.join(area, name, entry.name)))))
+        chronicleFiles.add(path.join(area, entry.name));
+}
+
+function isChronicleModule({ resource, rawRequest }) { return rawRequest === "@generated/classes" || chronicleFiles.has(resource); }
+
+class ChronicleBundlePlugin {
+    constructor(isWorker) { this.isWorker = isWorker; }
+
+    apply(compiler) {
+        compiler.hooks.thisCompilation.tap("chronicle", compilation => {
+            compilation.hooks.moduleIds.tap("chronicle", modules => {
+                for (const module of modules) {
+                    if (!isChronicleModule(module.rootModule || module)) continue;
+
+                    for (const { dependency } of compilation.moduleGraph.getIncomingConnections(module)) {
+                        const name = dependency?.request;
+
+                        if (name !== "@generated/classes" && !name?.startsWith("@chronicle/")) continue;
+                        compilation.chunkGraph.setModuleId(module, name);
+                        break;
+                    }
+                }
+            });
+
+            if (!this.isWorker) return;
+
+            // The client chunk includes the main-thread decoder, so both runtimes can use it.
+            compilation.hooks.processAssets.tap({ name: "chronicle", stage: compiler.webpack.Compilation.PROCESS_ASSETS_STAGE_ADDITIONAL }, () => {
+                compilation.deleteAsset("chronicle.bundle.js");
+            });
+        });
+    }
+}
+
 getChronicleChain();
 
-module.exports = { chains, clientVersion, getChronicleFiles, getChroniclePaths, ChronicleResolverPlugin, ChronicleImportCheckPlugin };
+module.exports = { chains, clientVersion, getChronicleFiles, getChroniclePaths, ChronicleResolverPlugin, ChronicleImportCheckPlugin, ChronicleBundlePlugin, isChronicleModule };
