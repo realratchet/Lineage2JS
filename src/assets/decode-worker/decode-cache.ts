@@ -3,10 +3,13 @@ import type { LoadSettings_T } from "@l2js/engine/contracts/config";
 import { openAssetCatalog, storeAssetCatalog } from "./asset-catalog";
 import { restorePackageAssets } from "./package-cache";
 import { getAssetSourceId } from "../asset-source";
+import { getCacheAccess, getCachedFileAccess, touchCachedFile } from "../cache-access";
 import requestWebLock from "../web-lock";
 import { startLoadingStep } from "../../loading-profile";
 import { isFirefox } from "../../browser";
-import { CACHE_TTL_MS, isCacheEnabled, getCacheVersion, hashSettings, getCacheDir, writeCacheBytes } from "./cache-storage";
+import { CACHE_TTL_MS, isCacheEnabled, getCacheVersion, hashSettings, getCacheDir, getCacheReader, removeCacheFile, writeCacheBytes } from "./cache-storage";
+
+type CachedFile_T = { file: File, path: string, handle: FileSystemFileHandle };
 
 let cacheCatalogDir: FileSystemDirectoryHandle = null;
 
@@ -22,7 +25,12 @@ function cacheFileName(sectorName: string, settings: LoadSettings_T): string {
     return `${sectorName}.v${getCacheVersion(settings)}.${hashSettings(settings)}.bin`;
 }
 
-async function getCachedFile(sectorName: string, settings: LoadSettings_T): Promise<File | null> {
+async function isExpired(file: File, path: string): Promise<boolean> {
+    const cutoff = Date.now() - CACHE_TTL_MS;
+    return file.lastModified < cutoff && (await getCachedFileAccess(path) ?? file.lastModified) < cutoff;
+}
+
+async function getCachedFile(sectorName: string, settings: LoadSettings_T): Promise<CachedFile_T | null> {
     if (!isCacheEnabled(settings)) return null;
 
     const catalog = isAssetCatalog(sectorName);
@@ -31,20 +39,16 @@ async function getCachedFile(sectorName: string, settings: LoadSettings_T): Prom
         const dir = catalog && cacheCatalogDir?.name === getAssetSourceId() ? cacheCatalogDir : await getCacheDir(false);
         const handle = await dir.getFileHandle(cacheFileName(sectorName, settings));
         const file = await handle.getFile();
+        const path = `decode-cache/${dir.name}/${handle.name}`;
 
         if (catalog) cacheCatalogDir = dir;
 
-        if (Date.now() - file.lastModified > CACHE_TTL_MS) {
-            try { await dir.removeEntry(handle.name); } catch (e) { }
+        if (await isExpired(file, path) || !catalog && !isSerializedLibrary(await file.slice(0, 5).arrayBuffer())) {
+            try { await removeCacheFile(dir, handle.name); } catch (e) { }
             return null;
         }
 
-        if (!catalog && !isSerializedLibrary(await file.slice(0, 5).arrayBuffer())) {
-            try { await dir.removeEntry(handle.name); } catch (e) { }
-            return null;
-        }
-
-        return file;
+        return { file, path, handle };
     } catch (e) {
         if (catalog) cacheCatalogDir = null;
         if (!isMissingFile(e))
@@ -75,44 +79,48 @@ export async function openCachedLibrary(sectorName: string, settings: LoadSettin
     if (!isCacheEnabled(settings)) return null;
 
     return requestWebLock(cacheFileName(sectorName, settings), async () => {
-        const file = await getCachedFile(sectorName, settings);
+        const cached = await getCachedFile(sectorName, settings);
 
-        if (!file) return null;
+        if (!cached) return null;
+        const { file, path } = cached;
+        let seekable: SeekableLibrary_T;
 
         try {
-            const seekable = isAssetCatalog(sectorName) ? await openAssetCatalog(file) : await openLibraryFile(file);
+            seekable = isAssetCatalog(sectorName) ? await openAssetCatalog(file) : await openLibraryFile(file);
             if (!seekable) return null;
+            seekable.readRanges = getCacheReader(file, cached.handle, file.name);
             seekable.packageBuffers = new Set();
             if (!await restorePackageAssets(seekable.library, settings, preparePackageAsset, seekable.packageBuffers)) return null;
-            return seekable;
         } catch (e) {
             if (isAssetCatalog(sectorName)) {
                 const dir = await getCacheDir(false);
 
-                await dir.removeEntry(cacheFileName(sectorName, settings));
+                await removeCacheFile(dir, file.name);
             }
             console.warn(`[decode-cache] failed to open cached sector '${sectorName}', re-decoding:`, e);
             return null;
         }
+        await touchCachedFile(path);
+        return seekable;
     });
 }
 
 export async function loadCachedLibraryBuffer(sectorName: string, settings: LoadSettings_T): Promise<ArrayBuffer | null> {
-    const file = await getCachedFile(sectorName, settings);
-
-    return file ? file.arrayBuffer() : null;
+    return readCachedLibrary(sectorName, settings, file => file.arrayBuffer());
 }
 
-export async function readCachedLibrary<T>(sectorName: string, settings: LoadSettings_T, read: (file: File) => Promise<T>): Promise<T | null> {
+export async function readCachedLibrary<T>(sectorName: string, settings: LoadSettings_T, read: (file: File) => Promise<T>, touch: boolean = true): Promise<T | null> {
     if (!isCacheEnabled(settings)) return null;
 
     return requestWebLock(cacheFileName(sectorName, settings), async () => {
-        const file = await getCachedFile(sectorName, settings);
+        const cached = await getCachedFile(sectorName, settings);
 
-        if (!file) return null;
+        if (!cached) return null;
 
         try {
-            return await read(file);
+            const result = await read(cached.file);
+            if (touch && result != null) await touchCachedFile(cached.path);
+            return result;
         } catch (error) {
             if (isMissingFile(error) || error instanceof DOMException && (error.name === "NotReadableError" || error.name === "AbortError")) return null;
             throw error;
@@ -144,13 +152,13 @@ export async function storeCachedLibraryDurable(sectorName: string, settings: Lo
 
         return await requestWebLock(cacheFileName(sectorName, settings), async () => {
             if (sectorName === "npc_npcs" || sectorName === "npc_monsters" || /^character_\d+_/.test(sectorName)) {
-                const file = await getCachedFile(sectorName, settings);
+                const entry = await getCachedFile(sectorName, settings);
 
-                if (file) {
+                if (entry) {
                     if (!shouldReplace) return 0;
 
                     let cached: SeekableLibrary_T = null;
-                    try { cached = await openLibraryFile(file); }
+                    try { cached = await openLibraryFile(entry.file); }
                     catch (e) { console.warn(`[decode-cache] failed to read cached sector '${sectorName}', replacing:`, e); }
                     if (cached && !shouldReplace(cached.library)) return 0;
                 }
@@ -211,7 +219,9 @@ export async function sweepDecodeCache(settings: LoadSettings_T): Promise<void> 
         return; // no cache directory yet
     }
 
-    const doomed: string[] = [];
+    const prefix = `decode-cache/${dir.name}/`;
+    const cutoff = Date.now() - CACHE_TTL_MS;
+    let access: Map<string, number>, removed = 0;
 
     for await (const [name, handle] of (dir as any).entries() as AsyncIterable<[string, FileSystemHandle]>) {
         if (handle.kind !== "file") continue;
@@ -219,14 +229,20 @@ export async function sweepDecodeCache(settings: LoadSettings_T): Promise<void> 
         try {
             const file = await (handle as FileSystemFileHandle).getFile();
 
-            if (Date.now() - file.lastModified > CACHE_TTL_MS) doomed.push(name);
+            if (file.lastModified >= cutoff) continue;
+            if (!access) access = await getCacheAccess(prefix);
+            if ((access.get(prefix + name) ?? file.lastModified) >= cutoff) continue;
+
+            await requestWebLock(name, async lock => {
+                if (!lock) return;
+                const current = await (await dir.getFileHandle(name)).getFile();
+                if (!await isExpired(current, prefix + name)) return;
+                await removeCacheFile(dir, name);
+                removed++;
+            }, { ifAvailable: true });
         } catch (e) { } // unreadable entry - leave it alone
     }
 
-    for (const name of doomed) {
-        try { await dir.removeEntry(name); } catch (e) { }
-    }
-
-    if (doomed.length > 0)
-        console.log(`[decode-cache] swept ${doomed.length} cache entries`);
+    if (removed > 0)
+        console.log(`[decode-cache] swept ${removed} cache entries`);
 }

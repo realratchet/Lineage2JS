@@ -4,10 +4,12 @@ import type { LocalizationProperty_T, LoadSettings_T } from "@l2js/engine/contra
 import type { ICharacterArmorSelection, INpcDefinition, ICharacterGroup, ICharacterEquipment, INpcEquipment } from "@l2js/engine/contracts/pawn";
 import type DecodeEngine from "./decode-engine";
 import { deserializeLibraryAsync } from "./library-serializer";
-import { hasCachedLibrary } from "./decode-cache";
+import { hasCachedLibrary, readCachedLibrary } from "./decode-cache";
+import { openAssetCatalog } from "./asset-catalog";
 import { isCacheEnabled } from "./cache-storage";
 import { refreshSoundBlobUris } from "../sound-uris";
 import getNpcBundleName from "./npc-bundle";
+import characterBundleCacheName from "./character-bundle";
 import requestWebLock from "../web-lock";
 import { getAssetSourceId, getAssetFiles, getServedAssets } from "../asset-source";
 import { beginLoadingProfile, assignLoadingProfile, updateLoadingProfile, finishLoadingProfile, printLoadingProfile } from "../../loading-profile";
@@ -125,7 +127,10 @@ function shareSounds(library: any): void {
 
         const data = sound.data instanceof ArrayBuffer ? new Uint8Array(sound.data) : sound.data;
 
-        if (!cacheSounds.has(id)) cacheSounds.set(id, { key: id, data: data.slice(), mimeType: sound.mimeType, refs: 0 });
+        if (!cacheSounds.has(id)) {
+            const bytes = data instanceof Uint8Array && data.byteLength === data.buffer.byteLength ? data : data.slice();
+            cacheSounds.set(id, { key: id, data: bytes, mimeType: sound.mimeType, refs: 0 });
+        }
     }
 
     for (const [name, id] of Object.entries(library.sharedSounds) as [string, string][]) {
@@ -499,6 +504,7 @@ export class DecodeWorkerClient {
 
     protected async decodeLoadingSector(sectorName: string, settings: LoadSettings_T, isStreaming: boolean): Promise<DecodeLibrary> {
         if (this.isTerminated) throw new Error(`Decode worker terminated.`);
+        const checkSectorCache = this.loadingWorker !== null;
         const worker = this.loadingWorker || (this.loadingWorker = this.precacheWorker || new DecodeWorkerClient(this.getLoadingWorkerPoolSize()));
 
         this.loadingSectorCount++;
@@ -506,7 +512,8 @@ export class DecodeWorkerClient {
 
         try {
             await worker.ready;
-            if (isCacheEnabled(settings) && settings._packageCache !== false) await worker.prepareSectorPackages(sectorName, settings);
+            if (isCacheEnabled(settings) && settings._packageCache !== false && (!checkSectorCache || !await hasCachedLibrary(sectorName, settings)))
+                await worker.prepareSectorPackages(sectorName, settings);
             return await worker.queueSector({ type: "decode", sectorName, settings, flushAssets: true }, false, isStreaming);
         } finally {
             const cached = worker.cacheSectorHits.get(sectorName);
@@ -900,12 +907,27 @@ export class DecodeWorkerClient {
         return this.characterPrecache;
     }
 
+    protected async prepareCharacterPackages(settings: LoadSettings_T, names: string[], request: Promise<ICharacterGroup[]>): Promise<void> {
+        const effects = await readCachedLibrary("character_effects", settings, openAssetCatalog, false);
+
+        if (effects) {
+            const groups = await request;
+            if (groups.every(group => effects.library.entries[`lineagewarrior.${group.name.toLowerCase()}`])) {
+                const cached = await Promise.all(groups.map(group => hasCachedLibrary(characterBundleCacheName(group.index, group.name), settings)));
+                if (cached.every(Boolean)) return;
+            }
+        }
+
+        await this.preparePackageDependencies({ type: "packageDependencies", path: "system/LineageWarrior.u", settings, names }, settings);
+    }
+
     protected async precacheCharacterGroups(settings: LoadSettings_T, names: string[]): Promise<void> {
         if (!isCacheEnabled(settings)) return;
         if (this.mainThreadEngine) return this.mainThreadEngine.precacheCharacters(settings, await this.getCharGroups(settings, names));
 
         await this.precacheAssets(async worker => {
-            const [groups] = await Promise.all([this.requestCharGroups(settings, names, worker), worker.preparePackageDependencies({ type: "packageDependencies", path: "system/LineageWarrior.u", settings, names }, settings)]);
+            const request = this.requestCharGroups(settings, names, worker);
+            const [groups] = await Promise.all([request, worker.prepareCharacterPackages(settings, names, request)]);
             let cursor = 0;
 
             await Promise.all(worker.slots.map(async () => {

@@ -1,6 +1,7 @@
-import { serializeLibraryBlob, serializeLibraryParts, openLibraryFile, type LibraryBytes_T } from "./library-serializer";
+import { serializeLibraryBlob, serializeLibraryParts, openLibraryFile, type LibraryBytes_T, type LibraryReader_T } from "./library-serializer";
 import type { LoadSettings_T } from "@l2js/engine/contracts/config";
 import { getAssetSourceId } from "../asset-source";
+import { touchCachedFile } from "../cache-access";
 import { DECODE_CACHE_VERSION } from "../decode-version";
 import requestWebLock from "../web-lock";
 import { startLoadingStep } from "../../loading-profile";
@@ -29,14 +30,20 @@ export function hashSettings(settings: LoadSettings_T): string {
     return hash.toString(16).padStart(8, "0");
 }
 
+export async function removeCacheFile(dir: FileSystemDirectoryHandle, name: string): Promise<void> {
+    await dir.removeEntry(name);
+    await touchCachedFile(`decode-cache/${dir.name}/${name}`, null);
+}
+
 async function removeOldEntries(dir: FileSystemDirectoryHandle, root: boolean): Promise<void> {
     for await (const entry of dir.values()) {
         const directory = entry.kind === "directory";
         const match = directory ? /^packages\.v(\d+)\.[\da-f]{8}$/.exec(entry.name) : /\.v(\d+)\.[\da-f]{8}(?:\.[a-z]\d+)*\.bin(?:\.tmp)?$/.exec(entry.name);
 
-        if (match && Number(match[1]) !== DECODE_CACHE_VERSION)
-            await dir.removeEntry(entry.name, { recursive: directory });
-        else if (root && directory && /^(?:http|files-[\da-f]+)(?:-|$)/.test(entry.name))
+        if (match && Number(match[1]) !== DECODE_CACHE_VERSION) {
+            if (directory || root) await dir.removeEntry(entry.name, { recursive: directory });
+            else await removeCacheFile(dir, entry.name);
+        } else if (root && directory && /^(?:http|files-[\da-f]+)(?:-|$)/.test(entry.name))
             await removeOldEntries(entry as FileSystemDirectoryHandle, false);
     }
 }
@@ -119,23 +126,74 @@ function packageFileName(path: string): string {
 }
 
 export async function loadCachedPackage(path: string, settings: LoadSettings_T): Promise<any> {
-    return readCachedPackage(path, settings, openLibraryFile);
+    return readCachedPackage(path, settings, async (file, handle, lock) => {
+        const cached = await openLibraryFile(file);
+        cached.readRanges = getCacheReader(file, handle, lock);
+        return cached;
+    });
+}
+
+export function getCacheReader(file: File, handle: FileSystemFileHandle, lock: string): LibraryReader_T {
+    if (isFirefox || !(handle as any).createSyncAccessHandle) return null;
+
+    return consume => requestWebLock(lock, async () => {
+        const current = await handle.getFile();
+        if (current.size !== file.size || current.lastModified !== file.lastModified)
+            throw new DOMException(`Cache file '${file.name}' changed while reading.`, "NotReadableError");
+
+        let shared = false, access;
+        try {
+            access = await (handle as any).createSyncAccessHandle({ get mode() {
+                shared = true;
+                return "read-only";
+            } });
+        } catch (error) {
+            if (error instanceof DOMException && error.name === "NoModificationAllowedError") return false;
+            throw error;
+        }
+
+        try {
+            if (!shared) return false;
+            await consume((target, offset) => {
+                let position = 0;
+                while (position < target.length) {
+                    const count = access.read(position ? target.subarray(position) : target, { at: offset + position });
+                    if (!Number.isInteger(count) || count <= 0 || count > target.length - position) throw new Error(`Incomplete cache read from '${file.name}'.`);
+                    position += count;
+                }
+            });
+            return true;
+        } finally {
+            access.close();
+        }
+    }, { mode: "shared" });
 }
 
 export async function getCachedPackageFile(path: string, settings: LoadSettings_T): Promise<File | null> {
     return readCachedPackage(path, settings, file => file);
 }
 
-async function readCachedPackage(path: string, settings: LoadSettings_T, read: (file: File) => any): Promise<any> {
+export async function getCachedPackageSource(path: string, settings: LoadSettings_T, cacheDirs: Map<string, Promise<FileSystemDirectoryHandle>>): Promise<{ file: File, readRanges: LibraryReader_T } | null> {
+    return readCachedPackage(path, settings, (file, handle, lock) => ({ file, readRanges: getCacheReader(file, handle, lock) }), cacheDirs);
+}
+
+async function readCachedPackage(path: string, settings: LoadSettings_T, read: (file: File, handle: FileSystemFileHandle, lock: string) => any, cacheDirs: Map<string, Promise<FileSystemDirectoryHandle>> = null): Promise<any> {
     if (!isCacheEnabled(settings) || settings._packageCache === false) return null;
     try {
-        const dir = await getPackageCacheDir(settings, false, path);
+        const extension = path.slice(path.lastIndexOf(".") + 1).toLowerCase();
+        let pending = cacheDirs?.get(extension);
+        if (!pending) {
+            pending = getPackageCacheDir(settings, false, path);
+            if (cacheDirs) cacheDirs.set(extension, pending);
+        }
+        const dir = await pending;
         const handle = await dir.getFileHandle(packageFileName(path));
-        return await requestWebLock(`package:${path}:${hashPackageSettings(settings)}`, async () => {
+        const lock = `package:${path}:${hashPackageSettings(settings)}`;
+        return await requestWebLock(lock, async () => {
             const file = await handle.getFile();
             if (!file.size) return null;
             try {
-                return await read(file);
+                return await read(file, handle, lock);
             } catch (error) {
                 console.warn(`[decode-cache] failed to read cached package '${path}', re-decoding:`, error);
                 return null;
