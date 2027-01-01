@@ -11,9 +11,17 @@ export class NCObserverWnd {
     public onReturn: () => void = null;
 
     public constructor(protected readonly layer: NDomLayer) {
-        this.element = layer.createWindow(0, 0, 102, 32);
+        this.element = layer.createWindow(0, 0, ...this.getSize());
         this.element.hidden = true;
         this.element.tabIndex = -1;
+        this.draw(layer.getManager().getSysString(SysString_T.Return), () => { if (this.onReturn) this.onReturn(); });
+    }
+
+    protected getSize(): [width: number, height: number] { return [102, 32]; }
+
+    protected draw(label: string, onReturn: () => void) {
+        const layer = this.layer;
+
         layer.tile(this.element, 12, 0, 90, 32, 0, 0, 90, 32, TEX_BACK);
         const frame = layer.createWindow(0, 0, 12, 32, this.element);
 
@@ -26,12 +34,10 @@ export class NCObserverWnd {
             event.preventDefault();
             layer.dragWindow(this.element, event);
         });
-        const label = layer.getManager().getSysString(SysString_T.Return);
-
-        layer.button(this.element, 19, 5, 76, 23, SKIN_SLOTS.button, SKIN_SLOTS.buttonDown, null, label, () => { if (this.onReturn) this.onReturn(); }).setAttribute("aria-label", label);
+        layer.button(this.element, 19, 5, 76, 23, SKIN_SLOTS.button, SKIN_SLOTS.buttonDown, null, label, onReturn).setAttribute("aria-label", label);
     }
 
-    public placeOnScreen(width: number, _height: number) { this.layer.place(this.element, Math.trunc(width * 0.5 - 51), 0); }
+    public placeOnScreen(width: number, _height: number) { this.layer.place(this.element, Math.trunc(width * 0.5 - (this.getSize()[0] >> 1)), 0); }
     public isVisible() { return !this.element.hidden; }
     public setVisible(visible: boolean) { this.element.hidden = !visible; }
     public focus() {

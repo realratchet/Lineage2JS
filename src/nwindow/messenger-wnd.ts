@@ -131,7 +131,11 @@ export class MessengerWnd {
         });
     }
 
-    public placeOnScreen(_width: number, _height: number) { this.layer.place(this.element, 384, 180); }
+    public placeOnScreen(width: number, height: number) {
+        this.layer.place(this.element, 384, 180);
+        if (this.task) this.task.placeOnScreen(width, height);
+        for (const chat of this.arrChats) chat.placeOnScreen(width, height);
+    }
     public isVisible() { return !this.element.hidden; }
     public setFriends(friends: FriendEntry_T[], reset = false) { this.arrFriends = friends; this.tree.setFriends(friends, reset); }
     public setPlayerName(name: string) { this.playerName = name; }

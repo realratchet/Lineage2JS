@@ -6,24 +6,30 @@ import NCActionWnd from "@chronicle/nwindow/nc-action-wnd";
 import NCQuestWnd from "@chronicle/nwindow/nc-quest-wnd";
 import NCClanWnd from "@chronicle/nwindow/clan-wnd";
 import NCDetailStatusWnd from "@chronicle/nwindow/nc-detail-status-wnd";
+import { MAIN_LAYOUT } from "@chronicle/nwindow/window-layout";
 import type NCCoolTimeIcon from "./nc-cool-time-icon";
 import type { default as Skin, DetailStatusWndView_T, SkillWndView_T, ActionWndView_T, QuestWndView_T, ClanWndView_T } from "./skin";
 import SysString_T from "./sys-string";
 import NWindowStyle from "./nwindow-style";
+import { MAIN_STYLE } from "@chronicle/nwindow/window-style";
 
-const TEX_BACK = "L2UI_CH3.TabButton.MainWndTabBack";
-const arrTabs: { type: MainTab_T, title: number, tooltip: number, texture: string }[] = [
-    { type: "status", title: SysString_T.CharacterStatus, tooltip: SysString_T.StatusAltT, texture: "L2UI_CH3.TabButton.MainWndTabBtn1" },
-    { type: "skills", title: SysString_T.Skills, tooltip: SysString_T.SkillsMagicAltK, texture: "L2UI_CH3.TabButton.MainWndTabBtn2" },
-    { type: "actions", title: SysString_T.Actions, tooltip: SysString_T.ActionsAltC, texture: "L2UI_CH3.TabButton.MainWndTabBtn3" },
-    { type: "clan", title: SysString_T.Clan, tooltip: SysString_T.ClanActionAltN, texture: "L2UI_CH3.TabButton.MainWndTabBtn4" },
-    { type: "quest", title: SysString_T.Quest, tooltip: SysString_T.QuestsAltU, texture: "L2UI_CH3.TabButton.MainWndTabBtn5" }
+type MainPage_T = { type: MainTab_T, title: number, tooltip: number };
+export type MainTabInfo_T = MainPage_T & { texture: string };
+const arrPages: MainPage_T[] = [
+    { type: "status", title: SysString_T.CharacterStatus, tooltip: SysString_T.StatusAltT },
+    { type: "skills", title: SysString_T.Skills, tooltip: SysString_T.SkillsMagicAltK },
+    { type: "actions", title: SysString_T.Actions, tooltip: SysString_T.ActionsAltC },
+    { type: "clan", title: SysString_T.Clan, tooltip: SysString_T.ClanActionAltN },
+    { type: "quest", title: SysString_T.Quest, tooltip: SysString_T.QuestsAltU }
 ];
+const arrTabs = arrPages.map<MainTabInfo_T>(page => ({ ...page, texture: MAIN_STYLE.tabs[page.type] }));
+
+function getSelectedTexture(tab: MainTabInfo_T) { return `${tab.texture}${MAIN_STYLE.selectedSuffix}`; }
 
 export type MainTab_T = "status" | "skills" | "actions" | "clan" | "quest";
 
 export class NCMainWnd { // C4 NWindow RVA 0x5d8a0: five 44x41 tabs at (12,25), 256x335 pages at (0,66).
-    public static getTextures() { return [TEX_BACK, ...arrTabs.flatMap(tab => [tab.texture, `${tab.texture}On`, ...NCMinimizedWnd.getTextures(tab.texture.replace("Btn", "Icon"))]), ...NCFrameCtrl.getTextures(), ...NCSkillWnd.getTextures(), ...NCActionWnd.getTextures(), ...NCQuestWnd.getTextures(), ...NCClanWnd.getTextures(), ...NCDetailStatusWnd.getTextures()]; }
+    public static getTextures() { return [MAIN_STYLE.back, ...arrTabs.flatMap(tab => [tab.texture, getSelectedTexture(tab), ...NCMinimizedWnd.getTextures(MAIN_STYLE.icons[tab.type])]), ...NCFrameCtrl.getTextures(), ...NCSkillWnd.getTextures(), ...NCActionWnd.getTextures(), ...NCQuestWnd.getTextures(), ...NCClanWnd.getTextures(), ...NCDetailStatusWnd.getTextures()]; }
     public readonly element: HTMLDivElement;
     public readonly skillWnd: SkillWndView_T;
     public readonly actionWnd: ActionWndView_T;
@@ -38,12 +44,12 @@ export class NCMainWnd { // C4 NWindow RVA 0x5d8a0: five 44x41 tabs at (12,25), 
     protected readonly minimized: NCMinimizedWnd;
 
     public constructor(protected readonly layer: NDomLayer, coolTimes: Map<number, NCCoolTimeIcon>, skin: Skin) {
-        this.element = layer.createWindow(0, 0, 256, 401);
+        this.element = layer.createWindow(0, 0, MAIN_LAYOUT.width, MAIN_LAYOUT.height);
         this.element.hidden = true;
         this.element.tabIndex = -1;
-        this.minimized = new NCMinimizedWnd(layer, this.element, () => this.setVisible(true), arrTabs[0].texture.replace("Btn", "Icon"), arrTabs[0].tooltip, false);
-        layer.tile(this.element, 0, 20, 256, 46, 0, 0, 256, 46, TEX_BACK);
-        this.caption = NCFrameCtrl.createDOM(layer, this.element, 256, layer.getManager().getSysString(SysString_T.CharacterStatus), true, () => this.setVisible(false), null, () => this.minimize());
+        this.minimized = new NCMinimizedWnd(layer, this.element, () => this.setVisible(true), MAIN_STYLE.icons[arrTabs[0].type], arrTabs[0].tooltip, false);
+        layer.tile(this.element, 0, MAIN_LAYOUT.backY, MAIN_LAYOUT.width, MAIN_LAYOUT.backHeight, 0, 0, MAIN_LAYOUT.width, MAIN_LAYOUT.backHeight, MAIN_STYLE.back);
+        this.caption = NCFrameCtrl.createDOM(layer, this.element, MAIN_LAYOUT.width, layer.getManager().getSysString(SysString_T.CharacterStatus), true, () => this.setVisible(false), null, () => this.minimize());
         this.detailStatusWnd = skin.createDetailStatusWnd(layer, this.element);
         this.skillWnd = skin.createSkillWnd(layer, coolTimes, this.element);
         this.actionWnd = skin.createActionWnd(layer, this.element);
@@ -54,19 +60,19 @@ export class NCMainWnd { // C4 NWindow RVA 0x5d8a0: five 44x41 tabs at (12,25), 
 
         arrTabs.forEach((entry, index) => {
             const select = () => this.selectTab(entry.type);
-            const tab = layer.tab(this.element, 12 + index * 45, 25, 44, 41, entry.texture, `${entry.texture}On`, null, () => layer.getManager().getSysString(entry.tooltip), select);
+            const tab = layer.tab(this.element, MAIN_LAYOUT.tabX + index * MAIN_LAYOUT.tabPitch, MAIN_LAYOUT.tabY, MAIN_LAYOUT.tabWidth, MAIN_LAYOUT.tabHeight, entry.texture, getSelectedTexture(entry), null, () => layer.getManager().getSysString(entry.tooltip), select);
 
             this.tabs.push(tab);
         });
         this.selectTab("status");
     }
 
-    public placeOnScreen(width: number, height: number) { this.minimized.place(width - 266, Math.max(0, height * 0.5 - 252)); }
+    public placeOnScreen(_width: number, height: number) { this.minimized.place(0, Math.max(0, Math.trunc(height * 0.5 - 252))); } // C4 0x10060352
     public isVisible() { return !this.element.hidden; }
     protected minimize() {
-        const tab = arrTabs.find(tab => tab.type === this.selectedTab);
+        const tab = arrPages.find(tab => tab.type === this.selectedTab);
 
-        this.minimized.setIcon(tab.texture.replace("Btn", "Icon"), tab.tooltip);
+        this.minimized.setIcon(MAIN_STYLE.icons[tab.type], tab.tooltip);
         this.setVisible(false);
         this.minimized.minimize();
     }
@@ -94,21 +100,25 @@ export class NCMainWnd { // C4 NWindow RVA 0x5d8a0: five 44x41 tabs at (12,25), 
         this.element.querySelectorAll(".ndom-tooltip").forEach(element => element.remove());
         if (type === "skills") this.skillWnd.setVisible(false);
         this.selectedTab = type;
-        arrTabs.forEach((entry, index) => {
+        arrPages.forEach(entry => {
             const selected = entry.type === type;
 
             if (entry.type === "quest") this.questWnd.setVisible(selected);
             else if (entry.type === "skills") this.skillWnd.setVisible(selected);
             else if (entry.type === "clan") this.clanWnd.setVisible(selected);
             else this.pages[entry.type].hidden = !selected;
-            this.tabs[index].setTextures(selected ? `${entry.texture}On` : entry.texture, `${entry.texture}On`);
-            this.tabs[index].setAttribute("aria-selected", String(selected));
             if (!selected) return;
 
             const title = this.layer.getManager().getSysString(entry.title);
 
             this.layer.renderText(this.caption, title, NWindowStyle.WINDOW_TITLE_COLOR);
             this.element.setAttribute("aria-label", title);
+        });
+        arrTabs.forEach((entry, index) => {
+            const selected = entry.type === type, texture = getSelectedTexture(entry);
+
+            this.tabs[index].setTextures(selected ? texture : entry.texture, texture);
+            this.tabs[index].setAttribute("aria-selected", String(selected));
         });
         this.pages[type].focus();
         if (this.onSelect) this.onSelect(type);

@@ -1,51 +1,41 @@
 import type NDomLayer from "./ndom";
+import { CONTROL_SOUNDS } from "@chronicle/nwindow/control-style";
+import { MENU_LAYOUT } from "@chronicle/nwindow/window-layout";
 import SysString_T from "./sys-string";
+import { MENU_STYLE } from "@chronicle/nwindow/window-style";
 
-const arrTextures = ["L2UI_CH3.MenuIcon.MenuButton1", "L2UI_CH3.MenuIcon.MenuButton2", "L2UI_CH3.MenuIcon.MenuButton3", "L2UI_CH3.MenuIcon.MenuButton4"];
-const arrBack = ["L2UI_CH3.SmallWnd.Smallwindow_back1", "L2UI_CH3.SmallWnd.Smallwindow_back2", "L2UI_CH3.SmallWnd.Smallwindow_back3"];
-const arrGrip = ["L2UI_CH3.FrameCtrl.smallbar1", "L2UI_CH3.FrameCtrl.smallbar2", "L2UI_CH3.FrameCtrl.smallbar3"];
-const arrLabels = [SysString_T.CharacterStatusAltI, SysString_T.InventoryAltV, SysString_T.MapAltM, SysString_T.SystemAltX];
-export type MenuButton_T = "characterStatus" | "inventory" | "map" | "system";
-const arrButtons: MenuButton_T[] = ["characterStatus", "inventory", "map", "system"];
+const { back: arrBack, grip: arrGrip, buttons: arrTextures, downSuffix, overSuffixes } = MENU_STYLE;
+export type MenuButton_T = "characterStatus" | "inventory" | "map" | "community" | "system";
+export type MenuEntry_T = [button: MenuButton_T, label: SysString_T];
+const arrEntries: MenuEntry_T[] = [["characterStatus", SysString_T.CharacterStatusAltI], ["inventory", SysString_T.InventoryAltV], ["map", SysString_T.MapAltM], ["system", SysString_T.SystemAltX]];
 
 export class NCMenuWnd {
-    public static getTextures() { return [...arrBack, ...arrGrip, ...arrTextures.flatMap(path => [path, `${path}_down`, `?${path}_over`])]; }
+    public static getTextures() { return [...arrBack, ...arrGrip, ...arrTextures.flatMap(path => [path, `${path}${downSuffix}`, ...overSuffixes.map(suffix => `?${path}${suffix}`)])]; }
     public readonly element: HTMLDivElement;
     public onSelect: (button: MenuButton_T) => void = null;
     protected readonly layer: NDomLayer;
     protected readonly arrButtonElements: HTMLElement[] = [];
 
     public constructor(layer: NDomLayer) {
+        const { width, height, buttonX, buttonY, buttonPitch, buttonSize } = MENU_LAYOUT;
+
         this.layer = layer;
-        this.element = layer.createWindow(0, 0, 173, 46);
+        this.element = layer.createWindow(0, 0, width, height);
         this.element.classList.add("ndom-opaque"); // NCConsole 0x100617f6 creates NCMenuWnd with style 0x85002; bit 0x80000 skips TransparencyMode.
         this.element.hidden = true;
         this.element.setAttribute("role", "toolbar");
         this.element.setAttribute("aria-label", "Game menu");
 
-        // NCMenuWnd::OnCreate 0x100a9290 / OnDestroy 0x100a9650.
-        const grip = layer.createWindow(0, 0, 12, 46, this.element); // NCFrameCtrl grip in the 12px strip left of the back slices (L2.4_20 capture).
+        this.drawBack();
 
-        layer.tile(grip, 0, 0, 12, 8, 0, 0, 12, 8, arrGrip[0]);
-        layer.tile(grip, 0, 8, 12, 30, 0, 0, 12, 8, arrGrip[1]);
-        layer.tile(grip, 0, 38, 12, 8, 0, 0, 12, 8, arrGrip[2]);
-        grip.addEventListener("mousedown", event => {
-            if (event.button !== 0) return;
-
-            event.preventDefault();
-            layer.dragWindow(this.element, event);
-        });
-
-        layer.tile(this.element, 12, 0, 16, 46, 0, 0, 16, 46, arrBack[0]);
-        layer.tile(this.element, 28, 0, 129, 46, 0, 0, 16, 46, arrBack[1]);
-        layer.tile(this.element, 157, 0, 16, 46, 0, 0, 16, 46, arrBack[2]);
+        const entries = this.getEntries();
 
         arrTextures.forEach((path, index) => {
-            const label = layer.getManager().getSysString(arrLabels[index]);
-            const select = () => { if (this.onSelect) this.onSelect(arrButtons[index]); };
-            const button = layer.button(this.element, 19 + index * 37, 6, 34, 34, path, `${path}_down`, null, null, select, () => { });
+            const [name, labelId] = entries[index], label = layer.getManager().getSysString(labelId), isSilent = name === CONTROL_SOUNDS.silentMenuButton;
+            const select = () => { if (this.onSelect) this.onSelect(name); };
+            const button = layer.button(this.element, buttonX + index * buttonPitch, buttonY, buttonSize, buttonSize, path, `${path}${downSuffix}`, null, null, select, isSilent ? () => { } : null, buttonSize);
 
-            layer.tooltip(this.element, button, () => layer.getManager().getSysString(arrLabels[index]));
+            layer.tooltip(this.element, button, () => layer.getManager().getSysString(labelId));
             button.tabIndex = 0;
             button.setAttribute("role", "button");
             button.setAttribute("aria-label", label);
@@ -54,13 +44,41 @@ export class NCMenuWnd {
                 if (event.repeat || event.key !== "Enter" && event.key !== " ") return;
 
                 event.preventDefault();
+                if (!isSilent) layer.getManager().playButtonSound(true);
                 select();
             });
         });
     }
 
-    public placeOnScreen(width: number, height: number) { this.layer.place(this.element, width - 173, height - 46); }
-    public updateKeyBindings() { this.arrButtonElements.forEach((button, index) => button.setAttribute("aria-label", this.layer.getManager().getSysString(arrLabels[index]))); }
+    protected getEntries() { return arrEntries; }
+
+    protected drawBack() {
+        this.layer.tile(this.element, 12, 0, 16, 46, 0, 0, 16, 46, arrBack[0]);
+        this.layer.tile(this.element, 28, 0, 129, 46, 0, 0, 16, 46, arrBack[1]);
+        this.layer.tile(this.element, 157, 0, 16, 46, 0, 0, 16, 46, arrBack[2]);
+
+        const grip = this.createGrip();
+
+        this.layer.tile(grip, 0, 0, 12, 8, 0, 0, 12, 8, arrGrip[0]);
+        this.layer.tile(grip, 0, 8, 12, 30, 0, 0, 12, 8, arrGrip[1]);
+        this.layer.tile(grip, 0, 38, 12, 8, 0, 0, 12, 8, arrGrip[2]);
+    }
+
+    protected createGrip() {
+        const grip = this.layer.createWindow(0, 0, MENU_LAYOUT.gripWidth, MENU_LAYOUT.height, this.element);
+
+        grip.addEventListener("mousedown", event => {
+            if (event.button !== 0) return;
+
+            event.preventDefault();
+            this.layer.dragWindow(this.element, event);
+        });
+
+        return grip;
+    }
+
+    public placeOnScreen(width: number, height: number) { this.layer.place(this.element, width - MENU_LAYOUT.right, height - MENU_LAYOUT.height); }
+    public updateKeyBindings() { this.arrButtonElements.forEach((button, index) => button.setAttribute("aria-label", this.layer.getManager().getSysString(this.getEntries()[index][1]))); }
     public setVisible(visible: boolean) { this.element.hidden = !visible; }
 }
 

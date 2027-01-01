@@ -20,7 +20,8 @@ export class L2TaskWnd {
     public constructor(protected readonly layer: NDomLayer) {
         const canvas = layer.getManager().canvas;
 
-        this.element = layer.createWindow(canvas.width - 172, canvas.height - 414, 172, 132, layer.consoleRoot);
+        this.element = layer.createWindow(0, 0, 172, 132, layer.consoleRoot);
+        this.placeOnScreen(canvas.width, canvas.height);
         this.element.hidden = true;
         this.element.style.overflow = "hidden";
         layer.tile(this.element, 12, 0, 180, 8, 0, 0, 180, 8, `${TEX_BACK}1`);
@@ -73,6 +74,7 @@ export class L2TaskWnd {
         });
     }
 
+    public placeOnScreen(width: number, height: number) { this.layer.place(this.element, width - 172, height - 414); }
     public isVisible() { return !this.element.hidden; }
     public setVisible(isVisible: boolean) {
         if (!isVisible && this.isHeld) this.layer.cancelDrag();
