@@ -10,11 +10,12 @@ import { queueConvertedAssetRelease } from "../unreal/asset-handle";
 import { convertDDSTextureInfo } from "@l2js/engine/dds/dxt-decode";
 import { startLoadingStep } from "../../loading-profile";
 import DecodeLibraryBuilder from "@chronicle/assets/unreal/decode-library-builder";
-import { hydrateLibraryFile, hydrateLibraryFileSync, type SeekableLibrary_T, type LibraryChunkRef_T } from "./library-serializer";
-import { loadCachedPackage, getCachedPackageFile, storeCachedPackage, isCacheEnabled } from "./cache-storage";
+import { hydrateLibraryFile, hydrateLibraryFileSync, yieldDecode, type SeekableLibrary_T, type LibraryChunkRef_T } from "./library-serializer";
+import { loadCachedPackage, getCachedPackageSource, storeCachedPackage, isCacheEnabled } from "./cache-storage";
 
 type PackageEntry_T = { result: any, dependencies: string[], assets: Record<string, Record<string, any>> };
 type PackageData_T = { path: string, identity: string, complete: boolean, unsupported?: Record<string, number>, resolver?: any, sourcePixels?: { data: Uint8Array, paletteRed: Uint8Array }[], entries: Record<string, PackageEntry_T> };
+type PackageGroup_T = { identity: string, references: { name: string, uuid: string, reference: any }[] };
 type Recording_T = { key: string, uuid: string, dependencies: Set<string>, before: Record<string, Set<string>> };
 export const materialTypes = new Set(["Texture", "Cubemap", "WetTexture", "Shader", "Combiner", "FinalBlend", "ConstantColor", "FadeColor", "ColorModifier", "TexEnvMap", "TexRotator", "TexOscillator", "TexOscillatorTriggered", "TexCoordSource", "VertexColor", "TexPanner", "StaticMeshMaterial"]);
 const assetKeys = ["geometries", "geometryInstances", "materials", "materialModifiers", "sounds", "scriptClasses", "scriptFunctions", "scriptStates", "scriptObjects", "soundBlobCache"];
@@ -81,6 +82,45 @@ export class PackageCache {
         }
     }
 
+    public async withReaders<T>(build: () => T | Promise<T>, pkg: APackage = null): Promise<T> {
+        if (!this.seekable.size) return build();
+
+        // Request shared locks in the same order across workers.
+        const paths = pkg ? pkg.loader.getDependencies(pkg) : Array.from(this.seekable.keys());
+        const files = paths.sort().map(path => this.seekable.get(path)).filter(file => file?.readRanges && file.entries.length);
+        if (!files.length) return build();
+
+        let pending = files.length, release: () => void, result: T;
+        const done = new Promise<void>(resolve => release = resolve);
+
+        // Package exports are pulled synchronously once all shared readers are open.
+        async function ready(): Promise<void> {
+            if (--pending) return done;
+
+            try { result = await build(); }
+            finally { release(); }
+        }
+
+        const readers = await Promise.allSettled(files.map(async file => {
+            try {
+                const opened = await file.readRanges(read => {
+                    file.read = read;
+                    return ready();
+                });
+                if (!opened) await ready();
+            } catch (error) {
+                release();
+                throw error;
+            } finally {
+                file.read = null;
+            }
+        }));
+
+        for (const reader of readers)
+            if (reader.status === "rejected") throw reader.reason;
+        return result;
+    }
+
     public async build(packages: APackage[], lockedPath: string = null): Promise<void> {
         if (!isCacheEnabled(this.settings) || this.settings._packageCache === false || isStorageFull()) return;
         packages = packages.filter(pkg => /\.(usx|utx|uax)$/i.test(pkg.path) && !!pkg.exportGroups && Object.keys(pkg.exportGroups).some(kind => kind === "StaticMesh" || kind === "Sound" || materialTypes.has(kind)));
@@ -112,29 +152,31 @@ export class PackageCache {
             data.unsupported = {};
             let count = 0;
             const converted = new Set<number>();
-            for (const [kind, entries] of Object.entries(pkg.exportGroups)) {
-                if (kind !== "StaticMesh" && kind !== "Sound" && !materialTypes.has(kind)) {
-                    data.unsupported[kind] = entries.length;
-                    continue;
-                }
-                for (const entry of entries) {
-                    const library = new DecodeLibrary();
-                    const builder = new DecodeLibraryBuilder(library, this.settings, this);
-                    try {
-                        const object = pkg.fetchObject(entry.index + 1);
-                        if (kind === "StaticMesh") builder.pullStaticMesh(object as any);
-                        else if (kind === "Sound") builder.pullSound(object as any);
-                        else builder.pullMaterial(object as any);
-                    } catch (error) {
-                        throw new Error(`Package '${pkg.path}', export '${pkg.getObjectPath(entry.export)}' (${kind}, #${entry.index + 1}, ${entry.export.size} bytes): ${error.message}`, { cause: error });
+            await this.withReaders(async () => {
+                for (const [kind, entries] of Object.entries(pkg.exportGroups)) {
+                    if (kind !== "StaticMesh" && kind !== "Sound" && !materialTypes.has(kind)) {
+                        data.unsupported[kind] = entries.length;
+                        continue;
                     }
-                    const cacheKind = kind === "StaticMesh" ? "mesh" : kind === "Sound" ? "sound" : "material";
-                    if (!data.entries[`${pkg.path}:${entry.index}:${cacheKind}`]) throw new Error(`Package '${pkg.path}' export '${entry.export.objectName}' has no converted entry.`);
-                    converted.add(entry.index);
-                    count++;
-                    if (count % 16 === 0) await new Promise<void>(resolve => setTimeout(resolve, 0));
+                    for (const entry of entries) {
+                        const library = new DecodeLibrary();
+                        const builder = new DecodeLibraryBuilder(library, this.settings, this);
+                        try {
+                            const object = pkg.fetchObject(entry.index + 1);
+                            if (kind === "StaticMesh") builder.pullStaticMesh(object as any);
+                            else if (kind === "Sound") builder.pullSound(object as any);
+                            else builder.pullMaterial(object as any);
+                        } catch (error) {
+                            throw new Error(`Package '${pkg.path}', export '${pkg.getObjectPath(entry.export)}' (${kind}, #${entry.index + 1}, ${entry.export.size} bytes): ${error.message}`, { cause: error });
+                        }
+                        const cacheKind = kind === "StaticMesh" ? "mesh" : kind === "Sound" ? "sound" : "material";
+                        if (!data.entries[`${pkg.path}:${entry.index}:${cacheKind}`]) throw new Error(`Package '${pkg.path}' export '${entry.export.objectName}' has no converted entry.`);
+                        converted.add(entry.index);
+                        count++;
+                        if (count % 16 === 0) await yieldDecode();
+                    }
                 }
-            }
+            }, pkg);
             data.resolver = capturePackageResolver(pkg, converted);
             if (!data.resolver.rawSafe) {
                 (pkg as any).requiresRawDependencies = true;
@@ -391,7 +433,7 @@ function makePackageAssetPlan(cached: SeekableLibrary_T, asset: any): any {
 }
 
 export async function restorePackageAssets(library: any, settings: LoadSettings_T, prepareAsset: (value: any, name: string, uuid: string) => any = null, buffers: Set<ArrayBuffer> = null): Promise<boolean> {
-    const packages = new Map<string, { identity: string, references: { name: string, uuid: string, reference: any }[] }>();
+    const packages = new Map<string, PackageGroup_T>();
     for (const name of assetKeys) {
         const assets = name === "soundBlobCache" ? library[name] : Object.entries(library[name] || {});
         if (!assets) continue;
@@ -404,19 +446,41 @@ export async function restorePackageAssets(library: any, settings: LoadSettings_
         }
     }
 
+    if (!packages.size) return true;
+
+    const cacheDirs = new Map<string, Promise<FileSystemDirectoryHandle>>();
+    const pending = packages.entries();
+    const results = await Promise.allSettled(Array.from({ length: Math.min(6, packages.size) }, async () => {
+        for (const [path, group] of pending) {
+            if (!group.references.every(({ reference }) => !!reference.plan)) continue;
+            const cached = await getCachedPackageSource(path, settings, cacheDirs);
+            if (!cached) continue;
+            const { file, readRanges } = cached;
+            if (!group.references.every(({ reference }) => reference.plan.size === file.size && reference.plan.modified === file.lastModified)) continue;
+
+            await restore(path, group, { file, readRanges, library: null, entries: [], values: new Map() }, true);
+            packages.delete(path);
+        }
+    }));
+
+    for (const result of results)
+        if (result.status === "rejected") throw result.reason;
+
     for (const [path, group] of packages) {
-        const planned = group.references.every(({ reference }) => !!reference.plan);
-        const file = planned ? await getCachedPackageFile(path, settings) : null;
-        const usePlan = file && group.references.every(({ reference }) => reference.plan.size === file.size && reference.plan.modified === file.lastModified);
-        const seekable: SeekableLibrary_T = usePlan ? { file, library: null, entries: [], values: new Map() } : await loadCachedPackage(path, settings);
-        if (!seekable || !usePlan && (!seekable.library.complete || seekable.library.identity !== group.identity)) return false;
+        const seekable = await loadCachedPackage(path, settings);
+        if (!seekable || !seekable.library.complete || seekable.library.identity !== group.identity) return false;
+        await restore(path, group, seekable, false);
+    }
+    return true;
+
+    async function restore(path: string, group: PackageGroup_T, seekable: SeekableLibrary_T, usePlan: boolean): Promise<void> {
         const conversions: { target: any, source: any }[] = [];
         const roots = group.references.map(({ name, uuid, reference }) => {
             let base;
             if (usePlan) {
                 base = reference.plan.asset;
                 for (const chunk of reference.plan.chunks) {
-                    if (!Number.isSafeInteger(chunk.index) || chunk.index < 0 || !Number.isSafeInteger(chunk.offset) || chunk.offset < 0 || !Number.isSafeInteger(chunk.byteLength) || chunk.byteLength < 0 || chunk.offset + chunk.byteLength > file.size)
+                    if (!Number.isSafeInteger(chunk.index) || chunk.index < 0 || !Number.isSafeInteger(chunk.offset) || chunk.offset < 0 || !Number.isSafeInteger(chunk.byteLength) || chunk.byteLength < 0 || chunk.offset + chunk.byteLength > seekable.file.size)
                         throw new Error(`Invalid package chunk '${path}:${chunk.index}'.`);
                     const entry = seekable.entries[chunk.index];
                     if (entry && (entry.offset !== chunk.offset || entry.length !== chunk.byteLength)) throw new Error(`Conflicting package chunk '${path}:${chunk.index}'.`);
@@ -463,5 +527,4 @@ export async function restorePackageAssets(library: any, settings: LoadSettings_
             else library[name][uuid] = roots[i];
         }
     }
-    return true;
 }

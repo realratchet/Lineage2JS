@@ -18,13 +18,14 @@ import buildDecodeLibrary from "./build-decode-library";
 import prepareLibraryForTransfer, { collectTransferables } from "./collect-transferables";
 import * as DecodeCache from "./decode-cache";
 import { openAssetCatalog } from "./asset-catalog";
-import { serializeLibrary, serializeLibraryBlob, openLibraryFile, hydrateLibraryFile, getLibraryChunkBlob, type SeekableLibrary_T } from "./library-serializer";
+import { serializeLibrary, serializeLibraryBlob, serializeLibraryBuffer, openLibraryFile, hydrateLibraryFile, getLibraryChunkBlob, type SeekableLibrary_T } from "./library-serializer";
 import { dumpObjectClass, dumpObjectScriptProperties } from "@l2js/engine/script-dump-loader";
 import { ItemConsumeType_T, ItemEtcType_T, ItemArmorType_T, CrystalGrade_T, getSharedScriptKey } from "@chronicle/assets/decode-worker/decode-protocol";
 import type { GameStrings_T, IntrinsicAlpha_T, SkillInfo_T, ItemInfo_T, MatineeScene_T, MatineeAction_T, UITexture_T, PlayerSkillInfo_T, PrecacheResult_T, WorkerMemoryStats_T, ClientConfig_T, ConfirmSharedScriptMessage_T } from "./decode-protocol";
 import DecodeLibrary, { mergeLibraryScripts } from "@l2js/engine/decode-library";
 import DecodeLibraryBuilder from "@chronicle/assets/unreal/decode-library-builder";
 import getNpcBundleName, { isNpcMeshPackage } from "@chronicle/assets/decode-worker/npc-bundle";
+import characterBundleCacheName from "./character-bundle";
 import UConfigAudio, { SwimSoundSet_T } from "@l2js/engine/conf-files/un-conf-audio";
 import decodeSkillVisuals, { applyEffectSkinDefaults, getSkillVisualCacheKey, validatePlayerSkillSource } from "../unreal/skills/skill-visual-decoder";
 import { attackImpactEffects } from "@chronicle/assets/unreal/skills/attack-impact-effects";
@@ -77,7 +78,7 @@ type NpcBundleEntry_T = { meshIndex: number, materials: string, scriptClassId: s
 type NpcBundleManifest_T = { actors: Record<number, NpcBundleEntry_T> };
 type CachedBundle_T = { library: DecodeLibrary, seekable?: SeekableLibrary_T };
 type SkillTables_T = { skills: Record<string, any>[], names: Record<string, any>[], sounds: Record<string, any>[], animations: Record<string, any>[], animationNames: Map<number, string>, skillRows: Map<string, Record<string, any>[]>, nameRows: Map<string, Record<string, any>>, soundRows: Map<string, Record<string, any>> };
-type StoredAssets_T = { entries: Record<string, any>, seekable: SeekableLibrary_T | null, settings: LoadSettings_T, dirty: boolean, replace: Set<string> };
+type StoredAssets_T = { entries: Record<string, any>, seekable: SeekableLibrary_T | null, settings: LoadSettings_T, writesLeft: number, replace: Set<string> };
 
 const dynamicHairTypes = new Set([2, 5, 6, 7, 9]);
 const SCRIPT_KEYS = ["scriptClasses", "scriptFunctions", "scriptStates", "scriptObjects"] as const;
@@ -128,10 +129,6 @@ export function copyLibraryAssets(target: DecodeLibrary, source: DecodeLibrary):
 }
 
 function isThrownWeapon(weapon: Record<string, any>): boolean { return weapon.handness === WeaponType.WT_THROW && !!weapon.projectile; }
-
-function characterBundleCacheName(charIndex: number, name: string): string {
-    return `character_${charIndex}_${name}`.replace(/[^\w.-]/g, "_");
-}
 
 function findMissingCharacterPart(bundle: DecodeLibrary, meshPaths: string[], texturePaths: string[]): string {
     const manifest = (bundle as any).characterBundle as CharacterBundle_T;
@@ -569,9 +566,11 @@ export class DecodeEngine {
 
         await this.assetLoader.using(this.assetLoader.getNativePackage(), { neverUnload: true });
         const pkgCore = await this.assetLoader.using(this.assetLoader.getCorePackage(), { neverUnload: true });
-        await this.assetLoader.using(this.assetLoader.getEnginePackage(), { neverUnload: true });
+        const pkgEngine = await this.assetLoader.using(this.assetLoader.getEnginePackage(), { neverUnload: true });
 
         pkgCore.loadNativeClasses();
+        // Material.DefaultMaterial references a Texture while the class defaults are loading.
+        pkgEngine.fetchObjectByType<UClass>("Class", "Texture").loadSelf().buildClass(this.assetLoader.getNativePackage());
     }
 
     public async decodeClientConfig(settings: LoadSettings_T = {}): Promise<ClientConfig_T> {
@@ -701,18 +700,24 @@ export class DecodeEngine {
         return result;
     }
 
-    public async decodeSectorBinary(sectorName: string, settings: LoadSettings_T): Promise<BinarySector_T> {
+    public async decodeSectorBinary(sectorName: string, settings: LoadSettings_T, onCache?: (fromCache: boolean) => void): Promise<BinarySector_T> {
         this.setLoadSettings(settings);
         await this.sweepCache(settings);
 
-        console.log(`[decode] decoding sector '${sectorName}'`);
+        const cached = !(settings as any).isSkyLevel ? await DecodeCache.openCachedLibrary(sectorName, settings, (value, name, uuid) => this.prepareCachedPackageAsset(value, name, uuid)) : null;
+        let library: DecodeLibrary, fromCache = true;
+        if (cached) {
+            if (onCache) onCache(true);
+            library = cached.library;
+            this.prepareCachedSector(library);
+            await hydrateLibraryFile(cached, library.materials);
+        } else ({ library, fromCache } = await this.decodeSectorCore(sectorName, settings, false, onCache));
 
-        const start = performance.now();
-        const result = await this.decodeSectorBinaryCore(sectorName, settings);
+        const { transfer, fresh } = this.prepareTransfer(library);
+        const buffer = await serializeLibraryBuffer(transfer, cached);
 
-        console.log(`[decode] sector '${sectorName}' decoded in ${(performance.now() - start).toFixed(0)}ms${result.fromCache ? " (from cache)" : ""}`);
-
-        return result;
+        for (const [sent, id] of fresh) sent.add(id);
+        return { buffer, fromCache };
     }
 
     public async decodeSectorTransfer(sectorName: string, settings: LoadSettings_T, onCache?: (fromCache: boolean) => void): Promise<{ library: DecodeLibrary, buffers: ArrayBuffer[], forgetSent: () => void }> {
@@ -770,9 +775,7 @@ export class DecodeEngine {
         });
     }
 
-    protected async hydrateSectorTransfer(cached: SeekableLibrary_T): Promise<DecodeLibrary> {
-        const library = cached.library;
-
+    protected prepareCachedSector(library: DecodeLibrary): void {
         for (const key of ["scriptFunctions", "scriptStates"] as const)
             for (const id of Object.keys(library[key]))
                 if (this.sentScriptIds[key].has(id)) library[key][id] = null;
@@ -782,7 +785,10 @@ export class DecodeEngine {
 
         for (const sound of library.soundBlobCache.values())
             if (sound.assetName && this.sentSoundIds.has(sound.assetName.toLowerCase())) sound.data = null;
+    }
 
+    protected async hydrateSectorTransfer(cached: SeekableLibrary_T): Promise<DecodeLibrary> {
+        this.prepareCachedSector(cached.library);
         return hydrateLibraryAssets(cached);
     }
 
@@ -797,7 +803,7 @@ export class DecodeEngine {
         try {
             const pkg = await this.usingDecodePackage(this.assetLoader.getPackage(sectorName, "Level"));
             const packageCache = await this.openPackageCache(pkg, settings);
-            const library = buildDecodeLibrary(pkg, sectorName, settings, packageCache);
+            const library = await packageCache.withReaders(() => buildDecodeLibrary(pkg, sectorName, settings, packageCache));
 
             await this.pullSectorScriptAssets(sectorName, library, settings, packageCache);
             await packageCache.flush();
@@ -828,7 +834,7 @@ export class DecodeEngine {
 
         const pkg = await this.usingDecodePackage(this.assetLoader.getPackage(sectorName, "Level"));
         const packageCache = await this.openPackageCache(pkg, settings);
-        const library = buildDecodeLibrary(pkg, sectorName, settings, packageCache);
+        const library = await packageCache.withReaders(() => buildDecodeLibrary(pkg, sectorName, settings, packageCache));
 
         await this.pullSectorScriptAssets(sectorName, library, settings, packageCache);
         await packageCache.flush();
@@ -844,37 +850,6 @@ export class DecodeEngine {
         if (withSoundUris) refreshSoundBlobUris(library);
 
         return { library, fromCache: false };
-    }
-
-    protected async decodeSectorBinaryCore(sectorName: string, settings: LoadSettings_T): Promise<BinarySector_T> {
-        const cacheable = !(settings as any).isSkyLevel;
-        const cached = cacheable ? await DecodeCache.openCachedLibrary(sectorName, settings) : null;
-
-        if (cached) {
-            await hydrateLibraryFile(cached, cached.library.materials);
-            const { transfer, fresh } = this.prepareTransfer(cached.library);
-            const buffer = await serializeLibraryBlob(transfer, cached).arrayBuffer();
-
-            for (const [sent, id] of fresh) sent.add(id);
-            return { buffer, fromCache: true };
-        }
-
-        const pkg = await this.usingDecodePackage(this.assetLoader.getPackage(sectorName, "Level"));
-        const packageCache = await this.openPackageCache(pkg, settings);
-        const library = buildDecodeLibrary(pkg, sectorName, settings, packageCache);
-
-        await this.pullSectorScriptAssets(sectorName, library, settings, packageCache);
-        await packageCache.flush();
-        buildStaticMeshBatchData(library);
-        prepareLibraryForTransfer(library, this.collectPackageBuffers(), SCRIPT_KEYS.map(key => library[key]));
-
-        if (settings.rgbaTextures !== false) convertDDSMaterialsToRGBA(library);
-        if (cacheable) await DecodeCache.storeCachedLibraryDurable(sectorName, settings, await packageCache.externalize(library));
-
-        const buffer = this.serializeTransfer(library);
-
-        this.freeSector(sectorName);
-        return { buffer, fromCache: false };
     }
 
     protected createDecodeBuilder(library: DecodeLibrary, settings: LoadSettings_T, packageCache: PackageCache = new PackageCache(settings)): DecodeLibraryBuilder {
@@ -1016,13 +991,20 @@ export class DecodeEngine {
         return { buffers, packages };
     }
 
-    protected async fetchSkeletalMesh(path: string, builder: DecodeLibraryBuilder, required = true): Promise<USkeletalMesh | null> {
+    protected async prepareCharacterPackage(pkg: APackage, builder: DecodeLibraryBuilder, prepared: Set<APackage>): Promise<void> {
+        if (prepared?.has(pkg)) return;
+        await this.usingDecodePackage(pkg);
+        await builder.preparePackageCache(pkg);
+        if (prepared) prepared.add(pkg);
+    }
+
+    protected async fetchSkeletalMesh(path: string, builder: DecodeLibraryBuilder, required = true, prepared: Set<APackage> = null): Promise<USkeletalMesh | null> {
         const [packageName, objectName] = splitObjectPath(path);
 
         if (!required && !this.assetLoader.hasPackage(packageName, "Animation")) return null;
 
-        const pkg = await this.usingDecodePackage(this.assetLoader.getPackage(packageName, "Animation"));
-        await builder.preparePackageCache(pkg);
+        const pkg = this.assetLoader.getPackage(packageName, "Animation");
+        await this.prepareCharacterPackage(pkg, builder, prepared);
         const lowerName = objectName.toLowerCase();
         const entry = pkg.exportGroups.SkeletalMesh.find(entry => (entry.export.objectName as string).toLowerCase() === lowerName);
 
@@ -1031,13 +1013,13 @@ export class DecodeEngine {
         return entry ? pkg.fetchObject<USkeletalMesh>(entry.index + 1) : null;
     }
 
-    protected async fetchCharacterMaterial(path: string, builder: DecodeLibraryBuilder, required = true): Promise<UMaterial | null> {
+    protected async fetchCharacterMaterial(path: string, builder: DecodeLibraryBuilder, required = true, prepared: Set<APackage> = null): Promise<UMaterial | null> {
         const [packageName, objectName] = splitObjectPath(path);
 
         if (!required && !this.assetLoader.hasPackage(packageName, "Texture")) return null;
 
-        const pkg = await this.usingDecodePackage(this.assetLoader.getPackage(packageName, "Texture"));
-        await builder.preparePackageCache(pkg);
+        const pkg = this.assetLoader.getPackage(packageName, "Texture");
+        await this.prepareCharacterPackage(pkg, builder, prepared);
         const lowerName = objectName.toLowerCase();
         const entry = pkg.exports.find(entry => objectName.includes(".") ? pkg.getObjectPath(entry).toLowerCase() === path.toLowerCase() : (entry.objectName as string).toLowerCase() === lowerName);
 
@@ -2158,7 +2140,11 @@ export class DecodeEngine {
     public async decodeUITextures(settings: LoadSettings_T, paths: string[], useIntrinsicAlpha: IntrinsicAlpha_T = true): Promise<UITexture_T[]> {
         this.setLoadSettings(settings);
         const library = new DecodeLibrary();
-        const builder = this.createDecodeBuilder(library, { ...settings, rgbaTextures: false } as LoadSettings_T);
+        const textureSettings = { ...settings, rgbaTextures: false } as LoadSettings_T;
+        const packageCache = new PackageCache(textureSettings);
+        const builder = this.createDecodeBuilder(library, textureSettings, packageCache);
+        const prepared = new Set<APackage>();
+        const texturesToDecode: { pkg: APackage, path: string, ref: number }[] = [];
         const textures: UITexture_T[] = [];
 
         library.loadMipmaps = false;
@@ -2190,7 +2176,7 @@ export class DecodeEngine {
         for (const { path, parts, name, isOptional } of requests) {
             if (absentPackages.has(name)) continue;
 
-            const pkg = await this.usingDecodePackage(this.assetLoader.getPackage(parts[0], "Texture"));
+            const pkg = this.assetLoader.getPackage(parts[0], "Texture");
             const objectName = parts[parts.length - 1];
             const ref = pkg.findObjectRef("Texture", objectName, parts.length === 3 ? parts[1] : "None") || pkg.findObjectRef("Texture", objectName); // ULinkerLoad::Create finds the name in any group
 
@@ -2200,20 +2186,29 @@ export class DecodeEngine {
                 throw new Error(`UI texture '${path}' does not exist.`);
             }
 
-            await builder.preparePackageCache(pkg);
-            const uuid = builder.pullMaterial(pkg.fetchObject(ref) as UTexture);
-            const info = library.materials[uuid] as ITextureDecodeInfo | IAnimatedSpriteDecodeInfo;
-
-            if (info.materialType === "sprite") {
-                const frames = (info as IAnimatedSpriteDecodeInfo).sprites.map(sprite => decodeTextureRGBA(sprite as ITextureDecodeInfo, useIntrinsicAlpha));
-
-                textures.push({ path, width: frames[0].width, height: frames[0].height, frames: frames.map(frame => frame.buffer), frameTime: (info as IAnimatedSpriteDecodeInfo).framerate });
-            } else if (info.materialType === "texture") {
-                const frame = decodeTextureRGBA(info as ITextureDecodeInfo, useIntrinsicAlpha);
-
-                textures.push({ path, width: frame.width, height: frame.height, frames: [frame.buffer], frameTime: 0 });
-            } else throw new Error(`UI texture '${path}' decoded to unsupported material '${(info as IBaseMaterialDecodeInfo).materialType}'.`);
+            if (!prepared.has(pkg)) {
+                await builder.preparePackageCache(pkg);
+                prepared.add(pkg);
+            }
+            texturesToDecode.push({ pkg, path, ref });
         }
+
+        await packageCache.withReaders(() => {
+            for (const { pkg, path, ref } of texturesToDecode) {
+                const uuid = builder.pullMaterial(pkg.fetchObject(ref) as UTexture);
+                const info = library.materials[uuid] as ITextureDecodeInfo | IAnimatedSpriteDecodeInfo;
+
+                if (info.materialType === "sprite") {
+                    const frames = (info as IAnimatedSpriteDecodeInfo).sprites.map(sprite => decodeTextureRGBA(sprite as ITextureDecodeInfo, useIntrinsicAlpha));
+
+                    textures.push({ path, width: frames[0].width, height: frames[0].height, frames: frames.map(frame => frame.buffer), frameTime: (info as IAnimatedSpriteDecodeInfo).framerate });
+                } else if (info.materialType === "texture") {
+                    const frame = decodeTextureRGBA(info as ITextureDecodeInfo, useIntrinsicAlpha);
+
+                    textures.push({ path, width: frame.width, height: frame.height, frames: [frame.buffer], frameTime: 0 });
+                } else throw new Error(`UI texture '${path}' decoded to unsupported material '${(info as IBaseMaterialDecodeInfo).materialType}'.`);
+            }
+        });
 
         return textures;
     }
@@ -2754,7 +2749,7 @@ export class DecodeEngine {
         let bundle = this.cacheStoredAssets.get(name);
 
         if (!bundle) {
-            bundle = { entries: {}, seekable: null, settings, dirty: false, replace: new Set() };
+            bundle = { entries: {}, seekable: null, settings, writesLeft: 0, replace: new Set() };
             this.cacheStoredAssets.set(name, bundle);
         }
 
@@ -2791,7 +2786,7 @@ export class DecodeEngine {
 
             library = Object.assign({}, await decode());
             bundle.entries[key] = library;
-            bundle.dirty = true;
+            bundle.writesLeft = 2; // Retry eviction once, without reserializing on every maintenance tick if storage stays unavailable.
         }
 
         if (select) library = select(library);
@@ -2801,7 +2796,8 @@ export class DecodeEngine {
 
     public async flushStoredAssets(): Promise<void> {
         for (const [name, bundle] of this.cacheStoredAssets) {
-            if (!bundle.dirty || isStorageFull()) continue;
+            if (!bundle.writesLeft || !isCacheEnabled(bundle.settings) || isStorageFull()) continue;
+            bundle.writesLeft--;
 
             const entries: Record<string, Blob> = {};
 
@@ -2816,8 +2812,8 @@ export class DecodeEngine {
                 bundle.entries = {};
                 bundle.seekable = seekable;
                 bundle.replace.clear();
+                bundle.writesLeft = 0;
             }
-            bundle.dirty = false;
         }
 
         this.cacheNpcBundles.clear();
@@ -3182,14 +3178,16 @@ export class DecodeEngine {
         }
 
         const library = new DecodeLibrary();
-        const builder = this.createDecodeBuilder(library, settings);
+        const packageCache = new PackageCache(settings);
+        const builder = this.createDecodeBuilder(library, settings, packageCache);
+        const prepared = new Set<APackage>();
         const manifest: CharacterBundle_T = { name, animationSet: cacheName, animations: {}, animationSequences: {}, animationNotifies: {}, skinNotifies: {}, meshes: {}, materials: {} };
         const faceMesh = row.face_mesh[0] as string;
 
         library.name = name;
 
         for (const path of meshPaths) {
-            const mesh = await this.fetchSkeletalMesh(path, builder);
+            const mesh = await this.fetchSkeletalMesh(path, builder, true, prepared);
             const isAttached = /_l_ad\d+$/i.test(path);
             const info = builder.pullSkeletalMesh(mesh, path === faceMesh || isAttached, false);
 
@@ -3215,8 +3213,14 @@ export class DecodeEngine {
             for (const index of getSkinNotifyIndices(manifest.skinNotifies))
                 texturePaths.add(getSkinMaterialPath(path, index));
 
+        const materials = new Map<string, UMaterial>();
         for (const path of texturePaths)
-            manifest.materials[path] = builder.pullMaterial(await this.fetchCharacterMaterial(path, builder));
+            materials.set(path, await this.fetchCharacterMaterial(path, builder, true, prepared));
+
+        await packageCache.withReaders(() => {
+            for (const [path, material] of materials)
+                manifest.materials[path] = builder.pullMaterial(material);
+        });
 
         for (const head of await this.decodeArmorGrp()) {
             if (!SchemasC4.CHARACTER_HEAD_ARMOR_SLOTS.includes(head.body_part)) continue;

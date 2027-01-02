@@ -853,7 +853,7 @@ function decodeMaterialByType(library: DecodeLibrary, info: MaterialContracts.IB
 function applySpecularPass(material: MeshStaticMaterial) {
     const { defines } = material;
 
-    if ("USE_SPECULAR" in defines && "USE_OPACITY" in defines && !("USE_SELF_ILLUMINATION" in defines) && material.transparent && material.blending === NormalBlending) material.setSpecularPass();
+    if ("USE_SPECULAR" in defines && "USE_OPACITY" in defines && !("USE_SELF_ILLUMINATION" in defines) && !("USE_MODULATE_SPECULAR_2X" in defines) && material.transparent && material.blending === NormalBlending) material.setSpecularPass();
 }
 
 export function decodeMaterial(library: DecodeLibrary, info: MaterialContracts.IBaseMaterialDecodeInfo): THREE.Material | THREE.Material[] {

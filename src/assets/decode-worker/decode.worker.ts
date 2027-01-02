@@ -4,7 +4,6 @@ import type { MainToWorkerMessage_T, WorkerToMainMessage_T } from "./decode-prot
 import { selectAssetFiles, selectHttpAssets, setServedAssets } from "../asset-source";
 import { withAssetSources, releaseAssetSources } from "../unreal/asset-handle";
 import { setLoadingStepHandler, type LoadingPackage_T, type LoadingStep_T } from "../../loading-profile";
-import { serializeLibraryBuffer } from "./library-serializer";
 import { isStorageError } from "../storage-error";
 import type { LoadSettings_T } from "@l2js/engine/contracts/config";
 
@@ -121,16 +120,7 @@ async function handleMessage(msg: MainToWorkerMessage_T) {
         }
         case "decode": {
             try {
-                const buffer = await decodeWithCache(msg.settings, async settings => {
-                    const { library, forgetSent } = await engine.decodeSectorTransfer(msg.sectorName, settings, fromCache => post({ type: "sectorCache", requestId: msg.requestId, sectorName: msg.sectorName, fromCache }));
-
-                    try {
-                        return await serializeLibraryBuffer(library); // Blob.arrayBuffer() sometimes fails on large sectors
-                    } catch (error) {
-                        forgetSent();
-                        throw error;
-                    }
-                });
+                const { buffer } = await decodeWithCache(msg.settings, settings => engine.decodeSectorBinary(msg.sectorName, settings, fromCache => post({ type: "sectorCache", requestId: msg.requestId, sectorName: msg.sectorName, fromCache })));
 
                 if (msg.flushAssets) await engine.flushStoredAssets();
                 post({ type: "decoded", requestId: msg.requestId, buffer }, [buffer]);

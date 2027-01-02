@@ -2922,10 +2922,12 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.statusInfo.clanId = clanId;
         this.statusInfo.allyId = allyId;
         this.chatWnd.setPledgeChat(clanId, allyId);
-        this.updatePledge();
+        this.updatePledge(clanId);
     }
 
-    public updatePledge() { this.mainWnd.detailStatusWnd.setStatus(this.statusInfo); }
+    public updatePledge(clanId: number) {
+        if (this.statusInfo?.clanId === clanId) this.mainWnd.detailStatusWnd.setStatus(this.statusInfo);
+    }
 
     public setRunning(isRunning: boolean, environment?: number) {
         if (!this.statusInfo) return;

@@ -151,8 +151,8 @@ export class ScriptComponent<TParent extends IObject & ScriptHost_T = IObject & 
         return this.dispatchEvent<ScriptValue_T>(SCRIPT_NATIVE_EVENT, call);
     }
 
-    public createObject(classId: string): ScriptHost_T {
-        const object = this.objectFactory(classId);
+    public createObject(classId: string, factory: ScriptObjectFactory_T = this.objectFactory): ScriptHost_T {
+        const object = factory(classId);
 
         this.vm.initializeHost(object, this.vm.getHostLibrary(object) || this.vm.getHostLibrary(this.getParent()));
         return object;

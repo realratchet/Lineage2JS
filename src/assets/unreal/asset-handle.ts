@@ -1,6 +1,7 @@
 import type { ILazyAssetHandle, IReadyAssetHandle } from "@l2js/core";
 import fetchAsset, { getAssetFiles, getAssetFile, openAssetFile, openAssetReader, getRawAssetSourceId, hasAssetPath, isServedAsset, shouldCacheAssetSource } from "../asset-source";
 import type { LoadSettings_T } from "@l2js/engine/contracts/config";
+import { getCacheAccess, getCachedFileAccess, touchCachedFile } from "../cache-access";
 import requestWebLock from "../web-lock";
 import { isFirefox } from "../../browser";
 import { isStorageFull, reportStorageError } from "../storage-error";
@@ -15,7 +16,6 @@ type SyncFileSystemFileHandle_T = FileSystemFileHandle & { createSyncAccessHandl
 
 const cacheWindows = new Map<string, ArrayBuffer>();
 const CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
-let cacheDatabase: Promise<IDBDatabase> = null;
 let sourceId = 0;
 const retainedAssets = new Set<string>();
 const convertedAssets = new Map<string, { settings: LoadSettings_T, identity: string }>();
@@ -35,12 +35,7 @@ export async function retainAssetSource(path: string): Promise<void> {
 export async function isAssetSourceRetained(path: string): Promise<boolean> {
     if (retainedAssets.has(path)) return true;
     try {
-        const transaction = await openCacheTransaction();
-        return await new Promise<boolean>((resolve, reject) => {
-            const request = transaction.objectStore("files").get(`native:asset-cache/${getRawAssetSourceId()}/${path.toLowerCase()}`);
-            transaction.oncomplete = () => resolve(request.result !== undefined);
-            transaction.onabort = () => reject(transaction.error);
-        });
+        return (await getCachedFileAccess(`native:asset-cache/${getRawAssetSourceId()}/${path.toLowerCase()}`)) !== undefined;
     } catch (error) {
         reportStorageError(`[asset-cache] failed to check '${path}'`, error);
         return true;
@@ -82,78 +77,6 @@ async function releaseConvertedFiles(): Promise<void> {
             }, { mode: "shared" });
         }, { ifAvailable: true });
     }
-}
-
-function getCacheDatabase(): Promise<IDBDatabase> {
-    if (cacheDatabase) return cacheDatabase;
-
-    const request = indexedDB.open("asset-cache-access", 1);
-    const opening = new Promise<IDBDatabase>((resolve, reject) => {
-        request.onupgradeneeded = () => request.result.createObjectStore("files");
-        request.onerror = () => {
-            invalidate();
-            reject(request.error);
-        };
-        request.onsuccess = () => {
-            const database = request.result;
-
-            database.onclose = invalidate;
-            database.onversionchange = () => {
-                database.close();
-                invalidate();
-            };
-            resolve(database);
-        };
-    });
-
-    function invalidate() {
-        if (cacheDatabase === opening) cacheDatabase = null;
-    }
-
-    return cacheDatabase = opening;
-}
-
-async function openCacheTransaction(mode: IDBTransactionMode = "readonly"): Promise<IDBTransaction> {
-    const opening = getCacheDatabase();
-    const database = await opening;
-
-    try {
-        return database.transaction("files", mode);
-    } catch (error) {
-        if (!(error instanceof DOMException) || error.name !== "InvalidStateError") throw error;
-
-        if (cacheDatabase === opening) cacheDatabase = null;
-        return (await getCacheDatabase()).transaction("files", mode);
-    }
-}
-
-async function touchCachedFile(path: string, touched: number = Date.now()): Promise<void> {
-    try {
-        const transaction = await openCacheTransaction("readwrite");
-
-        await new Promise<void>((resolve, reject) => {
-            const store = transaction.objectStore("files");
-
-            if (touched === null) store.delete(path);
-            else store.put(touched, path);
-            transaction.oncomplete = () => resolve();
-            transaction.onabort = () => reject(transaction.error);
-        });
-    } catch (error) {
-        reportStorageError(`[asset-cache] failed to record the use of '${path}'`, error);
-    }
-}
-
-async function getCacheAccess(): Promise<Map<string, number>> {
-    const transaction = await openCacheTransaction();
-
-    return new Promise((resolve, reject) => {
-        const store = transaction.objectStore("files");
-        const keys = store.getAllKeys(), values = store.getAll();
-
-        transaction.oncomplete = () => resolve(new Map(keys.result.map((key, index) => [key as string, values.result[index]])));
-        transaction.onabort = () => reject(transaction.error);
-    });
 }
 
 async function fetchCached(path: string): Promise<LazyFileSystemHandle | null> {

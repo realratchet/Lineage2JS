@@ -784,10 +784,10 @@ export class AssetManager implements IEngineComponent<GameManager> {
         player.effectSpawnBoneIndex = characterLibrary.effectSpawnBoneIndex;
         if (preserveAnimation) {
             characterLibrary.npcSkillAttacks.push(...previousLibrary.npcSkillAttacks);
-            previousAttack.setWeapon(characterLibrary.npcBow);
+            previousAttack.setWeapon(characterLibrary);
         } else {
             player.initAnimations();
-            player.addComponent(new PawnAttackComponent(renderManager, player.getAnimationNames(), [], characterLibrary.npcBow));
+            player.addComponent(new PawnAttackComponent(renderManager, player.getAnimationNames(), [], characterLibrary));
         }
 
         this.pawnLibraries.set(player, characterLibrary);
@@ -861,7 +861,9 @@ export class AssetManager implements IEngineComponent<GameManager> {
         pawnLibrary.pawnEquipment = library.pawnEquipment;
         pawnLibrary.npcBow = library.npcBow;
         applyCharacterEquipment(renderManager, pawnLibrary, actor, Object.fromEntries(actor.getAnimationNames().map(name => [name, null as THREE.AnimationClip])), false);
-        actor.getComponent<PawnAttackComponent>("pawnAttack").setWeapon(pawnLibrary.npcBow);
+        library.anisotropy = pawnLibrary.anisotropy;
+        (library as any).preferCompressedTextures = this.preferCompressedTextures;
+        actor.getComponent<PawnAttackComponent>("pawnAttack").setWeapon(library);
         renderManager.queueShaderCompile(actor);
         renderManager.needsUpdate = true;
     }
@@ -1163,7 +1165,7 @@ export class AssetManager implements IEngineComponent<GameManager> {
             actor.addComponent(new PawnEquipmentComponent(library, renderManager));
         }
         if (update) {
-            actor.addComponent(new PawnAttackComponent(renderManager, actor.getAnimationNames(), library.npcSkillAttacks, library.npcBow));
+            actor.addComponent(new PawnAttackComponent(renderManager, actor.getAnimationNames(), library.npcSkillAttacks, library));
             renderManager.queueShaderCompile(actor);
         }
 
@@ -1219,7 +1221,7 @@ export class AssetManager implements IEngineComponent<GameManager> {
 
         if (component) component.setLibrary(library);
         else actor.addComponent(new PawnEquipmentComponent(library, renderManager));
-        actor.getComponent<PawnAttackComponent>("pawnAttack").setWeapon(library.npcBow);
+        actor.getComponent<PawnAttackComponent>("pawnAttack").setWeapon(library);
         renderManager.queueShaderCompile(actor);
         renderManager.needsUpdate = true;
     }
@@ -1328,7 +1330,7 @@ export class AssetManager implements IEngineComponent<GameManager> {
         const library = await this.loadSkeletalActor(renderManager, null, null, "Wait", actor, className);
 
         actor.setDeathAnimationFromScript(); // OnDie C5 0x1047ca4e plays GetDeathAnimName of the mount.
-        actor.addComponent(new PawnAttackComponent(renderManager, actor.getAnimationNames(), library.npcSkillAttacks, library.npcBow));
+        actor.addComponent(new PawnAttackComponent(renderManager, actor.getAnimationNames(), library.npcSkillAttacks, library));
 
         if (npcId > 0) actor.setUnrealScriptProperty("NpcClassID", npcId);
 
@@ -1361,7 +1363,7 @@ export class AssetManager implements IEngineComponent<GameManager> {
             throw new Error(`NPC '${npc.id}' (${npc.name}) failed to load mesh '${npc.mesh}' as '${npc.className}': ${(e as Error).message}`);
         }
 
-        actor.addComponent(new PawnAttackComponent(renderManager, actor.getAnimationNames(), library.npcSkillAttacks, library.npcBow));
+        actor.addComponent(new PawnAttackComponent(renderManager, actor.getAnimationNames(), library.npcSkillAttacks, library));
         actor.setUnrealScriptProperty("NpcClassID", npc.id);
 
         if (!position) {

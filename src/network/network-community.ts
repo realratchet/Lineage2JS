@@ -403,15 +403,15 @@ export class NetworkCommunity {
     }
 
     @minChronicle("C1")
-    protected refreshPledgeTarget(clanId?: number) {
+    protected refreshPledgeTarget(clanId: number) {
         const target = this.network.actors.objects.get(this.network.getTargetId());
 
-        if (target && target.clanId > 0 && (clanId === undefined || target.clanId === clanId)) this.network.combat.updateTarget();
+        if (clanId > 0 && target?.clanId === clanId) this.network.combat.updateTarget();
     }
 
-    protected updatePledge(clanId?: number) {
-        this.updateGMCharacterInfo();
-        this.network.ui.updatePledge();
+    protected updatePledge(clanId: number) {
+        if (this.gmCharacterInfo?.clanId === clanId) this.updateGMCharacterInfo();
+        this.network.ui.updatePledge(clanId);
         this.refreshPledgeTarget(clanId);
     }
 
@@ -423,9 +423,12 @@ export class NetworkCommunity {
         const info = this.pledgeInfos.get(clanId);
 
         if (clanId > 0 && info) {
+            const nameChanged = info.name !== name, allyChanged = info.allyName !== allyName;
+
             info.name = name;
             info.allyName = allyName;
-            this.updatePledge(clanId);
+            if (nameChanged) this.updatePledge(clanId);
+            else if (allyChanged) this.refreshPledgeTarget(clanId);
         }
     }
 
@@ -435,10 +438,18 @@ export class NetworkCommunity {
         const crest = info && info.crestId === crestId ? info.crest : null;
         const allyCrest = info && info.allyCrestId === allyCrestId ? info.allyCrest : null;
 
-        this.pledgeInfos.set(clanId, { ...info, name: info ? info.name : "", allyName: info ? info.allyName : "", crestId, allyId, allyCrestId, unknown, crest, allyCrest });
+        const pledge = { ...info, name: info ? info.name : "", allyName: info ? info.allyName : "", crestId, allyId, allyCrestId, unknown, crest, allyCrest };
+
+        this.pledgeInfos.set(clanId, pledge);
         if (!info || info.allyId !== allyId) this.network.session.game.requestPledgeInfo(clanId);
         this.seedPledgeCrests(clanId, crestId, allyCrestId);
-        this.updatePledge(clanId);
+        if (this.siegeInfo) {
+            if (pledge.crest && info?.crest !== pledge.crest) this.network.ui.refreshSiegeCrests(crestId, false);
+            if (pledge.allyCrest && info?.allyCrest !== pledge.allyCrest) this.network.ui.refreshSiegeCrests(allyCrestId, true);
+        }
+
+        if (!info || info.crestId !== crestId || info.crest !== pledge.crest) this.updatePledge(clanId);
+        else if (info.allyId !== allyId || info.allyCrestId !== allyCrestId || info.allyCrest !== pledge.allyCrest) this.refreshPledgeTarget(clanId);
     }
 
     public onPledgeStatusChanged(packet: PacketReader) {
@@ -829,14 +840,18 @@ export class NetworkCommunity {
     protected bindImportedCrest(crestId: number, canvas: HTMLCanvasElement, isAlly: boolean) {
         if (!canvas) return;
 
-        for (const info of this.pledgeInfos.values()) {
+        for (const [clanId, info] of this.pledgeInfos) {
             if ((isAlly ? info.allyCrestId : info.crestId) !== crestId) continue;
 
-            if (isAlly) info.allyCrest = canvas;
-            else info.crest = canvas;
+            if (isAlly) {
+                if (info.allyCrest === canvas) continue;
+                info.allyCrest = canvas;
+                this.refreshPledgeTarget(clanId);
+            } else if (info.crest !== canvas) {
+                info.crest = canvas;
+                this.updatePledge(clanId);
+            }
         }
-        if (isAlly) this.refreshPledgeTarget();
-        else this.updatePledge();
         if (this.siegeInfo) this.network.ui.refreshSiegeCrests(crestId, isAlly);
     }
 
@@ -847,14 +862,14 @@ export class NetworkCommunity {
         else if (crestId > 0) {
             const canvas = this.network.ui.getCachedCrest(crestId);
 
-            if (canvas) this.bindImportedCrest(crestId, canvas, false);
+            if (canvas) info.crest = canvas;
             else this.network.session.game.requestPledgeCrest(crestId);
         }
         if (allyCrestId === 0) info.allyCrest = null;
         else if (info.allyId > 0 && allyCrestId > 0) {
             const canvas = this.network.ui.getCachedCrest(allyCrestId);
 
-            if (canvas) this.bindImportedCrest(allyCrestId, canvas, true);
+            if (canvas) info.allyCrest = canvas;
             else this.network.session.game.requestAllyCrest(allyCrestId);
         }
     }
