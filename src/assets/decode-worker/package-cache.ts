@@ -5,13 +5,14 @@ import type { ITextureDecodeInfo } from "@l2js/engine/contracts/texture";
 import requestWebLock from "../web-lock";
 import { isStorageFull } from "../storage-error";
 import { getAssetSourceId } from "../asset-source";
-import { capturePackageResolver, packageIdentity, validatePackageResolver, canReleasePackageSource } from "../unreal/package-resolver";
-import { queueConvertedAssetRelease } from "../unreal/asset-handle";
-import { convertDDSTextureInfo } from "@l2js/engine/dds/dxt-decode";
+import { capturePackageResolver } from "../unreal/package-resolver";
+import { isConvertiblePackage, packageIdentity, validatePackageResolver } from "../unreal/package-metadata";
+import { canReleasePackageSource, queueConvertedAssetRelease } from "../unreal/asset-handle";
+import { convertDDSTextureInfo } from "@l2js/engine/dds/dds-texture";
 import { startLoadingStep } from "../../loading-profile";
 import DecodeLibraryBuilder from "@chronicle/assets/unreal/decode-library-builder";
 import { hydrateLibraryFile, hydrateLibraryFileSync, yieldDecode, type SeekableLibrary_T, type LibraryChunkRef_T } from "./library-serializer";
-import { loadCachedPackage, getCachedPackageSource, storeCachedPackage, isCacheEnabled } from "./cache-storage";
+import { loadCachedPackage, getCachedPackageSource, storeCachedPackage, isPackageCacheEnabled } from "./cache-storage";
 
 type PackageEntry_T = { result: any, dependencies: string[], assets: Record<string, Record<string, any>> };
 type PackageData_T = { path: string, identity: string, complete: boolean, unsupported?: Record<string, number>, resolver?: any, sourcePixels?: { data: Uint8Array, paletteRed: Uint8Array }[], entries: Record<string, PackageEntry_T> };
@@ -41,13 +42,13 @@ export class PackageCache {
 
     public constructor(settings: LoadSettings_T) { this.settings = settings; }
 
-    public isEnabled(): boolean { return isCacheEnabled(this.settings) && this.settings._packageCache !== false; }
+    public isEnabled(): boolean { return isPackageCacheEnabled(this.settings); }
 
     public async open(packages: APackage[]): Promise<void> {
-        if (!isCacheEnabled(this.settings) || this.settings._packageCache === false) return;
+        if (!this.isEnabled()) return;
 
         await Promise.all(packages.map(async pkg => {
-            if (this.packages.has(pkg.path) || !/\.(usx|utx|uax)$/i.test(pkg.path)) return;
+            if (this.packages.has(pkg.path) || !isConvertiblePackage(pkg.path)) return;
 
             let pending = this.pending.get(pkg.path);
             if (!pending) this.pending.set(pkg.path, pending = this.openPackage(pkg));
@@ -61,8 +62,7 @@ export class PackageCache {
 
     protected async openPackage(pkg: APackage): Promise<void> {
         if (!pkg.header) return;
-        const dependencies = pkg.loader.getDependencies(pkg).filter(path => path !== pkg.loader.getNativePackage().path).map(path => pkg.loader.getPackage(path)).filter(dependency => !!dependency.header);
-        const identity = packageIdentity(dependencies);
+        const identity = packageIdentity(pkg.loader.getPackageDependencies(pkg));
         const finish = startLoadingStep("load", pkg.path);
         try {
             const cached = await loadCachedPackage(pkg.path, this.settings);
@@ -122,8 +122,8 @@ export class PackageCache {
     }
 
     public async build(packages: APackage[], lockedPath: string = null): Promise<void> {
-        if (!isCacheEnabled(this.settings) || this.settings._packageCache === false || isStorageFull()) return;
-        packages = packages.filter(pkg => /\.(usx|utx|uax)$/i.test(pkg.path) && !!pkg.exportGroups && Object.keys(pkg.exportGroups).some(kind => kind === "StaticMesh" || kind === "Sound" || materialTypes.has(kind)));
+        if (!this.isEnabled() || isStorageFull()) return;
+        packages = packages.filter(pkg => isConvertiblePackage(pkg.path) && !!pkg.exportGroups && Object.keys(pkg.exportGroups).some(kind => kind === "StaticMesh" || kind === "Sound" || materialTypes.has(kind)));
         if (packages.every(pkg => !this.packages.has(pkg.path) || this.packages.get(pkg.path).complete)) return;
         for (const pkg of packages) {
             const finishBuild = startLoadingStep("build", pkg.path);

@@ -87,7 +87,6 @@ const tmpCameraMovement = new Vector3();
 
 type PendingStaticMeshBuild_T = { sector: SectorObject, library: DecodeLibrary, steps: Generator<void, void> };
 type BuildSteps_T = { steps: Generator<void, unknown>, resolve: (value: any) => void, reject: (error: unknown) => void };
-export type { AssetList_T };
 
 type StartupStage_T = "settings" | "character data" | "environment" | "music" | "player model" | "player scripts" | "effects" | "sky" | "game text";
 type StartupProgress_T = { pending: Set<StartupStage_T>, completed: number };

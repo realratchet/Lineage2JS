@@ -15,7 +15,7 @@ import { EDrawType_T } from "@l2js/engine/contracts/actor";
 import { SHADER_OPTIONS, getAmbientOcclusionMode, type AudioConfig_T } from "@chronicle/assets/unreal/contracts/config";
 import { WaterEffect_T, type GameOptions_T } from "../game/game-options";
 import { getShaderOption, setShaderOption } from "@chronicle/game/shader-options";
-import { WINDOW_ACTIONS, getDefaultWindowKeyBindings, getWindowKeyChord, validateWindowKeyBindings, type WindowAction_T } from "../game/window-key-bindings";
+import { GM_WINDOW_ACTIONS, WINDOW_ACTIONS, getDefaultWindowKeyBindings, getWindowKeyChord, validateWindowKeyBindings, type WindowAction_T } from "../game/window-key-bindings";
 import { Vector3 } from "three";
 import { GAMMA_STEPS } from "../rendering/display-gamma";
 import NWindowManager from "@chronicle/nwindow/nwindow-manager";
@@ -39,7 +39,6 @@ import { TEX_START_BACK, type LobbyPawnLabel_T } from "@chronicle/nwindow/nc-lob
 import type { PawnCreateSelection_T } from "./nc-pawn-create-wnd";
 import { InventoryEquipmentSlot_T, ItemTooltipContext_T, ItemTooltipFlags_T, type InventoryEntry_T } from "@chronicle/nwindow/nc-inventory-wnd";
 import type { GMClanInfo_T } from "./nc-gm-detail-status-wnd";
-import { convertDDSTextureInfo } from "@l2js/engine/dds/dxt-decode";
 import type { MenuButton_T } from "./nc-menu-wnd";
 import type { MainTab_T } from "./nc-main-wnd";
 import type { MapPartyMember_T } from "./nc-map-wnd";
@@ -49,9 +48,10 @@ import { DialogType_T } from "./nc-dialog-box";
 import type NetworkManager from "../network/network-manager";
 import type AssetManager from "../assets/asset-manager";
 import type { GameServerInfo_T } from "../network/login-client";
+import { decodeCrest } from "../network/crest-decoder";
 import { encodeCrestImage, PLEDGE_CREST_WIDTH, PLEDGE_CREST_HEIGHT, PLEDGE_LARGE_CREST_WIDTH, PLEDGE_LARGE_CREST_HEIGHT, ALLY_CREST_WIDTH, ALLY_CREST_HEIGHT } from "../network/crest-encoder";
 import NCTooltip from "@chronicle/nwindow/nc-tooltip";
-import { ItemConsumeType_T, ItemEtcType_T, SystemMessageGroup_T, type GameStrings_T } from "@chronicle/assets/decode-worker/decode-protocol";
+import { isStackableItem, ItemEtcType_T, SystemMessageGroup_T, type GameStrings_T } from "@chronicle/assets/decode-worker/decode-protocol";
 import type { IEngineComponent } from "../game/components";
 import Skin, { type AbnormalStatusWndView_T, type ChatWndView_T, type MessengerWndView_T, type ChatFilterWndView_T, type CommandInfoWndView_T, type CommunityWndView_T, type DeliverWndView_T, type DialogBoxView_T, type WarningDialogBoxView_T, type FishViewportWndView_T, type GMClanWndView_T, type GMDetailStatusWndView_T, type GMInventoryWndView_T, type GMMagicSkillWndView_T, type GMQuestWndView_T, type GMStoreWndView_T, type GMWndView_T, type GMSnoopWndView_T, type GMSnoopManagerView_T, type GMPetitionWndView_T, type HennaInfoWndView_T, type HennaListWndView_T, type HeroTowerWndView_T, type InventoryWndView_T, type ItemEnchantWndView_T, type LoadingWndView_T, type LobbyWndView_T, type LoginServerWndView_T, type LoginWndView_T, type ReplayWndView_T, type ReplayLogoWndView_T, type MacroWndView_T, type MainWndView_T, type ManorShopWndView_T, type MapWndView_T, type TownMapWndView_T, type MatchWndView_T, type MenuWndView_T, type MessageWndView_T, type NPCHtmlViewerView_T, type ObserverWndView_T, type OlympiadControlWndView_T, type OlympiadPlayerWndView_T, type OlympiadTargetWndView_T, type OptionWndView_T, type PartyRoomMakingWndView_T, type PartyRoomWndView_T, type PawnCreateWndView_T, type PetStatusWndView_T, type PetWndView_T, type PetitionBeginWndView_T, type PetitionWndView_T, type PetitionFeedBackWndView_T, type PartyWndView_T, type CalcWndView_T, type QuestListInfoWndView_T, type TutorialViewerWndView_T, type EffectButtonView_T, type SiegeInfoWndView_T, type ManorInfoWndView_T, type ManorSeedSettingWndView_T, type ManorCropSettingWndView_T, type ManorCropSellWndView_T, type XMasSealWndView_T, type PlayerStatusWndView_T, type PledgePowerWndView_T, type PrivateBuyWndView_T, type PrivateShopWndView_T, type RecipeBookWndView_T, type RecipeBuyListWndView_T, type RecipeBuyManufactureWndView_T, type RecipeManufactureWndView_T, type RecipeShopWndView_T, type RecipeTreeWndView_T, type RecordMarkView_T, type RestartMenuWndView_T, type SSQMainBoardView_T, type SelectDeliverWndView_T, type ShopWndView_T, type ShortCutWndView_T, type SkillWndView_T, type StoreWndView_T, type SummonedWndView_T, type SystemMenuWndView_T, type TargetStatusWndView_T, type TradeWndView_T, type TrainWndView_T, type VIPShopWndView_T, type ZoneTitleWndView_T } from "@chronicle/nwindow/skin";
 import type GameManager from "../game/game-manager";
@@ -323,6 +323,8 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
 
     protected toggleHUD() { this.requestHUDVisible(this.layer.consoleRoot.hidden); }
 
+    protected canUseGMControls() { return this.screen === "world" && !!this.statusInfo && this.statusInfo.gmLevel > 0 && this.statusInfo.gmLevel < 7; }
+
     protected onWindowKeyDown(event: KeyboardEvent) {
         if (this.screen !== "world" || event.defaultPrevented || event.isComposing || event.metaKey) return;
 
@@ -362,7 +364,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
             if (event.code === "Tab" && this.layer.getModalWindows().length) event.preventDefault(); // the browser would focus a button behind the question
             return;
         }
-        if ((action === "gm" || action === "gmPetitions") && (this.windowGroup !== WindowGroup_T.Game || !this.statusInfo || !(this.statusInfo.gmLevel > 0 && this.statusInfo.gmLevel < 7))) return;
+        if (GM_WINDOW_ACTIONS.some(entry => entry.id === action) && (this.windowGroup !== WindowGroup_T.Game || !this.canUseGMControls())) return;
 
         event.preventDefault();
         event.stopImmediatePropagation();
@@ -780,8 +782,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         }
         if (!drag.isDragging) {
             drag.isDragging = true;
-            this.nwindow.setCursor(`url(${this.layer.getWrapUrl(drag.icon)}) 16 16, default`);
-            document.documentElement.classList.add("ndom-item-drag");
+            this.layer.setDragIcon(drag.icon);
         }
 
         this.macroWnd.highlightCommand(event.clientX, event.clientY);
@@ -816,8 +817,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         if (this.skillPointerDrag.type === "skill") this.skillWnd.clearSelection();
         else if (this.mainWnd.element.contains(this.skillPointerDrag.button)) this.mainWnd.actionWnd.clearSelection();
         this.skillPointerDrag = null;
-        this.nwindow.setCursor("");
-        document.documentElement.classList.remove("ndom-item-drag");
+        this.layer.setDragIcon(null);
     }
 
     protected getShortCutSlot(clientX: number, clientY: number) {
@@ -944,10 +944,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.shortCutWnd.onDelete = (page, slot) => network.deleteShortCut(page, slot);
         this.shortCutWnd.onDrop = (page, slot, x, y) => this.macroWnd.dropCommand(`/${this.getStrings().commands[27]} ${page + 1} ${slot + 1}`, x * this.nwindow.canvas.cssScale, y * this.nwindow.canvas.cssScale);
         this.shortCutWnd.onDragMove = (x, y) => this.macroWnd.highlightCommand(x * this.nwindow.canvas.cssScale, y * this.nwindow.canvas.cssScale);
-        this.shortCutWnd.onDrag = entry => {
-            this.nwindow.setCursor(entry ? `url(${this.layer.getWrapUrl(entry.icon)}) 16 16, default` : "");
-            document.documentElement.classList.toggle("ndom-item-drag", !!entry);
-        };
+        this.shortCutWnd.onDrag = entry => this.layer.setDragIcon(entry ? entry.icon : null);
         this.shortCutWnd.onAutoSoulShot = (page, slot) => network.toggleShortCut(page, slot);
 
         const joypad = this.manGame.getComponent("input").joypad;
@@ -1085,9 +1082,8 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.inventoryWnd = this.skin.createInventoryWnd(this.layer);
         this.petWnd = this.skin.createPetWnd(this.layer, this.inventoryWnd);
         this.summonedWnd = this.skin.createSummonedWnd(this.layer, this.inventoryWnd);
-        this.summonedWnd.onAction = id => network.useAction(id, this.inputCtrl, this.inputShift);
         this.petWnd.onUseItem = objectId => network.usePetItem(objectId);
-        this.petWnd.onAction = id => network.useAction(id, this.inputCtrl, this.inputShift);
+        this.petWnd.onAction = this.summonedWnd.onAction = id => network.useAction(id, this.inputCtrl, this.inputShift);
         this.petWnd.onGetItem = item => this.transferPetItem(item, false);
         this.petWnd.onRename = () => this.renamePet();
         this.petWnd.onHideBag = owner => {
@@ -1179,7 +1175,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.recipeShopWnd.onPrice = row => {
             this.dialogBox.showQuantity(this.formatSystemMessage(SystemMessage_T.EnterManufacturingPrice, this.strings.itemNames[row.recipe.itemId]), 0, this.strings.itemInfos[row.recipe.itemId].consumeType, (price, value) => {
                 if (value) this.recipeShopWnd.transfer(row, price);
-            }, id => this.dialogBox.show(this.nwindow.getSystemMessage(id), DialogType_T.OK, null, true, 0, id), true, SystemMessage_T.EnterManufacturingPrice);
+            }, id => this.showNotice(id), true, SystemMessage_T.EnterManufacturingPrice);
             this.dialogBox.owner = this.recipeShopWnd.getGrid(0);
         };
         this.recipeShopWnd.onHide = () => { if (this.dialogBox.owner === this.recipeShopWnd.getGrid(0)) this.dialogBox.hide(); };
@@ -1258,7 +1254,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
                 const current = this.manorShopWnd.getPressedItem(side);
 
                 if (current && count > 0) this.manorShopWnd.transfer(side, current, Math.min(count, current.count));
-            }, id => this.dialogBox.show(this.nwindow.getSystemMessage(id), DialogType_T.OK, null, true, 0, id), false, SystemMessage_T.MoveItemQuantity);
+            }, id => this.showNotice(id), false, SystemMessage_T.MoveItemQuantity);
             this.dialogBox.owner = this.manorShopWnd.getGrid(side);
         };
         this.manorShopWnd.onSubmit = (isSell, listId, items) => {
@@ -1349,7 +1345,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
                 maxCount,
                 this.strings.itemInfos[item.itemId].consumeType,
                 count => this.gmStoreWnd.transferQuantity(side, count),
-                id => this.dialogBox.show(this.nwindow.getSystemMessage(id), DialogType_T.OK, null, true, 0, id),
+                id => this.showNotice(id),
                 false,
                 SystemMessage_T.MoveItemQuantity
             );
@@ -1389,13 +1385,12 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
             if (wnd === this.manorShopWnd || wnd === this.gmStoreWnd) continue;
             wnd.onMove = (side, item, isPointer, isDrag) => {
                 if (wnd === this.privateBuyWnd && this.privateBuyWnd.isOwnMode()) {
-                    let chosenPrice = 0;
-                    const quantity = () => {
+                    const quantity = (chosenPrice = 0) => {
                         const selected = wnd.getPressedItem(side);
 
                         if (!selected) return;
                         const consumeType = this.strings.itemInfos[selected.itemId].consumeType;
-                        const isStackable = consumeType >= ItemConsumeType_T.Charge && consumeType <= ItemConsumeType_T.Asset;
+                        const isStackable = isStackableItem(consumeType);
                         const needsQuantity = side === 0 || isStackable && (isDrag ? this.privateBuyWnd.getOwnedCount(selected) > 1 : isPointer || selected.count > 1);
 
                         if (!needsQuantity) { wnd.transfer(side, selected, 1); return; }
@@ -1408,34 +1403,21 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
                             if (!current || count <= 0) return;
                             if (side === 0) current.price = chosenPrice;
                             wnd.transfer(side, current, Math.min(count, 1e8));
-                        }, id => { this.dialogBox.show(this.nwindow.getSystemMessage(id), DialogType_T.OK, null, true, 0, id); }, false, messageId);
+                        }, id => this.showNotice(id), false, messageId);
                         this.dialogBox.owner = wnd.getGrid(side);
                     };
 
-                    if (side === 1) { quantity(); return; }
-                    this.dialogBox.showQuantity(this.nwindow.getSystemMessage(SystemMessage_T.EnterPrice), 0, this.strings.itemInfos[item.itemId].consumeType, price => {
-                        const selected = wnd.getPressedItem(0);
-
-                        if (!selected || price <= 0) return;
-                        selected.price = chosenPrice = price;
-                        const reference = (selected as GamePackets.ShopItem_T & { referencePrice: number }).referencePrice;
-
-                        if (reference > 0 && (price <= Math.trunc(reference / 5) || price >= (reference * 5 | 0))) {
-                            this.dialogBox.show(this.nwindow.getSystemMessage(SystemMessage_T.ConfirmUnusualItemPrice), DialogType_T.OK_CANCEL, isOk => { if (isOk) quantity(); }, true, 0, SystemMessage_T.ConfirmUnusualItemPrice);
-                            this.dialogBox.owner = wnd.getGrid(0);
-                        } else quantity();
-                    }, id => { this.dialogBox.show(this.nwindow.getSystemMessage(id), DialogType_T.OK, null, true, 0, id); }, true, SystemMessage_T.EnterPrice);
-                    this.dialogBox.owner = wnd.getGrid(0);
+                    if (side === 1) quantity();
+                    else this.askStorePrice(wnd, item, quantity);
                     return;
                 }
                 if (wnd === this.privateShopWnd && this.privateShopWnd.isOwnMode()) {
-                    let chosenPrice = 0;
-                    const quantity = (isConfirmed = false) => {
+                    const quantity = (chosenPrice = 0, isConfirmed = false) => {
                         const selected = wnd.getPressedItem(side);
 
                         if (!selected) return;
                         const consumeType = this.strings.itemInfos[selected.itemId].consumeType;
-                        const needsQuantity = consumeType >= ItemConsumeType_T.Charge && consumeType <= ItemConsumeType_T.Asset && (side === 1 && isDrag ? this.privateShopWnd.getOriginalCount(selected) > 1 : selected.count > 1 || side === 0 && !isConfirmed && this.asksSingleSale);
+                        const needsQuantity = isStackableItem(consumeType) && (side === 1 && isDrag ? this.privateShopWnd.getOriginalCount(selected) > 1 : selected.count > 1 || side === 0 && !isConfirmed && this.asksSingleSale);
 
                         if (!needsQuantity) { wnd.transfer(side, selected, 1); return; }
                         this.dialogBox.showQuantity(this.formatSystemMessage(SystemMessage_T.MoveItemQuantity, this.strings.itemNames[selected.itemId]), selected.count, consumeType, count => {
@@ -1448,30 +1430,18 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
                                 return;
                             }
                             wnd.transfer(side, current, count);
-                        }, id => { this.dialogBox.show(this.nwindow.getSystemMessage(id), DialogType_T.OK, null, true, 0, id); }, true, SystemMessage_T.MoveItemQuantity);
+                        }, id => this.showNotice(id), true, SystemMessage_T.MoveItemQuantity);
                         this.dialogBox.owner = wnd.getGrid(side);
                     };
 
-                    if (side === 1) { quantity(); return; }
-                    this.dialogBox.showQuantity(this.formatSystemMessage(SystemMessage_T.EnterSalesPrice, this.strings.itemNames[item.itemId]), 0, this.strings.itemInfos[item.itemId].consumeType, price => {
-                        const selected = wnd.getPressedItem(0);
-
-                        if (!selected || price <= 0) return;
-                        selected.price = chosenPrice = price;
-                        const reference = (selected as GamePackets.ShopItem_T & { referencePrice: number }).referencePrice;
-
-                        if (reference > 0 && (price <= Math.trunc(reference / 5) || price >= (reference * 5 | 0))) {
-                            this.dialogBox.show(this.nwindow.getSystemMessage(SystemMessage_T.ConfirmUnusualItemPrice), DialogType_T.OK_CANCEL, isOk => { if (isOk) quantity(true); }, true, 0, SystemMessage_T.ConfirmUnusualItemPrice);
-                            this.dialogBox.owner = wnd.getGrid(0);
-                        } else quantity();
-                    }, id => { this.dialogBox.show(this.nwindow.getSystemMessage(id), DialogType_T.OK, null, true, 0, id); }, true, SystemMessage_T.EnterSalesPrice);
-                    this.dialogBox.owner = wnd.getGrid(0);
+                    if (side === 1) quantity();
+                    else this.askStorePrice(wnd, item, quantity);
                     return;
                 }
                 if (wnd === this.privateBuyWnd && !this.privateBuyWnd.canMove(item)) return;
                 if (wnd === this.privateShopWnd && this.privateShopWnd.isPackageMode()) { wnd.transfer(side, item, 1); return; }
                 const consumeType = this.strings.itemInfos[item.itemId].consumeType;
-                const isStackable = consumeType >= ItemConsumeType_T.Charge && consumeType <= ItemConsumeType_T.Asset;
+                const isStackable = isStackableItem(consumeType);
                 const needsQuantity = isStackable && (wnd === this.privateShopWnd || wnd === this.privateBuyWnd ? isPointer || side === 0 || item.count > 1 : side === 0 && !wnd.isSellMode() && !wnd.isStoreMode() || item.count > 1);
 
                 if (needsQuantity) this.askMoveQuantity(wnd, side, item);
@@ -1489,10 +1459,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
                         wnd.setVisible(false);
                     };
 
-                    if (!this.privateBuyWnd.needsPriceConfirmation()) { send(); return; }
-
-                    this.dialogBox.show(this.nwindow.getSystemMessage(SystemMessage_T.ConfirmUnusualItemPrice), DialogType_T.OK_CANCEL, isOk => { if (isOk) this.answerStorePrice(wnd, send); }, true, 0, SystemMessage_T.ConfirmUnusualItemPrice);
-                    this.dialogBox.owner = wnd.element;
+                    this.confirmStoreOrder(wnd, send);
                     return;
                 }
                 if (wnd === this.privateShopWnd) {
@@ -1506,20 +1473,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
                         wnd.setVisible(false);
                     };
 
-                    if (!this.privateShopWnd.needsPriceConfirmation()) { send(); return; }
-
-                    this.dialogBox.show(
-                        this.nwindow.getSystemMessage(SystemMessage_T.ConfirmUnusualItemPrice),
-                        DialogType_T.OK_CANCEL,
-                        isOk => {
-                            if (isOk) this.answerStorePrice(wnd, send);
-                            else if (this.closesStoreOnCancel) wnd.setVisible(false);
-                        },
-                        true,
-                        0,
-                        SystemMessage_T.ConfirmUnusualItemPrice
-                    );
-                    this.dialogBox.owner = wnd.element;
+                    this.confirmStoreOrder(wnd, send);
                     return;
                 }
                 if (wnd === this.deliverWnd) {
@@ -1552,7 +1506,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
                     return;
                 }
                 if (!isSell && this.shopStockMessage && wnd.getItems(0).some(stock => stock.count > 0 && items.filter(item => item.itemId === stock.itemId).reduce((sum, item) => sum + item.count, 0) > stock.count)) {
-                    this.dialogBox.show(this.nwindow.getSystemMessage(this.shopStockMessage), DialogType_T.OK, null, true, 0, this.shopStockMessage);
+                    this.showNotice(this.shopStockMessage);
                     this.dialogBox.owner = wnd.element;
                     return;
                 }
@@ -1596,7 +1550,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
 
             const consumeType = this.strings.itemInfos[item.itemId].consumeType;
 
-            if (consumeType >= ItemConsumeType_T.Charge && consumeType <= ItemConsumeType_T.Asset && item.count > 1) {
+            if (isStackableItem(consumeType) && item.count > 1) {
                 this.dialogBox.showQuantity(this.formatSystemMessage(SystemMessage_T.MoveItemQuantity, this.strings.itemNames[item.itemId]), item.initialCount, consumeType, count => {
                     const pressed = this.tradeWnd.getPressedItem();
 
@@ -1605,7 +1559,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
                     if (count > pressed.count) return this.onQuantityExceeded();
                     network.addTradeItem(pressed.objectId, count);
                     this.tradeWnd.clearSelection();
-                }, id => this.dialogBox.show(this.nwindow.getSystemMessage(id), DialogType_T.OK, null, true, 0, id), false, SystemMessage_T.MoveItemQuantity);
+                }, id => this.showNotice(id), false, SystemMessage_T.MoveItemQuantity);
                 this.dialogBox.owner = this.tradeWnd.element;
                 return;
             }
@@ -1698,7 +1652,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.optionWnd.onApplyMinimumFrameRate = enabled => this.manRender.setMinimumFrameRate(enabled);
         this.optionWnd.onApplyPawnRange = range => this.setPawnRange(range);
         this.optionWnd.canChangePartyLoot = () => !network.isInParty() && !this.partyRoomWnd.isVisible();
-        this.optionWnd.canUseGMControls = () => this.screen === "world" && !!this.statusInfo && this.statusInfo.gmLevel > 0 && this.statusInfo.gmLevel < 7;
+        this.optionWnd.canUseGMControls = () => this.canUseGMControls();
         this.optionWnd.getAntiAliasingLevels = () => this.manRender.getAntiAliasingLevels();
         this.optionWnd.hasWaterReflection = () => this.manRender.hasWaterReflection();
         this.optionWnd.getUIScale = () => this.nwindow.canvas.uiScale;
@@ -1724,7 +1678,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         godWindows.add(this.petitionFeedBackWnd.element);
         this.petitionFeedBackWnd.onSubmit = (rating, text) => network.votePetition(rating, text);
         this.petitionFeedBackWnd.onClose = () => this.petitionWnd.setEvaluationEnabled(false);
-        this.petitionFeedBackWnd.onValidation = id => this.dialogBox.show(this.nwindow.getSystemMessage(id), DialogType_T.OK, null, true, 0, id);
+        this.petitionFeedBackWnd.onValidation = id => this.showNotice(id);
         this.petitionWnd = this.skin.createPetitionWnd(this.layer);
         godWindows.add(this.petitionWnd.element);
         if (this.petitionWnd.minimizedElement) godWindows.add(this.petitionWnd.minimizedElement);
@@ -1735,7 +1689,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.petitionBeginWnd.getHtml = path => network.getParent().getComponent("asset").getL2Text(path);
         this.petitionBeginWnd.onSubmit = (text, category) => this.submitPetition(text, category);
         this.petitionBeginWnd.onCancel = () => network.cancelPetition();
-        this.petitionBeginWnd.onValidation = id => this.dialogBox.show(this.nwindow.getSystemMessage(id), DialogType_T.OK, null, true, 0, id);
+        this.petitionBeginWnd.onValidation = id => this.showNotice(id);
         this.pluginsWnd = new NCPluginsWnd(this.layer, network.plugins, text => this.reportPluginError(text));
         network.plugins.onChange = () => this.pluginsWnd.refresh();
         network.plugins.onError = text => this.reportPluginError(text);
@@ -1828,13 +1782,44 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
                 return;
             }
             if (selected) wnd.transfer(side, selected, count);
-        }, id => { this.dialogBox.show(this.nwindow.getSystemMessage(id), DialogType_T.OK, null, true, 0, id); }, false, SystemMessage_T.MoveItemQuantity);
+        }, id => this.showNotice(id), false, SystemMessage_T.MoveItemQuantity);
         this.dialogBox.owner = wnd.getGrid(side);
     }
 
-    protected answerStorePrice(wnd: PrivateBuyWndView_T | PrivateShopWndView_T, send: () => void) { // C4 0x100e4a00, 0x100e7d00 use the list shown when the player confirms.
-        if (!wnd.isOwnMode() && wnd.getItems(1).length) send();
-        else wnd.setVisible(false);
+    protected askStorePrice(wnd: PrivateBuyWndView_T | PrivateShopWndView_T, item: GamePackets.ShopItem_T, onPrice: (price: number, confirmed: boolean) => void) {
+        const isBuy = wnd === this.privateBuyWnd;
+        const id = isBuy ? SystemMessage_T.EnterPrice : SystemMessage_T.EnterSalesPrice;
+        const text = isBuy ? this.nwindow.getSystemMessage(id) : this.formatSystemMessage(id, this.strings.itemNames[item.itemId]);
+
+        this.dialogBox.showQuantity(text, 0, this.strings.itemInfos[item.itemId].consumeType, price => {
+            const selected = wnd.getPressedItem(0);
+
+            if (!selected || price <= 0) return;
+            selected.price = price;
+            if (wnd.needsPriceConfirmation(selected)) this.confirmStorePrice(wnd.getGrid(0), isOk => { if (isOk) onPrice(price, true); });
+            else onPrice(price, false);
+        }, id => this.showNotice(id), true, id);
+        this.dialogBox.owner = wnd.getGrid(0);
+    }
+
+    protected confirmStorePrice(owner: HTMLElement, onAnswer: (confirmed: boolean) => void) {
+        const id = SystemMessage_T.ConfirmUnusualItemPrice;
+
+        this.dialogBox.show(this.nwindow.getSystemMessage(id), DialogType_T.OK_CANCEL, onAnswer, true, 0, id);
+        this.dialogBox.owner = owner;
+    }
+
+    protected confirmStoreOrder(wnd: PrivateBuyWndView_T | PrivateShopWndView_T, send: () => void) {
+        if (!wnd.needsPriceConfirmation()) { send(); return; }
+
+        this.confirmStorePrice(wnd.element, isOk => {
+            if (!isOk) {
+                if (wnd === this.privateShopWnd && this.closesStoreOnCancel) wnd.setVisible(false);
+                return;
+            }
+            if (!wnd.isOwnMode() && wnd.getItems(1).length) send(); // C4 0x100e4a00, 0x100e7d00 use the list shown when the player confirms.
+            else wnd.setVisible(false);
+        });
     }
 
     protected onQuantityExceeded() {
@@ -3110,33 +3095,12 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
     public setPledgeCrest(crestId: number, data: Uint8Array): HTMLCanvasElement {
         if (crestId <= 0 || !data.length || this.cacheCrests.has(crestId)) return null;
 
-        if (data.length < 128) throw new Error(`Invalid crest DDS length ${data.length}`);
-        const header = new DataView(data.buffer, data.byteOffset, data.byteLength);
-        const height = header.getUint32(12, true), width = header.getUint32(16, true), fourCC = header.getUint32(84, true);
-        const blockSize = fourCC === 0x31545844 ? 8 : fourCC === 0x33545844 || fourCC === 0x35545844 ? 16 : 0;
-
-        if (header.getUint32(0, true) !== 0x20534444 || !(header.getUint32(8, true) & 0x80000) || !width || !height || width & (width - 1) || height & (height - 1) || !blockSize)
-            throw new Error(`Invalid crest DDS ${crestId}`);
-        const mipCount = header.getUint32(28, true) || 1;
-        let mipWidth = width, mipHeight = height, remaining = data.length - 128;
-
-        if (mipCount > remaining / blockSize) throw new Error(`Invalid crest DDS mip count ${crestId}`);
-        for (let index = 0; index < mipCount; index++) {
-            const size = Math.max(4, mipWidth) * Math.max(4, mipHeight) * blockSize / 16;
-
-            if (size > remaining) throw new Error(`Truncated crest DDS mip ${crestId}`);
-            remaining -= size;
-            mipWidth = Math.ceil(mipWidth / 2);
-            mipHeight = Math.ceil(mipHeight / 2);
-        }
-        const info = { textureType: "dds", buffer: data.slice().buffer } as any;
-
-        if (!convertDDSTextureInfo(info)) throw new Error(`Unsupported crest DDS ${crestId}`);
+        const { width, height, rgba } = decodeCrest(crestId, data);
         const canvas = document.createElement("canvas");
 
-        canvas.width = info.width;
-        canvas.height = info.height;
-        canvas.getContext("2d", { willReadFrequently: true }).putImageData(new ImageData(new Uint8ClampedArray(info.buffer), info.width, info.height), 0, 0);
+        canvas.width = width;
+        canvas.height = height;
+        canvas.getContext("2d", { willReadFrequently: true }).putImageData(new ImageData(new Uint8ClampedArray(rgba.buffer, rgba.byteOffset, rgba.byteLength), width, height), 0, 0);
         this.cacheCrests.set(crestId, canvas);
         return canvas;
     }
@@ -3338,7 +3302,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         const location = { x: point.x, y: point.y, z: point.z };
 
         const isCastleGuard = item.info.templateClass === "etc" && item.info.etcType === ItemEtcType_T.CastleGuard;
-        const isQuantity = !isCastleGuard && consumeType >= ItemConsumeType_T.Charge && consumeType <= ItemConsumeType_T.Asset && item.count > 1;
+        const isQuantity = !isCastleGuard && isStackableItem(consumeType) && item.count > 1;
         const messageId = isCastleGuard ? SystemMessage_T.ConfirmPlaceItem : isQuantity ? SystemMessage_T.DiscardItemQuantity : SystemMessage_T.ConfirmDiscardItem;
         const text = this.formatSystemMessage(messageId, item.name);
         const drop = (count: number) => isPet ? this.manNetwork.dropItemFromPet(item.objectId, count, location) : this.manNetwork.dropItem(item.objectId, count, location);
@@ -3348,7 +3312,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
             item.count,
             consumeType,
             drop,
-            id => this.dialogBox.show(this.nwindow.getSystemMessage(id), DialogType_T.OK, null, true, 0, id),
+            id => this.showNotice(id),
             false,
             messageId
         );
@@ -3359,7 +3323,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
 
     protected destroyInventoryItem(item: InventoryEntry_T) { // NWindow 0x10097bb1 / 0x10009741.
         const consumeType = item.info.consumeType;
-        const isQuantity = consumeType >= ItemConsumeType_T.Charge && consumeType <= ItemConsumeType_T.Asset && item.count > 1;
+        const isQuantity = isStackableItem(consumeType) && item.count > 1;
         const messageId = isQuantity ? SystemMessage_T.DestroyItemQuantity : SystemMessage_T.ConfirmDestroyItem;
         const text = this.formatSystemMessage(messageId, this.getInventoryItemName(item));
         const destroy = (count: number) => {
@@ -3367,7 +3331,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
             this.nwindow.playTrashSound();
         };
 
-        if (isQuantity) this.dialogBox.showQuantity(text, item.count, consumeType, destroy, id => this.dialogBox.show(this.nwindow.getSystemMessage(id), DialogType_T.OK, null, true, 0, id), false, messageId);
+        if (isQuantity) this.dialogBox.showQuantity(text, item.count, consumeType, destroy, id => this.showNotice(id), false, messageId);
         else this.dialogBox.show(text, DialogType_T.OK_CANCEL, isOk => { if (isOk) destroy(1); }, true, 0, messageId);
 
         this.dialogBox.owner = this.inventoryWnd.getItemOwner(item);
@@ -3758,7 +3722,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
             else this.manNetwork.getItemFromPet(item.objectId, count);
         };
 
-        if (consumeType >= ItemConsumeType_T.Charge && consumeType <= ItemConsumeType_T.Asset && item.count > 1) {
+        if (isStackableItem(consumeType) && item.count > 1) {
             const messageId = SystemMessage_T.MoveItemQuantity;
 
             this.dialogBox.showQuantity(
@@ -3766,7 +3730,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
                 item.count,
                 consumeType,
                 transfer,
-                id => this.dialogBox.show(this.nwindow.getSystemMessage(id), DialogType_T.OK, null, true, 0, id),
+                id => this.showNotice(id),
                 false,
                 messageId
             );
@@ -4038,7 +4002,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         const window = this.gmSnoopWnds.find(window => window.getConversationId() === snoop.conversationId) || this.gmSnoopWnds.find(window => window.getConversationId() === -1);
 
         if (!window) {
-            this.dialogBox.show(this.nwindow.getSystemMessage(SystemMessage_T.PetitionsUnavailable), DialogType_T.OK, null, true, 0, SystemMessage_T.PetitionsUnavailable);
+            this.showNotice(SystemMessage_T.PetitionsUnavailable);
             return;
         }
 

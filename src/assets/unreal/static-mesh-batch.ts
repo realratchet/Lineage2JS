@@ -37,15 +37,22 @@ export type BatchElement_T = {
     projector?: { accepts: boolean, tag: string, isUnlit: boolean };
 };
 
-export type BatchLightEntry_T = {
-    light: string;
+export type VertexLightMask_T = {
     flags: Uint8Array;
     vertexRangeStart?: number;
     vertexRangeEnd?: number;
     flagsOffset?: number;
 };
 
+export type BatchLightEntry_T = VertexLightMask_T & { light: string };
+
+export type BatchLights_T = { scene: BatchLightEntry_T[], environment: BatchLightEntry_T[] };
+
+export type StaticLightIndices_T = { offsets: Uint32Array, indices: Uint16Array | Uint32Array };
+
 export type BatchHardwareLighting_T = { sphere: [number, number, number, number], permeatingLights: string[], isSpecialLit: boolean };
+
+export type BatchActorAmbient_T = { startVertex: number, count: number, ambient: IStaticMeshActorDecodeInfo["ambient"], scaledGlow: number, isSunAffected: boolean, hardware: BatchHardwareLighting_T | null };
 
 export type StaticMeshBatchInfo_T = {
     uuid: string;
@@ -56,9 +63,9 @@ export type StaticMeshBatchInfo_T = {
     colliderIndices: Uint32Array | null;
     actorColliderIndices: Uint32Array | null;
     actorColliders: { actor: IStaticMeshActorDecodeInfo; indexCount: number; collisionIndex: CollisionTriangleIndex_T | null; staticMeshCollision: IStaticMeshCollisionDecodeInfo }[];
-    lights: { scene: BatchLightEntry_T[]; environment: BatchLightEntry_T[] } | null;
-    staticLighting?: { offsets: Uint32Array, indices: Uint16Array | Uint32Array, lights: string[], glow: Float32Array };
-    perActorAmbient: { startVertex: number, count: number, ambient: any, scaledGlow: number, isSunAffected: boolean, hardware: BatchHardwareLighting_T | null }[];
+    lights: BatchLights_T | null;
+    staticLighting?: StaticLightIndices_T & { lights: string[], glow: Float32Array };
+    perActorAmbient: BatchActorAmbient_T[];
     batchElements: BatchElement_T[];
 };
 

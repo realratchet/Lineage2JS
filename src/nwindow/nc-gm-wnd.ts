@@ -37,10 +37,7 @@ export class NCGMWnd {
         NCFrameCtrl.createDOM(layer, this.element, this.width, "", false, () => this.setVisible(false));
         layer.text(this.element, layer.getManager().getSysString(SysString_T.Name), NWindowStyle.DEFAULT_COLOR, undefined, 7, 55);
         this.target = layer.edit(this.element, 35, 55, 112, 14, false, 128);
-        this.target.firstElementChild.remove();
-        const background = layer.tile(this.target, 0, 0, 112, 14, 0, 0, 32, 32, "NWindow.ChatBack");
-
-        this.target.prepend(background);
+        this.target.background.replaceWith(layer.tile(this.target, 0, 0, 112, 14, 0, 0, 32, 32, "NWindow.ChatBack"));
         this.target.input.setAttribute("aria-label", layer.getManager().getSysString(SysString_T.Name));
         for (const [id, x, y, text] of arrButtons) {
             const button = layer.button(this.element, 10 + (x - 10) / 64 * (buttonWidth + 10), y, buttonWidth, 18, TEX_BUTTON, TEX_DOWN, TEX_BUTTON, layer.getManager().getSysString(text), () => this.press(id), null, 54);

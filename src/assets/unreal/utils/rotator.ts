@@ -2,7 +2,12 @@
 import { applyQuaternionElements } from "./quaternion";
 import type { QuaternionArr, Vector3Arr } from "../library-types";
 
-const _TWO_PI = 2 * Math.PI;
+const arrSin = new Float64Array(0x4000);
+
+for (let i = 0; i < arrSin.length; i++) arrSin[i] = Math.sin(i * 2 * Math.PI / arrSin.length);
+
+export function sinAngle(value: number): number { return arrSin[(value >> 2) & 0x3fff]; }
+export function cosAngle(value: number): number { return sinAngle(value + 0x4000); }
 
 const tmpOrthoRotation: QuaternionArr = [0, 0, 0, 1];
 const tmpOrthoAxisY: Vector3Arr = [0, 0, 0];
@@ -78,7 +83,7 @@ export function sinRotator(value: number): number {
     const index = (value >> 2) & 0x3fff;
 
     // Core 0x101e29dc: float32 SinTab; its half-turn value differs from Math.sin(Math.PI).
-    return index === 0x2000 ? 1.2246063538223773e-16 : Math.fround(Math.sin(index * _TWO_PI / 0x4000));
+    return index === 0x2000 ? 1.2246063538223773e-16 : Math.fround(arrSin[index]);
 }
 
 export function getRotationQuaternionElements(direction: Vector3Arr, out: QuaternionArr): QuaternionArr {

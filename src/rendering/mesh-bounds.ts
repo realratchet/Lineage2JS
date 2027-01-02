@@ -1,16 +1,62 @@
 import { expandBillboardBounds } from "../objects/static-mesh-lod";
 import { Box3, Matrix4, Sphere, Vector3 } from "three";
-import ShadowProjector from "../objects/shadow-projector";
+import type ShadowProjector from "../objects/shadow-projector";
 
-type Sway_T = { position: any, sway: any, positionVersion: number, swayVersion: number, margin: Vector3, bounds: Box3, bounded: boolean };
-type Instances_T = { matrix: any, count: number, sway: Sway_T, bounds: Box3 };
+type Attribute_T = THREE.BufferAttribute | THREE.InterleavedBufferAttribute;
+type Sway_T = {
+    position: Attribute_T, sway: Attribute_T, billboard: Attribute_T,
+    positionVersion: number, swayVersion: number, billboardVersion: number,
+    margin: Vector3, bounds: Box3, bounded: boolean
+};
+type Instances_T = { matrix: THREE.InstancedBufferAttribute, count: number, sway: Sway_T, bounds: Box3 };
 
 const tmpInstanceBox = new Box3();
 const tmpBox = new Box3();
 const tmpInstanceMatrix = new Matrix4();
 const tmpVertex = new Vector3();
 
-function version(attribute: any): number { return attribute ? (attribute.isInterleavedBufferAttribute ? attribute.data : attribute).version : -1; }
+function version(attribute: Attribute_T): number {
+    if (!attribute) return -1;
+    return ("isInterleavedBufferAttribute" in attribute ? attribute.data : attribute).version;
+}
+
+function createSway(geometry: THREE.BufferGeometry): Sway_T {
+    const { position, sway, lodBillboard: billboard } = geometry.attributes;
+    return {
+        position, sway, billboard,
+        positionVersion: version(position), swayVersion: version(sway), billboardVersion: version(billboard),
+        margin: new Vector3(), bounds: new Box3(), bounded: true
+    };
+}
+
+function expandSwayBounds(cached: Sway_T, start: number, end: number) {
+    const { position, sway, billboard } = cached;
+    let lastAngle = NaN, lastPhase = NaN, tangent = 0, x = 0, y = 0;
+    for (let i = start; i < end; i++) {
+        tmpVertex.fromBufferAttribute(position, i);
+        cached.bounds.expandByPoint(tmpVertex);
+        if (billboard) expandBillboardBounds(cached.bounds, billboard, i);
+        if (!sway || sway.getY(i) <= 0) continue;
+        const angle = sway.getZ(i), phase = sway.getW(i);
+        if (angle === 0) continue;
+        if (Math.abs(angle) >= 90) {
+            cached.bounded = false;
+            continue;
+        }
+        if (angle !== lastAngle) {
+            tangent = Math.abs(Math.tan(angle * Math.PI / 180));
+            lastAngle = angle;
+        }
+        if (phase !== lastPhase) {
+            x = Math.abs(Math.cos(phase));
+            y = Math.abs(Math.sin(phase));
+            lastPhase = phase;
+        }
+        const distance = tangent * Math.max(tmpVertex.z - sway.getX(i), 0);
+        cached.margin.x = Math.max(cached.margin.x, x * distance);
+        cached.margin.y = Math.max(cached.margin.y, y * distance);
+    }
+}
 
 export class MeshBounds {
     protected readonly cacheSway = new WeakMap<THREE.BufferGeometry, Sway_T>();
@@ -23,36 +69,23 @@ export class MeshBounds {
         return sway.bounded && sway.margin.lengthSq() === 0;
     }
 
+    protected getCachedSway(geometry: THREE.BufferGeometry): Sway_T | undefined {
+        const cached = this.cacheSway.get(geometry);
+        if (!cached) return undefined;
+
+        const { position, sway, lodBillboard: billboard } = geometry.attributes;
+        if (cached.position !== position || cached.sway !== sway || cached.billboard !== billboard) return undefined;
+        if (cached.positionVersion !== version(position) || cached.swayVersion !== version(sway) || cached.billboardVersion !== version(billboard)) return undefined;
+
+        return cached;
+    }
+
     protected getSway(geometry: THREE.BufferGeometry): Sway_T {
-        const position = geometry.attributes.position, sway = geometry.attributes.sway, positionVersion = version(position), swayVersion = version(sway);
-        let cached = this.cacheSway.get(geometry);
-        if (cached && cached.position === position && cached.sway === sway && cached.positionVersion === positionVersion && cached.swayVersion === swayVersion) return cached;
-        cached = { position, sway, positionVersion, swayVersion, margin: new Vector3(), bounds: new Box3(), bounded: true };
-        let lastAngle = NaN, lastPhase = NaN, tangent = 0, x = 0, y = 0;
-        for (let i = 0; i < position.count; i++) {
-            tmpVertex.fromBufferAttribute(position, i);
-            cached.bounds.expandByPoint(tmpVertex);
-            if (geometry.attributes.lodBillboard) expandBillboardBounds(cached.bounds, geometry.attributes.lodBillboard, i);
-            if (!sway || sway.getY(i) <= 0) continue;
-            const angle = sway.getZ(i), phase = sway.getW(i);
-            if (angle === 0) continue;
-            if (Math.abs(angle) >= 90) {
-                cached.bounded = false;
-                continue;
-            }
-            if (angle !== lastAngle) {
-                tangent = Math.abs(Math.tan(angle * Math.PI / 180));
-                lastAngle = angle;
-            }
-            if (phase !== lastPhase) {
-                x = Math.abs(Math.cos(phase));
-                y = Math.abs(Math.sin(phase));
-                lastPhase = phase;
-            }
-            const distance = tangent * Math.max(tmpVertex.z - sway.getX(i), 0);
-            cached.margin.x = Math.max(cached.margin.x, x * distance);
-            cached.margin.y = Math.max(cached.margin.y, y * distance);
-        }
+        const existing = this.getCachedSway(geometry);
+        if (existing) return existing;
+
+        const cached = createSway(geometry);
+        expandSwayBounds(cached, 0, cached.position.count);
         this.cacheSway.set(geometry, cached);
         return cached;
     }
@@ -65,47 +98,19 @@ export class MeshBounds {
             if ((object as THREE.InstancedMesh).isInstancedMesh) instanced.push(object as THREE.InstancedMesh);
         });
         for (const geometry of geometries) {
-            const position = geometry.attributes.position, sway = geometry.attributes.sway, positionVersion = version(position), swayVersion = version(sway);
-            const existing = this.cacheSway.get(geometry);
-            if (existing &&
-                existing.position === position &&
-                existing.sway === sway &&
-                existing.positionVersion === positionVersion &&
-                existing.swayVersion === swayVersion && (
-                geometry.boundingSphere || geometry.morphAttributes.position?.length)) continue;
-            const cached: Sway_T = { position, sway, positionVersion, swayVersion, margin: new Vector3(), bounds: new Box3(), bounded: true };
-            let lastAngle = NaN, lastPhase = NaN, tangent = 0, x = 0, y = 0;
+            if (this.getCachedSway(geometry) && (geometry.boundingSphere || geometry.morphAttributes.position?.length)) continue;
+
+            const cached = createSway(geometry);
+            const { position, positionVersion } = cached;
             for (let start = 0; start < position.count; start += 8192) {
-                for (let i = start, end = Math.min(start + 8192, position.count); i < end; i++) {
-                    tmpVertex.fromBufferAttribute(position, i);
-                    cached.bounds.expandByPoint(tmpVertex);
-                    if (geometry.attributes.lodBillboard) expandBillboardBounds(cached.bounds, geometry.attributes.lodBillboard, i);
-                    if (!sway || sway.getY(i) <= 0) continue;
-                    const angle = sway.getZ(i), phase = sway.getW(i);
-                    if (angle === 0) continue;
-                    if (Math.abs(angle) >= 90) {
-                        cached.bounded = false;
-                        continue;
-                    }
-                    if (angle !== lastAngle) {
-                        tangent = Math.abs(Math.tan(angle * Math.PI / 180));
-                        lastAngle = angle;
-                    }
-                    if (phase !== lastPhase) {
-                        x = Math.abs(Math.cos(phase));
-                        y = Math.abs(Math.sin(phase));
-                        lastPhase = phase;
-                    }
-                    const distance = tangent * Math.max(tmpVertex.z - sway.getX(i), 0);
-                    cached.margin.x = Math.max(cached.margin.x, x * distance);
-                    cached.margin.y = Math.max(cached.margin.y, y * distance);
-                }
+                expandSwayBounds(cached, start, Math.min(start + 8192, position.count));
                 yield;
             }
+
             this.cacheSway.set(geometry, cached);
-            if (!geometry.boundingBox && !geometry.morphAttributes.position?.length && geometry.attributes.position === position && version(position) === positionVersion)
-                geometry.boundingBox = cached.bounds.clone();
-            if (!geometry.boundingSphere && !geometry.morphAttributes.position?.length && geometry.attributes.position === position && version(position) === positionVersion) {
+            if (geometry.morphAttributes.position?.length || geometry.attributes.position !== position || version(position) !== positionVersion) continue;
+            if (!geometry.boundingBox) geometry.boundingBox = cached.bounds.clone();
+            if (!geometry.boundingSphere) {
                 const sphere = new Sphere();
                 cached.bounds.getCenter(sphere.center);
                 let radiusSq = 0;

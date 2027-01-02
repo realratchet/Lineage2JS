@@ -3,7 +3,7 @@ import { ENetMode_T, EDrawType_T, EPhysics_T } from "@l2js/engine/contracts/acto
 import { AnimationAction, AnimationClip, Mesh, Object3D, Sphere, Vector3 } from "three";
 import RAPIER from "@dimforge/rapier3d";
 import type { PawnMeshType_T, INpcEnterEvent } from "@l2js/engine/contracts/pawn";
-import { getScriptActor, type ActorCollisionProfile_T, type CollisionPrimitive_T, type ICollidable } from "./objects/objects";
+import { getCollisionFlag, getScriptActor, type ActorCollisionProfile_T, type CollisionPrimitive_T, type ICollidable } from "./objects/objects";
 import type RenderManager from "./rendering/render-manager";
 import type { CheckResult_T } from "./physics/collision-world";
 import type Actor from "./objects/actor";
@@ -19,7 +19,7 @@ import NpcLifecycleComponent from "@chronicle/objects/components/npc-lifecycle-c
 import PawnAttackComponent, { type PawnAttackSelection_T, type PawnAttack_T } from "@chronicle/objects/components/pawn-attack-component";
 import PawnRenderableComponent from "@chronicle/rendering/components/pawn-renderable-component";
 import { ScriptComponent, ScriptObjectFactory_T } from "./game/script-component";
-import { findScriptPropertyKey, getScriptPropertyName } from "./ue-script/script-properties";
+import { findScriptPropertyKey, getScriptProperty, getScriptPropertyName } from "./ue-script/script-properties";
 import type { Vector3Arr } from "@l2js/engine";
 
 const GUILTY_NAME_BLINK_TIME = Math.fround(0.2);
@@ -132,17 +132,7 @@ export class BaseActor extends GameObject implements ICollidable {
     }
 
     protected getStoredUnrealScriptProperty(id: string): ScriptValue_T {
-        const properties = this.scriptProperties;
-
-        if (!properties) return null;
-
-        const value = properties.get(id);
-
-        if (value !== undefined || properties.has(id)) return value;
-
-        const key = findScriptPropertyKey(properties, getScriptPropertyName(id));
-
-        return key === undefined ? null : properties.get(key);
+        return this.scriptProperties ? getScriptProperty(this.scriptProperties, id) : null;
     }
 
     public setUnrealScriptProperty(id: string, value: ScriptValue_T): void {
@@ -180,12 +170,10 @@ export class BaseActor extends GameObject implements ICollidable {
                 this.movementComponent.setCollideActors(!!value);
                 this.renderManager.getPhysicsManager().updatePawnCollision(this);
                 break;
-            case "bcollideworld": this.movementComponent.getCollisionProfile().collideWorld = !!value; break;
-            case "bblockactors": this.movementComponent.getCollisionProfile().blockActors = !!value; break;
-            case "bblockplayers": this.movementComponent.getCollisionProfile().blockPlayers = !!value; break;
-            case "bblockzeroextenttraces": this.movementComponent.getCollisionProfile().blockZeroExtent = !!value; break;
-            case "bblocknonzeroextenttraces": this.movementComponent.getCollisionProfile().blockNonZeroExtent = !!value; break;
-            case "bworldgeometry": this.movementComponent.getCollisionProfile().worldGeometry = !!value; break;
+            default: {
+                const flag = getCollisionFlag(name);
+                if (flag) this.movementComponent.getCollisionProfile()[flag] = !!value;
+            }
         }
     }
 

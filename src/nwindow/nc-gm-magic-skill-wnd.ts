@@ -42,8 +42,7 @@ class NCGMSkillWnd extends NCSkillWnd {
                 if (this.dragButton !== button) return;
                 if (!this.isVisible() || !button.getClientRects().length) { this.cancelDrag(); return; }
 
-                this.layer.getManager().setCursor(`url(${layer.getWrapUrl(button.dataset.icon)}) 16 16, default`);
-                document.documentElement.classList.add("ndom-item-drag");
+                this.layer.setDragIcon(button.dataset.icon);
                 if (this.onDragMove) this.onDragMove(moveEvent);
                 moveEvent.preventDefault();
             }, () => this.cancelDrag());
@@ -63,26 +62,15 @@ class NCGMSkillWnd extends NCSkillWnd {
         if (!this.dragButton) return;
 
         this.dragButton = null;
-        this.layer.getManager().setCursor("");
-        document.documentElement.classList.remove("ndom-item-drag");
+        this.layer.setDragIcon(null);
         if (this.onDragEnd) this.onDragEnd();
     }
     protected saveTabState() { this.scrollPositions[this.isPassive ? 1 : 0] = this.list.getScroll(); }
     protected paintSkills() {
-        super.paintSkills();
-        if (!this.scrollPositions) return;
-
         const side = this.isPassive ? 1 : 0;
 
-        this.list.setScroll(this.scrollPositions[side]);
-        const button = this.list.content.children[this.selectedIndices[side]] as HTMLElement;
-
-        if (!button) return;
-
-        this.pressedSelection = button.children[0] as HTMLDivElement;
-        this.pressedSelection.hidden = false;
-        this.pressedFrame = this.isPassive ? null : button.children[3] as HTMLDivElement;
-        if (this.pressedFrame) this.pressedFrame.hidden = false;
+        super.paintSkills(this.selectedIndices?.[side]);
+        if (this.scrollPositions) this.list.setScroll(this.scrollPositions[side]);
     }
 }
 

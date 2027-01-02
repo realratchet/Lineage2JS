@@ -8,10 +8,11 @@ export class NCGMQuestPage extends NCQuestWnd {
     public constructor(layer: NDomLayer, parent: HTMLElement) {
         super(layer, parent);
 
-        this.removeGMControls();
         this.element.dataset.window = "gm-quest";
         layer.place(this.element, 0, PAGE_LAYOUT.gmY, PAGE_LAYOUT.width, PAGE_LAYOUT.height);
     }
+
+    protected createQuestControls() {}
 
     public clear() {
         this.inventory = [];

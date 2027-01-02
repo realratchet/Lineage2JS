@@ -1,6 +1,5 @@
 import type { default as NDomLayer, NDomButton_T } from "./ndom";
-import NCFrameCtrl, { getFrameCrop } from "./nc-frame-ctrl";
-import { FRAME_CROPS, FRAME_TEXTURES } from "@chronicle/nwindow/frame-style";
+import NCFrameCtrl from "./nc-frame-ctrl";
 import CBBSHtmlViewer from "./cbbs-html-viewer";
 import { FontType_T } from "./nwindow-canvas";
 import { SKIN_SLOTS } from "./skin-textures";
@@ -41,10 +40,8 @@ export class NCCommunityWnd {
         this.element.tabIndex = -1;
         this.element.dataset.window = "community";
         const title = NCFrameCtrl.createDOM(layer, this.element, 646, manager.getSysString(SysString_T.Community), false, () => this.hide());
-        const minimizeCrop = FRAME_CROPS.minimize ? (texture: string) => getFrameCrop(layer, texture, 15, 15, FRAME_CROPS.minimize) : null;
-        const minimize = layer.button(title.parentElement, ...this.getMinimizeRect(), FRAME_TEXTURES.frameMinimize, FRAME_TEXTURES.frameMinimizeDown, null, null, () => this.minimize(), null, 15, minimizeCrop);
+        const minimize = NCFrameCtrl.createMinimize(layer, title.parentElement, 646, () => this.minimize());
 
-        minimize.setAttribute("aria-label", "Minimize");
         minimize.addEventListener("mousedown", event => event.stopPropagation());
         this.drawBack();
         this.viewer = new CBBSHtmlViewer(layer, this.element, ...this.getViewerRect());
@@ -74,37 +71,17 @@ export class NCCommunityWnd {
 
             event.preventDefault();
             layer.raiseMinimized(this.folded);
-            this.folded.focus();
-            const startX = layer.toUI(event.clientX) - this.folded.offsetLeft, startY = layer.toUI(event.clientY) - this.folded.offsetTop;
-            let isDragging = false;
-
-            layer.beginDrag(move => {
-                isDragging = true;
-                layer.place(this.folded, layer.toUI(move.clientX) - startX, layer.toUI(move.clientY) - startY);
-                this.placeCaption();
-            }, up => {
-                if (isDragging) { this.element.focus(); this.folded.blur(); return; }
-                if (up.type !== "mouseup" && up.type !== "pointerup" || (up as MouseEvent).button !== 0) return;
-
-                manager.playRestoreSound();
+            layer.dragMinimized(this.folded, this.caption, event, () => {
                 layer.place(this.element, this.folded.offsetLeft, this.folded.offsetTop);
                 this.show();
                 this.focus();
             });
         });
-        window.addEventListener("mousemove", event => {
-            if (this.folded.hidden || event.buttons & 1) return;
-
-            const x = layer.toUI(event.clientX) - this.folded.offsetLeft, y = layer.toUI(event.clientY) - this.folded.offsetTop;
-
-            this.caption.hidden = x < 0 || x > 32 || y < 0 || y > 32;
-            this.placeCaption();
-        });
+        layer.trackIconCaption(this.folded, this.caption);
         this.placeOnScreen(manager.canvas.width, manager.canvas.height);
     }
 
     protected getActionCount() { return 8; }
-    protected getMinimizeRect(): [number, number, number, number] { return [606, 3, 15, 15]; }
     protected getHeight() { return 530; }
     protected getViewerRect(): [number, number, number, number] { return [8, 51, 633, 474]; }
     protected getCaption() { return this.layer.getManager().getSysString(SysString_T.CommunityAltB); }
@@ -239,13 +216,7 @@ export class NCCommunityWnd {
         this.folded.hidden = false;
         this.layer.raiseMinimized(this.folded);
         this.folded.focus();
-        this.placeCaption();
-    }
-
-    protected placeCaption() {
-        const width = parseFloat(this.caption.style.width), screenWidth = this.layer.getManager().canvas.width;
-
-        this.layer.place(this.caption, Math.min(0, screenWidth - width - this.folded.offsetLeft), 32);
+        this.layer.placeIconCaption(this.folded, this.caption);
     }
 }
 

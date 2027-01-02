@@ -183,13 +183,7 @@ export class NCPluginsWnd {
         button.tabIndex = 0;
         button.setAttribute("role", "button");
         button.setAttribute("aria-label", label);
-        button.addEventListener("keydown", event => {
-            if (event.repeat || event.key !== "Enter" && event.key !== " ") return;
-
-            event.preventDefault();
-            this.layer.getManager().playButtonSound(true);
-            press();
-        });
+        this.layer.bindButtonKeys(button, press);
         return button;
     }
 

@@ -1,5 +1,6 @@
 import UnScriptVM from "../ue-script/vm";
-import AssetManager, { AssetList_T } from "@chronicle/assets/asset-manager";
+import AssetManager from "@chronicle/assets/asset-manager";
+import type { AssetList_T } from "../assets/asset-source";
 import AudioManager from "@chronicle/audio/audio-manager";
 import { IEngineComponent } from "./components";
 import PhysicsManager from "@chronicle/physics/physics-manager";

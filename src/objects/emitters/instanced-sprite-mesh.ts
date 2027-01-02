@@ -1,6 +1,7 @@
-import { CustomBlending, StreamDrawUsage, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, OneFactor, PlaneGeometry, Vector3, ZeroFactor, type Vector4, type Event, type Camera, type Scene, type WebGLRenderer } from "three";
+import { StreamDrawUsage, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, PlaneGeometry, Vector3, type Vector4, type Event, type Camera, type Scene, type WebGLRenderer } from "three";
 import { SpriteBuffers, type SpriteParticles } from "three-wasm/Particles";
-import InstancedParticleMaterial from "../../materials/particle-material/instanced-particle-material";
+import { isOrderIndependentAdditive } from "../../materials/particle-blending";
+import type InstancedParticleMaterial from "../../materials/particle-material/instanced-particle-material";
 
 // shared per-vertex quad data - only instance attributes differ per emitter
 const baseGeometry = new PlaneGeometry(2, 2);
@@ -59,13 +60,7 @@ export class InstancedSpriteMesh extends Mesh<InstancedBufferGeometry, Instanced
 
         (this as any).isInstancedSpriteMesh = true;
 
-        // One/One RGB addition is order-independent.
-        this.isWorldBatchCandidate = material.blending === CustomBlending
-            && material.blendSrc === OneFactor
-            && material.blendDst === OneFactor
-            && material.blendSrcAlpha === ZeroFactor
-            && material.blendDstAlpha === OneFactor
-            && material.defines.USE_VELOCITY_UP === undefined;
+        this.isWorldBatchCandidate = isOrderIndependentAdditive(material) && material.defines.USE_VELOCITY_UP === undefined;
     }
 
     public withCapacity(capacity: number): InstancedSpriteMesh { return new InstancedSpriteMesh(this.material, capacity); }

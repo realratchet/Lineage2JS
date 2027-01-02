@@ -371,28 +371,6 @@ export class NetworkCommunity {
         this.network.ui.setMapPartyMembers(this.partyMembers, this.partyPositions, this.network.actors.userId);
     }
 
-    protected readClanMember(packet: PacketReader): GamePackets.ClanMember_T {
-        const name = packet.S(), level = packet.d(), classId = packet.d();
-
-        packet.d();
-        packet.d();
-
-        const objectId = packet.d();
-
-        return { name, level, classId, objectId, isOnline: objectId > 0 };
-    }
-
-    protected readClanMemberUpdate(packet: PacketReader): GamePackets.ClanMember_T {
-        const member = { name: packet.S(), level: packet.d(), classId: packet.d(), objectId: 0, isOnline: false };
-
-        packet.d();
-        packet.d();
-        member.objectId = packet.d();
-        member.isOnline = member.objectId > 0;
-
-        return member;
-    }
-
     public updateGMCharacterInfo() {
         if (!this.gmCharacterInfo) return;
 
@@ -470,15 +448,8 @@ export class NetworkCommunity {
     }
 
     public onPledgeShowInfoUpdate(packet: PacketReader) {
-        const clanId = packet.d(), crestId = packet.d(), level = packet.d(), hasCastle = packet.d(), hasHideout = packet.d();
-
-        packet.d();
-
-        const memberLevel = packet.d(), dissolving = packet.d();
-
-        packet.d();
-
-        const allyId = packet.d(), allyName = packet.S(), allyCrestId = packet.d(), isAtWar = packet.d();
+        const clanId = packet.d();
+        const { crestId, level, hasCastle, hasHideout, memberLevel, dissolving, allyId, allyName, allyCrestId, isAtWar } = GamePackets.readClanDetails(packet);
 
         if (clanId <= 0 || crestId < 0 || level < 0 || hasCastle < 0 || hasHideout < 0 || memberLevel < 0 || dissolving < 0 || allyId < 0 || allyCrestId < 0 || (isAtWar !== 0 && isAtWar !== 1) ||
             packet.getRemaining())
@@ -491,28 +462,19 @@ export class NetworkCommunity {
     }
 
     public onPledgeShowMemberListAll(packet: PacketReader) {
-        const clanId = packet.d(), name = packet.S(), leaderName = packet.S();
+        const clan = GamePackets.readClanInfo(packet);
 
-        if (clanId === 0 || !name) return;
-        const crestId = packet.d(), level = packet.d(), hasCastle = packet.d(), hasHideout = packet.d();
-
-        packet.d();
-
-        const memberLevel = packet.d(), dissolving = packet.d();
-
-        packet.d();
-
-        const allyId = packet.d(), allyName = packet.S(), allyCrestId = packet.d();
-        const isAtWar = packet.d() !== 0, count = packet.d();
+        if (clan.clanId === 0 || !clan.name) return;
+        const count = packet.d();
 
         if (count < 0 || count > 1000 || count > packet.getRemaining() / 22) throw new Error(`Invalid PledgeShowMemberListAll payload (count ${count}).`);
 
         const members: GamePackets.ClanMember_T[] = [];
-        for (let i = 0; i < count; i++) members.push(this.readClanMember(packet));
+        for (let i = 0; i < count; i++) members.push(GamePackets.readClanMember(packet));
         if (packet.getRemaining()) throw new Error("Invalid PledgeShowMemberListAll trailing data.");
 
-        this.clanInfo = { leaderId: 0, clanId, name, leaderName, crestId, level, hasCastle, hasHideout, memberLevel, dissolving, allyId, allyName, allyCrestId, isAtWar };
-        this.updatePledgeInfo(clanId, crestId, allyId, allyCrestId, 0);
+        this.clanInfo = clan;
+        this.updatePledgeInfo(clan.clanId, clan.crestId, clan.allyId, clan.allyCrestId, 0);
         this.clanMembers.clear();
         this.network.ui.setClan(this.clanInfo);
         this.network.ui.clearClanMembers();
@@ -523,7 +485,7 @@ export class NetworkCommunity {
     }
 
     public onPledgeShowMemberListUpdate(packet: PacketReader) {
-        const member = this.readClanMemberUpdate(packet);
+        const member = GamePackets.readClanMember(packet);
 
         if (packet.getRemaining()) throw new Error("Invalid PledgeShowMemberListUpdate trailing data.");
         this.setClanMember(member);
@@ -531,7 +493,7 @@ export class NetworkCommunity {
     }
 
     public onPledgeShowMemberListAdd(packet: PacketReader) {
-        const member = this.readClanMemberUpdate(packet);
+        const member = GamePackets.readClanMember(packet);
 
         if (packet.getRemaining()) throw new Error("Invalid PledgeShowMemberListAdd trailing data.");
         this.setClanMember(member);

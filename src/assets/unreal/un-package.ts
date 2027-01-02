@@ -88,7 +88,8 @@ import * as PEmitter from "@chronicle/assets/unreal/emitters/un-particle-emitter
 import UMovableStaticMeshActor, { FL2RotatorTime } from "./static-mesh/un-movable-static-mesh-actor";
 import UL2FogInfo, { UL2EnvironmentColorInfo } from "./un-fog-info";
 import UL2SeamlessInfo from "./un-l2-seamless-info";
-import { fetchAssetHandle, fetchPackageSource } from "./asset-handle";
+import { isConvertiblePackage } from "./package-metadata";
+import { fetchAssetBuffer, fetchPackageSource } from "./asset-handle";
 import UPawn from "./un-pawn";
 import UL2Float from "./un-l2-float";
 import USkeletalMesh from "./skeletal-mesh/un-skeletal-mesh";
@@ -184,6 +185,13 @@ export class UPackage extends APackage {
     public keepRawSource = false;
     public requiresRawDependencies = false;
 
+    public getClassSignature(): string {
+        const { version, guid, nameCount, exportCount, importCount } = this.header;
+        const bytes = guid.value;
+
+        return JSON.stringify([version, Array.from(new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)), nameCount, exportCount, importCount]);
+    }
+
     public async decode(): Promise<this> {
         if (this.isDecoded()) return this;
         if (this.restoringResolver) return this.restoringResolver;
@@ -197,7 +205,7 @@ export class UPackage extends APackage {
 
     protected async decodePackage(): Promise<this> {
         const settings = (this.loader as any).packageCacheSettings;
-        if (!this.rawOnly && settings && globalThis.isSecureContext && /\.(usx|utx|uax)$/i.test(this.path)) {
+        if (!this.rawOnly && settings && globalThis.isSecureContext && isConvertiblePackage(this.path)) {
             const { restorePackageResolver } = await import("./package-resolver");
             const restored = await restorePackageResolver(this, settings);
             if (restored) {
@@ -240,10 +248,7 @@ export class UPackage extends APackage {
             return new ArrayBuffer(0);
         }
 
-        const response = await fetchAssetHandle(this.path);
-        const readable = await response.getReadable();
-
-        return readable.buffer;
+        return fetchAssetBuffer(this.path);
     }
 
     public toBuffer(): ArrayBuffer { throw new Error("Method not implemented."); }

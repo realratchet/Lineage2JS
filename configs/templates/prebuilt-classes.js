@@ -34,8 +34,7 @@ function isCompatible(definition, native) {
         if (!pkg.header) return false;
         let actual = cacheSignatures.get(pkg);
         if (actual === undefined) {
-            const h = pkg.header;
-            actual = JSON.stringify([h.version, Array.from(new Uint8Array(h.guid.value.buffer, h.guid.value.byteOffset, h.guid.value.byteLength)), h.nameCount, h.exportCount, h.importCount]);
+            actual = pkg.getClassSignature();
             cacheSignatures.set(pkg, actual);
         }
         if (actual !== expected[name]) return false;

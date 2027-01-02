@@ -1,6 +1,6 @@
 import { ItemTooltipContext_T } from "@chronicle/nwindow/nc-inventory-wnd";
 import NCFrameCtrl from "./nc-frame-ctrl";
-import NDomLayer, { NDOM_SCROLL_TEXTURES, type NDomScrollPane_T } from "./ndom";
+import NDomLayer, { bindWheelScroll, NDOM_SCROLL_TEXTURES, type NDomScrollPane_T } from "./ndom";
 import { FontType_T } from "@chronicle/nwindow/nwindow-canvas";
 import type { RecipeInfo_T } from "@chronicle/assets/decode-worker/decode-protocol";
 import type { RecipeShopManageList_T, RecipeShopListEntry_T } from "@chronicle/network/game-packets";
@@ -51,12 +51,7 @@ export class NCRecipeShopWnd {
             const list = layer.scrollPane(this.element, x, y, width, height, 35);
 
             this.lists.push(list);
-            list.addEventListener("wheel", event => {
-                event.stopImmediatePropagation();
-                const delta = typeof (event as any).wheelDelta === "number" ? Math.trunc((event as any).wheelDelta / 120) : -Math.sign(event.deltaY);
-
-                list.setScroll(list.getScroll() - delta * 35);
-            }, true);
+            bindWheelScroll(list, 35);
             list.content.addEventListener("mousedown", event => {
                 if (event.button !== 0) return;
 
@@ -103,21 +98,19 @@ export class NCRecipeShopWnd {
             if (this.drag.isDragging) return;
 
             this.drag.isDragging = true;
-            this.layer.getManager().setCursor(`url(${layer.getWrapUrl(manager.strings.itemIcons[this.drag.item.recipe.productId])}) 16 16, default`);
-            document.documentElement.classList.add("ndom-item-drag");
+            this.layer.setDragIcon(manager.strings.itemIcons[this.drag.item.recipe.productId]);
         }, true);
         window.addEventListener("mouseup", event => {
             if (event.button !== 0 || !this.drag) return;
             const drag = this.drag, target = document.elementFromPoint(event.clientX, event.clientY), destination = this.lists[1 - drag.side];
 
             this.endDrag();
-            if (!this.isVisible() || !target || !(destination.content.contains(target) || target === destination && (destination.children[1] as HTMLElement).hidden)) return;
+            if (!this.isVisible() || !destination.isDropTarget(target)) return;
             if (this.getItemIndex(drag.side, event) >= 0) return;
 
             this.move(drag.side, drag.item);
         }, true);
-        window.addEventListener("blur", () => this.endDrag());
-        window.addEventListener("pointercancel", () => this.endDrag());
+        layer.bindDragCancel(() => this.endDrag());
     }
 
     protected activate(side: number, item: RecipeShopRow_T) { this.move(side, item); }
@@ -251,8 +244,7 @@ export class NCRecipeShopWnd {
         if (!this.drag) return;
 
         this.drag = null;
-        this.layer.getManager().setCursor("");
-        document.documentElement.classList.remove("ndom-item-drag");
+        this.layer.setDragIcon(null);
     }
 }
 

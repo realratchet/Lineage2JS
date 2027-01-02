@@ -148,7 +148,7 @@ export class NCSkillWnd {
         }
     }
 
-    protected paintSkills() {
+    protected paintSkills(selectedIndex = -1) {
         const layer = this.layer, strings = layer.getManager().strings;
 
         this.element.querySelectorAll(".ndom-tooltip").forEach(element => element.remove());
@@ -206,24 +206,22 @@ export class NCSkillWnd {
             this.coolTimeIcons.set(skill.id, coolTimeIcon);
 
             const use = (event: MouseEvent | KeyboardEvent) => { if (this.onUse) this.onUse(skill.id, event.ctrlKey, event.shiftKey); };
-            button.addEventListener("mousedown", event => {
-                if (event.button !== 0) return;
-
+            const select = (playSound: boolean) => {
                 this.clearSelection();
                 this.pressedSelection = selection;
                 this.pressedFrame = frame;
                 selection.hidden = false;
-                this.layer.getManager().playPickupSound();
+                if (playSound) this.layer.getManager().playPickupSound();
                 if (frame) frame.hidden = false;
-            });
-            button.addEventListener("click", use);
-            button.addEventListener("keydown", event => {
-                if (event.repeat || event.key !== "Enter" && event.key !== " ") return;
+            };
 
-                event.preventDefault();
+            if (index === selectedIndex) select(false);
+            button.addEventListener("mousedown", event => { if (event.button === 0) select(true); });
+            button.addEventListener("click", use);
+            layer.bindButtonKeys(button, event => {
                 layer.getManager().playButtonSound(!skill.isPassive);
                 use(event);
-            });
+            }, false);
             this.list.content.appendChild(button);
         });
         this.search.refresh();

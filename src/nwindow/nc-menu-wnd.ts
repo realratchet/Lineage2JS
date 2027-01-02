@@ -40,13 +40,7 @@ export class NCMenuWnd {
             button.setAttribute("role", "button");
             button.setAttribute("aria-label", label);
             this.arrButtonElements.push(button);
-            button.addEventListener("keydown", event => {
-                if (event.repeat || event.key !== "Enter" && event.key !== " ") return;
-
-                event.preventDefault();
-                if (!isSilent) layer.getManager().playButtonSound(true);
-                select();
-            });
+            layer.bindButtonKeys(button, select, !isSilent);
         });
     }
 

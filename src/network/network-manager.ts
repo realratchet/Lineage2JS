@@ -29,7 +29,7 @@ import type { IEngineComponent } from "../game/components";
 import type GameManager from "../game/game-manager";
 import type MovableObject from "../objects/movable-object";
 import type { ICollidable } from "../objects/objects";
-import { getDistance } from "./network-location";
+import { getDistance } from "../utils/vector";
 import SystemMessage_T from "../nwindow/system-message";
 import { ActionCategory_T } from "../assets/decode-worker/decode-protocol";
 import { EInputKey_T, EInputAction_T } from "@l2js/engine/contracts/input";

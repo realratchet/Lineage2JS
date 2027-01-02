@@ -1,13 +1,13 @@
 import DecodeLibrary from "@l2js/engine/decode-library";
 import { DECODE_CACHE_VERSION } from "../decode-version";
-import { getSharedScriptKey, type GameStrings_T, type IntrinsicAlpha_T, type MatineeScene_T, type UITexture_T, type PlayerSkillInfo_T, type WorkerToMainMessage_T, type PrecacheResult_T, type ClientConfig_T, type WorkerMemoryStats_T, type ConfirmSharedScriptMessage_T } from "@chronicle/assets/decode-worker/decode-protocol";
+import { SCRIPT_KEYS, getSharedScriptKey, type GameStrings_T, type IntrinsicAlpha_T, type MatineeScene_T, type UITexture_T, type PlayerSkillInfo_T, type WorkerToMainMessage_T, type PrecacheResult_T, type ClientConfig_T, type WorkerMemoryStats_T, type ConfirmSharedScriptMessage_T } from "@chronicle/assets/decode-worker/decode-protocol";
 import type { LocalizationProperty_T, LoadSettings_T } from "@l2js/engine/contracts/config";
 import type { ICharacterArmorSelection, INpcDefinition, ICharacterGroup, ICharacterEquipment, INpcEquipment } from "@l2js/engine/contracts/pawn";
 import type DecodeEngine from "@chronicle/assets/decode-worker/decode-engine";
 import { deserializeLibraryAsync } from "./library-serializer";
 import { hasCachedLibrary, readCachedLibrary } from "./decode-cache";
 import { openAssetCatalog } from "./asset-catalog";
-import { isCacheEnabled } from "./cache-storage";
+import { isCacheEnabled, isPackageCacheEnabled } from "./cache-storage";
 import { refreshSoundBlobUris } from "../sound-uris";
 import getNpcBundleName, { isNpcMeshPackage } from "@chronicle/assets/decode-worker/npc-bundle";
 import characterBundleCacheName from "./character-bundle";
@@ -152,14 +152,14 @@ function shareScript(library: any): void {
     shareTextures(library);
     shareSounds(library);
 
-    const sharedScript = library.sharedScript as Record<keyof typeof cacheScript, string[]>;
+    const sharedScript = library.sharedScript as ConfirmSharedScriptMessage_T["keys"];
 
     if (!sharedScript) return;
 
     const received: ConfirmSharedScriptMessage_T["keys"] = { scriptClasses: [], scriptFunctions: [], scriptStates: [], scriptObjects: [] };
     let hasNew = false;
 
-    for (const key of Object.keys(cacheScript) as (keyof typeof cacheScript)[]) {
+    for (const key of SCRIPT_KEYS) {
         const cache = cacheScript[key], dict = library[key];
 
         for (const id of Object.keys(dict)) {
@@ -514,7 +514,7 @@ export class DecodeWorkerClient {
 
         try {
             await worker.ready;
-            if (isCacheEnabled(settings) && settings._packageCache !== false && (!checkSectorCache || !await hasCachedLibrary(sectorName, settings)))
+            if (isPackageCacheEnabled(settings) && (!checkSectorCache || !await hasCachedLibrary(sectorName, settings)))
                 await worker.prepareSectorPackages(sectorName, settings);
             return await worker.queueSector({ type: "decode", sectorName, settings, flushAssets: true }, false, isStreaming);
         } finally {
@@ -895,7 +895,7 @@ export class DecodeWorkerClient {
         const packages = new Set<string>();
         for (const npc of await this.listNpcs(settings)) {
             const meshPackage = npc.mesh.split(".")[0];
-            if (!isNpcMeshPackage(meshPackage) || getNpcBundleName(meshPackage) !== bundleName) continue;
+            if (!isNpcMeshPackage(meshPackage, bundleName)) continue;
 
             const classPackage = npc.className.split(".")[0].toLowerCase();
             if (npc.className.includes(".")) packages.add(`system/${classPackage}.u`);
@@ -1115,6 +1115,10 @@ export class DecodeWorkerClient {
         return request;
     }
 
+    protected resolvePending(requestId: number, value?: any): void {
+        this.settlePending(requestId)?.resolve(value);
+    }
+
     protected onMessage(workerIndex: number, msg: WorkerToMainMessage_T) {
         switch (msg.type) {
             case "loadingProgress": {
@@ -1148,13 +1152,7 @@ export class DecodeWorkerClient {
                 void this.processBinaryDecodeQueue();
                 break;
             }
-            case "precached": {
-                const request = this.settlePending(msg.requestId);
-                if (!request) break;
-
-                request.resolve(msg.result);
-                break;
-            }
+            case "precached": this.resolvePending(msg.requestId, msg.result); break;
             case "decodeError": {
                 const request = this.settlePending(msg.requestId);
                 if (!request) break;
@@ -1166,123 +1164,29 @@ export class DecodeWorkerClient {
                 request.reject(error);
                 break;
             }
-            case "envDecoded": {
-                const request = this.settlePending(msg.requestId);
-                if (!request) break;
-
-                request.resolve(msg.info);
-                break;
-            }
-            case "musicInfoDecoded": {
-                const request = this.settlePending(msg.requestId);
-                if (!request) break;
-
-                request.resolve(msg.music);
-                break;
-            }
-            case "memoryStatsDecoded": {
-                const request = this.settlePending(msg.requestId);
-                if (!request) break;
-
-                request.resolve(msg.stats);
-                break;
-            }
+            case "envDecoded": this.resolvePending(msg.requestId, msg.info); break;
+            case "musicInfoDecoded": this.resolvePending(msg.requestId, msg.music); break;
+            case "memoryStatsDecoded": this.resolvePending(msg.requestId, msg.stats); break;
             case "npcBundlePrecached":
             case "packagePrecached":
-            case "charactersPrecached": {
-                const request = this.settlePending(msg.requestId);
-                if (!request) break;
-
-                request.resolve(undefined);
-                break;
-            }
+            case "charactersPrecached": this.resolvePending(msg.requestId); break;
             case "sectorPackagesReady": {
                 const request = this.pending.get(msg.ready.requestId);
                 if (request?.packagesReady) request.packagesReady(msg.ready.packages);
                 break;
             }
-            case "sectorPackagesListed": {
-                const request = this.settlePending(msg.requestId);
-                if (request) request.resolve(msg.packages);
-                break;
-            }
-            case "clientConfigDecoded": {
-                const request = this.settlePending(msg.requestId);
-                if (!request) break;
-
-                request.resolve(msg.config);
-                break;
-            }
-            case "scriptLocalizationDecoded": {
-                const request = this.settlePending(msg.requestId);
-                if (!request) break;
-
-                request.resolve(msg.properties);
-                break;
-            }
-            case "bigHeadScalesDecoded": {
-                const request = this.settlePending(msg.requestId);
-                if (!request) break;
-
-                request.resolve(msg.scales);
-                break;
-            }
-            case "l2TextDecoded": {
-                const request = this.settlePending(msg.requestId);
-                if (!request) break;
-
-                request.resolve(msg.text);
-                break;
-            }
-            case "charGroupsDecoded": {
-                const request = this.settlePending(msg.requestId);
-                if (!request) break;
-
-                request.resolve(msg.groups);
-                break;
-            }
-            case "npcResolved": {
-                const request = this.settlePending(msg.requestId);
-                if (!request) break;
-
-                request.resolve(msg.npc);
-                break;
-            }
-            case "npcsListed": {
-                const request = this.settlePending(msg.requestId);
-                if (!request) break;
-
-                request.resolve(msg.npcs);
-                break;
-            }
-            case "uiTexturesDecoded": {
-                const request = this.settlePending(msg.requestId);
-                if (!request) break;
-
-                request.resolve(msg.textures);
-                break;
-            }
-            case "matineeScenesDecoded": {
-                const request = this.settlePending(msg.requestId);
-                if (!request) break;
-
-                request.resolve(msg.scenes);
-                break;
-            }
-            case "gameStringsDecoded": {
-                const request = this.settlePending(msg.requestId);
-                if (!request) break;
-
-                request.resolve(msg.strings);
-                break;
-            }
-            case "playerSkillsListed": {
-                const request = this.settlePending(msg.requestId);
-                if (!request) break;
-
-                request.resolve(msg.skills);
-                break;
-            }
+            case "sectorPackagesListed": this.resolvePending(msg.requestId, msg.packages); break;
+            case "clientConfigDecoded": this.resolvePending(msg.requestId, msg.config); break;
+            case "scriptLocalizationDecoded": this.resolvePending(msg.requestId, msg.properties); break;
+            case "bigHeadScalesDecoded": this.resolvePending(msg.requestId, msg.scales); break;
+            case "l2TextDecoded": this.resolvePending(msg.requestId, msg.text); break;
+            case "charGroupsDecoded": this.resolvePending(msg.requestId, msg.groups); break;
+            case "npcResolved": this.resolvePending(msg.requestId, msg.npc); break;
+            case "npcsListed": this.resolvePending(msg.requestId, msg.npcs); break;
+            case "uiTexturesDecoded": this.resolvePending(msg.requestId, msg.textures); break;
+            case "matineeScenesDecoded": this.resolvePending(msg.requestId, msg.scenes); break;
+            case "gameStringsDecoded": this.resolvePending(msg.requestId, msg.strings); break;
+            case "playerSkillsListed": this.resolvePending(msg.requestId, msg.skills); break;
         }
 
         releaseDisposedTextures();

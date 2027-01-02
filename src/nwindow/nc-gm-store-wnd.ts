@@ -1,4 +1,4 @@
-import { ItemConsumeType_T } from "@chronicle/assets/decode-worker/decode-protocol";
+import { isStackableItem } from "@chronicle/assets/decode-worker/decode-protocol";
 import NCStoreWnd from "@chronicle/nwindow/nc-store-wnd";
 import { GMCommand_T, WarehouseType_T, type GMViewWarehouseWithdrawList_T, type ShopItem_T } from "@chronicle/network/game-packets";
 import type NDomLayer from "./ndom";
@@ -25,7 +25,7 @@ export class NCGMStoreWnd extends NCStoreWnd {
         this.onMove = (side, item) => {
             const consumeType = layer.getManager().strings.itemInfos[item.itemId].consumeType;
 
-            if (consumeType >= ItemConsumeType_T.Charge && consumeType <= ItemConsumeType_T.Asset && item.count > 1) {
+            if (isStackableItem(consumeType) && item.count > 1) {
                 if (this.onQuantity) this.onQuantity(side, item, item.count);
             } else this.transfer(side, item, 1);
         };

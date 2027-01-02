@@ -85,6 +85,14 @@ const cacheBatchBounds = new WeakMap<BufferGeometry, BatchBounds_T>();
 const cacheBatchPacking = new WeakMap<BufferGeometry, BatchPacking_T>();
 const cacheBatchMaterialLayout = new WeakMap<BatchElement_T[], BatchMaterialLayout_T>();
 
+function getActiveZones(mask: bigint): number[] {
+    const zones: number[] = [];
+    for (let i = 0; i < 64; i++)
+        if (mask & (1n << BigInt(i))) zones.push(i);
+
+    return zones;
+}
+
 function hasLightmap(m: any) { return m?.defines?.USE_LIGHTMAP !== undefined; }
 
 function getBSPSectionIndices(mesh: Mesh): BSPSectionIndices_T {
@@ -2050,78 +2058,60 @@ export class SectorObject extends GameObject {
     public updateVisibleBSPSections(cameraPosition: THREE.Vector3, cameraFrustum: THREE.Frustum, frustumCullingEnabled: boolean = true) {
         if (!this.bspGroup || !this.bspSections || !this.nodeToSection) return;
 
-        const cameraLeaf = this.findPositionLeaf(cameraPosition);
-        const isCameraInSector = cameraLeaf !== null && cameraLeaf >= 0;
-
+        const leafIndex = this.findPositionLeaf(cameraPosition);
+        const isCameraInSector = leafIndex !== null && leafIndex >= 0;
         this.helpers.visible = isCameraInSector;
 
         const leafOnlyMode = !isCameraInSector;
-
-        const activeZoneMask = leafOnlyMode ? this.outdoorZoneMask : this.getActiveZoneMask(cameraPosition, cameraLeaf);
-
-        let currentZone: number | null = null;
-        const leafIndex = cameraLeaf;
-        if (leafIndex !== null && leafIndex >= 0 && leafIndex < this.bspLeaves.length) {
-            currentZone = this.bspLeaves[leafIndex].zone;
-        }
-        if (currentZone === null || currentZone < 0) {
-            currentZone = this.findPositionZone(cameraPosition);
-        }
-
-        const zoneChanged = currentZone !== null && currentZone >= 0 && (this.lastLoggedZone === null || this.lastLoggedZone !== currentZone);
-        const leafChanged = leafIndex !== null && leafIndex >= 0 && (this.lastLoggedLeaf === null || this.lastLoggedLeaf !== leafIndex);
-
-        if (zoneChanged || leafChanged) {
-            if (zoneChanged) {
-                const previousZone = this.lastLoggedZone !== null ? this.lastLoggedZone : "unknown";
-                console.log(`[Zone Change] Zone: ${previousZone} -> ${currentZone}`);
-                this.lastLoggedZone = currentZone;
-            }
-            if (leafChanged) {
-                const previousLeaf = this.lastLoggedLeaf !== null ? this.lastLoggedLeaf : "unknown";
-                console.log(`[Leaf Change] Leaf: ${previousLeaf} -> ${leafIndex}`);
-                this.lastLoggedLeaf = leafIndex;
-            }
-        }
+        const activeZoneMask = leafOnlyMode ? this.outdoorZoneMask : this.getActiveZoneMask(cameraPosition, leafIndex);
+        const zoneChanged = this.logCameraChange(cameraPosition, leafIndex);
+        const currentZone = this.lastLoggedZone;
 
         const { visibleNodes, finalZoneMask, occludedNodes } = this.traverseBSP(cameraPosition, activeZoneMask, cameraFrustum, frustumCullingEnabled, 0, leafOnlyMode);
         this.occludedBSPNodes = occludedNodes;
 
-        const visibleSections = new Set<number>();
-        visibleNodes.forEach(nodeIndex => {
-            const sectionIndex = this.nodeToSection![nodeIndex];
-            if (sectionIndex !== undefined && sectionIndex >= 0) {
-                visibleSections.add(sectionIndex);
-            }
-        });
+        const visibleSections = this.getVisibleSections(visibleNodes);
 
         let visibleMeshCount = 0;
-        const visibleMeshNames: string[] = [];
-        const hiddenMeshNames: string[] = [];
-        this.bspGroup.children.forEach((child) => {
+        this.bspGroup.children.forEach(child => {
             if (child instanceof Mesh && (child as any).sectionIndex !== undefined) {
-                const sectionIndex = (child as any).sectionIndex;
-                const wasVisible = child.visible;
-                child.visible = visibleSections.has(sectionIndex);
-                if (child.visible) {
-                    visibleMeshCount++;
-                    if (!wasVisible) visibleMeshNames.push(`${child.name || `Section_${sectionIndex}`}`);
-                } else {
-                    if (wasVisible) hiddenMeshNames.push(`${child.name || `Section_${sectionIndex}`}`);
-                }
+                child.visible = visibleSections.has((child as any).sectionIndex);
+                if (child.visible) visibleMeshCount++;
             }
         });
         this.sortTranslucentBSP(cameraPosition);
 
-        if (zoneChanged && currentZone !== null && currentZone >= 0) {
-            const finalActiveZones: number[] = [];
-            for (let i = 0; i < 64; i++) {
-                if (finalZoneMask & (1n << BigInt(i))) {
-                    finalActiveZones.push(i);
-                }
-            }
+        if (zoneChanged) {
+            const finalActiveZones = getActiveZones(finalZoneMask);
             console.log(`[BSP Visibility] Zone: ${currentZone}, Active zones: [${finalActiveZones.join(', ')}], Visible nodes: ${visibleNodes.size}, Visible sections: ${visibleSections.size}/${this.bspSections!.length}, Visible meshes: ${visibleMeshCount}`);
         }
+    }
+
+    protected logCameraChange(position: THREE.Vector3, leaf: number | null): boolean {
+        let zone = leaf !== null && leaf >= 0 && leaf < this.bspLeaves.length ? this.bspLeaves[leaf].zone : null;
+        if (zone === null || zone < 0) zone = this.findPositionZone(position);
+
+        const zoneChanged = zone !== null && zone >= 0 && zone !== this.lastLoggedZone;
+        if (zoneChanged) {
+            console.log(`[Zone Change] Zone: ${this.lastLoggedZone ?? "unknown"} -> ${zone}`);
+            this.lastLoggedZone = zone;
+        }
+        if (leaf !== null && leaf >= 0 && leaf !== this.lastLoggedLeaf) {
+            console.log(`[Leaf Change] Leaf: ${this.lastLoggedLeaf ?? "unknown"} -> ${leaf}`);
+            this.lastLoggedLeaf = leaf;
+        }
+
+        return zoneChanged;
+    }
+
+    protected getVisibleSections(visibleNodes: Set<number>): Set<number> {
+        const sections = new Set<number>();
+        visibleNodes.forEach(nodeIndex => {
+            const index = this.nodeToSection[nodeIndex];
+            if (index !== undefined && index >= 0) sections.add(index);
+        });
+
+        return sections;
     }
 
     protected animatedLights?: DynamicLight[];
@@ -2465,38 +2455,13 @@ export class SectorObject extends GameObject {
             return;
         }
 
-        const cameraLeaf = this.findPositionLeaf(cameraPosition);
-        const isCameraInSector = cameraLeaf !== null && cameraLeaf >= 0;
-
+        const leafIndex = this.findPositionLeaf(cameraPosition);
+        const isCameraInSector = leafIndex !== null && leafIndex >= 0;
         this.helpers.visible = isCameraInSector;
 
         const leafOnlyMode = !isCameraInSector;
-        const activeZoneMask = leafOnlyMode ? this.outdoorZoneMask : this.getActiveZoneMask(cameraPosition, cameraLeaf);
-
-        let currentZone: number | null = null;
-        const leafIndex = cameraLeaf;
-        if (leafIndex !== null && leafIndex >= 0 && leafIndex < this.bspLeaves.length) {
-            currentZone = this.bspLeaves[leafIndex].zone;
-        }
-        if (currentZone === null || currentZone < 0) {
-            currentZone = this.findPositionZone(cameraPosition);
-        }
-
-        const zoneChanged = currentZone !== null && currentZone >= 0 && (this.lastLoggedZone === null || this.lastLoggedZone !== currentZone);
-        const leafChanged = leafIndex !== null && leafIndex >= 0 && (this.lastLoggedLeaf === null || this.lastLoggedLeaf !== leafIndex);
-
-        if (!auxiliary && (zoneChanged || leafChanged)) {
-            if (zoneChanged) {
-                const previousZone = this.lastLoggedZone !== null ? this.lastLoggedZone : "unknown";
-                console.log(`[Zone Change] Zone: ${previousZone} -> ${currentZone}`);
-                this.lastLoggedZone = currentZone;
-            }
-            if (leafChanged) {
-                const previousLeaf = this.lastLoggedLeaf !== null ? this.lastLoggedLeaf : "unknown";
-                console.log(`[Leaf Change] Leaf: ${previousLeaf} -> ${leafIndex}`);
-                this.lastLoggedLeaf = leafIndex;
-            }
-        }
+        const activeZoneMask = leafOnlyMode ? this.outdoorZoneMask : this.getActiveZoneMask(cameraPosition, leafIndex);
+        if (!auxiliary) this.logCameraChange(cameraPosition, leafIndex);
 
         const { visibleNodes, visibleLeaves, finalZoneMask, occludedNodes } = this.traverseBSP(
             cameraPosition,
@@ -2512,13 +2477,7 @@ export class SectorObject extends GameObject {
         this.occludedBSPNodes = occludedNodes;
 
         if (this.bspGroup && this.bspSections && this.nodeToSection) {
-            const visibleSections = new Set<number>();
-            visibleNodes.forEach(nodeIndex => {
-                const sectionIndex = this.nodeToSection![nodeIndex];
-                if (sectionIndex !== undefined && sectionIndex >= 0) {
-                    visibleSections.add(sectionIndex);
-                }
-            });
+            const visibleSections = this.getVisibleSections(visibleNodes);
             let visibleMeshCount = 0;
             let bspAmbientColor: ColorByte | null = null;
             let bspLightmapColor: ColorByte | null = null;
@@ -2594,21 +2553,13 @@ export class SectorObject extends GameObject {
                 }
             });
 
-            // if (!auxiliary && zoneChanged && bspAmbientColor) {
+            // if (!auxiliary && bspAmbientColor) {
             //     console.log(`[BSP Ambient] Outdoor: ${outdoorCount}, Indoor: ${indoorCount}, Color: rgb(${bspAmbientColor.r.toFixed(2)}, ${bspAmbientColor.g.toFixed(2)}, ${bspAmbientColor.b.toFixed(2)})`);
             // }
 
             this.sortTranslucentBSP(cameraPosition);
 
-            if (zoneChanged && currentZone !== null && currentZone >= 0) {
-                const finalActiveZones: number[] = [];
-                for (let i = 0; i < 64; i++) {
-                    if (finalZoneMask & (1n << BigInt(i))) {
-                        finalActiveZones.push(i);
-                    }
-                }
-                // console.log(`[BSP Visibility] Zone: ${currentZone}, Active zones: [${finalActiveZones.join(', ')}], Visible nodes: ${visibleNodes.size}, Visible sections: ${visibleSections.size}/${this.bspSections!.length}, Visible meshes: ${visibleMeshCount}`);
-            }
+            // console.log(`[BSP Visibility] Zone: ${this.lastLoggedZone}, Active zones: [${getActiveZones(finalZoneMask).join(', ')}], Visible nodes: ${visibleNodes.size}, Visible sections: ${visibleSections.size}/${this.bspSections!.length}, Visible meshes: ${visibleMeshCount}`);
         }
 
         if (library && this.staticMeshGroup && this.staticMeshMap.size > 0) {
@@ -3125,7 +3076,7 @@ export class SectorObject extends GameObject {
 
         for (const batch of this.terrainRenderables.batches) {
             const batchGeo = batch.geometry as BufferGeometry;
-            const sectors = (batch as any).sectors as (Terrain & { batchGroupOffset: number, batchGroupCount: number })[];
+            const sectors = (batch as any).sectors as Terrain[];
             const originalGroups = (batch as any).originalGroups as any[];
             if (!sectors || !batchGeo || !originalGroups) continue;
 

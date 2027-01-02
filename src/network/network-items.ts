@@ -1,4 +1,4 @@
-import { ItemConsumeType_T, ItemEtcType_T, ItemWeaponType_T, CrystalGrade_T } from "../assets/decode-worker/decode-protocol";
+import { ItemEtcType_T, ItemWeaponType_T, CrystalGrade_T, isStackableItem } from "../assets/decode-worker/decode-protocol";
 import { TradePane_T } from "@chronicle/nwindow/nc-trade-wnd";
 import type NetworkManager from "./network-manager";
 import { CHARACTER_FULL_ARMOR_SLOT, CHARACTER_ALLDRESS_SLOT } from "@chronicle/assets/unreal/contracts/pawn";
@@ -196,7 +196,7 @@ export class NetworkItems {
             const previous = target.find(entry => entry.objectId === item.objectId);
             const info = previous && infos[previous.itemId];
 
-            if (info && infos[item.itemId] && info.consumeType >= ItemConsumeType_T.Charge && info.consumeType <= ItemConsumeType_T.Asset) previous.count += item.count;
+            if (info && infos[item.itemId] && isStackableItem(info.consumeType)) previous.count += item.count;
             else target.push(item);
             this.network.ui.recalculateTradeRows(mode, target.length);
         }
@@ -506,18 +506,7 @@ export class NetworkItems {
     }
 
     public onHennaInfo(packet: PacketReader) {
-        const stats: number[] = [];
-
-        for (let i = 0; i < 6; i++) stats.push(packet.c() << 24 >> 24);
-
-        const slots = packet.d(), count = packet.d();
-
-        if (slots < 0 || count < 0 || count > Math.trunc(packet.getRemaining() / 8)) throw new Error(`Invalid HennaInfo count ${count}.`);
-
-        const symbols = [];
-        for (let i = 0; i < count; i++) symbols.push({ symbolId: packet.d(), itemId: packet.d() });
-
-        this.hennaStatus = { stats, slots, symbols };
+        this.hennaStatus = GamePackets.readHennaInfo(packet);
         this.network.ui.setHenna(this.hennaStatus);
     }
 
@@ -699,10 +688,7 @@ export class NetworkItems {
         for (const shortcut of this.shortcuts.values()) {
             if (shortcut.type !== GamePackets.ShortCutType_T.TYPE_ITEM || shortcut.id !== objectId) continue;
             if (this.petInventory.has(shortcut.id)) this.setShortCut(shortcut);
-            else {
-                this.shortcuts.delete(shortcut.slot);
-                this.network.ui.removeShortCut(shortcut.slot);
-            }
+            else this.clearShortCut(shortcut.slot);
         }
     }
 
@@ -717,13 +703,17 @@ export class NetworkItems {
         this.network.ui.setShortCut(shortcut, item, !!item && (this.autoSoulShots.has(item.itemId) || shortcut.characterType !== 2 && this.network.plugins.isItemToggled(item.itemId)), this.macros.get(shortcut.id));
     }
 
+    protected clearShortCut(index: number) {
+        this.shortcuts.delete(index);
+        this.network.ui.removeShortCut(index);
+    }
+
     public onShortCutDelete(packet: PacketReader) { // Engine 0x10403f30 reads one "d"; NWindow 0x10108500 only clears the slot.
         const index = packet.d();
 
         if (index >= GamePackets.SHORTCUT_PAGE_COUNT * GamePackets.SHORTCUT_SLOTS_PER_PAGE) return;
 
-        this.shortcuts.delete(index);
-        this.network.ui.removeShortCut(index);
+        this.clearShortCut(index);
     }
 
     public onAutoSoulShot(packet: PacketReader) {
@@ -832,8 +822,7 @@ export class NetworkItems {
 
         this.requestShortCutReg(source.type, targetIndex, source.id, source.characterType ?? 1);
         this.network.session.game.requestShortCutDel(index);
-        this.shortcuts.delete(index);
-        this.network.ui.removeShortCut(index);
+        this.clearShortCut(index);
 
         if (target) this.requestShortCutReg(target.type, index, target.id, target.characterType ?? 1);
     }
@@ -1173,8 +1162,7 @@ export class NetworkItems {
         }
 
         this.network.session.game.requestShortCutDel(index);
-        this.shortcuts.delete(index);
-        this.network.ui.removeShortCut(index);
+        this.clearShortCut(index);
     }
 
     public requestEnchantSkillInfo(id: number, level: number) { if (this.network.actors.inWorld) this.network.session.game.requestExEnchantSkillInfo(id, level); }

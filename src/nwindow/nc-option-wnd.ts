@@ -1,8 +1,7 @@
 import { PartyLootType_T } from "@chronicle/network/game-packets";
 import { PARTY_LOOT_OPTIONS } from "@chronicle/nwindow/party-loot-options";
 import { type default as NDomLayer, NDOM_SCROLL_TEXTURES, type NDomButton_T, type NDomCheckBox_T, type NDomScrollPane_T } from "./ndom";
-import NCFrameCtrl, { getFrameCrop } from "./nc-frame-ctrl";
-import { FRAME_CROPS, FRAME_TEXTURES } from "@chronicle/nwindow/frame-style";
+import NCFrameCtrl from "./nc-frame-ctrl";
 import NCComboBox from "@chronicle/nwindow/nc-combo-box";
 import { FontType_T, UI_SCALES } from "./nwindow-canvas";
 import { AMBIENT_OCCLUSION_OPTIONS, type AudioConfig_T, type AudioVolumeConfig_T, type BackgroundAudio_T, type GameConfig_T, type SkillEffectLighting_T } from "@chronicle/assets/unreal/contracts/config";
@@ -10,7 +9,7 @@ import type { GameOptions_T, ModifierKey_T, WaterEffect_T } from "../game/game-o
 import { SKIN_SLOTS } from "./skin-textures";
 import { GAMMA_STEPS } from "../rendering/display-gamma";
 import SysString_T from "./sys-string";
-import { WINDOW_ACTIONS, getDefaultWindowKeyBindings, getWindowKeyChord, isWindowKeyChord, formatWindowKeyChord, type WindowAction_T, type WindowKeyBindings_T } from "../game/window-key-bindings";
+import { GM_WINDOW_ACTIONS, WINDOW_ACTIONS, getDefaultWindowKeyBindings, getWindowKeyChord, isWindowKeyChord, formatWindowKeyChord, type WindowAction_T, type WindowKeyBindings_T } from "../game/window-key-bindings";
 import NWindowStyle from "./nwindow-style";
 import { OPTION_STYLE } from "@chronicle/nwindow/window-style";
 
@@ -18,6 +17,8 @@ const { back: TEX_BACK, strip: arrStrip, tab: TEX_TAB, tabSelected: TEX_TAB_SELE
 const TEX_BUTTON = SKIN_SLOTS.button;
 const TEX_BUTTON_DOWN = SKIN_SLOTS.buttonDown;
 const WIDTH = 340;
+const BINDING_ROW_HEIGHT = 26;
+const BINDING_LIST_HEIGHT = 208;
 const COMBO_SIZE: [number, number] = [125, 17];
 const AMBIENT_OCCLUSION_MODES = Object.values(AMBIENT_OCCLUSION_OPTIONS);
 
@@ -495,8 +496,8 @@ export class NCOptionWnd {
         bindings.className = "ndom-control-bindings";
         headings.className = "ndom-control-heading";
         ["Window", "Key", "Clear"].forEach(label => layer.text(headings, label, NWindowStyle.VALUE_COLOR));
-        this.bindingList = layer.scrollPane(bindings, 0, 0, WIDTH - 38, 208, 26);
-        this.bindingList.setContentHeight(WINDOW_ACTIONS.length * 26);
+        this.bindingList = layer.scrollPane(bindings, 0, 0, WIDTH - 38, BINDING_LIST_HEIGHT, BINDING_ROW_HEIGHT);
+        this.bindingList.setContentHeight(WINDOW_ACTIONS.length * BINDING_ROW_HEIGHT);
         WINDOW_ACTIONS.forEach(({ id, label }, index) => {
             const row = document.createElement("div");
 
@@ -508,17 +509,16 @@ export class NCOptionWnd {
                 this.windowKeyBindings[id] = "";
                 this.updateKeyBindings();
             };
-            const clearCrop = FRAME_CROPS.close ? (texture: string) => getFrameCrop(layer, texture, 15, 15, FRAME_CROPS.close) : null;
-            const clear = layer.button(row, 0, 0, 15, 15, FRAME_TEXTURES.frameClose, FRAME_TEXTURES.frameCloseDown, null, null, clearBinding, null, 15, clearCrop);
+            const clear = NCFrameCtrl.createClose(layer, row, 0, 0, clearBinding);
 
             button.setAttribute("aria-label", `Rebind ${label}`);
             clear.setAttribute("aria-label", `Clear ${label} binding`);
             clear.title = `Clear ${label} binding`;
             [button, clear].forEach(element => element.addEventListener("focus", () => {
-                const top = index * 26, scroll = this.bindingList.getScroll();
+                const top = index * BINDING_ROW_HEIGHT, scroll = this.bindingList.getScroll();
 
                 if (top < scroll) this.bindingList.setScroll(top);
-                else if (top + 26 > scroll + 208) this.bindingList.setScroll(top + 26 - 208);
+                else if (top + BINDING_ROW_HEIGHT > scroll + BINDING_LIST_HEIGHT) this.bindingList.setScroll(top + BINDING_ROW_HEIGHT - BINDING_LIST_HEIGHT);
             }));
             this.bindKeyButton(button, () => this.startKeyCapture(id));
             this.bindKeyButton(clear, clearBinding);
@@ -807,8 +807,8 @@ export class NCOptionWnd {
         for (const { id } of WINDOW_ACTIONS) {
             const button = this.bindingButtons.get(id)!;
 
-            button.setLabel(formatWindowKeyChord(this.windowKeyBindings[id]));
             button.title = formatWindowKeyChord(this.windowKeyBindings[id]);
+            button.setLabel(button.title);
         }
     }
 
@@ -818,9 +818,11 @@ export class NCOptionWnd {
         if (visible === this.gmControlsVisible) return;
 
         this.gmControlsVisible = visible;
-        this.bindingRows.get("gm")!.hidden = this.bindingRows.get("gmPetitions")!.hidden = !visible;
-        if (!visible && (this.captureAction === "gm" || this.captureAction === "gmPetitions")) this.cancelKeyCapture();
-        this.bindingList.setContentHeight((WINDOW_ACTIONS.length - (visible ? 0 : 2)) * 26);
+        for (const { id } of GM_WINDOW_ACTIONS) {
+            this.bindingRows.get(id)!.hidden = !visible;
+            if (!visible && this.captureAction === id) this.cancelKeyCapture();
+        }
+        this.bindingList.setContentHeight((WINDOW_ACTIONS.length - (visible ? 0 : GM_WINDOW_ACTIONS.length)) * BINDING_ROW_HEIGHT);
     }
 
     public updatePartyLootControl() {
@@ -893,37 +895,25 @@ export class NCOptionWnd {
         }
     }
 
-    protected updateNameControls() {
-        const enabled = this.nameChecks[2].getChecked();
-
-        this.nameChecks.slice(3).forEach(checkbox => {
+    protected setChecksEnabled(checkboxes: NDomCheckBox_T[], enabled: boolean, pointerEvents = "auto") {
+        checkboxes.forEach(checkbox => {
             checkbox.setAttribute("aria-disabled", String(!enabled));
-            checkbox.style.pointerEvents = enabled ? "auto" : "none";
+            checkbox.style.pointerEvents = enabled ? pointerEvents : "none";
             checkbox.style.opacity = enabled ? "" : "0.5";
             checkbox.tabIndex = enabled ? 0 : -1;
         });
+    }
+
+    protected updateNameControls() {
+        this.setChecksEnabled(this.nameChecks.slice(3), this.nameChecks[2].getChecked());
     }
 
     protected updateSystemMessageControls() {
-        const enabled = this.systemMsgWnd.getChecked();
-
-        [this.systemMsgWndDamage, this.systemMsgWndExpendableItem].forEach(checkbox => {
-            checkbox.setAttribute("aria-disabled", String(!enabled));
-            checkbox.style.pointerEvents = enabled ? "" : "none";
-            checkbox.style.opacity = enabled ? "" : "0.5";
-            checkbox.tabIndex = enabled ? 0 : -1;
-        });
+        this.setChecksEnabled([this.systemMsgWndDamage, this.systemMsgWndExpendableItem], this.systemMsgWnd.getChecked(), "");
     }
 
     protected updateTitleStatusControls() {
-        const enabled = this.titleStatus.getChecked();
-
-        [this.titleStatusCp, this.titleStatusHp, this.titleStatusMp].forEach(checkbox => {
-            checkbox.setAttribute("aria-disabled", String(!enabled));
-            checkbox.style.pointerEvents = enabled ? "auto" : "none";
-            checkbox.style.opacity = enabled ? "" : "0.5";
-            checkbox.tabIndex = enabled ? 0 : -1;
-        });
+        this.setChecksEnabled([this.titleStatusCp, this.titleStatusHp, this.titleStatusMp], this.titleStatus.getChecked());
     }
 
     protected apply() {

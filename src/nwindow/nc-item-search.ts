@@ -1,7 +1,7 @@
 import { type default as NDomLayer, NDOM_EDIT_TEXTURES, type NDomEdit_T, type NDomScrollPane_T } from "./ndom";
 import { PAGE_LAYOUT } from "@chronicle/nwindow/window-layout";
-import { FRAME_CROPS, FRAME_TEXTURES } from "@chronicle/nwindow/frame-style";
-import { getFrameCrop } from "./nc-frame-ctrl";
+import { FRAME_TEXTURES } from "@chronicle/nwindow/frame-style";
+import NCFrameCtrl from "./nc-frame-ctrl";
 
 const { frameClose: TEX_CLOSE, frameCloseDown: TEX_CLOSE_DOWN } = FRAME_TEXTURES;
 
@@ -59,8 +59,7 @@ export class NCItemSearch {
         this.edit = layer.edit(this.element, 4, 5, width - 28, 17, false, 100);
         this.edit.input.setAttribute("aria-label", "Search by name");
         this.edit.input.placeholder = "Search by name";
-        const getCloseCrop = FRAME_CROPS.close ? (texture: string) => getFrameCrop(layer, texture, 15, 15, FRAME_CROPS.close) : null;
-        const close = layer.button(this.element, width - 20, 6, 15, 15, TEX_CLOSE, TEX_CLOSE_DOWN, null, null, () => this.close(), null, 15, getCloseCrop);
+        const close = NCFrameCtrl.createClose(layer, this.element, width - 20, 6, () => this.close());
 
         close.setAttribute("aria-label", "Close search");
         this.edit.input.addEventListener("input", event => {

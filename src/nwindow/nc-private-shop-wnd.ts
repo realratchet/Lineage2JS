@@ -1,10 +1,14 @@
-import { ItemConsumeType_T } from "@chronicle/assets/decode-worker/decode-protocol";
+import { isStackableItem } from "@chronicle/assets/decode-worker/decode-protocol";
 import { ItemTooltipContext_T } from "@chronicle/nwindow/nc-inventory-wnd";
 import NCShopWnd from "@chronicle/nwindow/nc-shop-wnd";
 import type { default as NDomLayer, NDomButton_T, NDomCheckBox_T } from "./ndom";
-import type { ShopItem_T, PrivateStoreSellList_T, PrivateStoreSellItem_T, PrivateStoreManageSell_T } from "../network/game-packets";
+import type { ShopItem_T, PrivateStoreSellList_T, PrivateStoreManageSell_T } from "../network/game-packets";
 import SysString_T from "./sys-string";
 import NWindowStyle from "./nwindow-style";
+
+function isUnusualPrice(item: ShopItem_T & { referencePrice?: number }) {
+    return item.referencePrice > 0 && (item.price >= (item.referencePrice * 5 | 0) || item.price <= Math.trunc(item.referencePrice / 5));
+}
 
 export class NCPrivateShopWnd extends NCShopWnd {
     public onQuit: () => void = null;
@@ -101,9 +105,7 @@ export class NCPrivateShopWnd extends NCShopWnd {
         this.element.focus();
         await pending;
     }
-    public needsPriceConfirmation() {
-        return this.items[1].some((item: ShopItem_T & PrivateStoreSellItem_T) => item.referencePrice > 0 && (item.price >= (item.referencePrice * 5 | 0) || item.price <= Math.trunc(item.referencePrice / 5)));
-    }
+    public needsPriceConfirmation(item: ShopItem_T = null) { return item ? isUnusualPrice(item) : this.items[1].some(isUnusualPrice); }
     public transfer(side: number, item: ShopItem_T, count: number) {
         if (this.isOwn) {
             if (!this.items[side].includes(item) || count <= 0) return;
@@ -114,7 +116,7 @@ export class NCPrivateShopWnd extends NCShopWnd {
                 return;
             }
             const consumeType = this.layer.getManager().strings.itemInfos[item.itemId].consumeType;
-            const existing = side === 0 && consumeType >= ItemConsumeType_T.Charge && consumeType <= ItemConsumeType_T.Asset ? this.items[1].find(entry => entry.itemId === item.itemId) : null;
+            const existing = side === 0 && isStackableItem(consumeType) ? this.items[1].find(entry => entry.itemId === item.itemId) : null;
 
             if (existing) existing.price = item.price;
             super.transfer(side, item, count);

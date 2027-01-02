@@ -1,4 +1,4 @@
-import { ItemConsumeType_T } from "@chronicle/assets/decode-worker/decode-protocol";
+import { isStackableItem } from "@chronicle/assets/decode-worker/decode-protocol";
 import { ItemTooltipContext_T } from "@chronicle/nwindow/nc-inventory-wnd";
 import NCShopWnd from "@chronicle/nwindow/nc-shop-wnd";
 import type NDomLayer from "./ndom";
@@ -22,7 +22,7 @@ export class NCManorShopWnd extends NCShopWnd {
         this.element.setAttribute("aria-label", title);
         this.onMove = (side, item, isPointer, isDrag) => {
             const consumeType = layer.getManager().strings.itemInfos[item.itemId].consumeType;
-            const isStackable = consumeType >= ItemConsumeType_T.Charge && consumeType <= ItemConsumeType_T.Asset;
+            const isStackable = isStackableItem(consumeType);
             const needsQuantity = isStackable && (item.count > 1 || !this.isSell && (side === 0 || isPointer && !isDrag));
 
             if (needsQuantity) {

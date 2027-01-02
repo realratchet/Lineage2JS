@@ -1,20 +1,9 @@
 import { BufferValue, ObjectFlags_T, UExport, UImport, UName, type APackage } from "@l2js/core";
 import type { LoadSettings_T } from "@l2js/engine/contracts/config";
-import { isAssetSourceRetained } from "./asset-handle";
-import { getAssetFiles, getServedAssets, isServedAsset } from "../asset-source";
-import { loadCachedPackage } from "../decode-worker/cache-storage";
+import { canReleasePackageSource } from "./asset-handle";
+import { getPackageGuidBytes, isConvertiblePackage, validatePackageResolver } from "./package-metadata";
+import { getCacheVersion, loadCachedPackage } from "../decode-worker/cache-storage";
 import { hydrateLibraryFile, hydrateLibraryFileSync, type SeekableLibrary_T } from "../decode-worker/library-serializer";
-
-export function packageIdentity(packages: APackage[]): string {
-    return JSON.stringify(packages.filter(pkg => !!pkg.header).map(pkg => ({
-        path: pkg.path,
-        version: pkg.header.version,
-        guid: Array.from(new Uint8Array(pkg.header.guid.bytes.buffer, pkg.header.guid.bytes.byteOffset, pkg.header.guid.bytes.byteLength)),
-        exports: pkg.header.exportCount,
-        imports: pkg.header.importCount,
-        generations: pkg.header.generations
-    })).sort((a, b) => a.path.localeCompare(b.path)));
-}
 
 function isPackageFallback(pkg: APackage, entry: any): boolean {
     const kind = pkg.getPackageName(entry.idClass);
@@ -30,7 +19,7 @@ export function capturePackageResolver(pkg: APackage, converted: Set<number>): a
     const header = {
         ...pkg.header,
         generations: pkg.header.generations.map(generation => ({ exportCount: generation.exportCount, nameCount: generation.nameCount })),
-        guid: Array.from(new Uint8Array(pkg.header.guid.bytes.buffer, pkg.header.guid.bytes.byteOffset, pkg.header.guid.bytes.byteLength))
+        guid: getPackageGuidBytes(pkg)
     };
     const exports = pkg.exports.map(entry => ({ ...entry, object: null as UExport["object"] }));
     const bodies = [];
@@ -54,31 +43,8 @@ export function capturePackageResolver(pkg: APackage, converted: Set<number>): a
     };
 }
 
-export function validatePackageResolver(data: any): void {
-    const resolver = data.resolver;
-    if (!data.complete || !resolver || resolver.exports.length < resolver.header.exportCount || resolver.imports.length < resolver.header.importCount || resolver.names.length < resolver.header.nameCount || resolver.header.guid.length !== 16)
-        throw new Error(`Incomplete resolver tables for '${data.path}'.`);
-    const converted = new Set(resolver.converted);
-    const entries = new Set(Object.keys(data.entries).filter(key => !key.endsWith(":frame")).map(key => key.slice(0, key.lastIndexOf(":"))));
-    const bodies = new Map(resolver.bodies.map((body: { index: number }) => [body.index, body]));
-    for (const entry of resolver.exports) {
-        if (!entry.size) continue;
-        if (converted.has(entry.index)) {
-            if (!entries.has(`${data.path}:${entry.index}`)) throw new Error(`Missing converted export '${data.path}:${entry.index}'.`);
-            if (data.entries[`${data.path}:${entry.index}:material`]?.result.source && !data.entries[`${data.path}:${entry.index}:frame`])
-                throw new Error(`Missing physical texture frame '${data.path}:${entry.index}'.`);
-        } else if (resolver.rawSafe && (bodies.get(entry.index) as any)?.data?.byteLength !== entry.size + 4)
-            throw new Error(`Missing fallback export '${data.path}:${entry.index}'.`);
-    }
-}
-
-export async function canReleasePackageSource(data: any): Promise<boolean> {
-    if (!data.complete || data.resolver?.rawSafe !== true || !(isServedAsset(data.path) ? !!getServedAssets().version : !!getAssetFiles())) return false;
-    return !await isAssetSourceRetained(data.path);
-}
-
 export async function restorePackageResolver(pkg: APackage, settings: LoadSettings_T): Promise<any> {
-    if (!/\.(usx|utx|uax)$/i.test(pkg.path)) return null;
+    if (!isConvertiblePackage(pkg.path)) return null;
     const cached = await loadCachedPackage(pkg.path, settings);
     if (!cached || !cached.library.complete || !cached.library.resolver) return null;
     const data = cached.library;
@@ -109,7 +75,7 @@ export async function restorePackageResolver(pkg: APackage, settings: LoadSettin
         if (!pkg.importGroups[entry.className]) pkg.importGroups[entry.className] = [];
         pkg.importGroups[entry.className].push({ index: -index - 1, import: entry });
     });
-    return { identity: data.identity, version: settings.cache === false ? 0 : settings.cache?.version ?? 0, source: new PackageExportSource(pkg, cached), cache: cached };
+    return { identity: data.identity, version: getCacheVersion(settings), source: new PackageExportSource(pkg, cached), cache: cached };
 }
 
 class PackageExportSource {
@@ -149,3 +115,5 @@ class PackageExportSource {
     public decrypt(): void { throw new Error(`Decoded package exports cannot be decrypted.`); }
     public close(): void { }
 }
+
+export { canReleasePackageSource };

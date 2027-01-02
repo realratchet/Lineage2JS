@@ -454,12 +454,7 @@ export class NCSSQMainBoard {
             onPress(this.layer.toUI(event.clientX - rect.left) !== 0 || this.layer.toUI(event.clientY - rect.top) !== 0);
             (parent.parentElement as HTMLElement).focus();
         });
-        button.addEventListener("keydown", event => {
-            if (event.repeat || event.key !== "Enter" && event.key !== " ") return;
-
-            event.preventDefault();
-            onPress();
-        });
+        this.layer.bindButtonKeys(button, () => onPress(), false);
     }
 
     protected button(parent: HTMLElement, x: number, y: number, label: string, onPress: () => void) {
@@ -468,13 +463,7 @@ export class NCSSQMainBoard {
         button.tabIndex = 0;
         button.setAttribute("role", "button");
         button.setAttribute("aria-label", label);
-        button.addEventListener("keydown", event => {
-            if (event.repeat || event.key !== "Enter" && event.key !== " ") return;
-
-            event.preventDefault();
-            this.layer.getManager().playButtonSound(true);
-            onPress();
-        });
+        this.layer.bindButtonKeys(button, onPress);
         return button;
     }
 }

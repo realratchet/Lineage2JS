@@ -1,5 +1,5 @@
 import NCFrameCtrl from "./nc-frame-ctrl";
-import NDomLayer, { NDOM_SCROLL_TEXTURES, type NDomScrollPane_T } from "./ndom";
+import NDomLayer, { getWheelDelta, NDOM_SCROLL_TEXTURES, type NDomScrollPane_T } from "./ndom";
 import { FontType_T } from "@chronicle/nwindow/nwindow-canvas";
 import type { TradeItem_T } from "@chronicle/network/game-packets";
 import { SKIN_SLOTS } from "@chronicle/nwindow/skin-textures";
@@ -71,7 +71,7 @@ export class NCTradeWnd {
             list.addEventListener("wheel", event => {
                 event.stopImmediatePropagation();
                 // ponytail: deltaY fallback moves one row; verify native wheel units before extending it.
-                const delta = typeof (event as any).wheelDelta === "number" ? Math.trunc((event as any).wheelDelta / 120) : -Math.sign(event.deltaY);
+                const delta = getWheelDelta(event);
                 const count = this.rowCounts[mode], page = list.getScroll() / 35;
                 const next = delta > 0 ? Math.max(0, page - delta) : count >= rows ? Math.min(page - delta, count - rows) : 0;
 
@@ -154,8 +154,7 @@ export class NCTradeWnd {
 
             this.drag.icon = icon;
             this.drag.isDragging = true;
-            this.layer.getManager().setCursor(`url(${layer.getWrapUrl(this.drag.icon)}) 16 16, default`);
-            document.documentElement.classList.add("ndom-item-drag");
+            this.layer.setDragIcon(this.drag.icon);
         }, true);
         window.addEventListener("mouseup", event => {
             if (event.button !== 0) return;
@@ -168,12 +167,11 @@ export class NCTradeWnd {
             this.endDrag();
             const list = this.lists[TradePane_T.OwnOffer], target = document.elementFromPoint(event.clientX, event.clientY);
 
-            if (!focused || !item || !this.isVisible() || !target || !(list.content.contains(target) || target === list && (list.children[1] as HTMLElement).hidden)) return;
+            if (!focused || !item || !this.isVisible() || !list.isDropTarget(target)) return;
 
             if (this.onOffer) this.onOffer(item, true);
         }, true);
-        window.addEventListener("blur", () => { this.heldMode = TradePane_T.None; this.endDrag(); });
-        window.addEventListener("pointercancel", () => { this.heldMode = TradePane_T.None; this.endDrag(); });
+        layer.bindDragCancel(() => { this.heldMode = TradePane_T.None; this.endDrag(); });
     }
 
     protected getRows(mode: TradePane_T): number { return mode === TradePane_T.Available ? 4 : 2; }
@@ -264,6 +262,7 @@ export class NCTradeWnd {
             if (mode === TradePane_T.Available) {
                 const frame = this.layer.tile(button, 0, 0, 34, 34, 0, 0, 34, 34, TEX_SELECTED);
 
+                frame.dataset.selected = "";
                 frame.hidden = item !== this.getSelectedItem();
             }
 
@@ -309,18 +308,16 @@ export class NCTradeWnd {
     }
 
     protected paintSelection() {
-        const buttons = this.lists[TradePane_T.Available].content.children;
+        const selected = this.getSelectedItem();
 
-        for (let index = 0; index < buttons.length; index++)
-            (buttons[index].lastElementChild as HTMLElement).hidden = this.items[TradePane_T.Available][index] !== this.getSelectedItem();
+        this.lists[TradePane_T.Available].content.querySelectorAll<HTMLElement>("[data-selected]").forEach((frame, index) => frame.hidden = this.items[TradePane_T.Available][index] !== selected);
     }
 
     protected endDrag() {
         if (!this.drag) return;
 
         this.drag = null;
-        this.layer.getManager().setCursor("");
-        document.documentElement.classList.remove("ndom-item-drag");
+        this.layer.setDragIcon(null);
     }
 }
 

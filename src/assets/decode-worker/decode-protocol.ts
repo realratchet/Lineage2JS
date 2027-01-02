@@ -9,7 +9,8 @@ import type { AssetFiles_T, ServedAssets_T } from "../asset-source";
 export type ForgetSharedTexturesMessage_T = { type: "forgetSharedTextures"; keys: string[] };
 export type ForgetSharedSoundsMessage_T = { type: "forgetSharedSounds"; keys: string[] };
 export type ConfirmSharedTexturesMessage_T = { type: "confirmSharedTextures"; keys: string[] };
-export type ConfirmSharedScriptMessage_T = { type: "confirmSharedScript"; keys: Record<"scriptClasses" | "scriptFunctions" | "scriptStates" | "scriptObjects", string[]> };
+export const SCRIPT_KEYS = ["scriptClasses", "scriptFunctions", "scriptStates", "scriptObjects"] as const;
+export type ConfirmSharedScriptMessage_T = { type: "confirmSharedScript"; keys: Record<typeof SCRIPT_KEYS[number], string[]> };
 
 export function getSharedScriptKey(group: keyof ConfirmSharedScriptMessage_T["keys"], id: string, value: any): string {
     if (group === "scriptClasses" && hasScriptStateCode(value)) return id + "\0states";
@@ -52,6 +53,10 @@ export enum ItemArmorType_T { None = 0, Light = 1, Heavy = 2, Robe = 3 }
 export enum CrystalGrade_T { None = 0, D = 1, C = 2, B = 3, A = 4, S = 5 }
 export enum ActionCategory_T { Basic = 1, Party = 2, Social = 3, Pet = 4, Summon = 5 }
 export enum SystemMessageGroup_T { Default = 0, CombatNotice = 1, AlwaysVisible = 2, Damage = 3, Popup = 4, Error = 5, Petition = 6, ItemUse = 7 }
+
+export function isStackableItem(consumeType: ItemConsumeType_T): boolean {
+    return consumeType >= ItemConsumeType_T.Charge && consumeType <= ItemConsumeType_T.Asset;
+}
 
 export type ItemInfo_T = { templateClass: "weapon" | "armor" | "etc" | null; addName: string; description: string; popup: number; isRecipe: boolean; isArrowOrLure: boolean; crystallizable: boolean; canShowEnchant: boolean; equipSound: string; meshTextures: string[]; equipmentIcons: string[]; weight: number; crystalType: CrystalGrade_T; consumeType: ItemConsumeType_T; etcType: ItemEtcType_T; weaponType: number; handness: WeaponType; pAtk: number; mAtk: number; speed: number; soulshots: number; spiritshots: number; mpConsume: number; shieldPDef: number; shieldRate: number; avoidModify: number; armorType: ItemArmorType_T; bodyPart: number; pDef: number; mDef: number; mpBonus: number; };
 export type SkillInfo_T = { name: string; description: string; icon: string; type: number; hpConsume: number; mpConsume: number; range: number; isToggle: boolean; isDebuff: boolean; isEnchanted: boolean; enchantName: string; enchantDescription: string; enchantSkillLevel: number; };

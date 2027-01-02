@@ -8,14 +8,17 @@ import requestWebLock from "../web-lock";
 import { isStorageError, isStorageFull, reportStorageError } from "../storage-error";
 import { startLoadingStep } from "../../loading-profile";
 import { isFirefox } from "../../browser";
-import { CACHE_TTL_MS, isCacheEnabled, getCacheVersion, hashSettings, getCacheDir, getCacheReader, removeCacheFile, writeCacheBytes } from "./cache-storage";
+import { CACHE_TTL_MS, isCacheEnabled, getCacheVersion, hashSettings, getCacheDir, getCacheReader, removeCacheFile, writeCacheEntry } from "./cache-storage";
 
 type CachedFile_T = { file: File, path: string, handle: FileSystemFileHandle };
 
 let cacheCatalogDir: FileSystemDirectoryHandle = null;
 
-function isAssetCatalog(sectorName: string): boolean {
-    return ["npc_runtime", "npc_deco_effects", "skill_visuals", "skill_channeling", "effect_templates", "character_effects", "character_sounds", "character_equipment", "character_parts"].includes(sectorName);
+const ASSET_CATALOGS = ["npc_runtime", "npc_deco_effects", "skill_visuals", "skill_channeling", "effect_templates", "character_effects", "character_sounds", "character_equipment", "character_parts"] as const;
+export type AssetCatalogName_T = typeof ASSET_CATALOGS[number];
+
+function isAssetCatalog(sectorName: string): sectorName is AssetCatalogName_T {
+    return ASSET_CATALOGS.includes(sectorName as AssetCatalogName_T);
 }
 
 function isMissingFile(error: any): boolean {
@@ -186,36 +189,21 @@ export async function storeCachedLibraryBufferDurable(sectorName: string, settin
     await writeCacheFile(cacheFileName(sectorName, settings), sectorName, new Uint8Array(buffer));
 }
 
-async function writeFile(dir: FileSystemDirectoryHandle, name: string, bytes: Uint8Array | Blob | LibraryBytes_T): Promise<FileSystemFileHandle> {
-    const handle = await dir.getFileHandle(name, { create: true });
-    const writable = await handle.createWritable();
-
-    try {
-        await writeCacheBytes(writable, bytes);
-        await writable.close();
-    } catch (error) {
-        try { await writable.abort(); } catch { }
-        throw error;
-    }
-
-    return handle;
-}
-
 async function writeCacheFile(fileName: string, sectorName: string, bytes: Uint8Array | Blob | LibraryBytes_T, seekable: SeekableLibrary_T = null): Promise<void> {
     const dir = await getCacheDir(true);
     const temporaryName = `${fileName}.tmp`;
 
-    if (!seekable) await writeFile(dir, fileName, bytes);
+    if (!seekable) await writeCacheEntry(dir, fileName, bytes);
     else {
         try {
-            const temporary = await writeFile(dir, temporaryName, bytes);
+            const temporary = await writeCacheEntry(dir, temporaryName, bytes);
 
             if (typeof (temporary as any).move === "function") {
                 await (temporary as any).move(fileName);
                 return;
             }
             bytes = await temporary.getFile();
-            await writeFile(dir, fileName, bytes);
+            await writeCacheEntry(dir, fileName, bytes);
             await dir.removeEntry(temporaryName);
         } catch (error) {
             try { await dir.removeEntry(temporaryName); } catch { }

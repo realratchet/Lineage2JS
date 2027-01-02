@@ -296,7 +296,7 @@ export class DecodeLibraryBuilder {
 
     public async preparePackageCache(pkg: APackage): Promise<void> {
         if (!this.packageCache) return;
-        const packages = pkg.loader.getDependencies(pkg).filter(path => path !== pkg.loader.getNativePackage().path).map(path => pkg.loader.getPackage(path));
+        const packages = pkg.loader.getPackageDependencies(pkg);
         await this.packageCache.open(packages);
         await this.packageCache.build(packages);
     }

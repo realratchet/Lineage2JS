@@ -1,7 +1,7 @@
-import { ItemConsumeType_T } from "@chronicle/assets/decode-worker/decode-protocol";
+import { isStackableItem } from "@chronicle/assets/decode-worker/decode-protocol";
 import { ItemTooltipContext_T } from "@chronicle/nwindow/nc-inventory-wnd";
 import NCFrameCtrl from "./nc-frame-ctrl";
-import NDomLayer, { NDOM_SCROLL_TEXTURES, type NDomButton_T, type NDomScrollPane_T } from "./ndom";
+import NDomLayer, { bindWheelScroll, NDOM_SCROLL_TEXTURES, type NDomButton_T, type NDomScrollPane_T } from "./ndom";
 import { FontType_T } from "@chronicle/nwindow/nwindow-canvas";
 import type { ShopItem_T } from "@chronicle/network/game-packets";
 import { SKIN_SLOTS } from "@chronicle/nwindow/skin-textures";
@@ -94,12 +94,7 @@ export class NCShopWnd {
             list.tabIndex = -1;
             list.style.outline = "none";
             this.lists.push(list);
-            list.addEventListener("wheel", event => {
-                event.stopImmediatePropagation();
-                const delta = typeof (event as any).wheelDelta === "number" ? Math.trunc((event as any).wheelDelta / 120) : -Math.sign(event.deltaY);
-
-                list.setScroll(list.getScroll() - delta * 35);
-            }, true);
+            bindWheelScroll(list, 35);
             list.addEventListener("mousemove", event => {
                 if (list.content.contains(event.target as Node) || event.target === list)
                     this.hoverItem(side, this.getItemIndex(side, event), event.buttons);
@@ -159,8 +154,7 @@ export class NCShopWnd {
             if (this.drag.isDragging) return;
 
             this.drag.isDragging = true;
-            this.layer.getManager().setCursor(`url(${layer.getWrapUrl(this.getIcon(this.drag.item))}) 16 16, default`);
-            document.documentElement.classList.add("ndom-item-drag");
+            this.layer.setDragIcon(this.getIcon(this.drag.item));
         }, true);
         window.addEventListener("mouseup", event => {
             if (event.button === 0) this.heldSide = -1;
@@ -171,8 +165,7 @@ export class NCShopWnd {
             this.endDrag();
             if (this.isVisible() && document.activeElement === this.lists[drag.side]) this.dropItem(drag.side, drag.item, event);
         }, true);
-        window.addEventListener("blur", () => this.endDrag());
-        window.addEventListener("pointercancel", () => this.endDrag());
+        layer.bindDragCancel(() => this.endDrag());
         this.search = new NCItemSearch(layer, this.element, [this.lists[0]], () => {
             this.endDrag();
             this.pressed.fill(-1);
@@ -240,7 +233,7 @@ export class NCShopWnd {
         if (!source.includes(item) || count <= 0) return;
 
         const consumeType = this.layer.getManager().strings.itemInfos[item.itemId].consumeType;
-        const isStackable = consumeType >= ItemConsumeType_T.Charge && consumeType <= ItemConsumeType_T.Asset;
+        const isStackable = isStackableItem(consumeType);
         count = this.getTransferCount(item, count);
         if (!isStackable) count = 1;
         if (!(side === 1 && !this.isSell && !this.isPreview && !this.isStore)) {
@@ -273,7 +266,7 @@ export class NCShopWnd {
     protected dropItem(side: number, item: ShopItem_T, event: MouseEvent) {
         const target = document.elementFromPoint(event.clientX, event.clientY), list = this.lists[1 - side];
 
-        if (!target || !(list.content.contains(target) || target === list && (list.children[1] as HTMLElement).hidden)) return;
+        if (!list.isDropTarget(target)) return;
         if (this.onMove) this.onMove(side, item, true, true);
     }
     protected moveSelected(side: number) {
@@ -308,8 +301,7 @@ export class NCShopWnd {
         if (!this.drag) return;
 
         this.drag = null;
-        this.layer.getManager().setCursor("");
-        document.documentElement.classList.remove("ndom-item-drag");
+        this.layer.setDragIcon(null);
     }
     protected getItemIndex(side: number, event: MouseEvent) {
         const list = this.lists[side], rect = list.getBoundingClientRect();

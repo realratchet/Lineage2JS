@@ -1,6 +1,7 @@
 // import * as _path from "path";
 
 import { AAssetLoader, APackage, UField, UObject, LazyPropertyValue, type ANativePackage, type AssetListInfo_T, type CorePackageConstructor_T, type EnginePackageConstructor_T, type NativePackageConstructor_T, type PackageConstructor_T } from "@l2js/core";
+import { isConvertiblePackage, packageIdentity } from "./unreal/package-metadata";
 import { queueConvertedAssetRelease, retainAssetSource } from "./unreal/asset-handle";
 import type { LoadSettings_T } from "@l2js/engine/contracts/config";
 import type DecodeLibraryBuilder from "./unreal/decode-library-builder";
@@ -212,13 +213,11 @@ export class AssetLoader extends AAssetLoader<APackage, UCorePackage, UEnginePac
         for (const entry of packages as any[]) if (entry.requiresRawDependencies) await this.retainPackageSources(entry);
         const restored = packages.filter((entry: any) => !!entry.cachedResolver);
         if (!restored.length) return pkg;
-        const { packageIdentity } = await import("./unreal/package-resolver");
-        const { isCacheEnabled } = await import("./decode-worker/cache-storage");
+        const { getCacheVersion, isPackageCacheEnabled } = await import("./decode-worker/cache-storage");
         const stale = restored.filter((entry: any) => (
-            entry.cachedResolver.version !== (this.packageCacheSettings.cache === false ? 0 : this.packageCacheSettings.cache?.version ?? 0)
-            || !isCacheEnabled(this.packageCacheSettings)
-            || this.packageCacheSettings._packageCache === false
-            || entry.cachedResolver.identity !== packageIdentity(this.getDependencies(entry).filter(path => path !== this.getNativePackage().path).map(path => this.getPackage(path)))
+            entry.cachedResolver.version !== getCacheVersion(this.packageCacheSettings)
+            || !isPackageCacheEnabled(this.packageCacheSettings)
+            || entry.cachedResolver.identity !== packageIdentity(this.getPackageDependencies(entry))
         ));
         if (!stale.length) {
             for (const entry of packages as any[]) if (entry.cachedResolver) queueConvertedAssetRelease(entry.path, this.packageCacheSettings, entry.cachedResolver.identity);
@@ -237,9 +236,9 @@ export class AssetLoader extends AAssetLoader<APackage, UCorePackage, UEnginePac
             if (this.incompleteLoads.has(pkg)) await this.preparePackages(pkg, 1, null);
             else await super.load(pkg);
 
-            const paths = this.getDependencies(pkg);
+            const packages = this.getPackageDependencies(pkg);
             this.incompleteLoads.delete(pkg);
-            return paths.filter(path => path !== this.getNativePackage().path).map(path => this.getPackage(path));
+            return packages;
         } catch (error) {
             this.incompleteLoads.add(pkg);
             throw error;
@@ -253,21 +252,10 @@ export class AssetLoader extends AAssetLoader<APackage, UCorePackage, UEnginePac
         async function prepare(entry: APackage): Promise<void> {
             await entry.decode();
             if (!loader.pkgDependencies.has(entry.path)) {
-                const dependencies: string[] = [];
-                for (const imp of entry.imports.filter(imp => imp.className !== "Package")) {
-                    if (entry === pkg && meshPackages && imp.className === "SkeletalMesh") continue;
-
-                    let root = entry.getImportEntry(imp.idPackage);
-                    while (root.idPackage !== 0) root = entry.getImportEntry(root.idPackage);
-                    if (!loader.hasPackage(root.objectName, imp.className)) {
-                        console.warn(`Package '${root.objectName}' for type '${imp.className}' does not exist, skipping dependency.`);
-                        continue;
-                    }
-                    const dependency = loader.getPackage(root.objectName, imp.className);
-                    if (!dependencies.includes(dependency.path)) dependencies.push(dependency.path);
-                }
-                loader.pkgDependencies.set(entry.path, dependencies);
+                const imports = entry === pkg && meshPackages ? entry.imports.filter(imp => imp.className !== "SkeletalMesh") : entry.imports;
+                loader.collectImports(entry, imports);
             }
+
             for (const path of loader.pkgDependencies.get(entry.path)) {
                 if (path === nativePath) continue;
                 const dependency = loader.getPackage(path);
@@ -313,7 +301,7 @@ export class AssetLoader extends AAssetLoader<APackage, UCorePackage, UEnginePac
 
     public async retainPackageSources(pkg: APackage): Promise<void> {
         for (const path of this.getDependencies(pkg)) {
-            if (!/\.(usx|utx|uax)$/i.test(path)) continue;
+            if (!isConvertiblePackage(path)) continue;
             const dependency = this.getPackage(path) as any;
             dependency.keepRawSource = true;
             dependency.rawOnly = true;

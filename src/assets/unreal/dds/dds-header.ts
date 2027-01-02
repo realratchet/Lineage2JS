@@ -119,7 +119,7 @@ export class DDSHeader {
     public readonly pf = new DDSPixelFormat(this.buffer, (8 + 11) * 4);
     public readonly caps = new DDSCaps(this.buffer, (8 + 11 + 8) * 4);
     protected _notused = new Uint32Array(this.buffer, (8 + 11 + 8 + 4) * 4, 1);
-    public readonly header10 = new DDSHeader10(this.buffer, (8 + 11 + 8 + 4 + 1) * 4);
+    public readonly header10 = new DDSHeader10(this.buffer, DDSConstants.HEADER_SIZE);
 
     get fourcc() { return this._fourcc[0]; }
     set fourcc(v: number) { this._fourcc[0] = v; }
@@ -150,7 +150,7 @@ export class DDSHeader {
 
     constructor() {
         this.fourcc = DDSConstants.FOURCC_DDS;
-        this.size = 124;
+        this.size = DDSConstants.HEADER_SIZE - 4;
         this.flags = DDSConstants.DDSD_CAPS | DDSConstants.DDSD_PIXELFORMAT;
         this.height = 0;
         this.width = 0;
@@ -221,7 +221,7 @@ export class DDSHeader {
     }
 
     public isDX10Header() { return this.pf.fourcc === DDSConstants.FOURCC_DX10; }
-    public getBuffer(): Uint8Array { return new Uint8Array(this.buffer, 0, this.isDX10Header() ? 148 : 128); }
+    public getBuffer(): Uint8Array { return new Uint8Array(this.buffer, 0, this.isDX10Header() ? this.buffer.byteLength : DDSConstants.HEADER_SIZE); }
 }
 
 export default DDSHeader;

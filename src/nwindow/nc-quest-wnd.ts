@@ -62,8 +62,6 @@ export class NCQuestWnd {
     public onLocationChange: (location: QuestLocation_T) => void = null;
     protected readonly list: NDomScrollPane_T;
     protected readonly count: HTMLDivElement;
-    protected readonly abort: HTMLDivElement;
-    protected readonly checkbox: HTMLDivElement;
     protected readonly keepParentOnMissingProgress: boolean = false;
     protected strings: GameStrings_T;
     protected states: QuestState_T[] = [];
@@ -90,14 +88,7 @@ export class NCQuestWnd {
         this.list.content.style.overflow = "hidden";
         this.list.setAttribute("role", "tree");
         this.list.tabIndex = -1;
-        this.abort = layer.button(this.element, 91, 306, 77, 23, "L2UI_CH3.BUTTON.Btn1_normal", "L2UI_CH3.BUTTON.Btn1_normalOn", "L2UI_CH3.BUTTON.Btn1_normal", this.strings.sysStrings[SysString_T.Abort], () => {
-            if (this.onAbort) this.onAbort(this.getAbortQuestId());
-        });
-
-        this.checkbox = layer.checkbox(this.element, 10, 310, 100, 12, this.strings.sysStrings[SysString_T.QuestLocation], checked => {
-            this.isLocationChecked = checked;
-            this.updateLocation();
-        }, true);
+        this.createQuestControls();
 
         const help = layer.createWindow(232, 10, 15, 15, this.element);
 
@@ -110,9 +101,15 @@ export class NCQuestWnd {
     protected createList() { return this.layer.scrollPane(this.element, 7, 27, 242, 274, 16, false, 17); }
     protected getAbortQuestId() { return this.nodes.find(node => node.selected)?.info.id ?? -1; }
 
-    protected removeGMControls() {
-        this.abort.remove();
-        this.checkbox.remove();
+    protected createQuestControls() {
+        this.layer.button(this.element, 91, 306, 77, 23, "L2UI_CH3.BUTTON.Btn1_normal", "L2UI_CH3.BUTTON.Btn1_normalOn", "L2UI_CH3.BUTTON.Btn1_normal", this.strings.sysStrings[SysString_T.Abort], () => {
+            if (this.onAbort) this.onAbort(this.getAbortQuestId());
+        });
+
+        this.layer.checkbox(this.element, 10, 310, 100, 12, this.strings.sysStrings[SysString_T.QuestLocation], checked => {
+            this.isLocationChecked = checked;
+            this.updateLocation();
+        }, true);
     }
 
     public setVisible(isVisible: boolean) {

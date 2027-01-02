@@ -47,42 +47,44 @@ export class SpriteEmitter extends BaseEmitter {
         this.isInstancedRendering = this.material !== null && this.material.type !== "sprite" && (this.spriteDirection === "camera" || this.spriteDirection === "normal" || this.spriteDirection === "up");
     }
 
+    protected getMaterialSettings() {
+        return {
+            ...this.material,
+            usesSubdivision: this.texSubdivU > 1 || this.texSubdivV > 1,
+            blendBetweenSubdivisions: this.isBlendBetweenSubdivisions && !this.isUsingRandomSubdiv,
+            rangeFade: this.rangeFade,
+            spriteDirection: this.spriteDirection,
+            projectionNormal: this.projectionNormal
+        };
+    }
+
     protected initParticleMesh() {
         // USpriteEmitter::RenderParticles 0x97bf12: null Texture skips drawing, not simulation.
         if (this.material === null) return null;
 
-        const usesSubdivision = this.texSubdivU > 1 || this.texSubdivV > 1;
-        const settings = { ...this.material, usesSubdivision, blendBetweenSubdivisions: this.isBlendBetweenSubdivisions && !this.isUsingRandomSubdiv, rangeFade: this.rangeFade };
-        const mesh = new ParticleMesh(this.material.type === "sprite" ? new AnimatedParticleMaterial(settings) : new ParticleMaterial(settings));
-        if (this.refractionScale) setParticleRefraction(mesh.material, this.refractionScale, false);
+        const settings = this.getMaterialSettings();
+        const mesh = new ParticleMesh(settings.type === "sprite" ? new AnimatedParticleMaterial(settings) : new ParticleMaterial(settings));
+        if (this.refractionScale) setParticleRefraction(mesh.material, this.refractionScale);
         mesh.spriteDirection = this.spriteDirection;
         mesh.projectionNormal = this.projectionNormal;
         return mesh;
     }
 
     protected createInstancedMesh(capacity: number): InstancedSpriteMesh {
-        const usesSubdivision = this.texSubdivU > 1 || this.texSubdivV > 1;
-        const material = new InstancedParticleMaterial({
-            ...this.material,
-            usesSubdivision,
-            blendBetweenSubdivisions: this.isBlendBetweenSubdivisions && !this.isUsingRandomSubdiv,
-            spriteDirection: this.spriteDirection,
-            projectionNormal: this.projectionNormal,
-            rangeFade: this.rangeFade
-        });
-        if (this.refractionScale) setParticleRefraction(material, this.refractionScale, true);
+        const material = new InstancedParticleMaterial(this.getMaterialSettings());
+        if (this.refractionScale) setParticleRefraction(material, this.refractionScale);
         return new InstancedSpriteMesh(material, capacity);
     }
 }
 
 export default SpriteEmitter;
 
-class ParticleMesh extends Mesh<BufferGeometry, ParticleMaterial | AnimatedParticleMaterial> {
+class ParticleMesh extends Mesh<BufferGeometry, ParticleMaterial> {
     public spriteDirection: SpriteDirections_T = "camera";
     public projectionNormal: Vector3 = new Vector3(0, 0, 1);
     public particleRef: SpriteParticle_T = null;
 
-    public constructor(material: ParticleMaterial | AnimatedParticleMaterial) {
+    public constructor(material: ParticleMaterial) {
         super(geometry, material);
     }
 

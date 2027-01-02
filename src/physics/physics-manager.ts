@@ -15,8 +15,7 @@ import type BaseActor from "../base-actor";
 import type CollidingMesh from "../objects/colliding-mesh";
 import type PhysicsVolume from "../objects/physics-volume";
 import type Actor from "../objects/actor";
-import type Volume from "../objects/volume";
-import type MusicVolume from "../objects/music-volume";
+import type VolumeActor from "../objects/volume-actor";
 import type Projector from "../objects/projector";
 import type GameManager from "../game/game-manager";
 import type { ICollidable } from "../objects/objects";
@@ -466,7 +465,7 @@ export class PhysicsManager implements IEngineComponent<GameManager> {
         } else actor.setUnrealScriptProperty("PhysicsVolume", body as any);
     }
 
-    public setActorVolumes(actor: Actor | BaseActor | CollidingMesh, volumes: (PhysicsVolume | MusicVolume | Volume)[]): void {
+    public setActorVolumes(actor: Actor | BaseActor | CollidingMesh, volumes: VolumeActor[]): void {
         const vm = actor.getComponent<ScriptComponent>("script").getVM();
 
         if (vm.invokeNative(actor, actor, NativeFunctionIndex_T.IsA, "IsA", ["LevelInfo"]) || vm.invokeNative(actor, actor, NativeFunctionIndex_T.IsA, "IsA", ["Volume"])) return;
@@ -487,14 +486,14 @@ export class PhysicsManager implements IEngineComponent<GameManager> {
         }
     }
 
-    protected getLevelVolumes(level: SectorObject): (PhysicsVolume | MusicVolume | Volume)[] {
-        const volumes = new Map<string, PhysicsVolume | MusicVolume | Volume>();
+    protected getLevelVolumes(level: SectorObject): VolumeActor[] {
+        const volumes = new Map<string, VolumeActor>();
         for (const actor of [...level.physicsVolumeActors, ...level.musicVolumeActors]) volumes.set(actor.actorUuid, actor);
         level.traverse((object: any) => {
             if (object.scriptActor) volumes.set(object.scriptActor.actorUuid, object.scriptActor);
         });
 
-        const arrVolumes: (PhysicsVolume | MusicVolume | Volume)[] = [];
+        const arrVolumes: VolumeActor[] = [];
         for (const uuid of level.levelActorUuids) {
             const actor = volumes.get(uuid);
             if (actor) arrVolumes.push(actor);

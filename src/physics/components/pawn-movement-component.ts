@@ -8,6 +8,7 @@ import { PhysicsComponent } from "./physics-component";
 import { findVolumeTransition } from "../volume-bsp";
 import L2NMover from "../l2-nmover";
 import { PMoveType_T, RideType_T } from "@l2js/engine/contracts/pawn";
+import { getDistance, getDistance2D } from "../../utils/vector";
 import { sinRotator } from "@l2js/engine/utils/rotator";
 import type PhysicsVolume from "../../objects/physics-volume";
 import type BaseActor from "../../base-actor";
@@ -402,7 +403,7 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
                 this.physicsMode = "falling";
 
                 if (floorHit) {
-                    this.getHitNormal(floorHit, tmpNormal);
+                    tmpNormal.copy(floorHit.normal);
 
                     if (tmpNormal.z >= MIN_FLOOR_Z && !this.getWaterVolume(tmpWaterEnd.copy(position).addScaledVector(floorMovement, floorHit.time))) {
                         position.addScaledVector(floorMovement, floorHit.time).addScaledVector(tmpUp, FLOOR_DISTANCE);
@@ -701,15 +702,15 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
             }
 
             if (floorHit) {
-                this.getHitNormal(floorHit, tmpNormal);
+                tmpNormal.copy(floorHit.normal);
 
                 if (tmpNormal.z >= MIN_FLOOR_Z) {
                     const floorDistance = floorHit.time * FLOOR_CHECK_DISTANCE;
 
                     if (floorDistance > MAX_FLOOR_DISTANCE)
-                        this.moveSwept(position, tmpDown.set(0, 0, -(floorDistance - FLOOR_DISTANCE)));
+                        this.moveActor(position, tmpDown.set(0, 0, -(floorDistance - FLOOR_DISTANCE)));
                     else if (floorDistance < MIN_FLOOR_DISTANCE)
-                        this.moveSwept(position, tmpStepUp.set(0, 0, FLOOR_DISTANCE - floorDistance)); // APawn::physWalking 0x8d5482 has no lower bound
+                        this.moveActor(position, tmpStepUp.set(0, 0, FLOOR_DISTANCE - floorDistance)); // APawn::physWalking 0x8d5482 has no lower bound
                     else if (floorDistance >= MIN_FLOOR_DISTANCE && floorHit.actor === this.getBaseActor())
                         this.isPhysicInit = true; // APawn::physWalking 0x8d554d
 
@@ -727,7 +728,7 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
 
                 if (!slide && floorHit.actor === this.getBaseActor()) { // C4 0x1060547f: lift and rest flag come before the slope test 0x10605583, in a fold the pawn settles
                     if (steepDistance < MIN_FLOOR_DISTANCE)
-                        this.moveSwept(position, tmpStepUp.set(0, 0, FLOOR_DISTANCE - steepDistance));
+                        this.moveActor(position, tmpStepUp.set(0, 0, FLOOR_DISTANCE - steepDistance));
                     else if (steepDistance <= MAX_FLOOR_DISTANCE)
                         this.isPhysicInit = true;
                 }
@@ -735,10 +736,10 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
                 if (slide) {
                     tmpStepUp.copy(tmpUp).multiplyScalar(MAX_STEP_HEIGHT).addScaledVector(tmpNormal, -MAX_STEP_HEIGHT * tmpNormal.z).multiplyScalar(-1);
 
-                    const slopeHit = this.moveSwept(position, tmpStepUp);
+                    const slopeHit = this.moveActor(position, tmpStepUp);
 
                     if (slopeHit) {
-                        this.getHitNormal(slopeHit, tmpNormal);
+                        tmpNormal.copy(slopeHit.normal);
 
                         if (tmpNormal.z >= MIN_FLOOR_Z) {
                             this.setBase(slopeHit.actor, tmpNormal);
@@ -818,26 +819,31 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
         this.stopPlayerMove();
     }
 
-    protected moveSwept(position: Vector3, movement: Vector3): CheckResult_T | null {
-        return this.moveActor(position, movement);
+    protected setQuerySource(query: CollisionQuery_T) {
+        const parent = this.getParent();
+        query.sourceActor = parent;
+        query.sourceIsPlayer = !!(parent as any).isPlayer;
+        query.sourceProfile = this.collisionProfile;
+        query.sourceCollider = this.collider;
+        query.sourceBody = this.rigidbody;
     }
 
-    protected traceExtent(start: Vector3, movement: Vector3, radius: number, height: number): CheckResult_T | null {
+    protected prepareTrace(start: Vector3, movement: Vector3, extent: Vector3, ignorePawns: boolean = false): CollisionQuery_T {
         const query = this.collisionQuery;
+        this.setQuerySource(query);
 
         query.location = tmpBodyPosition.copy(start).addScaledVector(tmpUp, this.collisionHeight);
         query.delta = movement;
-        query.extent = tmpTraceExtent.set(radius, radius, height);
-        query.sourceCollider = this.collider;
-        query.sourceBody = this.rigidbody;
-        query.sourceActor = this.getParent();
-        query.sourceIsPlayer = !!(this.getParent() as any).isPlayer;
-        query.sourceProfile = this.collisionProfile;
+        query.extent = extent;
         query.ignoredActors = this.ignoredActors;
         query.ignoreBases = false;
-        query.ignorePawns = !query.sourceIsPlayer;
+        query.ignorePawns = !query.sourceIsPlayer || ignorePawns;
         query.zeroExtent = false;
+        return query;
+    }
 
+    protected traceExtent(start: Vector3, movement: Vector3, radius: number, height: number): CheckResult_T | null {
+        const query = this.prepareTrace(start, movement, tmpTraceExtent.set(radius, radius, height));
         return this.physicsManager.singleLineCheck(query);
     }
 
@@ -906,7 +912,7 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
 
     // APawn::stepUp (0x8cf640) is void; the step only counts when the lifted move is clear (0x8cf859)
     protected stepUp(position: Vector3, desiredDir: Vector3, movement: Vector3, hit: CheckResult_T | null) {
-        if (hit) this.getHitNormal(hit, tmpStepNormal);
+        if (hit) tmpStepNormal.copy(hit.normal);
         else tmpStepNormal.set(0, 0, 0);
 
         let current: CheckResult_T | null = hit, isSteppedUp = false;
@@ -928,7 +934,7 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
 
         if (isSteppedUp) this.hitWallNotify(current.actor); // APawn::stepUp 0x8cf894
 
-        this.getHitNormal(current, tmpNormal);
+        tmpNormal.copy(current.normal);
 
         if (Math.abs(tmpNormal.z) < MAX_STEP_SIDE_Z && movement.lengthSq() * current.time > STEP_RECURSE_DIST_SQ) {
             current = this.moveActor(position, tmpDown.set(0, 0, -MAX_STEP_HEIGHT));
@@ -941,7 +947,7 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
         position.copy(this.getPosition());
         if (this.physicsMode === "falling") return;
 
-        this.getHitNormal(current, tmpNormal);
+        tmpNormal.copy(current.normal);
         tmpStepNormal.copy(tmpNormal);
         tmpStepNormal.z = 0;
 
@@ -957,7 +963,7 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
                 position.copy(this.getPosition());
                 if ((this.physicsMode as PhysicsMode_T) === "falling") return;
 
-                this.getHitNormal(slideHit, tmpNormal);
+                tmpNormal.copy(slideHit.normal);
                 twoWallAdjust(desiredDir, tmpStepRemaining, tmpNormal, tmpStepNormal, slideHit.time);
                 const isCornered = isSteppedUp && tmpStepRemaining.length() < CORNER_SLIDE && this.getParent() === this.renderManager.player;
 
@@ -1070,11 +1076,7 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
         tmpCrouchLocation.copy(start).setZ(start.z + height - this.collisionHeight);
         tmpCrouchDelta.subVectors(end, start);
         tmpCrouchExtent.set(0, 0, 0);
-        query.sourceActor = parent;
-        query.sourceProfile = this.collisionProfile;
-        query.sourceCollider = this.collider;
-        query.sourceBody = this.rigidbody;
-        query.sourceIsPlayer = !!(parent as any).isPlayer;
+        this.setQuerySource(query);
         query.zeroExtent = true;
 
         // APawn::CanCrouchWalk 0x8cbca0..0x8cbeb1.
@@ -1125,7 +1127,7 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
         if (this.checkStartSwimming(position, start, deltaTime, hit ? deltaTime * (1 - hit.time) : 0, iterations + 1)) return;
         if (!hit) return;
 
-        this.getHitNormal(hit, tmpNormal);
+        tmpNormal.copy(hit.normal);
 
         if (tmpNormal.z >= MIN_FLOOR_Z) {
             this.processLanded(position, hit, deltaTime * (1 - hit.time), iterations);
@@ -1135,17 +1137,17 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
         tmpStepNormal.copy(tmpNormal);
         tmpRemaining.copy(tmpMovement).multiplyScalar(1 - hit.time).addScaledVector(tmpNormal, -tmpRemaining.dot(tmpNormal));
 
-        const secondHit = this.moveSwept(position, tmpRemaining);
+        const secondHit = this.moveActor(position, tmpRemaining);
 
         if (secondHit) {
-            this.getHitNormal(secondHit, tmpNormal);
+            tmpNormal.copy(secondHit.normal);
             if (tmpNormal.z >= MIN_FLOOR_Z) { // APawn::physFalling 0x106095a1 -> 0x106096ed
                 this.processLanded(position, secondHit, 0, iterations);
                 return;
             }
 
             twoWallAdjust(tmpMovement, tmpRemaining, tmpNormal, tmpStepNormal, secondHit.time);
-            const thirdHit = this.moveSwept(position, tmpRemaining);
+            const thirdHit = this.moveActor(position, tmpRemaining);
 
             if (thirdHit && thirdHit.normal.z >= MIN_FLOOR_Z) {
                 this.processLanded(position, thirdHit, 0, iterations);
@@ -1198,7 +1200,7 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
         if (swimHit) {
             const hit = swimHit;
 
-            this.getHitNormal(hit, tmpOldHitNormal);
+            tmpOldHitNormal.copy(hit.normal);
             this.floor.copy(tmpOldHitNormal);
             tmpGravityDirection.set(0, 0, (body.getUnrealScriptProperty("Gravity") as Vector3Arr)[2] > 0 ? 1 : -1);
             tmpDesiredDirection.copy(tmpMovement);
@@ -1225,7 +1227,7 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
                     if (swimHit) {
                         this.processHitWall(swimHit.normal, swimHit.actor);
                         position.copy(this.getPosition());
-                        this.getHitNormal(swimHit, tmpNormal);
+                        tmpNormal.copy(swimHit.normal);
                         twoWallAdjust(tmpDesiredDirection, tmpRemaining, tmpNormal, tmpOldHitNormal, swimHit.time);
                         remainingTime *= this.swim(position, tmpRemaining) * (1 - (swimHit ? swimHit.time : 1));
                     }
@@ -1404,7 +1406,7 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
 
         if (tmpDesiredDirection.lengthSq() > 0) tmpDesiredDirection.normalize();
 
-        const hit = this.moveSwept(position, tmpMovement);
+        const hit = this.moveActor(position, tmpMovement);
 
         if (hit) this.resolveFlyingHit(position, tmpMovement, hit, gravityZ);
         else this.floor.set(0, 0, 1);
@@ -1413,7 +1415,7 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
     }
 
     protected resolveFlyingHit(position: Vector3, movement: Vector3, hit: CheckResult_T, gravityZ: number) {
-        this.getHitNormal(hit, tmpStepNormal);
+        tmpStepNormal.copy(hit.normal);
         this.floor.copy(tmpStepNormal);
         tmpGravityDirection.set(0, 0, gravityZ > 0 ? 1 : -1);
         tmpVelocityDirection.copy(this.velocity);
@@ -1432,56 +1434,56 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
 
         if (movement.dot(tmpRemaining) < 0) return;
 
-        const secondHit = this.moveSwept(position, tmpRemaining);
+        const secondHit = this.moveActor(position, tmpRemaining);
 
         if (!secondHit) return;
 
-        this.getHitNormal(secondHit, tmpNormal);
+        tmpNormal.copy(secondHit.normal);
         twoWallAdjust(tmpDesiredDirection, tmpRemaining, tmpNormal, tmpStepNormal, secondHit.time);
-        this.moveSwept(position, tmpRemaining);
+        this.moveActor(position, tmpRemaining);
     }
 
     protected stepUpFlying(position: Vector3, movement: Vector3, gravityDirection: Vector3, desiredDirection: Vector3) {
-        this.moveSwept(position, tmpStepUp.copy(gravityDirection).multiplyScalar(-MAX_STEP_HEIGHT));
+        this.moveActor(position, tmpStepUp.copy(gravityDirection).multiplyScalar(-MAX_STEP_HEIGHT));
 
-        const hit = this.moveSwept(position, movement);
+        const hit = this.moveActor(position, movement);
 
         if (hit) {
-            this.getHitNormal(hit, tmpStepNormal);
+            tmpStepNormal.copy(hit.normal);
             tmpStepNormal.z = 0;
 
             if (tmpStepNormal.lengthSq() > 0) {
                 tmpStepNormal.normalize();
                 tmpStepRemaining.copy(movement).multiplyScalar(1 - hit.time).addScaledVector(tmpStepNormal, -tmpStepRemaining.dot(tmpStepNormal));
 
-                const secondHit = this.moveSwept(position, tmpStepRemaining);
+                const secondHit = this.moveActor(position, tmpStepRemaining);
 
                 if (secondHit) {
-                    this.getHitNormal(secondHit, tmpNormal);
+                    tmpNormal.copy(secondHit.normal);
                     twoWallAdjust(desiredDirection, tmpStepRemaining, tmpNormal, tmpStepNormal, secondHit.time);
-                    this.moveSwept(position, tmpStepRemaining);
+                    this.moveActor(position, tmpStepRemaining);
                 }
             }
         }
 
-        this.moveSwept(position, tmpDown.copy(gravityDirection).multiplyScalar(MAX_STEP_HEIGHT));
+        this.moveActor(position, tmpDown.copy(gravityDirection).multiplyScalar(MAX_STEP_HEIGHT));
     }
 
     protected moveWithWallResponse(position: Vector3, movement: Vector3) {
-        const hit = this.moveSwept(position, movement);
+        const hit = this.moveActor(position, movement);
 
         if (!hit) return null;
 
-        this.getHitNormal(hit, tmpStepNormal);
+        tmpStepNormal.copy(hit.normal);
         tmpRemaining.copy(movement).multiplyScalar(1 - hit.time).addScaledVector(tmpStepNormal, -tmpRemaining.dot(tmpStepNormal));
 
-        const secondHit = this.moveSwept(position, tmpRemaining);
+        const secondHit = this.moveActor(position, tmpRemaining);
 
         if (!secondHit) return hit;
 
-        this.getHitNormal(secondHit, tmpNormal);
+        tmpNormal.copy(secondHit.normal);
         twoWallAdjust(movement, tmpRemaining, tmpNormal, tmpStepNormal, secondHit.time);
-        this.moveSwept(position, tmpRemaining);
+        this.moveActor(position, tmpRemaining);
 
         return hit;
     }
@@ -1532,21 +1534,7 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
     }
 
     public moveActor(position: Vector3, movement: Vector3, ignoreCollision: boolean = false): CheckResult_T | null {
-        const bodyPosition = tmpBodyPosition.copy(position).addScaledVector(tmpUp, this.collisionHeight);
-        const query = this.collisionQuery;
-
-        query.location = bodyPosition;
-        query.delta = movement;
-        query.extent = tmpStepPosition.set(this.collisionRadius, this.collisionRadius, this.collisionHeight);
-        query.sourceCollider = this.collider;
-        query.sourceBody = this.rigidbody;
-        query.sourceActor = this.getParent();
-        query.sourceIsPlayer = !!(this.getParent() as any).isPlayer;
-        query.sourceProfile = this.collisionProfile;
-        query.ignoredActors = this.ignoredActors;
-        query.ignoreBases = false;
-        query.ignorePawns = !query.sourceIsPlayer;
-        query.zeroExtent = false;
+        const query = this.prepareTrace(position, movement, tmpStepPosition.set(this.collisionRadius, this.collisionRadius, this.collisionHeight));
         query.ignoreCollision = ignoreCollision;
 
         let hit: CheckResult_T;
@@ -1567,23 +1555,8 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
     }
 
     protected castShape(position: Vector3, movement: Vector3, ignorePawns: boolean = false): CheckResult_T | null {
-        const bodyPosition = tmpBodyPosition.copy(position).addScaledVector(tmpUp, this.collisionHeight);
-        const query = this.collisionQuery;
-
-        query.location = bodyPosition;
-        query.delta = movement;
-        query.extent = tmpStepPosition.set(this.collisionRadius, this.collisionRadius, this.collisionHeight);
-        query.sourceCollider = this.collider;
-        query.sourceBody = this.rigidbody;
-        query.sourceActor = this.getParent();
-        query.sourceIsPlayer = !!(this.getParent() as any).isPlayer;
-        query.sourceProfile = this.collisionProfile;
-        query.ignoredActors = this.ignoredActors;
-        query.ignoreBases = false;
-        query.ignorePawns = !query.sourceIsPlayer || ignorePawns;
-        query.zeroExtent = false;
-
-        return this.physicsManager.singleLineCheck(query);
+        const extent = tmpStepPosition.set(this.collisionRadius, this.collisionRadius, this.collisionHeight);
+        return this.physicsManager.singleLineCheck(this.prepareTrace(position, movement, extent, ignorePawns));
     }
 
     protected findFloor(position: Vector3, movement: Vector3, ignorePawns: boolean = false): CheckResult_T | null {
@@ -1591,28 +1564,10 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
 
         if (hit && hit.normal.z >= MIN_FLOOR_Z) return hit;
 
-        const query = this.collisionQuery;
-
-        query.location = tmpBodyPosition.copy(position).addScaledVector(tmpUp, this.collisionHeight);
-        query.delta = movement;
-        query.extent = tmpStepPosition.set(0, 0, this.collisionHeight);
-        query.sourceCollider = this.collider;
-        query.sourceBody = this.rigidbody;
-        query.sourceActor = this.getParent();
-        query.sourceIsPlayer = !!(this.getParent() as any).isPlayer;
-        query.sourceProfile = this.collisionProfile;
-        query.ignoredActors = this.ignoredActors;
-        query.ignoreBases = false;
-        query.ignorePawns = !query.sourceIsPlayer || ignorePawns;
-        query.zeroExtent = false;
-
+        const query = this.prepareTrace(position, movement, tmpStepPosition.set(0, 0, this.collisionHeight), ignorePawns);
         hit = this.physicsManager.singleLineCheck(query);
 
         return hit && hit.normal.z >= MIN_FLOOR_Z ? hit : null;
-    }
-
-    protected getHitNormal(hit: CheckResult_T, target: Vector3): Vector3 {
-        return target.copy(hit.normal);
     }
 
     protected setDesiredHeading(x: number, y: number) {
@@ -2181,11 +2136,7 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
         let i = 0;
         const query = this.adjustmentQuery;
 
-        query.sourceActor = this.getParent();
-        query.sourceIsPlayer = !!(this.getParent() as any).isPlayer;
-        query.sourceProfile = this.collisionProfile;
-        query.sourceCollider = this.collider;
-        query.sourceBody = this.rigidbody;
+        this.setQuerySource(query);
         query.extent.set(this.collisionRadius, this.collisionRadius, this.collisionHeight);
 
         for (; i < 30; i++) {
@@ -2443,11 +2394,7 @@ export class PawnMovementComponent extends PhysicsComponent<BaseActor> {
     protected startNMover(): void {
         const destination = this.flyDestination, query = this.adjustmentQuery;
         this.flyDestination = null;
-        query.sourceActor = this.getParent();
-        query.sourceIsPlayer = !!(this.getParent() as any).isPlayer;
-        query.sourceProfile = this.collisionProfile;
-        query.sourceCollider = this.collider;
-        query.sourceBody = this.rigidbody;
+        this.setQuerySource(query);
         query.extent.set(this.collisionRadius, this.collisionRadius, this.collisionHeight);
 
         let radius = 10;
@@ -2569,18 +2516,6 @@ export type PhysicsMode_T = "none" | "walking" | "falling" | "swimming" | "flyin
 export type PawnMovementState_T = "idle" | "turning" | "walking" | "running" | "dying" | "falling" | "swimming" | "swimmingIdle";
 
 function signedYaw(yaw: number): number { return ((yaw + 32767) & 65535) - 32767; }
-
-function getDistance2D(a: Vector3, b: Vector3): number {
-    const x = Math.fround(a.x) - Math.fround(b.x), y = Math.fround(a.y) - Math.fround(b.y);
-    return Math.fround(Math.sqrt(x * x + y * y));
-}
-
-function getDistance(a: Vector3, b: Vector3): number {
-    const x = Math.fround(Math.fround(a.x) - Math.fround(b.x)),
-        y = Math.fround(Math.fround(a.y) - Math.fround(b.y)),
-        z = Math.fround(Math.fround(a.z) - Math.fround(b.z));
-    return Math.fround(Math.sqrt(x * x + y * y + z * z));
-}
 
 export function fixedTurn(current: number, desired: number, deltaRate: number): number {
     current &= 65535;

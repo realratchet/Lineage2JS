@@ -696,7 +696,9 @@ export type CharSelected_T = Location_T & { name: string, charId: number, title:
 
 export type CreatureInfo_T = Location_T & Speeds_T & { objectId: number, heading: number, name: string, title: string, isRunning: boolean, isInCombat: boolean, isAlikeDead: boolean, karma: number, pvpFlag: PvpFlag_T, recommendations: number, nameColor: number, abnormalState: number };
 
-export type UserInfo_T = CreatureInfo_T & Appearance_T & { isLookingForParty?: boolean, environment?: number, level: number, exp: number, str: number, dex: number, con: number, int: number, wit: number, men: number, sp: number, curLoad: number, maxLoad: number, pAtk: number, atkSpd: number, pDef: number, evasion: number, accuracy: number, critical: number, mAtk: number, castSpd: number, mDef: number, maxHp: number, curHp: number, maxMp: number, curMp: number, maxCp: number, curCp: number, clanId: number, clanCrestId: number, allyId: number, allyCrestId: number, largeCrestId: number, clanRelation: ClanRelation_T, pledgePrivileges: Uint8Array, mountType: number, mountNpcId: number, privateStoreType: PrivateStoreType_T, hasDwarvenCraft: boolean, pkKills: number, pvpKills: number, recommendationsLeft: number, inventoryLimit: number, isNoble: boolean, isHero: boolean, gmLevel: number, isGM: boolean, paperdollObjects: number[], cubics: number[], team: number };
+type CharacterStats_T = { level: number, exp: number, str: number, dex: number, con: number, int: number, wit: number, men: number, maxHp: number, curHp: number, maxMp: number, curMp: number, sp: number, curLoad: number, maxLoad: number, paperdollObjects: number[], pAtk: number, atkSpd: number, pDef: number, evasion: number, accuracy: number, critical: number, mAtk: number, castSpd: number, mDef: number, maxCp: number, curCp: number };
+
+export type UserInfo_T = CreatureInfo_T & Appearance_T & CharacterStats_T & { isLookingForParty?: boolean, environment?: number, clanId: number, clanCrestId: number, allyId: number, allyCrestId: number, largeCrestId: number, clanRelation: ClanRelation_T, pledgePrivileges: Uint8Array, mountType: number, mountNpcId: number, privateStoreType: PrivateStoreType_T, hasDwarvenCraft: boolean, pkKills: number, pvpKills: number, recommendationsLeft: number, inventoryLimit: number, isNoble: boolean, isHero: boolean, gmLevel: number, isGM: boolean, cubics: number[], team: number };
 
 export type CharInfo_T = CreatureInfo_T & Appearance_T & { isLookingForParty?: boolean, isHero: boolean, clanId: number, clanCrestId: number, allyId: number, allyCrestId: number, clanRelation: ClanRelation_T, largeCrestId: number, isSitting: boolean, isInvisible: boolean, mountType: number, mountNpcId: number, privateStoreType: PrivateStoreType_T, cubics: number[], team: number };
 
@@ -801,9 +803,13 @@ function readPlayerColor(packet: PacketReader): number { // C4 0x10422956 ignore
     return (0xff000000 | red << 16 | green << 8 | blue) >>> 0;
 }
 
-export function readUserInfo(packet: PacketReader): UserInfo_T {
-    const info = { x: packet.d(), y: packet.d(), z: packet.d(), heading: packet.d() & 0xffff, objectId: packet.d(), name: packet.S(), race: packet.d() as Race_T, sex: packet.d(), classId: packet.d(), level: packet.d(), exp: packet.d() } as UserInfo_T;
+function readCharacterIdentity(packet: PacketReader) {
+    return { x: packet.d(), y: packet.d(), z: packet.d(), heading: packet.d() & 0xffff, objectId: packet.d(), name: packet.S(), race: packet.d() as Race_T, sex: packet.d(), classId: packet.d() };
+}
 
+function readCharacterStats(packet: PacketReader, info: CharacterStats_T) {
+    info.level = packet.d();
+    info.exp = packet.d();
     info.str = packet.d();
     info.dex = packet.d();
     info.con = packet.d();
@@ -819,8 +825,9 @@ export function readUserInfo(packet: PacketReader): UserInfo_T {
     info.sp = packet.d();
     info.curLoad = packet.d();
     info.maxLoad = packet.d();
-    packet.d();
+}
 
+function readCharacterEquipment(packet: PacketReader, info: UserInfo_T | GMViewCharacterInfo_T) {
     info.paperdollObjects = readPaperdollItems(packet);
     info.paperdoll = readPaperdollItems(packet);
 
@@ -837,7 +844,14 @@ export function readUserInfo(packet: PacketReader): UserInfo_T {
 
     info.pvpFlag = packet.d() as PvpFlag_T;
     info.karma = packet.d();
+}
 
+export function readUserInfo(packet: PacketReader): UserInfo_T {
+    const info = readCharacterIdentity(packet) as UserInfo_T;
+
+    readCharacterStats(packet, info);
+    packet.d();
+    readCharacterEquipment(packet, info);
     readSpeeds(packet, info);
 
     info.hairStyle = packet.d();
@@ -887,7 +901,7 @@ export function readUserInfo(packet: PacketReader): UserInfo_T {
 }
 
 export function readCharInfo(packet: PacketReader): CharInfo_T {
-    const info = { x: packet.d(), y: packet.d(), z: packet.d(), heading: packet.d() & 0xffff, objectId: packet.d(), name: packet.S(), race: packet.d() as Race_T, sex: packet.d(), classId: packet.d() } as CharInfo_T;
+    const info = readCharacterIdentity(packet) as CharInfo_T;
 
     packet.d();
 
@@ -1634,7 +1648,7 @@ export type GMViewItemList_T = { charName: string, inventoryLimit: number, showW
 export type GMWarehouseItem_T = { type1: number, objectId: number, itemId: number, count: number, type2: number, customType1: number, isEquipable: boolean, bodyPart: number, enchantLevel: number };
 export type GMViewWarehouseWithdrawList_T = { charName: string, adena: number, items: GMWarehouseItem_T[] };
 
-export type GMViewCharacterInfo_T = Location_T & Speeds_T & { flyRunSpd: number, flyWalkSpd: number, heading: number, objectId: number, name: string, race: Race_T, sex: number, classId: number, level: number, exp: number, str: number, dex: number, con: number, int: number, wit: number, men: number, maxHp: number, curHp: number, maxMp: number, curMp: number, sp: number, curLoad: number, maxLoad: number, hasWeapon: boolean, paperdollObjects: number[], paperdoll: number[], pAtk: number, atkSpd: number, pDef: number, evasion: number, accuracy: number, critical: number, mAtk: number, castSpd: number, mDef: number, pvpFlag: PvpFlag_T, karma: number, hairStyle: number, hairColor: number, face: number, isGM: boolean, title: string, clanId: number, clanCrestId: number, allyId: number, mountType: number, privateStoreType: number, hasDwarvenCraft: boolean, pkKills: number, pvpKills: number, recommendationsLeft: number, recommendations: number, maxCp: number, curCp: number };
+export type GMViewCharacterInfo_T = Location_T & Speeds_T & CharacterStats_T & { flyRunSpd: number, flyWalkSpd: number, heading: number, objectId: number, name: string, race: Race_T, sex: number, classId: number, hasWeapon: boolean, paperdoll: number[], pvpFlag: PvpFlag_T, karma: number, hairStyle: number, hairColor: number, face: number, isGM: boolean, title: string, clanId: number, clanCrestId: number, allyId: number, mountType: number, privateStoreType: number, hasDwarvenCraft: boolean, pkKills: number, pvpKills: number, recommendationsLeft: number, recommendations: number };
 
 function readCraftType(packet: PacketReader): boolean {
     const type = packet.d();
@@ -1779,41 +1793,16 @@ export function readSnoop(packet: PacketReader): Snoop_T {
 }
 
 export function readGMViewCharacterInfo(packet: PacketReader): GMViewCharacterInfo_T {
-    const info = { x: packet.d(), y: packet.d(), z: packet.d(), heading: packet.d() & 0xffff, objectId: packet.d(), name: packet.S(), race: packet.d() as Race_T, sex: packet.d(), classId: packet.d(), level: packet.d(), exp: packet.d() } as GMViewCharacterInfo_T;
+    const info = readCharacterIdentity(packet) as GMViewCharacterInfo_T;
 
-    info.str = packet.d();
-    info.dex = packet.d();
-    info.con = packet.d();
-    info.int = packet.d();
-    info.wit = packet.d();
-    info.men = packet.d();
-    info.maxHp = packet.d();
-    info.curHp = packet.d();
-    info.maxMp = packet.d();
-    info.curMp = packet.d();
-    info.sp = packet.d();
-    info.curLoad = packet.d();
-    info.maxLoad = packet.d();
-
+    readCharacterStats(packet, info);
     const weaponState = packet.d();
 
     if (weaponState !== 20 && weaponState !== 40) throw new Error(`Invalid GMViewCharacterInfo weapon state '${weaponState}'.`);
 
     info.hasWeapon = weaponState === 40;
-    info.paperdollObjects = readPaperdollItems(packet); // Slot PAPERDOLL_LRHAND carries PAPERDOLL_RHAND again (GMViewCharacterInfo.java).
-    info.paperdoll = readPaperdollItems(packet);
-    info.pAtk = packet.d();
-    info.atkSpd = packet.d();
-    info.pDef = packet.d();
-    info.evasion = packet.d();
-    info.accuracy = packet.d();
-    info.critical = packet.d();
-    info.mAtk = packet.d();
-    info.castSpd = packet.d();
-    packet.d();
-    info.mDef = packet.d();
-    info.pvpFlag = packet.d() as PvpFlag_T;
-    info.karma = packet.d();
+    readCharacterEquipment(packet, info); // Slot PAPERDOLL_LRHAND carries PAPERDOLL_RHAND again (GMViewCharacterInfo.java).
+
     info.runSpd = packet.d();
     info.walkSpd = packet.d();
     info.swimRunSpd = packet.d();
@@ -1849,43 +1838,50 @@ export function readGMViewCharacterInfo(packet: PacketReader): GMViewCharacterIn
     return info;
 }
 
-export function readGMViewPledgeInfo(packet: PacketReader): GMViewPledgeInfo_T {
-    const charName = packet.S(), clanId = packet.d(), name = packet.S(), leaderName = packet.S();
-    let crestId = 0, level = 0, hasCastle = 0, hasHideout = 0, memberLevel = 0, dissolving = -1, allyId = 0, allyName = "", allyCrestId = 0, isAtWar = false;
+export function readClanDetails(packet: PacketReader) {
+    const crestId = packet.d(), level = packet.d(), hasCastle = packet.d(), hasHideout = packet.d();
 
-    if (clanId !== 0 && name) {
-        crestId = packet.d();
-        level = packet.d();
-        hasCastle = packet.d();
-        hasHideout = packet.d();
-        packet.d();
-        memberLevel = packet.d();
-        dissolving = packet.d();
-        packet.d();
-        allyId = packet.d();
-        allyName = packet.S();
-        allyCrestId = packet.d();
-        isAtWar = packet.d() !== 0;
-    }
-    const count = packet.d();
+    packet.d();
+
+    const memberLevel = packet.d(), dissolving = packet.d();
+
+    packet.d();
+
+    const allyId = packet.d(), allyName = packet.S(), allyCrestId = packet.d(), isAtWar = packet.d();
+
+    return { crestId, level, hasCastle, hasHideout, memberLevel, dissolving, allyId, allyName, allyCrestId, isAtWar };
+}
+
+export function readClanInfo(packet: PacketReader): ClanInfo_T {
+    const clanId = packet.d(), name = packet.S(), leaderName = packet.S();
+    const details = clanId !== 0 && name ? readClanDetails(packet) : { crestId: 0, level: 0, hasCastle: 0, hasHideout: 0, memberLevel: 0, dissolving: -1, allyId: 0, allyName: "", allyCrestId: 0, isAtWar: 0 };
+
+    return { leaderId: 0, clanId, name, leaderName, ...details, isAtWar: details.isAtWar !== 0 };
+}
+
+export function readClanMember(packet: PacketReader, gmView = false): ClanMember_T {
+    const name = packet.S(), level = packet.d(), classId = packet.d();
+
+    packet.d();
+    packet.d();
+
+    const objectId = packet.d();
+
+    return { name, level, classId, objectId, isOnline: gmView ? objectId !== 0 : objectId > 0 };
+}
+
+export function readGMViewPledgeInfo(packet: PacketReader): GMViewPledgeInfo_T {
+    const charName = packet.S(), clan = readClanInfo(packet), count = packet.d();
 
     if (count < 0 || count > packet.getRemaining() / 22) throw new Error(`Invalid GMViewPledgeInfo count '${count}'.`);
 
     const members: ClanMember_T[] = [];
 
-    for (let i = 0; i < count; i++) {
-        const member = { name: packet.S(), level: packet.d(), classId: packet.d(), objectId: 0, isOnline: false };
-
-        packet.d();
-        packet.d();
-        member.objectId = packet.d();
-        member.isOnline = member.objectId !== 0;
-        members.push(member);
-    }
+    for (let i = 0; i < count; i++) members.push(readClanMember(packet, true));
 
     if (packet.getRemaining()) throw new Error("Invalid GMViewPledgeInfo trailing data.");
 
-    return { charName, clan: { leaderId: 0, clanId, name, leaderName, crestId, level, hasCastle, hasHideout, memberLevel, dissolving, allyId, allyName, allyCrestId, isAtWar }, members };
+    return { charName, clan, members };
 }
 
 export function readGMViewSkillInfo(packet: PacketReader): GMViewSkillInfo_T {
@@ -1978,17 +1974,21 @@ export function readGMViewWarehouseWithdrawList(packet: PacketReader): GMViewWar
     return { charName, adena, items };
 }
 
-export function readGMViewHennaInfo(packet: PacketReader): HennaStatus_T {
+export function readHennaInfo(packet: PacketReader, gmView = false): HennaStatus_T {
     const stats: number[] = [];
 
     for (let i = 0; i < 6; i++) stats.push(packet.c() << 24 >> 24);
 
     const slots = packet.d(), count = packet.d();
 
-    if (slots < 0 || count < 0 || count !== packet.getRemaining() / 8) throw new Error(`Invalid GMViewHennaInfo count '${count}'.`);
+    if (gmView) {
+        if (slots < 0 || count < 0 || count !== packet.getRemaining() / 8) throw new Error(`Invalid GMViewHennaInfo count '${count}'.`);
+    } else if (slots < 0 || count < 0 || count > Math.trunc(packet.getRemaining() / 8)) throw new Error(`Invalid HennaInfo count ${count}.`);
 
     return { stats, slots, symbols: Array.from({ length: count }, () => ({ symbolId: packet.d(), itemId: packet.d() })) };
 }
+
+export function readGMViewHennaInfo(packet: PacketReader) { return readHennaInfo(packet, true); }
 
 export type EnchantSkill_T = { id: number, nextLevel: number, sp: number, exp: number };
 export type EnchantSkillInfo_T = { id: number, level: number, spCost: number, expCost: number, rate: number, requirements: AquireSkillRequirement_T[] };

@@ -3,7 +3,7 @@ import { FontType_T } from "./nwindow-canvas";
 import { FRAME_CROPS, FRAME_METRICS, FRAME_TEXTURES } from "@chronicle/nwindow/frame-style";
 import NWindowStyle from "./nwindow-style";
 
-export function getFrameCrop(layer: NDomLayer, texture: string, width: number, height: number, stockCrop: number[]): [number, number] {
+function getFrameCrop(layer: NDomLayer, texture: string, width: number, height: number, stockCrop: number[]): [number, number] {
     if (stockCrop && layer.getManager().canvas.getTextureSource(texture).toLowerCase() === texture.toLowerCase())
         return stockCrop as [number, number];
 
@@ -13,7 +13,22 @@ export function getFrameCrop(layer: NDomLayer, texture: string, width: number, h
 export class NCFrameCtrl {
     public static getTextures(): string[] { return [FRAME_TEXTURES.frameLeft, FRAME_TEXTURES.frameMid, FRAME_TEXTURES.frameRight, FRAME_TEXTURES.frameClose, FRAME_TEXTURES.frameCloseDown, FRAME_TEXTURES.frameMinimize, FRAME_TEXTURES.frameMinimizeDown]; }
 
-    public static createDOM(layer: NDomLayer, element: HTMLElement, width: number, title: string, hasMinimize: boolean = false, onClose: () => void = null, onBeforeClose: () => void = null, onMinimize: () => void = null, hasClose = true) {
+    public static createClose(layer: NDomLayer, parent: HTMLElement, x: number, y: number, onClose: () => void, w = 15, h = 15) {
+        const crop = FRAME_CROPS.close ? (texture: string) => getFrameCrop(layer, texture, 15, 15, FRAME_CROPS.close) : null;
+
+        return layer.button(parent, x, y, w, h, FRAME_TEXTURES.frameClose, FRAME_TEXTURES.frameCloseDown, null, null, onClose, null, 15, crop);
+    }
+
+    public static createMinimize(layer: NDomLayer, frame: HTMLElement, width: number, onMinimize: () => void, hasClose = true) { // Minimize (W-40, 3) exists when the parent style has bit 0x2000.
+        const [x, y, w, h] = FRAME_METRICS.minimize;
+        const crop = FRAME_CROPS.minimize ? (texture: string) => getFrameCrop(layer, texture, 15, 15, FRAME_CROPS.minimize) : null;
+        const minimize = layer.button(frame, width - (hasClose ? x : FRAME_METRICS.soleMinimizeX), y, w, h, FRAME_TEXTURES.frameMinimize, FRAME_TEXTURES.frameMinimizeDown, null, null, onMinimize, null, 15, crop);
+
+        minimize.setAttribute("aria-label", "Minimize");
+        return minimize;
+    }
+
+    public static createFrame(layer: NDomLayer, element: HTMLElement, width: number, title: string, onClose: () => void, onMinimize: () => void) {
         const frame = layer.createWindow(0, 0, width, FRAME_METRICS.height, element);
 
         element.setAttribute("role", "dialog");
@@ -22,35 +37,29 @@ export class NCFrameCtrl {
         layer.tile(frame, FRAME_METRICS.left, 0, width - FRAME_METRICS.left - FRAME_METRICS.right, FRAME_METRICS.height, 0, 0, ...getFrameCrop(layer, FRAME_TEXTURES.frameMid, 32, 20, FRAME_CROPS.middle), FRAME_TEXTURES.frameMid);
         layer.tile(frame, width - FRAME_METRICS.right, 0, FRAME_METRICS.right, FRAME_METRICS.height, 0, 0, ...getFrameCrop(layer, FRAME_TEXTURES.frameRight, 16, 20, FRAME_CROPS.right), FRAME_TEXTURES.frameRight);
         const caption = layer.text(frame, title, NWindowStyle.WINDOW_TITLE_COLOR, FontType_T.SMALL, FRAME_METRICS.captionX, FRAME_METRICS.captionY);
-
-        const closeWindow = () => { if (onClose) onClose(); else element.hidden = true; };
-        const closeFrame = () => { if (onBeforeClose) onBeforeClose(); layer.getManager().playWindowCloseSound(); closeWindow(); };
-        const closeCrop = FRAME_CROPS.close ? (texture: string) => getFrameCrop(layer, texture, 15, 15, FRAME_CROPS.close) : null;
-        const close = hasClose ? layer.button(frame, width - FRAME_METRICS.close[0], FRAME_METRICS.close[1], FRAME_METRICS.close[2], FRAME_METRICS.close[3], FRAME_TEXTURES.frameClose, FRAME_TEXTURES.frameCloseDown, null, null, closeFrame, null, 15, closeCrop) : null;
-
-        if (hasMinimize) { // Minimize (W-40, 3) exists when the parent style has bit 0x2000; it folds the window to its title bar.
-            const minimizeCrop = FRAME_CROPS.minimize ? (texture: string) => getFrameCrop(layer, texture, 15, 15, FRAME_CROPS.minimize) : null;
-            const minimize = layer.button(frame, width - (hasClose ? FRAME_METRICS.minimize[0] : FRAME_METRICS.soleMinimizeX), FRAME_METRICS.minimize[1], FRAME_METRICS.minimize[2], FRAME_METRICS.minimize[3], FRAME_TEXTURES.frameMinimize, FRAME_TEXTURES.frameMinimizeDown, null, null, () => {
-                if (onMinimize) { onMinimize(); return; }
-                for (const child of element.children)
-                    if (child !== frame) (child as HTMLElement).hidden = !(child as HTMLElement).hidden;
-            }, null, 15, minimizeCrop);
-
-            minimize.setAttribute("aria-label", "Minimize");
-        }
+        const [x, y, w, h] = FRAME_METRICS.close;
+        const close = onClose ? NCFrameCtrl.createClose(layer, frame, width - x, y, onClose, w, h) : null;
+        const minimize = onMinimize ? NCFrameCtrl.createMinimize(layer, frame, width, onMinimize, !!onClose) : null;
 
         if (close) {
             close.tabIndex = 0;
             close.setAttribute("role", "button");
             close.setAttribute("aria-label", "Close");
-            close.addEventListener("keydown", event => {
-                if (event.repeat || event.key !== "Enter" && event.key !== " ") return;
-
-                event.preventDefault();
-                layer.getManager().playButtonSound(true);
-                closeFrame();
-            });
         }
+        return { frame, caption, close, minimize };
+    }
+
+    public static createDOM(layer: NDomLayer, element: HTMLElement, width: number, title: string, hasMinimize: boolean = false, onClose: () => void = null, onBeforeClose: () => void = null, onMinimize: () => void = null, hasClose = true) {
+        const closeWindow = () => { if (onClose) onClose(); else element.hidden = true; };
+        const closeFrame = () => { if (onBeforeClose) onBeforeClose(); layer.getManager().playWindowCloseSound(); closeWindow(); };
+        const minimize = () => {
+            if (onMinimize) { onMinimize(); return; }
+            for (const child of element.children)
+                if (child !== frame) (child as HTMLElement).hidden = !(child as HTMLElement).hidden;
+        };
+        const { frame, caption, close } = NCFrameCtrl.createFrame(layer, element, width, title, hasClose ? closeFrame : null, hasMinimize ? minimize : null);
+
+        if (close) layer.bindButtonKeys(close, closeFrame);
         element.addEventListener("keydown", event => {
             if (event.key !== "Escape") return;
             if (hasClose) {
@@ -66,14 +75,6 @@ export class NCFrameCtrl {
         });
 
         return caption;
-    }
-
-    public static setWidth(layer: NDomLayer, frame: HTMLElement, width: number) {
-        const [, middle, right, , ...buttons] = Array.from(frame.children) as HTMLElement[], delta = width - parseFloat(frame.style.width);
-
-        layer.placeTile(middle, FRAME_METRICS.left, 0, width - FRAME_METRICS.left - FRAME_METRICS.right, FRAME_METRICS.height, 0, 0, ...getFrameCrop(layer, FRAME_TEXTURES.frameMid, 32, 20, FRAME_CROPS.middle), FRAME_TEXTURES.frameMid);
-        for (const element of [right, ...buttons]) element.style.left = `${parseFloat(element.style.left) + delta}px`;
-        frame.style.width = `${width}px`;
     }
 
     public static createGrip(layer: NDomLayer, element: HTMLDivElement, x: number, y: number, width: number, height: number) {

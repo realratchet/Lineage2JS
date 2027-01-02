@@ -191,8 +191,6 @@ export abstract class UStaticMeshActor extends UAActor {
     protected getActorDecodeInfo(_builder: DecodeLibraryBuilder): Partial<IStaticMeshActorDecodeInfo> { return {}; }
 
     public getDecodeInfo(builder: DecodeLibraryBuilder): StaticMeshActorDecodeResult_T {
-        const library = builder.library;
-
         if (!this.mesh) {
             console.warn(`StaticMeshActor '${this.objectName}' has no static mesh, skipping`);
             return null;
@@ -207,7 +205,7 @@ export abstract class UStaticMeshActor extends UAActor {
 
         const predictedBox = builder.getStaticMeshBounds(mesh).transformBy(localToWorld);
 
-        this.instance?.loadSelf().setActor(this);
+        this.instance?.loadSelf();
 
         const isStatic = this.physics === EPhysics_T.PHYS_None;
 
@@ -229,7 +227,7 @@ export abstract class UStaticMeshActor extends UAActor {
         }
 
         const leaves: FLeaf[] = baseModel ? baseModel.boxLeaves(predictedBox, this.forcedRegionTag, this.forcedRegion) : [];
-        const instance = this.instance ? this.instance.getDecodeInfo(library) : null
+        const lights = this.instance.getLightInfo(localToWorld.getElements4x4());
 
         // if (attributes.positions.length / 3 === 1587)
         //     debugger;
@@ -263,12 +261,10 @@ export abstract class UStaticMeshActor extends UAActor {
             isUnlit: this.isUnlit,
         };
 
-        return this.getActorDecodeResult(builder, meshInfo, predictedBox, ambientProps, instance?.lights);
+        return this.getActorDecodeResult(builder, meshInfo, predictedBox, ambientProps, lights);
     }
 
     protected getActorDecodeResult(builder: DecodeLibraryBuilder, meshInfo: IStaticMeshObjectDecodeInfo, predictedBox: FBox, ambient: IStaticMeshActorDecodeInfo["ambient"], lights?: ILightInstanceDecodeInfo): StaticMeshActorDecodeResult_T {
-        this.instance?.loadSelf().setActor(this);
-
         const library = builder.library;
         const geometryInfo = library.geometries[meshInfo.geometry];
         if (!geometryInfo) {

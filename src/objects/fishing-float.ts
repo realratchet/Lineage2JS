@@ -2,7 +2,7 @@ import { FishingAnimation_T } from "@chronicle/network/game-packets";
 import { AnimationAction, Sphere, Vector3 } from "three";
 import { GameObject } from "../game/components";
 import { ScriptComponent } from "../game/script-component";
-import { findScriptPropertyKey, getScriptPropertyName } from "../ue-script/script-properties";
+import { getScriptProperty } from "../ue-script/script-properties";
 import ActorMeshComponent from "../rendering/components/actor-mesh-component";
 import ActorOwnershipComponent from "./components/actor-ownership-component";
 import AnimationComponent from "@chronicle/objects/components/animation-component";
@@ -84,11 +84,7 @@ export class FishingFloat extends GameObject {
 
     public getSkeleton(): LocalSpaceSkeleton { return this.meshComponent.getMesh().skeleton as LocalSpaceSkeleton; }
     public getAnimationAction(): AnimationAction { return this.animation.getAction(); }
-    public getUnrealScriptProperty(name: string) {
-        const key = this.scriptProperties.has(name) ? name : findScriptPropertyKey(this.scriptProperties, getScriptPropertyName(name));
-
-        return key === undefined ? null : this.scriptProperties.get(key);
-    }
+    public getUnrealScriptProperty(name: string) { return getScriptProperty(this.scriptProperties, name); }
     public release(): void { this.detachComponents(); }
 
     public getRenderSphere(): Sphere {

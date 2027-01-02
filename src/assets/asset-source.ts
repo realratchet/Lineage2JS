@@ -86,7 +86,7 @@ function getServedPath(key: string) {
     return servedAssets.files[key];
 }
 
-function createAssetList(index: Map<string, AssetEntry_T>) {
+function createAssetList(index: Map<string, AssetEntry_T>): AssetList_T {
     const assetList = { supported: {} as Record<string, string>, unsupported: new Array<string>() };
 
     const paths = new Map(Array.from(index.values(), entry => [entry.path.toLowerCase(), entry.path]));
@@ -223,6 +223,12 @@ export async function selectAssetFiles(files: AssetFiles_T): Promise<void> {
     assetIndex = index;
     assetFiles = files;
     assetSourceId = sourceId;
+}
+
+export async function loadAssetList(): Promise<AssetList_T> {
+    if (isServedAsset("asset-list.json")) return (await fetchAsset("asset-list.json")).json();
+
+    return assetIndex ? createAssetList(assetIndex) : getHttpAssetList();
 }
 
 export async function fetchAsset(path: string): Promise<Response> {

@@ -1,6 +1,7 @@
 import { Matrix4, Object3D, Vector3 } from "three";
 import { COMPONENT_EVENT_NOT_HANDLED, ComponentEventResult_T, ObjectComponent, type IObject } from "../../game/components";
-import SoundComponent, { ANIMATION_NOTIFY_EVENT } from "../../audio/components/sound-component";
+import type SoundComponent from "../../audio/components/sound-component";
+import { ANIMATION_NOTIFY_EVENT } from "./actor-event-component";
 import Rotator, { getPawnRotation } from "../../utils/rotator";
 import type ActorMeshComponent from "../../rendering/components/actor-mesh-component";
 import SkillVisualEffect, { type SkillCast_T } from "@chronicle/assets/unreal/skills/skill-visual-effect";
@@ -1141,20 +1142,6 @@ export class PawnAttackComponent extends ObjectComponent<BaseActor> {
         if (!skill) return false;
 
         return this.skillEffects.notify(phase, phaseTime, this.getSkillCast(skill), source as any, target, hitActor, associatedActors, impactActor as any);
-    }
-
-    protected getAttackDirection(out: Vector3): Vector3 {
-        const parent = this.getParent();
-
-        if (this.target) {
-            parent.getWorldPosition(tmpNpcPosition);
-            this.target.getWorldPosition(tmpTargetPosition);
-            out.set(tmpTargetPosition.x - tmpNpcPosition.x, tmpTargetPosition.y - tmpNpcPosition.y, 0);
-
-            if (out.lengthSq() > 0) return out.normalize();
-        }
-
-        return out.set(Math.cos(parent.rotation.z + Math.PI / 2), Math.sin(parent.rotation.z + Math.PI / 2), 0);
     }
 
     protected addAttackEffect(effect: Object3D, owner: Object3D & IObject = this.getParent()): void {

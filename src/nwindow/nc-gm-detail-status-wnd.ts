@@ -7,14 +7,6 @@ import SysString_T from "./sys-string";
 import NWindowStyle from "./nwindow-style";
 import { maxChronicle } from "../chronicle-range";
 
-const cacheCrestUrls = new WeakMap<CanvasImageSource, string>();
-
-export function getCrestUrl(crest: CanvasImageSource) {
-    if (!cacheCrestUrls.has(crest)) cacheCrestUrls.set(crest, (crest as HTMLCanvasElement).toDataURL());
-
-    return cacheCrestUrls.get(crest);
-}
-
 export type GMClanInfo_T = { clanId: number, name: string, crestId: number };
 
 export class NCGMDetailStatusPage extends NCDetailStatusWnd {
@@ -61,7 +53,7 @@ export class NCGMDetailStatusPage extends NCDetailStatusWnd {
             if (this.crest) {
                 const crest = layer.createWindow(x, 25, 16, 12, this.values);
 
-                crest.style.background = `url(${getCrestUrl(this.crest)}) 0 -4px no-repeat`;
+                crest.style.background = layer.getCrestBackground(this.crest);
             }
             if (clan.name) super.drawText(x + (clan.crestId > 0 ? 20 : 0), 25, clan.name);
         } else super.drawText(x, 25, layer.getManager().getSysString(SysString_T.NoClan), NWindowStyle.DEFAULT_COLOR);

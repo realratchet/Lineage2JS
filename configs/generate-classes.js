@@ -16,12 +16,6 @@ class AssetLoader extends AAssetLoader {
 
 function reference(object) { return [object.pkg.name, object.exp.index + 1]; }
 
-function signature(pkg) {
-    const header = pkg.header;
-
-    return [header.version, Array.from(new Uint8Array(header.guid.value.buffer, header.guid.value.byteOffset, header.guid.value.byteLength)), header.nameCount, header.exportCount, header.importCount];
-}
-
 async function scan(source) {
     let files = source.files;
     let cabinet, entries;
@@ -57,7 +51,7 @@ async function scan(source) {
     for (const file of packages) await loader.getPackage(file).decode();
 
     for (const pkg of [native, ...packages.map(file => loader.getPackage(file))]) {
-        if (pkg !== native) signatures[pkg.name] = JSON.stringify(signature(pkg));
+        if (pkg !== native) signatures[pkg.name] = pkg.getClassSignature();
 
         for (const exp of pkg.exports) {
             const type = exp.idClass === 0 ? "Class" : pkg.getPackageName(exp.idClass);

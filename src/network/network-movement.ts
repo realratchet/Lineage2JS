@@ -152,6 +152,20 @@ export class NetworkMovement {
             object.position.lerp(object.destination, Math.min(distance - object.moveOffset, speed * elapsed) / distance);
     }
 
+    protected standForMovement(object: NetObject_T) {
+        if (object.waitType === GamePackets.WaitType_T.WT_SITTING || object.waitType === GamePackets.WaitType_T.WT_START_FAKEDEATH || object.chairStaticObjectId) {
+            object.waitType = GamePackets.WaitType_T.WT_STANDING;
+            object.chairStaticObjectId = 0;
+            this.network.combat.setIdleAnimation(object, false);
+        }
+    }
+
+    protected prepareMove(object: NetObject_T) {
+        object.pendingAttack = null;
+        this.network.combat.stopSkill(object.objectId);
+        this.standForMovement(object);
+    }
+
     public onMoveToLocation(packet: PacketReader) {
         const object = this.network.actors.objects.get(packet.d());
 
@@ -169,14 +183,7 @@ export class NetworkMovement {
         if (object.isDead) return;
 
         object.destination = destination;
-        object.pendingAttack = null;
-        this.network.combat.stopSkill(object.objectId);
-
-        if (object.waitType === GamePackets.WaitType_T.WT_SITTING || object.waitType === GamePackets.WaitType_T.WT_START_FAKEDEATH || object.chairStaticObjectId) {
-            object.waitType = GamePackets.WaitType_T.WT_STANDING;
-            object.chairStaticObjectId = 0;
-            this.network.combat.setIdleAnimation(object, false);
-        }
+        this.prepareMove(object);
 
         if (!object.actor) return;
 
@@ -218,14 +225,7 @@ export class NetworkMovement {
 
         if (object.isDead) return;
 
-        object.pendingAttack = null;
-        this.network.combat.stopSkill(object.objectId);
-
-        if (object.waitType === GamePackets.WaitType_T.WT_SITTING || object.waitType === GamePackets.WaitType_T.WT_START_FAKEDEATH || object.chairStaticObjectId) {
-            object.waitType = GamePackets.WaitType_T.WT_STANDING;
-            object.chairStaticObjectId = 0;
-            this.network.combat.setIdleAnimation(object, false);
-        }
+        this.prepareMove(object);
 
         object.pendingFly = null;
         object.pendingVehicleMove = null;
@@ -1048,11 +1048,7 @@ export class NetworkMovement {
 
         if (!object) return;
 
-        if (object.waitType === GamePackets.WaitType_T.WT_SITTING || object.waitType === GamePackets.WaitType_T.WT_START_FAKEDEATH || object.chairStaticObjectId) {
-            object.waitType = GamePackets.WaitType_T.WT_STANDING;
-            object.chairStaticObjectId = 0;
-            this.network.combat.setIdleAnimation(object, false);
-        }
+        this.standForMovement(object);
 
         object.pendingAttack = null;
         this.network.combat.stopSkill(object.objectId);

@@ -3,7 +3,7 @@ import { setLoadingProgress, hideLoadingProgress, loadingTexts } from "./loading
 import DecodeWorkerClient from "./assets/decode-worker/decode-worker-client";
 import type { HTMLViewportElement_T } from "./rendering/render-manager";
 import type { LoadSettings_T } from "@l2js/engine/contracts/config";
-import fetchAsset from "./assets/asset-source";
+import { loadAssetList } from "./assets/asset-source";
 
 type PrecacheView_T = {
     progress: HTMLProgressElement,
@@ -53,13 +53,12 @@ function updateProgress(view: PrecacheView_T, progress: PrecacheProgress_T, sect
 }
 
 async function buildSectorCache(view: PrecacheView_T, loadSettings: LoadSettings_T): Promise<void> {
-    const assetList = await (await fetchAsset("asset-list.json")).json();
+    const assetList = await loadAssetList();
     const sectors = Object.keys(assetList.supported)
         .filter(path => /^maps\/\d+_\d+\.unr$/.test(path))
         .map(path => path.slice("maps/".length, -".unr".length))
         .sort();
     const progress: PrecacheProgress_T = { total: sectors.length, built: 0, cached: 0, failures: [], startTime: performance.now() };
-    let cursor = 0;
     let writtenBytes = 0;
     let cancelled = false;
     let client: DecodeWorkerClient = null;
@@ -74,8 +73,9 @@ async function buildSectorCache(view: PrecacheView_T, loadSettings: LoadSettings
     updateProgress(view, progress);
 
     try {
-        while (!cancelled && cursor < sectors.length) {
-            const sector = sectors[cursor++];
+        for (const sector of sectors) {
+            if (cancelled) break;
+
             let keepWorker = false;
 
             updateProgress(view, progress, sector);
@@ -136,7 +136,7 @@ export async function runSectorPrecache(loadSettings: LoadSettings_T): Promise<v
 export async function preloadStartupSectors(loadSettings: LoadSettings_T): Promise<void> {
     if (!preloadSectors.length) return;
 
-    const assetList = await (await fetchAsset("asset-list.json")).json();
+    const assetList = await loadAssetList();
     const sectors = preloadSectors.filter(sector => `maps/${sector.toLowerCase()}.unr` in assetList.supported);
     const missing = preloadSectors.filter(sector => !sectors.includes(sector));
 

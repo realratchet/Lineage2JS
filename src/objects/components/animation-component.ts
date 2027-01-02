@@ -2,7 +2,7 @@ import { NativeFunctionIndex_T } from "../../ue-script/native-function-index";
 import { AnimationAction, AnimationClip, AnimationMixer, KeyframeTrack, LoopOnce, LoopRepeat, Matrix4, Material, Mesh, Skeleton, Texture, Vector3, Quaternion, Bone, Object3D } from "three";
 import { COMPONENT_EVENT_NOT_HANDLED, ComponentEventResult_T, ObjectComponent } from "../../game/components";
 import { SCRIPT_NATIVE_EVENT, ScriptComponent } from "../../game/script-component";
-import { ANIMATION_NOTIFY_EVENT } from "../../audio/components/sound-component";
+import { ANIMATION_NOTIFY_EVENT } from "./actor-event-component";
 import { isScriptSlot, ScriptNativeCall_T, ScriptValue_T } from "../../ue-script/vm";
 import { PAWN_COLLISION_SIZE_CHANGED_EVENT, type PawnMovementState_T } from "../../physics/components/pawn-movement-component";
 import type BaseActor from "../../base-actor";

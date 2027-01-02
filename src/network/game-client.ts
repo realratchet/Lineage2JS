@@ -2,6 +2,7 @@ import L2Socket from "./l2-socket";
 import { EWebSocketCloseCode_T, GameSocket, GameSocketCloseEvent } from "@chronicle/network/game-socket";
 import PacketReader from "@chronicle/network/packet-reader";
 import PacketWriter from "./packet-writer";
+import { checkPacketSize } from "./packet-frame";
 import GameCrypt from "@chronicle/network/l2-crypt";
 import L2ReplayFile, { type ReplayCameraInstruction_T, type ReplayPacket_T } from "@chronicle/network/l2-replay-file";
 import L2ReplayRecorder, { isReplayPacket } from "@chronicle/network/l2-replay-recorder";
@@ -98,7 +99,7 @@ export class GameClient {
         const body = writer.toBytes();
         if (this.socket.isRetrying() && body[0] !== GamePackets.GameClientPacket_T.Logout && body[0] !== GamePackets.GameClientPacket_T.RequestRestart) return;
 
-        L2Socket.checkPacketSize(body.length);
+        checkPacketSize(body.length);
         this.logPacket("outbound", body, body[0] === GamePackets.GameClientPacket_T.Extended);
         this.crypt.encrypt(body);
         this.socket.send(body);
@@ -354,11 +355,11 @@ export class GameClient {
         this.send(this.write(GamePackets.GameClientPacket_T.CannotMoveAnymore).d(Math.round(position.x)).d(Math.round(position.y)).d(Math.round(position.z)).d(heading));
     }
 
-    public action(objectId: number, origin: GamePackets.Location_T, isShift: boolean, notify = true) {
+    protected sendTargetRequest(opcode: GamePackets.GameClientPacket_T, objectId: number, origin: GamePackets.Location_T, isShift: boolean, notify: boolean) {
         if (objectId <= 0) return;
         if (notify) this.onTargetRequest?.();
 
-        this.send(this.write(GamePackets.GameClientPacket_T.Action)
+        this.send(this.write(opcode)
             .d(objectId)
             .d(Math.trunc(Math.fround(origin.x)))
             .d(Math.trunc(Math.fround(origin.y)))
@@ -366,16 +367,12 @@ export class GameClient {
             .c(isShift ? 1 : 0));
     }
 
-    public attackRequest(objectId: number, origin: GamePackets.Location_T, isShift: boolean) {
-        if (objectId <= 0) return;
-        this.onTargetRequest?.();
+    public action(objectId: number, origin: GamePackets.Location_T, isShift: boolean, notify = true) {
+        this.sendTargetRequest(GamePackets.GameClientPacket_T.Action, objectId, origin, isShift, notify);
+    }
 
-        this.send(this.write(GamePackets.GameClientPacket_T.AttackRequest)
-            .d(objectId)
-            .d(Math.trunc(Math.fround(origin.x)))
-            .d(Math.trunc(Math.fround(origin.y)))
-            .d(Math.trunc(Math.fround(origin.z)))
-            .c(isShift ? 1 : 0));
+    public attackRequest(objectId: number, origin: GamePackets.Location_T, isShift: boolean) {
+        this.sendTargetRequest(GamePackets.GameClientPacket_T.AttackRequest, objectId, origin, isShift, true);
     }
 
     public say2(text: string, type: GamePackets.Say2_T, target: string = null) {

@@ -14,21 +14,13 @@ const { back: TEX_BACK, backCrop, strip: arrStrip, dateBack: TEX_DATE_BACK, part
 const { size: [WIDTH, HEIGHT], backY, page: [PAGE_Y, PAGE_HEIGHT], tabs: [tabsX, tabsY, tabPitch, tabWidth, tabHeight], castleY, ownerY, dateY, list: [listX, listY, listWidth, listHeight], listColumns, buttonY, buttonSize: [buttonWidth, buttonHeight], cancelApplication: [cancelX, cancelWidth] } = SIEGE_STYLE;
 const arrDefenderStatus = [0, SysString_T.Lord, SysString_T.Waiting, SysString_T.Approved, SysString_T.Refuse];
 
-const cacheCrestUrls = new WeakMap<CanvasImageSource, string>();
-
-function getCrestUrl(crest: CanvasImageSource) {
-    if (!cacheCrestUrls.has(crest)) cacheCrestUrls.set(crest, (crest as HTMLCanvasElement).toDataURL());
-
-    return cacheCrestUrls.get(crest);
-}
-
-export function drawCrest(layer: NDomLayer, parent: HTMLElement, x: number, y: number, width: number, crest: CanvasImageSource) { // NWindow 0x100131f0: 16x12 sampled from v=4
+export function drawCrest(layer: NDomLayer, parent: HTMLElement, x: number, y: number, width: number, crest: CanvasImageSource) {
     if (!crest) return false;
 
     const element = layer.createWindow(x, y, width, 12, parent);
 
     element.style.pointerEvents = "none";
-    element.style.background = `url(${getCrestUrl(crest)}) 0 -4px no-repeat`;
+    element.style.background = layer.getCrestBackground(crest);
 
     return true;
 }

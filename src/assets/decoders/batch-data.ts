@@ -1,14 +1,12 @@
 import { Matrix4, Matrix3, Vector3, Quaternion } from "three";
 import { generateUUID } from "three/src/math/MathUtils";
-import buildTriangleIndex from "../../physics/triangle-index";
-import { buildStaticLightIndices } from "./static-lighting";
-import type { DecodeLibrary, Vector3Arr, IBaseObjectOrInstanceDecodeInfo, IGeometryDecodeInfo } from "@l2js/engine";
+import buildTriangleIndex, { MIN_STATIC_MESH_INDEX_COUNT } from "../../physics/triangle-index";
+import { buildStaticLightIndices, decodeMeshLights, mergeMeshLightFlags } from "./static-lighting";
+import type { DecodeLibrary } from "@l2js/engine";
 import type { IMaterialGroupDecodeInfo } from "@l2js/engine/contracts/material";
-import type { StaticMeshBatchManifest_T, StaticMeshBatchInfo_T, BatchElement_T, BatchElementGroup_T, BatchLightEntry_T, BatchHardwareLighting_T, IStaticMeshSwayDecodeInfo, IStaticMeshActorDecodeInfo, IMaterialInstancedDecodeInfo, ILightInstanceDecodeInfo } from "@l2js/engine/contracts/mesh";
+import type { StaticMeshBatchManifest_T, StaticMeshBatchInfo_T, BatchElement_T, BatchElementGroup_T, BatchLights_T, BatchHardwareLighting_T, BatchActorAmbient_T, IStaticMeshSwayDecodeInfo, IStaticMeshActorDecodeInfo, IMaterialInstancedDecodeInfo } from "@l2js/engine/contracts/mesh";
 
-// data-only half of static mesh batching: merges shared material sections into library.geometries plus a
-// library.staticMeshBatches manifest and rewrites library.leafActors - worker-safe (three.js math only),
-// object-batching.ts instantiates CollidingMesh objects from the manifest on the main thread
+// Keep renderer objects out of the worker. object-batching.ts instantiates meshes on the main thread.
 
 type ColorTypedArray_T = Float32Array | Uint8Array | Uint8ClampedArray;
 
@@ -29,25 +27,23 @@ type PreparedActorGeometryData_T = {
     worldMatrix: Matrix4;
     normalMatrix: Matrix3;
     reverseWinding: boolean;
-    lights: { scene: BatchLightEntry_T[]; environment: BatchLightEntry_T[] } | null;
-    ambient: { glow: number, vector: Vector3Arr, isUnlit: boolean, hardwareLighting?: boolean };
+    lights: BatchLights_T | null;
+    ambient: IStaticMeshActorDecodeInfo["ambient"];
     scaledGlow: number;
     isSunAffected: boolean;
     hardware: BatchHardwareLighting_T | null;
     collider: Uint32Array | null;
-    collision: any;
 }
 
 function groupActorsForBatching(
     library: DecodeLibrary,
-    uniqueActors: Map<string, IBaseObjectOrInstanceDecodeInfo>,
+    uniqueActors: Map<string, IStaticMeshActorDecodeInfo>,
     unbatchable: IStaticMeshActorDecodeInfo[]
 ): Map<string, IStaticMeshActorDecodeInfo[]> {
     const batchGroups = new Map<string, IStaticMeshActorDecodeInfo[]>();
     const dynamicLights = library.lightActors.filter(light => light.dynamic);
 
-    uniqueActors.forEach(actorBase => {
-        const actor = actorBase as IStaticMeshActorDecodeInfo;
+    uniqueActors.forEach(actor => {
         const meshMaterials = actor.instance?.mesh?.materials;
         const meshGeometry = library.geometries[actor.instance?.mesh?.geometry];
         const collision = actor.collision;
@@ -55,7 +51,7 @@ function groupActorsForBatching(
             || collision.blockZeroExtent !== collision.blockNonZeroExtent
             || !!meshGeometry?.staticMeshCollision?.collisionModel
             || !!(actor.scriptProperties.bOnlyAffectPawns ?? actor.sharedScriptProperties?.bOnlyAffectPawns);
-        const isBatchable = !(actor as any).dontBatch && !hasDistinctCollision && meshMaterials && meshGeometry && !(actor.ambient?.hardwareLighting && isReachedByDynamicLight(dynamicLights, (actor as any).bounds));
+        const isBatchable = !actor.dontBatch && !hasDistinctCollision && meshMaterials && meshGeometry && !(actor.ambient?.hardwareLighting && isReachedByDynamicLight(dynamicLights, actor.bounds));
 
         if (!isBatchable) {
             unbatchable.push(actor);
@@ -123,21 +119,6 @@ function resolveMaterialSlots(
     }
 
     return [variantUuid];
-}
-
-// same view-building as decodeStaticMeshActorLight minus the THREE.Matrix4, merged batch light matrix is always identity
-function prepareActorLights(info?: ILightInstanceDecodeInfo): { scene: BatchLightEntry_T[]; environment: BatchLightEntry_T[] } | null {
-    if (!info) return null;
-
-    const buffer = info.flags;
-    const [scene, environment] = [info.scene, info.environment].map(elems =>
-        elems.map(([uuid, byteOffset, length]) => ({
-            light: uuid,
-            flags: new Uint8Array(buffer, byteOffset, length)
-        }))
-    );
-
-    return { scene, environment };
 }
 
 const tmpHardwareCenter = new Vector3();
@@ -209,7 +190,7 @@ function prepareActorGeometriesData(
             uvs: (uvs as Float32Array) ?? null,
             colors: (meshGeo.attributes.colors as ColorTypedArray_T) ?? null,
             vertexAlpha: meshGeo.attributes.vertexAlpha ?? null,
-            colorsInstance: ((info.attributes as any)?.colors as ColorTypedArray_T) ?? null,
+            colorsInstance: info.attributes?.colors ?? null,
             lods: info.mesh.lods,
             sway: info.mesh.sway ?? null,
             swayPhase: info.swayPhase ?? 0,
@@ -220,68 +201,37 @@ function prepareActorGeometriesData(
             worldMatrix,
             normalMatrix: new Matrix3().getNormalMatrix(worldMatrix),
             reverseWinding: worldMatrix.determinant() < 0,
-            lights: prepareActorLights(info.lights),
+            lights: info.lights ? decodeMeshLights(info.lights) : null,
             ambient: actor.ambient,
             scaledGlow: actor.scaledGlow,
             isSunAffected: actor.isSunAffected ?? true,
             hardware: actor.ambient?.hardwareLighting ? getHardwareLighting(actor, meshGeo.bounds.sphere, worldMatrix) : null,
-            collider: meshGeo.colliderIndices || null,
-            collision: (actor as any).collision || null
-        } as PreparedActorGeometryData_T;
+            collider: meshGeo.colliderIndices || null
+        };
     });
 
     return { actorGeometries, materialUuids };
 }
 
-// rangeStart/rangeEnd bound the actors that actually reference this light, so
-// getAffectedVertices (lit-actor.ts) can skip scanning the rest of the batch
-function mergeMeshLightFlags(
-    totalVertices: number,
-    vertexCounts: number[],
-    flagArrays: Uint8Array[]
-): { flags: Uint8Array, rangeStart: number, rangeEnd: number, flagsOffset: number } {
-    let globalVertex = 0;
-    let rangeStart = totalVertices;
-    let rangeEnd = 0;
-
-    for (let ai = 0; ai < vertexCounts.length; ai++) {
-        if (flagArrays[ai]) {
-            rangeStart = Math.min(rangeStart, globalVertex);
-            rangeEnd = globalVertex + vertexCounts[ai];
+function copyMeshIndices(target: Uint32Array, start: number, indices: ArrayLike<number>, vertexOffset: number, reverseWinding: boolean) {
+    if (reverseWinding) {
+        for (let i = 0; i < indices.length; i += 3) {
+            target[start + i] = indices[i] + vertexOffset;
+            target[start + i + 1] = indices[i + 2] + vertexOffset;
+            target[start + i + 2] = indices[i + 1] + vertexOffset;
         }
-        globalVertex += vertexCounts[ai];
+    } else {
+        for (let i = 0; i < indices.length; i++) target[start + i] = indices[i] + vertexOffset;
     }
+}
 
-    if (rangeStart > rangeEnd) {
-        rangeStart = 0;
-        rangeEnd = 0;
+export function fillMeshSway(target: Float32Array, start: number, count: number, info: IStaticMeshSwayDecodeInfo, phase: number, pivotZ: number) {
+    for (let i = start * 4, end = (start + count) * 4; i < end; i += 4) {
+        target[i] = pivotZ;
+        target[i + 1] = info.frequency;
+        target[i + 2] = info.maxAngle;
+        target[i + 3] = phase;
     }
-
-    const flagsOffset = rangeStart >> 3;
-    const result = new Uint8Array(Math.ceil(rangeEnd / 8) - flagsOffset);
-    globalVertex = 0;
-
-    for (let ai = 0; ai < vertexCounts.length; ai++) {
-        const actorVertexCount = vertexCounts[ai];
-        const actorFlags = flagArrays[ai];
-
-        if (actorFlags) {
-            const count = Math.min(actorFlags.length, Math.ceil(actorVertexCount / 8));
-            const shift = globalVertex & 7;
-            const offset = Math.floor(globalVertex / 8) - flagsOffset;
-            const tail = actorVertexCount & 7;
-
-            for (let bi = 0; bi < count; bi++) {
-                const bits = tail && bi === Math.floor(actorVertexCount / 8) ? actorFlags[bi] & ((1 << tail) - 1) : actorFlags[bi];
-
-                result[offset + bi] |= bits << shift;
-                if (shift) result[offset + bi + 1] |= bits >>> (8 - shift);
-            }
-        }
-        globalVertex += actorVertexCount;
-    }
-
-    return { flags: result, rangeStart, rangeEnd, flagsOffset };
 }
 
 function mergeBatchGeometriesData(actorGeometries: PreparedActorGeometryData_T[]) {
@@ -326,7 +276,7 @@ function mergeBatchGeometriesData(actorGeometries: PreparedActorGeometryData_T[]
     const mergedSceneLights = new Map<string, Uint8Array[]>();
     const mergedEnvLights = new Map<string, { light: string, flags: Uint8Array[] }>();
     let hasAnyLights = false;
-    const perActorAmbient: { startVertex: number, count: number, ambient: any, scaledGlow: number, isSunAffected: boolean, hardware: BatchHardwareLighting_T | null }[] = [];
+    const perActorAmbient: BatchActorAmbient_T[] = [];
 
     let vertexOffset = 0;
     let indexOffset = 0;
@@ -360,15 +310,7 @@ function mergeBatchGeometriesData(actorGeometries: PreparedActorGeometryData_T[]
         if (mergedColorsInstance && colorsInstance) mergedColorsInstance.set(colorsInstance.subarray(0, vertexCount * 3), vertexOffset * 3);
         if (mergedSway && sway) {
             tmpV.set(0, 0, sway.pivotZ).applyMatrix4(worldMatrix);
-
-            for (let vi = 0; vi < vertexCount; vi++) {
-                const offset = (vertexOffset + vi) * 4;
-
-                mergedSway[offset] = tmpV.z;
-                mergedSway[offset + 1] = sway.frequency;
-                mergedSway[offset + 2] = sway.maxAngle;
-                mergedSway[offset + 3] = swayPhase;
-            }
+            fillMeshSway(mergedSway, vertexOffset, vertexCount, sway, swayPhase, tmpV.z);
         }
 
         if (indices) {
@@ -384,33 +326,13 @@ function mergeBatchGeometriesData(actorGeometries: PreparedActorGeometryData_T[]
                     actorIndex: ai
                 });
             }
-            if (reverseWinding) {
-                for (let ii = 0; ii < indices.length; ii += 3) {
-                    mergedIndices[indexOffset + ii] = indices[ii] + vertexOffset;
-                    mergedIndices[indexOffset + ii + 1] = indices[ii + 2] + vertexOffset;
-                    mergedIndices[indexOffset + ii + 2] = indices[ii + 1] + vertexOffset;
-                }
-            } else {
-                for (let ii = 0; ii < indices.length; ii++) {
-                    mergedIndices[indexOffset + ii] = indices[ii] + vertexOffset;
-                }
-            }
+            copyMeshIndices(mergedIndices, indexOffset, indices, vertexOffset, reverseWinding);
             indexOffset += indices.length;
         }
 
         if (mergedColliderIndices && collider) {
             actorColliderIndices.push(mergedColliderIndices.subarray(colliderIndexOffset, colliderIndexOffset + collider.length));
-            if (reverseWinding) {
-                for (let ci = 0; ci < collider.length; ci += 3) {
-                    mergedColliderIndices[colliderIndexOffset + ci] = collider[ci] + vertexOffset;
-                    mergedColliderIndices[colliderIndexOffset + ci + 1] = collider[ci + 2] + vertexOffset;
-                    mergedColliderIndices[colliderIndexOffset + ci + 2] = collider[ci + 1] + vertexOffset;
-                }
-            } else {
-                for (let ci = 0; ci < collider.length; ci++) {
-                    mergedColliderIndices[colliderIndexOffset + ci] = collider[ci] + vertexOffset;
-                }
-            }
+            copyMeshIndices(mergedColliderIndices, colliderIndexOffset, collider, vertexOffset, reverseWinding);
             colliderIndexOffset += collider.length;
         } else actorColliderIndices.push(null);
 
@@ -431,19 +353,18 @@ function mergeBatchGeometriesData(actorGeometries: PreparedActorGeometryData_T[]
         vertexOffset += vertexCount;
     }
 
-    const vertexCounts = actorGeometries.map(g => g.vertexCount);
-
-    let mergedLights: { scene: BatchLightEntry_T[]; environment: BatchLightEntry_T[] } | null = null;
+    let mergedLights: BatchLights_T | null = null;
     if (hasAnyLights) {
+        const vertexCounts = actorGeometries.map(g => g.vertexCount);
+        const mergeLight = (light: string, flagArrays: Uint8Array[]) => {
+            const { flags, rangeStart, rangeEnd, flagsOffset } = mergeMeshLightFlags(totalVertices, vertexCounts, flagArrays);
+
+            return { light, flags, vertexRangeStart: rangeStart, vertexRangeEnd: rangeEnd, flagsOffset };
+        };
+
         mergedLights = {
-            scene: Array.from(mergedSceneLights.entries()).map(([light, flagArrays]) => {
-                const { flags, rangeStart, rangeEnd, flagsOffset } = mergeMeshLightFlags(totalVertices, vertexCounts, flagArrays);
-                return { light, flags, vertexRangeStart: rangeStart, vertexRangeEnd: rangeEnd, flagsOffset };
-            }),
-            environment: Array.from(mergedEnvLights.values()).map(({ light, flags: flagArrays }) => {
-                const { flags, rangeStart, rangeEnd, flagsOffset } = mergeMeshLightFlags(totalVertices, vertexCounts, flagArrays);
-                return { light, flags, vertexRangeStart: rangeStart, vertexRangeEnd: rangeEnd, flagsOffset };
-            })
+            scene: Array.from(mergedSceneLights, ([light, flags]) => mergeLight(light, flags)),
+            environment: Array.from(mergedEnvLights.values(), ({ light, flags }) => mergeLight(light, flags))
         };
     }
 
@@ -468,7 +389,6 @@ function mergeBatchGeometriesData(actorGeometries: PreparedActorGeometryData_T[]
     };
 }
 
-// replaces the batched actors in the BSP leaves with a single whole-batch entry
 function rewriteLeafActors(
     library: DecodeLibrary,
     actors: IStaticMeshActorDecodeInfo[],
@@ -478,7 +398,7 @@ function rewriteLeafActors(
     const batchActorEntry = {
         uuid: batchUuid,
         type: "StaticMeshActor" as const,
-        zoneMask: actors.reduce((mask, a) => mask | ((a as any).zoneMask || 0n), 0n),
+        zoneMask: actors.reduce((mask, a) => mask | (a.zoneMask || 0n), 0n),
         bounds: { min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity] }
     };
 
@@ -497,7 +417,7 @@ function rewriteLeafActors(
         for (let ai = leaf.length - 1; ai >= 0; ai--) {
             if (actorUuidSet.has(leaf[ai].uuid)) {
                 if (!hasBatchActor) {
-                    leaf[ai] = batchActorEntry as any;
+                    leaf[ai] = batchActorEntry;
                     hasBatchActor = true;
                 } else {
                     leaf.splice(ai, 1);
@@ -586,36 +506,27 @@ export function shareBatchScriptProperties(manifest: StaticMeshBatchManifest_T):
 export function buildStaticMeshBatchData(library: DecodeLibrary): StaticMeshBatchManifest_T {
     const manifest: StaticMeshBatchManifest_T = { batches: [], unbatchable: [] };
 
-    (library as any).staticMeshBatches = manifest;
+    library.staticMeshBatches = manifest;
     const staticLights = new Set(library.lightActors.filter(light => !light.dynamic && !light.isSunlightColor && light.type !== "Sunlight").map(light => light.name));
 
-    // per-actor leaf lists, collected before rewriteLeafActors replaces the
-    // entries with batch-level ones
+    // Capture visibility membership before rewriteLeafActors replaces actors with their batch.
     const actorLeaves = new Map<string, number[]>();
+    const uniqueActors = new Map<string, IStaticMeshActorDecodeInfo>();
 
     library.leafActors.forEach((actors, leafIndex) => {
-        for (const a of actors) {
-            if (a.type !== "StaticMeshActor") continue;
+        for (const actor of actors) {
+            if (actor.type !== "StaticMeshActor" || !library.exportedActors.has(actor.uuid)) continue;
 
-            let list = actorLeaves.get(a.uuid);
+            let list = actorLeaves.get(actor.uuid);
+            if (!list) actorLeaves.set(actor.uuid, list = []);
 
-            if (!list) actorLeaves.set(a.uuid, list = []);
             list.push(leafIndex);
+            uniqueActors.set(actor.uuid, actor as IStaticMeshActorDecodeInfo);
         }
     });
 
-    const uniqueActors = new Map<string, IBaseObjectOrInstanceDecodeInfo>();
-
-    library.leafActors.forEach(leaf => {
-        leaf.forEach(actor => {
-            if (actor.type === "StaticMeshActor" && library.exportedActors.has(actor.uuid)) {
-                uniqueActors.set(actor.uuid, actor);
-            }
-        });
-    });
-
     if (!library.batching.staticMeshes) {
-        uniqueActors.forEach(actor => manifest.unbatchable.push(actor as IStaticMeshActorDecodeInfo));
+        uniqueActors.forEach(actor => manifest.unbatchable.push(actor));
         return manifest;
     }
 
@@ -637,7 +548,7 @@ export function buildStaticMeshBatchData(library: DecodeLibrary): StaticMeshBatc
                 mergedIndices,
                 totalIndices
             } = mergeBatchGeometriesData(actorGeometries);
-            const colliderIndices = actorGeometries[0].collision.collideActors ? mergedColliderIndices : null;
+            const colliderIndices = actors[0].collision.collideActors ? mergedColliderIndices : null;
 
             const batchUuid = generateUUID();
             const batchElements: BatchElement_T[] = actors.map(a => ({
@@ -647,15 +558,14 @@ export function buildStaticMeshBatchData(library: DecodeLibrary): StaticMeshBatc
                 boundsMin: a.bounds?.min || [0, 0, 0],
                 boundsMax: a.bounds?.max || [0, 0, 0],
                 groups: [] as BatchElementGroup_T[],
-                zoneMask: (a as any).zoneMask || 0n,
-                isRangeIgnored: !!(a as any).isRangeIgnored,
+                zoneMask: a.zoneMask || 0n,
+                isRangeIgnored: !!a.isRangeIgnored,
                 leaves: actorLeaves.get(a.uuid) ?? null
             }));
 
             for (const { actorIndex, ...group } of mergedGroups)
                 batchElements[actorIndex].groups.push(group);
 
-            // Regroup indices per material if multi-material
             let finalGroups: [number, number, number][];
 
             if (mergedGroups.some(g => g.materialIndex !== 0)) {
@@ -699,9 +609,9 @@ export function buildStaticMeshBatchData(library: DecodeLibrary): StaticMeshBatc
                     ...(attributes.sway ? { sway: attributes.sway } : {})
                 },
                 indices: mergedIndices,
-                collisionIndex: colliderIndices && colliderIndices.length >= 384 ? buildTriangleIndex(attributes.positions, colliderIndices, true) : null,
+                collisionIndex: colliderIndices && colliderIndices.length >= MIN_STATIC_MESH_INDEX_COUNT ? buildTriangleIndex(attributes.positions, colliderIndices, true) : null,
                 groups: finalGroups
-            } as IGeometryDecodeInfo;
+            };
             library.materials[batchUuid] = {
                 name: batchUuid,
                 materialType: "group",
@@ -727,7 +637,7 @@ export function buildStaticMeshBatchData(library: DecodeLibrary): StaticMeshBatc
                 actors,
                 colliderIndices,
                 actorColliderIndices: mergedColliderIndices,
-                actorColliders: actors.flatMap((actor, index) => actorColliderIndices[index]?.length ? [{ actor, indexCount: actorColliderIndices[index].length, collisionIndex: actorColliderIndices[index].length < 384 ? null : buildTriangleIndex(attributes.positions, actorColliderIndices[index], true), staticMeshCollision: library.geometries[actor.instance.mesh.geometry].staticMeshCollision }] : []),
+                actorColliders: actors.flatMap((actor, index) => actorColliderIndices[index]?.length ? [{ actor, indexCount: actorColliderIndices[index].length, collisionIndex: actorColliderIndices[index].length < MIN_STATIC_MESH_INDEX_COUNT ? null : buildTriangleIndex(attributes.positions, actorColliderIndices[index], true), staticMeshCollision: library.geometries[actor.instance.mesh.geometry].staticMeshCollision }] : []),
                 lights: mergedLights,
                 staticLighting,
                 perActorAmbient,

@@ -100,12 +100,7 @@ export class NCItemEnchantWnd {
 
                 this.select(index);
             });
-            button.addEventListener("keydown", event => {
-                if (event.repeat || event.key !== "Enter" && event.key !== " ") return;
-
-                event.preventDefault();
-                this.select(index);
-            });
+            this.layer.bindButtonKeys(button, () => this.select(index), false);
             button.addEventListener("mouseenter", () => { if (this.onTooltip) this.onTooltip(item, button, this.selected === index); });
             button.addEventListener("mouseleave", () => { if (this.onHideTooltip) this.onHideTooltip(); });
             this.list.content.appendChild(button);

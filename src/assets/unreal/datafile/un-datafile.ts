@@ -1,5 +1,5 @@
 import type { IDatContainerType, ISchemaValue } from "./schema/dat-schema";
-import fetchAssetHandle from "../asset-handle";
+import { fetchAssetBuffer } from "../asset-handle";
 import { ASCFType, readUTF16 } from "./schema/dat-container";
 import { UEncodedFile, BufferValue, type ValidTypes_T, type ValueTypeNames_T } from "@l2js/core";
 
@@ -17,11 +17,8 @@ export class UDataFile extends UEncodedFile {
         this.recordCount = recordCount;
     }
 
-    protected async readArrayBuffer() {
-        const response = await fetchAssetHandle(this.path);
-        const readable = await response.getReadable();
-
-        return readable.buffer;
+    protected readArrayBuffer() {
+        return fetchAssetBuffer(this.path);
     }
 
     public toBuffer(): ArrayBuffer { throw new Error("Method not implemented."); }

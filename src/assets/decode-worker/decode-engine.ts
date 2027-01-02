@@ -10,17 +10,18 @@ import UDataFile from "@chronicle/assets/unreal/datafile/un-datafile";
 import * as SchemasC4 from "@chronicle/assets/unreal/datafile/schema/schema-types";
 import type { ISchemaValue } from "../unreal/datafile/schema/dat-schema";
 import { buildStaticMeshBatchData } from "../decoders/batch-data";
-import { convertDDSMaterialsToRGBA, dxt1ToRgba, dxt3ToRgba, dxt5ToRgba } from "@l2js/engine/dds/dxt-decode";
+import { convertDDSMaterialsToRGBA, decodeDDSPixels } from "@l2js/engine/dds/dds-texture";
 import PackageCache from "./package-cache";
+import { isConvertiblePackage } from "../unreal/package-metadata";
 import { isStorageError, isStorageFull } from "../storage-error";
 import { startLoadingStep } from "../../loading-profile";
 import buildDecodeLibrary from "./build-decode-library";
 import prepareLibraryForTransfer, { collectTransferables } from "./collect-transferables";
 import * as DecodeCache from "./decode-cache";
-import { openAssetCatalog } from "./asset-catalog";
+import { getCatalogEntry, openAssetCatalog } from "./asset-catalog";
 import { serializeLibrary, serializeLibraryBlob, serializeLibraryBuffer, openLibraryFile, hydrateLibraryFile, getLibraryChunkBlob, type SeekableLibrary_T } from "./library-serializer";
 import { dumpObjectClass, dumpObjectScriptProperties } from "@l2js/engine/script-dump-loader";
-import { ItemConsumeType_T, ItemEtcType_T, ItemArmorType_T, CrystalGrade_T, getSharedScriptKey } from "@chronicle/assets/decode-worker/decode-protocol";
+import { ItemConsumeType_T, ItemEtcType_T, ItemArmorType_T, CrystalGrade_T, SCRIPT_KEYS, getSharedScriptKey } from "@chronicle/assets/decode-worker/decode-protocol";
 import type { GameStrings_T, IntrinsicAlpha_T, SkillInfo_T, ItemInfo_T, MatineeScene_T, MatineeAction_T, UITexture_T, PlayerSkillInfo_T, PrecacheResult_T, WorkerMemoryStats_T, ClientConfig_T, ConfirmSharedScriptMessage_T } from "./decode-protocol";
 import DecodeLibrary, { mergeLibraryScripts } from "@l2js/engine/decode-library";
 import DecodeLibraryBuilder from "@chronicle/assets/unreal/decode-library-builder";
@@ -54,7 +55,7 @@ import type { USound } from "@l2js/engine/un-sound";
 import type { UStaticMesh } from "@l2js/engine/static-mesh/un-static-mesh";
 import type { USkeletalMesh } from "@l2js/engine/skeletal-mesh/un-skeletal-mesh";
 import { EPathStyle_T, type USceneManager, type UActionMoveCamera } from "@l2js/engine/un-scene-manager";
-import fetchAsset, { getAssetSourceId } from "../asset-source";
+import { getAssetSourceId, loadAssetList } from "../asset-source";
 import { isFirefox } from "../../browser";
 import { allCharacterCreationRacesEnabled, enableCloaks } from "../../build-settings";
 
@@ -78,10 +79,15 @@ type NpcBundleEntry_T = { meshIndex: number, materials: string, scriptClassId: s
 type NpcBundleManifest_T = { actors: Record<number, NpcBundleEntry_T> };
 type CachedBundle_T = { library: DecodeLibrary, seekable?: SeekableLibrary_T };
 type SkillTables_T = { skills: Record<string, any>[], names: Record<string, any>[], sounds: Record<string, any>[], animations: Record<string, any>[], animationNames: Map<number, string>, skillRows: Map<string, Record<string, any>[]>, nameRows: Map<string, Record<string, any>>, soundRows: Map<string, Record<string, any>> };
-type StoredAssets_T = { entries: Record<string, any>, seekable: SeekableLibrary_T | null, settings: LoadSettings_T, writesLeft: number, replace: Set<string> };
+type StoredAssets_T = {
+    settings: LoadSettings_T;
+    seekable: SeekableLibrary_T | null;
+    pending: Map<string, DecodeLibrary>;
+    damagedOffsets: Map<string, number>;
+    flushAttempts: number;
+};
 
 const dynamicHairTypes = new Set([2, 5, 6, 7, 9]);
-const SCRIPT_KEYS = ["scriptClasses", "scriptFunctions", "scriptStates", "scriptObjects"] as const;
 const SKILL_VOICE_GROUPS: [PawnMeshType_T, string][] = [
     [PawnMeshType_T.MFighter, "mfighter"],
     [PawnMeshType_T.FFighter, "ffighter"],
@@ -328,8 +334,13 @@ export function getCharacterRow(rows: Record<string, any>[], charIndex: number):
     return row;
 }
 
+function getCharacterGroup(row: Record<string, any>) {
+    const [packageName, mesh] = splitObjectPath(row.face_mesh[0]);
+    return { packageName, name: mesh.replace(/_m\d+_f$/, "") };
+}
+
 function getCharacterArmorGroup(row: Record<string, any>): string {
-    const name = splitObjectPath(row.face_mesh[0] as string)[1].replace(/_m\d+_f$/, "").toLowerCase();
+    const name = getCharacterGroup(row).name.toLowerCase();
     const group = SchemasC4.CHARACTER_ARMOR_GROUPS[name];
 
     if (!group) throw new Error(`Character armor group '${name}' does not exist.`);
@@ -430,6 +441,19 @@ function resolveCharacterPartPaths(row: Record<string, any>, headParts: Characte
     ];
 }
 
+type SharedTexture_T = ITextureDecodeInfo & { sharedTextureKey?: string };
+
+function getMaterialTextures(material: IBaseMaterialDecodeInfo): SharedTexture_T[] {
+    if (material.materialType === "texture") return [material as ITextureDecodeInfo];
+    if (material.materialType === "sprite") return (material as IAnimatedSpriteDecodeInfo).sprites;
+    return [];
+}
+
+function getTextureKey(texture: ITextureDecodeInfo, id: string, index: number) {
+    const name = texture.name ? texture.name.toLowerCase() : `${id}:${index}`;
+    return `${name}:${texture.textureType}:${texture.buffer.byteLength}`;
+}
+
 function decodeTextureRGBA(info: ITextureDecodeInfo, useIntrinsicAlpha: IntrinsicAlpha_T = true): { width: number, height: number, buffer: ArrayBuffer } {
     let width = info.width, height = info.height, buffer: ArrayBuffer;
     let hasAlpha = info.isAlphaTexture || info.isMasked || useIntrinsicAlpha === "always";
@@ -443,24 +467,14 @@ function decodeTextureRGBA(info: ITextureDecodeInfo, useIntrinsicAlpha: Intrinsi
     } else {
         if (info.textureType !== "dds") throw new Error(`UI texture '${info.name}' has unsupported type '${info.textureType}'.`);
 
-        const header = new Int32Array(info.buffer, 0, 31);
-        const fourCC = header[21], input = new Uint8Array(info.buffer, 128);
+        const dds = decodeDDSPixels(info.buffer);
+        if (!dds.rgba) throw new Error(`UI texture '${info.name}' has unsupported FourCC 0x${(dds.fourCC >>> 0).toString(16)}.`);
 
-        height = header[3];
-        width = header[4];
-
-        switch (fourCC) {
-            case DDSConstants.FOURCC_DXT1: buffer = dxt1ToRgba(width, height, input).buffer as ArrayBuffer; break;
-            case DDSConstants.FOURCC_DXT3:
-                buffer = dxt3ToRgba(width, height, input).buffer as ArrayBuffer;
-                hasAlpha = hasAlpha || !!useIntrinsicAlpha;
-                break;
-            case DDSConstants.FOURCC_DXT5:
-                buffer = dxt5ToRgba(width, height, input).buffer as ArrayBuffer;
-                hasAlpha = hasAlpha || !!useIntrinsicAlpha;
-                break;
-            default: throw new Error(`UI texture '${info.name}' has unsupported FourCC 0x${(fourCC >>> 0).toString(16)}.`);
-        }
+        width = dds.width;
+        height = dds.height;
+        buffer = dds.rgba.buffer as ArrayBuffer;
+        if (dds.fourCC === DDSConstants.FOURCC_DXT3 || dds.fourCC === DDSConstants.FOURCC_DXT5)
+            hasAlpha = hasAlpha || !!useIntrinsicAlpha;
     }
 
     if (!hasAlpha) {
@@ -520,7 +534,7 @@ export class DecodeEngine {
     protected cacheItemNameRows: Record<string, any>[] = null;
     protected cacheNpcDefinitions: INpcDefinition[] = null;
     protected cacheSkillTables: Promise<SkillTables_T> = null;
-    protected readonly cacheStoredAssets = new Map<string, StoredAssets_T>();
+    protected readonly cacheStoredAssets = new Map<DecodeCache.AssetCatalogName_T, StoredAssets_T>();
     protected cacheSoundPaths = new Map<string, SoundPath_T>();
     protected readonly cacheSkillSounds = new Map<string, DecodeLibrary>();
     protected cacheCharacterBundles = new Map<number, CachedBundle_T>();
@@ -555,7 +569,7 @@ export class DecodeEngine {
     }
 
     public async initialize(): Promise<void> {
-        const assetList = await (await fetchAsset("asset-list.json")).json();
+        const assetList = await loadAssetList();
 
         for (const path of assetList.unsupported) {
             if (path.toLowerCase().endsWith(".int")) this.localizationFiles.set(path.toLowerCase(), path);
@@ -704,7 +718,7 @@ export class DecodeEngine {
         this.setLoadSettings(settings);
         await this.sweepCache(settings);
 
-        const cached = !(settings as any).isSkyLevel ? await DecodeCache.openCachedLibrary(sectorName, settings, (value, name, uuid) => this.prepareCachedPackageAsset(value, name, uuid)) : null;
+        const cached = !settings.isSkyLevel ? await DecodeCache.openCachedLibrary(sectorName, settings, (value, name, uuid) => this.prepareCachedPackageAsset(value, name, uuid)) : null;
         let library: DecodeLibrary, fromCache = true;
         if (cached) {
             if (onCache) onCache(true);
@@ -723,7 +737,7 @@ export class DecodeEngine {
     public async decodeSectorTransfer(sectorName: string, settings: LoadSettings_T, onCache?: (fromCache: boolean) => void): Promise<{ library: DecodeLibrary, buffers: ArrayBuffer[], forgetSent: () => void }> {
         this.setLoadSettings(settings);
         await this.sweepCache(settings);
-        const cached = !(settings as any).isSkyLevel ? await DecodeCache.openCachedLibrary(sectorName, settings, (value, name, uuid) => this.prepareCachedPackageAsset(value, name, uuid)) : null;
+        const cached = !settings.isSkyLevel ? await DecodeCache.openCachedLibrary(sectorName, settings, (value, name, uuid) => this.prepareCachedPackageAsset(value, name, uuid)) : null;
         if (cached && onCache) onCache(true);
 
         if (cached)
@@ -762,11 +776,11 @@ export class DecodeEngine {
     }
 
     protected prepareCachedMaterialTextures(id: string, material: any): void {
-        const textures = material.materialType === "texture" ? [material as ITextureDecodeInfo] : material.materialType === "sprite" ? (material as IAnimatedSpriteDecodeInfo).sprites : [];
+        const textures = getMaterialTextures(material);
         textures.forEach((texture, index) => {
-            const key = (texture as any).sharedTextureKey || `${texture.name ? texture.name.toLowerCase() : `${id}:${index}`}:${texture.textureType}:${texture.buffer.byteLength}`;
+            const key = texture.sharedTextureKey || getTextureKey(texture, id, index);
             if (this.confirmedTextureIds.has(key)) {
-                (texture as any).sharedTextureKey = key;
+                texture.sharedTextureKey = key;
                 texture.buffer = null;
                 return;
             }
@@ -792,6 +806,23 @@ export class DecodeEngine {
         return hydrateLibraryAssets(cached);
     }
 
+    protected prepareLibrary(library: DecodeLibrary, rgbaTextures: boolean) {
+        prepareLibraryForTransfer(library, this.collectPackageBuffers(), SCRIPT_KEYS.map(key => library[key]));
+        if (rgbaTextures !== false) convertDDSMaterialsToRGBA(library);
+    }
+
+    protected async buildSector(sectorName: string, settings: LoadSettings_T) {
+        const pkg = await this.usingDecodePackage(this.assetLoader.getPackage(sectorName, "Level"));
+        const packageCache = await this.openPackageCache(pkg, settings);
+        const library = await packageCache.withReaders(() => buildDecodeLibrary(pkg, sectorName, settings, packageCache));
+
+        await this.pullSectorScriptAssets(sectorName, library, settings, packageCache);
+        await packageCache.flush();
+        buildStaticMeshBatchData(library);
+        this.prepareLibrary(library, settings.rgbaTextures);
+        return { library, packageCache };
+    }
+
     public async precacheSector(sectorName: string, settings: LoadSettings_T): Promise<PrecacheResult_T> {
         this.setLoadSettings(settings);
         await this.sweepCache(settings);
@@ -801,15 +832,7 @@ export class DecodeEngine {
         if (isStorageFull()) return { cached: false, bytes: 0 };
 
         try {
-            const pkg = await this.usingDecodePackage(this.assetLoader.getPackage(sectorName, "Level"));
-            const packageCache = await this.openPackageCache(pkg, settings);
-            const library = await packageCache.withReaders(() => buildDecodeLibrary(pkg, sectorName, settings, packageCache));
-
-            await this.pullSectorScriptAssets(sectorName, library, settings, packageCache);
-            await packageCache.flush();
-            buildStaticMeshBatchData(library);
-            prepareLibraryForTransfer(library, this.collectPackageBuffers(), SCRIPT_KEYS.map(key => library[key]));
-            if (settings.rgbaTextures !== false) convertDDSMaterialsToRGBA(library);
+            const { library, packageCache } = await this.buildSector(sectorName, settings);
 
             return { cached: false, bytes: await DecodeCache.storeCachedLibraryDurable(sectorName, settings, await packageCache.externalize(library)) };
         } finally {
@@ -818,10 +841,8 @@ export class DecodeEngine {
     }
 
     protected async decodeSectorCore(sectorName: string, settings: LoadSettings_T, withSoundUris: boolean = true, onCache?: (fromCache: boolean) => void): Promise<{ library: any, fromCache: boolean }> {
-        const convertToRGBA = (settings as any).rgbaTextures !== false; // false = client uploads DDS as-is (s3tc)
-
         // Sky-level material UUIDs are session-random.
-        const cacheable = !(settings as any).isSkyLevel;
+        const cacheable = !settings.isSkyLevel;
 
         const cached = cacheable ? await DecodeCache.loadCachedLibrary(sectorName, settings) : null;
         if (onCache) onCache(!!cached);
@@ -832,17 +853,7 @@ export class DecodeEngine {
             return { library: cached, fromCache: true };
         }
 
-        const pkg = await this.usingDecodePackage(this.assetLoader.getPackage(sectorName, "Level"));
-        const packageCache = await this.openPackageCache(pkg, settings);
-        const library = await packageCache.withReaders(() => buildDecodeLibrary(pkg, sectorName, settings, packageCache));
-
-        await this.pullSectorScriptAssets(sectorName, library, settings, packageCache);
-        await packageCache.flush();
-        buildStaticMeshBatchData(library);
-
-        prepareLibraryForTransfer(library, this.collectPackageBuffers(), SCRIPT_KEYS.map(key => library[key]));
-
-        if (convertToRGBA) convertDDSMaterialsToRGBA(library);
+        const { library, packageCache } = await this.buildSector(sectorName, settings);
         this.freeSector(sectorName);
         if (cacheable) await DecodeCache.storeCachedLibraryDurable(sectorName, settings, await packageCache.externalize(library));
 
@@ -858,7 +869,7 @@ export class DecodeEngine {
 
     protected async openPackageCache(pkg: APackage, settings: LoadSettings_T, buildDependencies: boolean = true, lockedPath: string = null): Promise<PackageCache> {
         const cache = new PackageCache(settings);
-        const packages = this.assetLoader.getDependencies(pkg).filter(path => path !== this.assetLoader.getNativePackage().path).map(path => this.assetLoader.getPackage(path));
+        const packages = this.assetLoader.getPackageDependencies(pkg);
         await cache.open(packages);
         await cache.build(buildDependencies ? packages : [pkg], lockedPath);
         return cache;
@@ -878,16 +889,16 @@ export class DecodeEngine {
             meshPackages = [];
             for (const row of await this.decodeCharGrp()) {
                 if (!row.face_mesh.length) continue;
-                const [name, mesh] = splitObjectPath(row.face_mesh[0]);
-                if (!characterNames.includes(mesh.replace(/_m\d+_f$/, ""))) continue;
+                const { packageName, name } = getCharacterGroup(row);
+                if (!characterNames.includes(name)) continue;
 
-                const meshPackage = this.assetLoader.getPackage(name, "SkeletalMesh");
+                const meshPackage = this.assetLoader.getPackage(packageName, "SkeletalMesh");
                 if (!meshPackages.includes(meshPackage)) meshPackages.push(meshPackage);
             }
         }
 
         await this.assetLoader.preparePackages(pkg, 4, async entries => {
-            const convertible = entries.filter(entry => /\.(usx|utx|uax)$/i.test(entry.path));
+            const convertible = entries.filter(entry => isConvertiblePackage(entry.path));
             for (const entry of convertible) await this.assetLoader.load(entry);
             await cache.open(convertible);
             const paths = convertible.filter(entry => !cache.isComplete(entry.path)).map(entry => entry.path);
@@ -1013,6 +1024,20 @@ export class DecodeEngine {
         return entry ? pkg.fetchObject<USkeletalMesh>(entry.index + 1) : null;
     }
 
+    protected async fetchStaticMesh(path: string, builder: DecodeLibraryBuilder): Promise<UStaticMesh | null> {
+        const [packageName, objectName] = splitObjectPath(path);
+        const pkg = await this.usingDecodePackage(this.assetLoader.getPackage(packageName, "StaticMesh"));
+        const grouped = objectName.includes(".");
+        const key = (grouped ? path : objectName).toLowerCase();
+        const index = pkg.exports.findIndex(entry => pkg.getPackageName(entry.idClass)?.toLowerCase() === "staticmesh"
+            && (grouped ? pkg.getObjectPath(entry) : entry.objectName).toLowerCase() === key);
+
+        if (index < 0) return null;
+        await builder.preparePackageCache(pkg);
+
+        return pkg.fetchObject<UStaticMesh>(index + 1);
+    }
+
     protected async fetchCharacterMaterial(path: string, builder: DecodeLibraryBuilder, required = true, prepared: Set<APackage> = null): Promise<UMaterial | null> {
         const [packageName, objectName] = splitObjectPath(path);
 
@@ -1049,7 +1074,7 @@ export class DecodeEngine {
 
         if (!allCharacterCreationRacesEnabled && packageName.toLowerCase() === "lineagewarrior") {
             const rows = await this.decodeCharGrp();
-            const row = rows.find(row => row.face_mesh.length && splitObjectPath(row.face_mesh[0])[1].replace(/_m\d+_f$/, "").toLowerCase() === lowerName);
+            const row = rows.find(row => row.face_mesh.length && getCharacterGroup(row).name.toLowerCase() === lowerName);
 
             if (row) {
                 const [meshPackage] = splitObjectPath(row.face_mesh[0]);
@@ -1102,7 +1127,7 @@ export class DecodeEngine {
             const sounds = new DecodeLibrary();
 
             await this.decodeCharacterSounds(sounds, this.createDecodeBuilder(sounds, builder.getSettings()), row, chestId, leftHandId, bootsId);
-            prepareLibraryForTransfer(sounds, this.collectPackageBuffers(), SCRIPT_KEYS.map(key => sounds[key]));
+            this.prepareLibrary(sounds, false);
 
             return sounds;
         });
@@ -1463,7 +1488,7 @@ export class DecodeEngine {
 
             const [packageName] = splitObjectPath(npc.mesh);
 
-            return isNpcMeshPackage(packageName) && getNpcBundleName(packageName) === bundleName;
+            return isNpcMeshPackage(packageName, bundleName);
         });
         const library = new DecodeLibrary();
         const builder = this.createDecodeBuilder(library, settings);
@@ -1558,8 +1583,7 @@ export class DecodeEngine {
 
         (library as any).npcBundle = manifest;
 
-        prepareLibraryForTransfer(library, this.collectPackageBuffers(), SCRIPT_KEYS.map(key => library[key]));
-        if (settings.rgbaTextures !== false) convertDDSMaterialsToRGBA(library);
+        this.prepareLibrary(library, settings.rgbaTextures);
 
         return library;
     }
@@ -1645,8 +1669,7 @@ export class DecodeEngine {
             const library = new DecodeLibrary();
             const builder = this.createDecodeBuilder(library, settings);
             library.scriptMaterials.defaultMaterial = builder.pullMaterial(await this.getDefaultMaterial());
-            prepareLibraryForTransfer(library, this.collectPackageBuffers(), SCRIPT_KEYS.map(key => library[key]));
-            if (settings.rgbaTextures !== false) convertDDSMaterialsToRGBA(library);
+            this.prepareLibrary(library, settings.rgbaTextures);
             return library;
         });
         const material = defaults.scriptMaterials.defaultMaterial;
@@ -1722,9 +1745,7 @@ export class DecodeEngine {
 
         if (cached.seekable) await hydrateLibraryAssets(cached.seekable, library);
 
-        prepareLibraryForTransfer(library, this.collectPackageBuffers(), SCRIPT_KEYS.map(key => library[key]));
-
-        if ((settings as any).rgbaTextures !== false) convertDDSMaterialsToRGBA(library);
+        this.prepareLibrary(library, settings.rgbaTextures);
 
         return library;
     }
@@ -1750,9 +1771,7 @@ export class DecodeEngine {
         if (npc.enterEvent?.sound && npc.enterEvent.sound.toLowerCase() !== "none")
             library.sounds[npc.enterEvent.sound] = await this.pullSoundPath(builder, npc.enterEvent.sound);
 
-        prepareLibraryForTransfer(library, this.collectPackageBuffers(), SCRIPT_KEYS.map(key => library[key]));
-
-        if ((settings as any).rgbaTextures !== false) convertDDSMaterialsToRGBA(library);
+        this.prepareLibrary(library, settings.rgbaTextures);
 
         return library;
     }
@@ -1800,9 +1819,7 @@ export class DecodeEngine {
             await this.pullScriptActorTemplates(library, builder);
         }
 
-        prepareLibraryForTransfer(library, this.collectPackageBuffers(), SCRIPT_KEYS.map(key => library[key]));
-
-        if ((settings as any).rgbaTextures !== false) convertDDSMaterialsToRGBA(library);
+        this.prepareLibrary(library, settings.rgbaTextures);
 
         return library;
     }
@@ -1867,9 +1884,7 @@ export class DecodeEngine {
             library.pickup.items.push({ mesh: path, skins: itemSkins, meshIndex: i, collisionRadius, collisionHeight });
         }
 
-        prepareLibraryForTransfer(library, this.collectPackageBuffers(), SCRIPT_KEYS.map(key => library[key]));
-
-        if ((settings as any).rgbaTextures !== false) convertDDSMaterialsToRGBA(library);
+        this.prepareLibrary(library, settings.rgbaTextures);
 
         return library;
     }
@@ -1901,7 +1916,7 @@ export class DecodeEngine {
         transfer.sharedTextures = [];
 
         for (const [id, material] of Object.entries(library.materials)) {
-            const textures = material.materialType === "texture" ? [material as ITextureDecodeInfo] : material.materialType === "sprite" ? (material as IAnimatedSpriteDecodeInfo).sprites : [];
+            const textures = getMaterialTextures(material);
 
             if (!textures.length) continue;
 
@@ -1910,7 +1925,7 @@ export class DecodeEngine {
             transfer.materials[id] = material.materialType === "texture" ? copies[0] : Object.assign({}, material, { sprites: copies });
 
             copies.forEach((texture, index) => {
-                const key = (texture as any).sharedTextureKey || `${texture.name ? texture.name.toLowerCase() : `${id}:${index}`}:${texture.textureType}:${texture.buffer.byteLength}`;
+                const key = texture.sharedTextureKey || getTextureKey(texture, id, index);
 
                 if (!this.confirmedTextureIds.has(key)) texture.buffer = this.getTextureBuffer(key, texture.buffer);
 
@@ -2027,22 +2042,13 @@ export class DecodeEngine {
 
             if (!path) throw new Error(`Vehicle '${cls.name}' has no '${name}'.`);
 
-            const [packageName, objectName] = splitObjectPath(path);
-            const pkg = await this.usingDecodePackage(this.assetLoader.getPackage(packageName, "StaticMesh"));
-            const entry = pkg.exports.find(entry => pkg.getPackageName(entry.idClass)?.toLowerCase() === "staticmesh"
-                && (objectName.includes(".") ? pkg.getObjectPath(entry).toLowerCase() === path.toLowerCase() : entry.objectName.toLowerCase() === objectName.toLowerCase()));
+            const mesh = await this.fetchStaticMesh(path, builder);
+            if (!mesh) throw new Error(`Vehicle mesh '${path}' does not exist.`);
 
-            if (!entry) throw new Error(`Vehicle mesh '${path}' does not exist.`);
-
-            await builder.preparePackageCache(pkg);
-            const mesh = builder.pullStaticMesh(pkg.fetchObject<UStaticMesh>(pkg.exports.indexOf(entry) + 1));
-
-            library.leafActors.push([{ ...mesh, name }]);
+            library.leafActors.push([{ ...builder.pullStaticMesh(mesh), name }]);
         }
 
-        prepareLibraryForTransfer(library, this.collectPackageBuffers(), SCRIPT_KEYS.map(key => library[key]));
-
-        if ((settings as any).rgbaTextures !== false) convertDDSMaterialsToRGBA(library);
+        this.prepareLibrary(library, settings.rgbaTextures);
 
         return library;
     }
@@ -2068,16 +2074,10 @@ export class DecodeEngine {
         if (classPaths.some(path => path.toLowerCase() === "lineageeffect.e_u091_aura")) await this.pullHeroMesh(library, builder);
         for (const path of soundPaths) library.sounds[path] = await this.pullSoundPath(builder, path, requiredSounds);
         for (const path of staticMeshPaths) {
-            const [packageName, objectName] = splitObjectPath(path);
-            const pkg = await this.usingDecodePackage(this.assetLoader.getPackage(packageName, "StaticMesh"));
-            const entry = pkg.exports.find(entry => pkg.getPackageName(entry.idClass)?.toLowerCase() === "staticmesh"
-                && (objectName.includes(".") ? pkg.getObjectPath(entry).toLowerCase() === path.toLowerCase() : entry.objectName.toLowerCase() === objectName.toLowerCase()));
+            const mesh = await this.fetchStaticMesh(path, builder);
+            if (!mesh) throw new Error(`Static mesh '${path}' does not exist.`);
 
-            if (!entry) throw new Error(`Static mesh '${path}' does not exist.`);
-
-            await builder.preparePackageCache(pkg);
-            const mesh = builder.pullStaticMesh(pkg.fetchObject<UStaticMesh>(pkg.exports.indexOf(entry) + 1));
-            library.leafActors.push([{ ...mesh, name: path }]);
+            library.leafActors.push([{ ...builder.pullStaticMesh(mesh), name: path }]);
         }
         for (const path of scriptClassPaths) {
             if (classPaths.includes(path)) continue;
@@ -2087,9 +2087,7 @@ export class DecodeEngine {
             await this.pullScriptAssets(library, builder, cls.name, {});
         }
 
-        prepareLibraryForTransfer(library, this.collectPackageBuffers(), SCRIPT_KEYS.map(key => library[key]));
-
-        if ((settings as any).rgbaTextures !== false) convertDDSMaterialsToRGBA(library);
+        this.prepareLibrary(library, settings.rgbaTextures);
 
         return library;
     }
@@ -2733,41 +2731,39 @@ export class DecodeEngine {
         const library = new DecodeLibrary();
 
         await this.pullSkillVisuals(library, this.createDecodeBuilder(library, settings), [attack]);
-        prepareLibraryForTransfer(library, this.collectPackageBuffers(), SCRIPT_KEYS.map(key => library[key]));
-        if (settings.rgbaTextures !== false) convertDDSMaterialsToRGBA(library);
+        this.prepareLibrary(library, settings.rgbaTextures);
 
         for (const [id, material] of Object.entries(library.materials)) {
-            const textures = material.materialType === "texture" ? [material as ITextureDecodeInfo] : material.materialType === "sprite" ? (material as IAnimatedSpriteDecodeInfo).sprites : [];
+            const textures = getMaterialTextures(material);
 
-            textures.forEach((texture, index) => texture.buffer = this.getTextureBuffer(`${texture.name ? texture.name.toLowerCase() : `${id}:${index}`}:${texture.textureType}:${texture.buffer.byteLength}`, texture.buffer));
+            textures.forEach((texture, index) => texture.buffer = this.getTextureBuffer(getTextureKey(texture, id, index), texture.buffer));
         }
 
         return library;
     }
 
-    protected async getStoredAssets(name: string, key: string, settings: LoadSettings_T, decode: () => Promise<DecodeLibrary>, select: (library: DecodeLibrary) => DecodeLibrary = null): Promise<DecodeLibrary> {
+    protected async getStoredAssets(name: DecodeCache.AssetCatalogName_T, key: string, settings: LoadSettings_T, decode: () => Promise<DecodeLibrary>, select: (library: DecodeLibrary) => DecodeLibrary = null): Promise<DecodeLibrary> {
         let bundle = this.cacheStoredAssets.get(name);
 
         if (!bundle) {
-            bundle = { entries: {}, seekable: null, settings, writesLeft: 0, replace: new Set() };
+            bundle = { settings, seekable: null, pending: new Map(), damagedOffsets: new Map(), flushAttempts: 0 };
             this.cacheStoredAssets.set(name, bundle);
         }
 
-        let library = bundle.entries[key];
+        let library = bundle.pending.get(key);
 
         if (!library) {
             const stored = await DecodeCache.readCachedLibrary(name, settings, async file => {
                 const catalog = bundle.seekable = await openAssetCatalog(file, bundle.seekable);
-                const ref = catalog?.library.entries[key];
-                if (!ref) return null;
+                const entry = getCatalogEntry(catalog, key);
+                if (!entry) return null;
 
-                const entry = catalog.entries[ref.index];
                 let cached: SeekableLibrary_T;
                 try {
                     cached = await openLibraryFile(file.slice(entry.offset, entry.offset + entry.length));
                 } catch (error) {
                     console.warn(`[decode-cache] failed to read '${key}' from '${name}', re-decoding:`, error);
-                    bundle.replace.add(key);
+                    bundle.damagedOffsets.set(key, entry.offset);
                     return null;
                 }
 
@@ -2785,8 +2781,8 @@ export class DecodeEngine {
             if (stored) return stored;
 
             library = Object.assign({}, await decode());
-            bundle.entries[key] = library;
-            bundle.writesLeft = 2; // Retry eviction once, without reserializing on every maintenance tick if storage stays unavailable.
+            bundle.pending.set(key, library);
+            bundle.flushAttempts = 0;
         }
 
         if (select) library = select(library);
@@ -2796,23 +2792,35 @@ export class DecodeEngine {
 
     public async flushStoredAssets(): Promise<void> {
         for (const [name, bundle] of this.cacheStoredAssets) {
-            if (!bundle.writesLeft || !isCacheEnabled(bundle.settings) || isStorageFull()) continue;
-            bundle.writesLeft--;
+            if (!bundle.pending.size || !isCacheEnabled(bundle.settings) || isStorageFull()) continue;
 
-            const entries: Record<string, Blob> = {};
+            // Persistent OPFS denial would otherwise serialize the same libraries every maintenance tick.
+            if (bundle.flushAttempts >= 2) continue;
+            bundle.flushAttempts++;
 
-            for (const [key, library] of Object.entries(bundle.entries))
-                entries[key] = serializeLibraryBlob(library);
+            const pending = Array.from(bundle.pending);
+            const entries: Record<string, Blob> = Object.create(null);
+            for (const [key, library] of pending) entries[key] = serializeLibraryBlob(library);
 
-            await DecodeCache.storeCachedLibraryDurable(name, bundle.settings, { entries, replace: bundle.replace });
+            const replace = new Set(bundle.damagedOffsets.keys());
+            const written = await DecodeCache.storeCachedLibraryDurable(name, bundle.settings, { entries, replace });
+            if (isStorageFull()) continue;
 
             const seekable = await DecodeCache.openCachedLibrary(name, bundle.settings);
+            if (!seekable) continue;
+            bundle.seekable = seekable;
 
-            if (seekable && Object.keys(entries).every(key => key in seekable.library.entries)) {
-                bundle.entries = {};
-                bundle.seekable = seekable;
-                bundle.replace.clear();
-                bundle.writesLeft = 0;
+            // A corrupt commit can reopen the previous generation with the same keys.
+            const committed = pending.every(([key]) => {
+                const entry = getCatalogEntry(seekable, key);
+                return entry && (!replace.has(key) || written > 0 && entry.offset !== bundle.damagedOffsets.get(key));
+            });
+            if (!committed) continue;
+
+            for (const [key, library] of pending) {
+                if (bundle.pending.get(key) !== library) continue;
+                bundle.pending.delete(key);
+                bundle.damagedOffsets.delete(key);
             }
         }
 
@@ -2827,7 +2835,7 @@ export class DecodeEngine {
         const library = new DecodeLibrary();
         const builder = this.createDecodeBuilder(library, settings);
 
-        library.name = splitObjectPath(row.face_mesh[0])[1].replace(/_m\d+_f$/, "");
+        library.name = getCharacterGroup(row).name;
 
         for (let i = 0, len = meshPaths.length; i < len; i++) {
             const mesh = await this.fetchSkeletalMesh(meshPaths[i], builder);
@@ -2862,9 +2870,7 @@ export class DecodeEngine {
             await this.pullAnimationNotifyEffects(builder, library.pawnActors[0].animationNotifies);
         }
 
-        prepareLibraryForTransfer(library, this.collectPackageBuffers(), SCRIPT_KEYS.map(key => library[key]));
-
-        if ((settings as any).rgbaTextures !== false) convertDDSMaterialsToRGBA(library);
+        this.prepareLibrary(library, settings.rgbaTextures);
 
         return library;
     }
@@ -2876,7 +2882,7 @@ export class DecodeEngine {
         const rows = await this.decodeCharGrp();
         const row = getCharacterRow(rows, charIndex);
         const [meshPaths, texturePaths] = await this.characterPartPaths(charIndex, faceVariant, hairVariant, hairColour, armor, equipment);
-        const cacheName = characterBundleCacheName(charIndex, splitObjectPath(row.face_mesh[0])[1].replace(/_m\d+_f$/, ""));
+        const cacheName = characterBundleCacheName(charIndex, getCharacterGroup(row).name);
 
         for (let attempt = 0; ; attempt++) {
             let cached = this.cacheCharacterBundles.get(charIndex);
@@ -2973,8 +2979,7 @@ export class DecodeEngine {
             const effects = new DecodeLibrary();
 
             await this.pullAnimationNotifyEffects(this.createDecodeBuilder(effects, settings), manifest.animationNotifies);
-            prepareLibraryForTransfer(effects, this.collectPackageBuffers(), SCRIPT_KEYS.map(key => effects[key]));
-            if (settings.rgbaTextures !== false) convertDDSMaterialsToRGBA(effects);
+            this.prepareLibrary(effects, settings.rgbaTextures);
 
             return effects;
         });
@@ -2987,7 +2992,7 @@ export class DecodeEngine {
     }
 
     protected async pullCharacterSoundsAndEffects(library: DecodeLibrary, settings: LoadSettings_T, row: Record<string, any>, armor: ICharacterArmorSelection, equipment: ICharacterEquipment) {
-        const name = splitObjectPath(row.face_mesh[0])[1].replace(/_m\d+_f$/, "");
+        const { name } = getCharacterGroup(row);
         await this.pullCharacterPawnEffects(library, settings, `LineageWarrior.${name}`);
         await this.pullCharacterSounds(library, this.createDecodeBuilder(library, settings), row, armor.chest, equipment?.leftHand || 0, armor.boots);
     }
@@ -3016,8 +3021,7 @@ export class DecodeEngine {
         const library = new DecodeLibrary();
 
         await this.pullPawnEffects(library, this.createDecodeBuilder(library, settings), classPath);
-        prepareLibraryForTransfer(library, this.collectPackageBuffers(), SCRIPT_KEYS.map(key => library[key]));
-        if (settings.rgbaTextures !== false) convertDDSMaterialsToRGBA(library);
+        this.prepareLibrary(library, settings.rgbaTextures);
 
         return library;
     }
@@ -3090,8 +3094,7 @@ export class DecodeEngine {
 
         if (damageEffect) await this.pullEffectTemplate(library, builder, damageEffect, true);
         else await this.pullAttackImpactEffects(library, builder);
-        prepareLibraryForTransfer(library, this.collectPackageBuffers(), SCRIPT_KEYS.map(key => library[key]));
-        if (settings.rgbaTextures !== false) convertDDSMaterialsToRGBA(library);
+        this.prepareLibrary(library, settings.rgbaTextures);
         return library;
     }
 
@@ -3145,7 +3148,7 @@ export class DecodeEngine {
     protected async buildCharacterBundle(settings: LoadSettings_T, charIndex: number): Promise<DecodeLibrary> {
         const rows = await this.decodeCharGrp();
         const row = getCharacterRow(rows, charIndex);
-        const name = splitObjectPath(row.face_mesh[0])[1].replace(/_m\d+_f$/, "");
+        const { name } = getCharacterGroup(row);
         const cacheName = characterBundleCacheName(charIndex, name);
         const meshPaths = new Set<string>();
         const texturePaths = new Set<string>();
@@ -3236,8 +3239,7 @@ export class DecodeEngine {
 
         (library as any).characterBundle = manifest;
 
-        prepareLibraryForTransfer(library, this.collectPackageBuffers(), SCRIPT_KEYS.map(key => library[key]));
-        if (settings.rgbaTextures !== false) convertDDSMaterialsToRGBA(library);
+        this.prepareLibrary(library, settings.rgbaTextures);
 
         return library;
     }
@@ -3340,11 +3342,11 @@ export class DecodeEngine {
 
         const rows = await this.decodeCharGrp();
         const row = getCharacterRow(rows, charIndex);
-        const [packageName, faceName] = splitObjectPath(row.face_mesh[0] as string);
+        const { packageName, name: group } = getCharacterGroup(row);
         const [texturePackage] = splitObjectPath(row.face_tex[0] as string);
         const pkg = await this.usingDecodePackage(this.assetLoader.getPackage(packageName, "Animation")); // reading the export table only
         const textures = await this.characterTextureNames(row.face_tex[0] as string);
-        const pattern = new RegExp(`^${faceName.replace(/_m\d+_f$/, "").toLowerCase()}_m(\\d+)_m00_(ah|bh)$`);
+        const pattern = new RegExp(`^${group.toLowerCase()}_m(\\d+)_m00_(ah|bh)$`);
         const styles = new Map<number, Map<number, [string, string][]>>();
 
         for (const entry of pkg.exportGroups.SkeletalMesh) {
@@ -3522,7 +3524,7 @@ export class DecodeEngine {
                 continue;
             }
 
-            const name = splitObjectPath(row.face_mesh[0] as string)[1].replace(/_m\d+_f$/, "");
+            const { name } = getCharacterGroup(row);
             if (names && !names.includes(name)) continue;
 
             const pieces = await this.characterHairPieces(index);
@@ -3631,7 +3633,8 @@ export class DecodeEngine {
                 let assets = new DecodeLibrary();
 
                 if (part.head || part.hair) {
-                    const entry = [...this.cacheCharacterBundles].find(([, bundle]) => (bundle.library as any).characterBundle.name === splitObjectPath(row.face_mesh[0])[1].replace(/_m\d+_f$/, ""));
+                    const { name } = getCharacterGroup(row);
+                    const entry = [...this.cacheCharacterBundles].find(([, bundle]) => (bundle.library as any).characterBundle.name === name);
                     const head = (await this.decodeArmorGrp()).find(row => row.id === (part.hair || part.head));
 
                     if (entry) {
@@ -3661,8 +3664,7 @@ export class DecodeEngine {
                 }
 
                 await this.decodeCharacterEquipmentAssets(assets, this.createDecodeBuilder(assets, builder.getSettings()), row, part as ICharacterEquipment, hairVariant);
-                prepareLibraryForTransfer(assets, this.collectPackageBuffers(), SCRIPT_KEYS.map(key => assets[key]));
-                if (builder.getSettings().rgbaTextures !== false) convertDDSMaterialsToRGBA(assets);
+                this.prepareLibrary(assets, builder.getSettings().rgbaTextures);
 
                 return assets;
             });

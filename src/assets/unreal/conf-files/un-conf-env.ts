@@ -2,7 +2,7 @@ import type { ANativePackage, APackage, EnginePackage_T } from "@l2js/core";
 import { EEnvCycle } from "../env-consts";
 import BaseConfigFile from "./un-base-config";
 import UConfigTimeEnv from "./un-conf-timeenv";
-import { consumeNextValue, consumeTuple, findSection, parseConfigFile, skipToNextToken } from "./conf-parser";
+import { consumeNextValue, consumeTuple, findSection, parseConfigFile, readConfigSection } from "./conf-parser";
 import type { UMaterial } from "../un-material";
 import type { Vector2Arr, ColorArr } from "../library-types";
 import type { IL2NEnvLightDecodeInfo } from "../un-l2env";
@@ -104,20 +104,14 @@ export class UConfigEnv extends BaseConfigFile {
     public async load(pkgNative: ANativePackage, pkgEngine: EnginePackage_T, pkgL2Skies: APackage): Promise<this> {
         const fileContents = this.decodeConfig();
 
-        // Parse [EnvSetup]
         this.loadEnvSetup(fileContents);
-
-        // Parse [FOG]
         this.loadFog(fileContents);
-
-        // Parse [WaterVolume]
         this.loadWaterVolume(fileContents);
 
         const sections = parseConfigFile(fileContents);
         this.loadPostProcessPresets(sections);
         this.loadWind(sections.get("wind") ?? []);
 
-        // Parse TimeEnvFileName and load them
         await this.loadTimeEnvs(fileContents, pkgNative, pkgEngine);
 
         this.envSetup.clouds = new Array(this.envSetup.cloudNames.length);
@@ -158,46 +152,32 @@ export class UConfigEnv extends BaseConfigFile {
     }
 
     private loadEnvSetup(fileContents: string): void {
-        let readOffset = findSection(fileContents, "EnvSetup");
-
-        const setup = this.envSetup = new EnvSetup();
+        const setup = new EnvSetup();
 
         setup.cloudNames = [];
 
-        while (true) {
-            readOffset = skipToNextToken(fileContents, readOffset);
-            if (readOffset >= fileContents.length || fileContents[readOffset] === "[") break;
+        for (const [key, value] of readConfigSection(fileContents, "EnvSetup")) {
+            const name = key.toLowerCase();
 
-            let nameMax: string, nameVal: string, readContent: number;
-
-            try {
-                [nameMax, nameVal, readContent] = consumeNextValue(fileContents, readOffset);
-            } catch { break; }
-
-            readOffset += readContent;
-
-            switch (nameMax.toLowerCase()) {
-                case "isclock": setup.isClock = nameVal.toLowerCase() === "true" ? true : false; break;
-                case "starttime": setup.startTime = parseInt(nameVal); break;
-                case "timeratio": setup.timeRatio = parseInt(nameVal); break;
-                case "skybox": setup.skyboxName = nameVal; break;
-                case "hazering": setup.hazeringName = nameVal; break;
-                case "shadowtick": setup.shadowTick = parseFloat(nameVal); break;
-                case "staticlightingadjust": setup.staticLightingAdjust = parseFloat(nameVal); break;
-                case "slopesunangle": setup.slopeSunAngle = parseFloat(nameVal); break;
-                case "sublightnum": setup.subLightNum = parseInt(nameVal); break;
-                case "numcloudcolor": /* handled implicitly by accumulation */ break;
+            switch (name) {
+                case "isclock": setup.isClock = value.toLowerCase() === "true"; break;
+                case "starttime": setup.startTime = parseInt(value); break;
+                case "timeratio": setup.timeRatio = parseInt(value); break;
+                case "skybox": setup.skyboxName = value; break;
+                case "hazering": setup.hazeringName = value; break;
+                case "shadowtick": setup.shadowTick = parseFloat(value); break;
+                case "staticlightingadjust": setup.staticLightingAdjust = parseFloat(value); break;
+                case "slopesunangle": setup.slopeSunAngle = parseFloat(value); break;
+                case "sublightnum": setup.subLightNum = parseInt(value); break;
                 default:
-                    if (nameMax.toLowerCase().startsWith("cloud")) {
-                        setup.cloudNames.push(nameVal);
-                    }
+                    if (name.startsWith("cloud")) setup.cloudNames.push(value);
                     break;
             }
         }
+        this.envSetup = setup;
     }
 
     private loadFog(fileContents: string): void {
-        let readOffset = findSection(fileContents, "FOG");
         const fog: Partial<EnvFog> = {
             ranges: []
         };
@@ -205,33 +185,19 @@ export class UConfigEnv extends BaseConfigFile {
         const starts: number[] = [];
         const ends: number[] = [];
 
-        while (true) {
-            readOffset = skipToNextToken(fileContents, readOffset);
-            if (readOffset >= fileContents.length || fileContents[readOffset] === "[") break;
+        for (const [key, value] of readConfigSection(fileContents, "FOG")) {
+            const name = key.toLowerCase();
 
-            let nameMax: string, nameVal: string, readContent: number;
-
-            try {
-                [nameMax, nameVal, readContent] = consumeNextValue(fileContents, readOffset);
-            } catch { break; }
-
-            readOffset += readContent;
-
-            const lowerName = nameMax.toLowerCase();
-
-            if (lowerName === "fogspeed") {
-                fog.fogSpeed = parseFloat(nameVal);
-            } else {
-                const startMatch = lowerName.match(/^startrange(\d+)$/);
-                if (startMatch) {
-                    starts[parseInt(startMatch[1]) - 1] = parseFloat(nameVal);
-                } else {
-                    const endMatch = lowerName.match(/^endrange(\d+)$/);
-                    if (endMatch) {
-                        ends[parseInt(endMatch[1]) - 1] = parseFloat(nameVal);
-                    }
-                }
+            if (name === "fogspeed") {
+                fog.fogSpeed = parseFloat(value);
+                continue;
             }
+
+            const range = /^(start|end)range(\d+)$/.exec(name);
+            if (!range) continue;
+
+            const values = range[1] === "start" ? starts : ends;
+            values[parseInt(range[2]) - 1] = parseFloat(value);
         }
 
         for (let i = 0; i < Math.max(starts.length, ends.length); i++) {
@@ -242,31 +208,21 @@ export class UConfigEnv extends BaseConfigFile {
     }
 
     private loadWaterVolume(fileContents: string): void {
-        let readOffset = findSection(fileContents, "WaterVolume");
         const water: Partial<EnvWaterVolume> = {};
 
-        while (true) {
-            readOffset = skipToNextToken(fileContents, readOffset);
-            if (readOffset >= fileContents.length || fileContents[readOffset] === "[") break;
+        for (const [key, value] of readConfigSection(fileContents, "WaterVolume")) {
+            const name = key.toLowerCase();
 
-            let nameMax: string, nameVal: string, readContent: number;
-
-            try {
-                [nameMax, nameVal, readContent] = consumeNextValue(fileContents, readOffset);
-            } catch { break; }
-
-            readOffset += readContent;
-
-            switch (nameMax.toLowerCase()) {
+            switch (name) {
                 case "watervolumefogcolor": {
-                    const rgb = consumeTuple(nameVal);
+                    const rgb = consumeTuple(value);
                     water.fogColor = [parseInt(rgb.r), parseInt(rgb.g), parseInt(rgb.b), 255];
                     break;
                 }
-                case "watervolumefogstart": water.fogStart = parseFloat(nameVal); break;
-                case "watervolumefogend": water.fogEnd = parseFloat(nameVal); break;
+                case "watervolumefogstart": water.fogStart = parseFloat(value); break;
+                case "watervolumefogend": water.fogEnd = parseFloat(value); break;
                 case "watervolumecellophanecolor": {
-                    const rgb = consumeTuple(nameVal);
+                    const rgb = consumeTuple(value);
                     water.cellophaneColor = [parseInt(rgb.r), parseInt(rgb.g), parseInt(rgb.b), parseInt(rgb.a)];
                     break;
                 }

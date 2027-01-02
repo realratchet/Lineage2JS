@@ -1,12 +1,14 @@
 import { NativeFunctionIndex_T } from "../ue-script/native-function-index";
 import type RAPIER from "@dimforge/rapier3d";
 import { Box3, Vector3 } from "three";
-import type { ActorCollisionProfile_T, CollisionPrimitive_T, ICollidable } from "../objects/objects";
-import { pointPrimitive, queryPrimitive, sweptBounds, sweptIntersectsBox, type PrimitiveHit_T } from "./collision-primitive";
+import { getTraceProperty, type ActorCollisionProfile_T, type CollisionPrimitive_T, type ICollidable } from "../objects/objects";
+import { pointPrimitive, queryPrimitive, type PrimitiveHit_T } from "./collision-primitive";
 import buildCollisionModel, { findCoplanarSurface } from "./collision-model";
+import { sweptBounds, sweptIntersectsBox } from "./collision-bounds";
 import CollisionOctree from "./collision-octree";
 import type { DecodeLibrary } from "@l2js/engine";
 import type PhysicsVolume from "../objects/physics-volume";
+import type { BSPVolume } from "../objects/volume-actor";
 import type MusicVolume from "../objects/music-volume";
 import type Projector from "../objects/projector";
 import { getProperty, getScriptVM, type ScriptHost_T, type ScriptValue_T, type UnScriptVM } from "../ue-script/vm";
@@ -18,7 +20,7 @@ import type Volume from "../objects/volume";
 import type Terrain from "../objects/terrain";
 import type { ScriptComponent } from "../game/script-component";
 import { beginTouch, endTouch, releaseTouching, type TouchActor_T } from "../objects/components/transform-component";
-import VolumeCollisionComponent from "./components/volume-collision-component";
+import VolumeCollisionComponent, { refreshVolumeCylinder } from "./components/volume-collision-component";
 
 const tmpVolumeBounds = new Box3();
 const tmpMaterialLocation = new Vector3();
@@ -54,7 +56,7 @@ const CHECK_RESULT_POOL_SIZE = 128;
 const RAY_RESULT_POOL_SIZE = 2;
 
 export type CollisionActor_T = BaseActor | CollidingMesh | StaticMeshActor | Volume;
-type CollisionSource_T = CollisionActor_T | PhysicsVolume | MusicVolume | Projector;
+type CollisionSource_T = CollisionActor_T | BSPVolume | Projector;
 
 export type CollisionQuery_T = {
     hit?: CheckResult_T | null;
@@ -705,9 +707,7 @@ export class CollisionWorld {
                 continue;
             }
             if (primitive.kind !== "cylinder") continue;
-            primitive.center.fromArray(getTraceProperty(actor, "Location") as number[]);
-            primitive.radius = getTraceProperty(actor, "CollisionRadius") as number;
-            primitive.halfHeight = getTraceProperty(actor, "CollisionHeight") as number;
+            refreshVolumeCylinder(actor, primitive);
             if (!entry.active || !getTraceProperty(actor, "bCollideActors")) {
                 group.tree.removeActor(actor.actorUuid);
                 continue;
@@ -891,11 +891,7 @@ export class CollisionWorld {
                 if (!entry.active || getTraceProperty(actor, "bDeleteMe") || !getTraceProperty(actor, "bCollideActors") || !getTraceProperty(actor, "bBlockNonZeroExtentTraces")) continue;
                 if (isJoinedTo(actor, source) || isJoinedTo(source, actor)) continue;
                 if (getTraceProperty(actor, "bOnlyAffectPawns") && !profile.isPawn) continue;
-                if (primitive.kind === "cylinder") {
-                    primitive.center.fromArray(getTraceProperty(actor, "Location") as number[]);
-                    primitive.radius = getTraceProperty(actor, "CollisionRadius") as number;
-                    primitive.halfHeight = getTraceProperty(actor, "CollisionHeight") as number;
-                }
+                if (primitive.kind === "cylinder") refreshVolumeCylinder(actor, primitive);
                 if (vm ? this.isOverlapping(source, actor, vm, location) : pointPrimitive(primitive, location, tmpEncroachmentExtent)) actors.push(actor);
             }
         }
@@ -930,11 +926,7 @@ export class CollisionWorld {
                 if (isOwnedBy(source, actor)) continue;
 
                 if (primitive.kind === "bsp" && primitive.model.planes.length === 0) continue;
-                if (primitive.kind === "cylinder") {
-                    primitive.center.fromArray(getTraceProperty(actor, "Location") as number[]);
-                    primitive.radius = getTraceProperty(actor, "CollisionRadius") as number;
-                    primitive.halfHeight = getTraceProperty(actor, "CollisionHeight") as number;
-                }
+                if (primitive.kind === "cylinder") refreshVolumeCylinder(actor, primitive);
 
                 const hit = queryPrimitive(primitive, start, end, zeroExtentVector);
                 if (!hit) continue;
@@ -1687,12 +1679,6 @@ function getTraceMaterial(primitive: CollisionPrimitive_T, hit: PrimitiveHit_T, 
     if (!Array.isArray(skins)) throw new Error(`Actor '${actor.scriptClassId}' has no Skins array.`);
 
     return skins.length ? skins[0] : null;
-}
-
-function getTraceProperty(actor: ScriptHost_T, name: string): any {
-    if (actor.getUnrealScriptProperty) return actor.getUnrealScriptProperty(name);
-    const properties = actor.scriptProperties;
-    return properties instanceof Map ? properties.get(name) : properties?.[name];
 }
 
 function isActorClass(actor: ScriptHost_T, name: string, vm: UnScriptVM): boolean {

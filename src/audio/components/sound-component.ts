@@ -1,6 +1,7 @@
 import { Vector3 } from "three";
-import { COMPONENT_EVENT_NOT_HANDLED, ComponentEventResult_T, ObjectComponent } from "../../game/components";
-import { SCRIPT_NATIVE_EVENT, ScriptComponent } from "../../game/script-component";
+import { COMPONENT_EVENT_NOT_HANDLED, type ComponentEventResult_T } from "../../game/components";
+import ActorEventComponent, { ANIMATION_NOTIFY_EVENT, NPC_ENTER_EVENT } from "../../objects/components/actor-event-component";
+import type { ScriptComponent } from "../../game/script-component";
 import type AudioManager from "../audio-manager";
 import type BaseActor from "../../base-actor";
 import type MovableObject from "../../objects/movable-object";
@@ -12,12 +13,10 @@ import type PawnAttackComponent from "../../objects/components/pawn-attack-compo
 import type PawnMovementComponent from "../../physics/components/pawn-movement-component";
 import type Actor from "../../objects/actor";
 
-export const ANIMATION_NOTIFY_EVENT = "animationNotify";
-export const NPC_ENTER_EVENT = "npcEnter";
 const tmpPosition = new Vector3();
 const SOUND_VOLUME_SCALE = Math.fround(1 / 255);
 
-export class SoundComponent extends ObjectComponent<BaseActor> {
+export class SoundComponent extends ActorEventComponent {
     public readonly componentName = "sound";
     protected readonly audioManager: AudioManager;
     protected library: DecodeLibrary = null;
@@ -98,15 +97,6 @@ export class SoundComponent extends ObjectComponent<BaseActor> {
         if (actor.isActor) tmpPosition.z += actor.getCollisionHeight();
         // Engine.dll APawn::PlaySkillSound 0x797e55: volume / 255, table radius, pitch 1.
         this.play(soundName, info.volume / 255, 1, info.radius, info.radius * 100, true, `Skill sound '${info.sound}'`, tmpPosition, library, onStarted, true, false, actor);
-    }
-
-    public onEvent(type: string, data: unknown): ComponentEventResult_T<ScriptValue_T | void> {
-        switch (type) {
-            case ANIMATION_NOTIFY_EVENT: return this.onAnimationNotify(data as IAnimationNotifyDecodeInfo);
-            case NPC_ENTER_EVENT: return this.onNpcEnter(data as INpcEnterEvent);
-            case SCRIPT_NATIVE_EVENT: return this.onScriptNative(data as ScriptNativeCall_T);
-            default: return COMPONENT_EVENT_NOT_HANDLED;
-        }
     }
 
     protected onAnimationNotify(notify: IAnimationNotifyDecodeInfo): ComponentEventResult_T<void> {
@@ -317,4 +307,5 @@ export class SoundComponent extends ObjectComponent<BaseActor> {
     }
 }
 
+export { ANIMATION_NOTIFY_EVENT, NPC_ENTER_EVENT };
 export default SoundComponent;

@@ -53,12 +53,7 @@ export class NCPluginPanel {
         this.minimizeButton.tabIndex = 0;
         this.minimizeButton.setAttribute("role", "button");
         this.minimizeButton.addEventListener("mousedown", event => event.stopPropagation());
-        this.minimizeButton.addEventListener("keydown", event => {
-            if (event.repeat || event.key !== "Enter" && event.key !== " ") return;
-            event.preventDefault();
-            this.layer.getManager().playButtonSound(true);
-            this.setMinimized(true);
-        });
+        layer.bindButtonKeys(this.minimizeButton, () => this.setMinimized(true));
 
         const canvas = layer.getManager().canvas, texture = canvas.getTexture(icon);
 
@@ -95,11 +90,7 @@ export class NCPluginPanel {
                 if (!dragged && up instanceof MouseEvent && (up.type === "mouseup" || up.type === "pointerup")) this.restore();
             });
         });
-        this.folded.addEventListener("keydown", event => {
-            if (event.repeat || event.key !== "Enter" && event.key !== " ") return;
-            event.preventDefault();
-            this.restore();
-        });
+        layer.bindButtonKeys(this.folded, () => this.restore(), false);
 
         layer.place(this.element, Math.max(0, Math.trunc((canvas.width - width) / 2)), 36);
         layer.root.addEventListener("resize", this.onResize);
@@ -137,12 +128,7 @@ export class NCPluginPanel {
                 button.tabIndex = 0;
                 button.setAttribute("role", "button");
                 button.setAttribute("aria-label", label);
-                button.addEventListener("keydown", event => {
-                    if (event.repeat || event.key !== "Enter" && event.key !== " ") return;
-                    event.preventDefault();
-                    this.layer.getManager().playButtonSound(true);
-                    press();
-                });
+                this.layer.bindButtonKeys(button, press);
                 y += 25;
             }
             this.buttonHeight = y;

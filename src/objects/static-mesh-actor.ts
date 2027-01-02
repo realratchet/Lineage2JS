@@ -1,11 +1,10 @@
-import { NativeFunctionIndex_T } from "../ue-script/native-function-index";
 import type { Collider, RigidBody, World } from "@dimforge/rapier3d";
 import type { IStaticMeshActorDecodeInfo } from "@l2js/engine/contracts/mesh";
 import Actor from "./actor";
 import type { ActorCollisionProfile_T, CollisionPrimitive_T, ICollidable } from "./objects";
 import type CollidingMesh from "./colliding-mesh";
 import type { ScriptNativeCall_T, ScriptValue_T } from "../ue-script/vm";
-import { ColliderComponent } from "../physics/components/physics-component";
+import { callSetCollision, isSetCollisionCall } from "../physics/components/physics-component";
 
 export class StaticMeshActor extends Actor implements ICollidable {
     public readonly isCollidable = true;
@@ -41,12 +40,7 @@ export class StaticMeshActor extends Actor implements ICollidable {
     public setUnrealScriptProperty(id: string, value: ScriptValue_T): void { this.collisionOwner.setActorProperty(this, id, value); }
 
     public callUnrealNative(call: ScriptNativeCall_T): ScriptValue_T {
-        if (call.index === NativeFunctionIndex_T.SetCollision || call.name.toLowerCase() === "setcollision") {
-            if (call.context !== this) throw new Error(`SetCollision context does not match '${this.name}'.`);
-
-            this.collisionOwner.getComponent<ColliderComponent>("collider").setCollision(this, call.args[0] as boolean, call.args[1] as boolean, call.args[2] as boolean);
-            return undefined;
-        }
+        if (isSetCollisionCall(call)) return callSetCollision(this, call);
 
         return super.callUnrealNative(call);
     }

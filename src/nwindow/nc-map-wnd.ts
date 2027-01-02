@@ -159,13 +159,7 @@ export class NCMapWnd {
             button.setAttribute("aria-label", `Open ${this.getMapName(info)} map`);
             button.setAttribute("role", "button");
             button.tabIndex = 0;
-            button.addEventListener("keydown", event => {
-                if (event.repeat || event.key !== "Enter" && event.key !== " ") return;
-
-                event.preventDefault();
-                layer.getManager().playButtonSound(true);
-                this.enterMap(i);
-            });
+            layer.bindButtonKeys(button, () => this.enterMap(i));
             button.addEventListener("mousedown", event => event.stopPropagation());
             this.arrMapButtons.push(button);
         }
@@ -174,13 +168,7 @@ export class NCMapWnd {
         this.returnButton.setAttribute("aria-label", "Return to world map");
         this.returnButton.setAttribute("role", "button");
         this.returnButton.tabIndex = 0;
-        this.returnButton.addEventListener("keydown", event => {
-            if (event.repeat || event.key !== "Enter" && event.key !== " ") return;
-
-            event.preventDefault();
-            layer.getManager().playButtonSound(true);
-            this.returnToWorld();
-        });
+        layer.bindButtonKeys(this.returnButton, () => this.returnToWorld());
         this.returnButton.addEventListener("mousedown", event => event.stopPropagation());
         this.marker = layer.tile(map, 0, 0, 32, 32, 0, 0, 32, 32, TEX_MARKER);
         this.questMarker = layer.tile(map, 0, 0, 32, 32, 0, 0, 32, 32, TEX_QUEST);
@@ -218,36 +206,18 @@ export class NCMapWnd {
         party.tabIndex = 0;
         party.setAttribute("role", "button");
         party.setAttribute("aria-label", partyLabel);
-        party.addEventListener("keydown", event => {
-            if (event.repeat || event.key !== "Enter" && event.key !== " ") return;
-
-            event.preventDefault();
-            layer.getManager().playButtonSound(true);
-            this.cyclePartyMember();
-        });
+        layer.bindButtonKeys(party, () => this.cyclePartyMember());
         const targetLabel = layer.getManager().getSysString(SysString_T.TargetLocation);
         const target = layer.button(this.element, 169, 355, 76, 23, TEX_BUTTON, TEX_BUTTON_DOWN, null, targetLabel, () => this.centerQuestLocation());
 
         target.tabIndex = 0;
         target.setAttribute("role", "button");
         target.setAttribute("aria-label", targetLabel);
-        target.addEventListener("keydown", event => {
-            if (event.repeat || event.key !== "Enter" && event.key !== " ") return;
-
-            event.preventDefault();
-            layer.getManager().playButtonSound(true);
-            this.centerQuestLocation();
-        });
+        layer.bindButtonKeys(target, () => this.centerQuestLocation());
         current.tabIndex = 0;
         current.setAttribute("role", "button");
         current.setAttribute("aria-label", label);
-        current.addEventListener("keydown", event => {
-            if (event.repeat || event.key !== "Enter" && event.key !== " ") return;
-
-            event.preventDefault();
-            layer.getManager().playButtonSound(true);
-            center();
-        });
+        layer.bindButtonKeys(current, center);
         this.controls = [current, party, target];
         this.viewport.addEventListener("mousedown", event => {
             if (event.button !== 0) return;

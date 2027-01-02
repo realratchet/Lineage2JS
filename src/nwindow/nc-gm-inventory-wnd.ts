@@ -12,9 +12,7 @@ export class NCGMInventoryWnd extends NCInventoryWnd {
     public constructor(layer: NDomLayer) {
         super(layer);
 
-        this.element.children[1].remove();
         NCFrameCtrl.createDOM(layer, this.element, INVENTORY_LAYOUT.width, "", false, () => this.setVisible(false));
-        this.folded.remove();
         this.crystal.hidden = this.trash.hidden = true;
         this.weightBar.parentElement.hidden = true;
         [this.equipment, ...this.arrBags.map(bag => bag.content)].forEach(grid => {
@@ -49,7 +47,6 @@ export class NCGMInventoryWnd extends NCInventoryWnd {
     }
     public setVisible(visible: boolean) {
         this.element.hidden = !visible;
-        this.folded.hidden = this.caption.hidden = true;
         this.crystal.hidden = this.trash.hidden = true;
         if (visible) {
             this.hideBags();
@@ -118,7 +115,7 @@ export class NCGMInventoryWnd extends NCInventoryWnd {
     }
     protected updateDragTargets(_event: MouseEvent = null) {}
     protected dropItem(_item: InventoryEntry_T, _event: MouseEvent) {}
-    protected minimize() {}
+    protected createInventoryControls() {}
 }
 
 export default NCGMInventoryWnd;

@@ -32,15 +32,10 @@ export class NCPetitionFeedBackWnd {
         [[SysString_T.CustomerSatisfactionRating, 22, 32], [SysString_T.OtherOpinions, 22, 151]].forEach(([id, x, y]) => layer.text(this.element, manager.getSysString(id), NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, x, y));
         this.message = new CHtmlMultiEdit(layer, this.element, 8, 166, 240, 199);
         this.arrRatings = Array.from({ length: 5 }, (_, index) => {
-            const radio = layer.checkbox(this.element, 21, 52 + index * 19, 100, 12, manager.getSysString(SysString_T.VeryGood + index), () => this.setRating(index));
-            const setChecked = radio.setChecked, icon = radio.firstElementChild as HTMLDivElement;
+            const radio = layer.checkbox(this.element, 21, 52 + index * 19, 100, 12, manager.getSysString(SysString_T.VeryGood + index), () => this.setRating(index), false, arrRadioTextures);
 
             radio.setAttribute("role", "radio");
             radio.tabIndex = 0;
-            radio.setChecked = checked => {
-                setChecked(checked);
-                layer.setTile(icon, 12, 12, 0, 0, 12, 12, arrRadioTextures[checked ? 1 : 0]);
-            };
             radio.addEventListener("keydown", event => {
                 const direction = event.key === "ArrowDown" || event.key === "ArrowRight" ? 1 : event.key === "ArrowUp" || event.key === "ArrowLeft" ? -1 : 0;
 

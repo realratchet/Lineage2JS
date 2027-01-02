@@ -7,7 +7,8 @@ import type RotatingObject from "../../objects/rotating-object";
 import type PhysicsManager from "../physics-manager";
 import type UIManager from "../../game/ui-manager";
 import type { CollisionActor_T } from "../collision-world";
-import type StaticMeshActor from "../../objects/static-mesh-actor";
+import { NativeFunctionIndex_T } from "../../ue-script/native-function-index";
+import type { ScriptNativeCall_T } from "../../ue-script/vm";
 
 export type IPhysicsComponent<TParent extends IObject = IObject> = IComponent<TParent> & {
     readonly isPhysicsComponent: boolean;
@@ -47,13 +48,24 @@ export abstract class PhysicsComponent<TParent extends IObject = IObject> extend
     }
 }
 
+export function isSetCollisionCall(call: ScriptNativeCall_T): boolean {
+    return call.index === NativeFunctionIndex_T.SetCollision || call.name.toLowerCase() === "setcollision";
+}
+
+export function callSetCollision(actor: CollisionActor_T, call: ScriptNativeCall_T): undefined {
+    if (call.context !== actor) throw new Error(`SetCollision context does not match '${actor.name}'.`);
+
+    const owner = "collisionOwner" in actor ? actor.collisionOwner : actor;
+    owner.getComponent<ColliderComponent>("collider").setCollision(actor, call.args[0] as boolean, call.args[1] as boolean, call.args[2] as boolean);
+}
+
 export class ColliderComponent extends PhysicsComponent<ICollidable & IObject> {
     public readonly componentName = "collider";
     protected isRegistered = false;
 
     public setCollision(actor: CollisionActor_T, collideActors?: boolean, blockActors?: boolean, blockPlayers?: boolean): void {
         if (!this.physicsManager) throw new Error(`Collision actor '${this.getParent().name}' has no physics manager.`);
-        if (actor !== this.getParent() && (actor as StaticMeshActor).collisionOwner !== this.getParent())
+        if (actor !== this.getParent() && (!("collisionOwner" in actor) || actor.collisionOwner !== this.getParent()))
             throw new Error(`Collision actor '${actor.name}' does not belong to '${this.getParent().name}'.`);
 
         this.physicsManager.setCollision(actor, collideActors, blockActors, blockPlayers);

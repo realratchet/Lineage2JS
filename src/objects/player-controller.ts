@@ -9,8 +9,8 @@ import type PawnMovementComponent from "../physics/components/pawn-movement-comp
 import { GameObject, COMPONENT_EVENT_NOT_HANDLED } from "../game/components";
 import { ScriptComponent } from "../game/script-component";
 import ActorOwnershipComponent, { setActorOwner, type OwnedActor_T } from "./components/actor-ownership-component";
+import { getScriptProperty } from "../ue-script/script-properties";
 import { setScriptObjectProperty } from "./actor-properties";
-import { findScriptPropertyKey, getScriptPropertyName } from "../ue-script/script-properties";
 
 const f = Math.fround;
 const KEYBOARD_TURNING_INTERVAL = f(0.1);
@@ -84,13 +84,7 @@ export class PlayerController extends GameObject implements ScriptHost_T {
     public processState(deltaTime: number): void { this.scriptVM.processState(this, deltaTime); }
     public updateTimers(deltaTime: number): void { this.getComponent<ScriptComponent>("script").updateTimers(deltaTime); }
 
-    public getUnrealScriptProperty(id: string): ScriptValue_T {
-        if (this.scriptProperties.has(id)) return this.scriptProperties.get(id);
-
-        const key = findScriptPropertyKey(this.scriptProperties, getScriptPropertyName(id));
-
-        return key === undefined ? null : this.scriptProperties.get(key);
-    }
+    public getUnrealScriptProperty(id: string): ScriptValue_T { return getScriptProperty(this.scriptProperties, id); }
 
     public setUnrealScriptProperty(id: string, value: ScriptValue_T): void { setScriptObjectProperty(this, id, value); }
 

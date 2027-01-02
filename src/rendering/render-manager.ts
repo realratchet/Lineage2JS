@@ -2007,19 +2007,9 @@ export class RenderManager implements IEngineComponent<GameManager> {
         }
 
         if (this.bspHelperCamera) {
-            if (!this.bspHelperActive) {
-                this.bspHelperCamera.position.copy(this.camera.position);
-                this.bspHelperCamera.quaternion.copy(this.camera.quaternion);
-                this.bspHelperCamera.updateMatrixWorld(true);
-                if (this.bspHelperCameraHelper) {
-                    this.bspHelperCameraHelper.visible = false;
-                }
-            } else {
-                if (this.bspHelperCameraHelper) {
-                    this.bspHelperCameraHelper.visible = !this.usePawnCullingCamera;
-                }
-            }
+            if (!this.bspHelperActive) this.syncBSPHelperCamera();
             if (this.bspHelperCameraHelper) {
+                this.bspHelperCameraHelper.visible = this.bspHelperActive && !this.usePawnCullingCamera;
                 this.bspHelperCameraHelper.update();
                 this.bspHelperCameraHelper.updateMatrixWorld(true);
             }
@@ -2769,12 +2759,16 @@ export class RenderManager implements IEngineComponent<GameManager> {
         sector.releaseLevelActors();
     }
 
+    protected syncBSPHelperCamera(position: Vector3 = this.camera.position): void {
+        this.bspHelperCamera.position.copy(position);
+        this.bspHelperCamera.quaternion.copy(this.camera.quaternion);
+        this.bspHelperCamera.updateMatrixWorld(true);
+    }
+
     public setPawnCullingCamera(enabled: boolean): void {
         if (enabled) {
             if (!this.bspHelperCamera) this.toggleBSPHelperCamera();
-            this.bspHelperCamera.position.copy(this.player.position);
-            this.bspHelperCamera.quaternion.copy(this.camera.quaternion);
-            this.bspHelperCamera.updateMatrixWorld(true);
+            this.syncBSPHelperCamera(this.player.position);
         }
 
         this.usePawnCullingCamera = enabled;
@@ -2788,9 +2782,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
             this.bspHelperCamera = new PerspectiveCamera(this.camera.fov, this.camera.aspect, 0.1, DEFAULT_FAR);
             (this.bspHelperCamera as any)._reversedDepth = this.camera.reversedDepth;
             this.bspHelperCamera.updateProjectionMatrix();
-            this.bspHelperCamera.position.copy(this.camera.position);
-            this.bspHelperCamera.quaternion.copy(this.camera.quaternion);
-            this.bspHelperCamera.updateMatrixWorld(true);
+            this.syncBSPHelperCamera();
 
             this.bspHelperCameraHelper = new CameraHelper(this.bspHelperCamera);
             this.bspHelperCameraHelper.name = "BSPHelperCameraHelper";
@@ -2802,19 +2794,8 @@ export class RenderManager implements IEngineComponent<GameManager> {
         } else {
             this.bspHelperActive = !this.bspHelperActive;
 
-            if (this.bspHelperActive) {
-                if (this.bspHelperCameraHelper) {
-                    this.bspHelperCameraHelper.visible = !this.usePawnCullingCamera;
-                }
-            } else {
-                // Resume following main camera and hide helper
-                this.bspHelperCamera.position.copy(this.camera.position);
-                this.bspHelperCamera.quaternion.copy(this.camera.quaternion);
-                this.bspHelperCamera.updateMatrixWorld(true);
-                if (this.bspHelperCameraHelper) {
-                    this.bspHelperCameraHelper.visible = false;
-                }
-            }
+            if (!this.bspHelperActive) this.syncBSPHelperCamera();
+            if (this.bspHelperCameraHelper) this.bspHelperCameraHelper.visible = this.bspHelperActive && !this.usePawnCullingCamera;
         }
         this.needsUpdate = true;
     }

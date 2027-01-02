@@ -812,23 +812,11 @@ export class NetworkActors {
             this.network.combat.updateCubics(object);
             this.network.combat.updateAbnormalState(object, info.abnormalState);
 
-            if (object.isDead) {
-                object.destination = null;
-                object.pendingFly = null;
-                object.pendingVehicleMove = null;
-                object.pendingAttack = null;
-                object.pendingTransientSkills.length = 0;
-                this.network.combat.stopSkill(object.objectId);
-            }
+            if (object.isDead) this.clearDeadActions(object);
 
             if (object.actor) {
                 if (!info.mountType || this.network.movement.riders.has(info.objectId)) this.network.community.applySpeeds(object.actor, info, info.isRunning);
-                if (object.isDead) {
-                    if (!wasDead) object.actor.playDeathAnimation(() => { });
-                } else {
-                    this.network.combat.setIdleAnimation(object);
-                    if (wasDead) object.actor.revive();
-                }
+                this.updateLifeAnimation(object, wasDead);
             }
             this.network.community.applyPartyMember(object);
 
@@ -850,6 +838,24 @@ export class NetworkActors {
         this.updatePlayerState(object, info);
 
         void this.spawnInWorld(object, () => this.spawnPlayer(object, info));
+    }
+
+    protected clearDeadActions(object: NetObject_T) {
+        object.destination = null;
+        object.pendingFly = null;
+        object.pendingVehicleMove = null;
+        object.pendingAttack = null;
+        object.pendingTransientSkills.length = 0;
+        this.network.combat.stopSkill(object.objectId);
+    }
+
+    protected updateLifeAnimation(object: NetObject_T, wasDead: boolean) {
+        if (object.isDead) {
+            if (!wasDead) object.actor.playDeathAnimation(() => { });
+        } else {
+            this.network.combat.setIdleAnimation(object);
+            if (wasDead) object.actor.revive();
+        }
     }
 
     protected updatePlayerState(object: NetObject_T, info: GamePackets.UserInfo_T | GamePackets.CharInfo_T) {
@@ -1069,24 +1075,12 @@ export class NetworkActors {
             object.speeds = info;
             this.network.combat.updateAbnormalState(object, info.abnormalState);
 
-            if (object.isDead) {
-                object.destination = null;
-                object.pendingFly = null;
-                object.pendingVehicleMove = null;
-                object.pendingAttack = null;
-                object.pendingTransientSkills.length = 0;
-                this.network.combat.stopSkill(object.objectId);
-            }
+            if (object.isDead) this.clearDeadActions(object);
 
             if (object.actor) {
                 this.network.community.applySpeeds(object.actor, info, object.isRunning);
                 if (update !== "none") object.actor.setRotationYaw(info.heading);
-                if (object.isDead) {
-                    if (!wasDead) object.actor.playDeathAnimation(() => { });
-                } else {
-                    this.network.combat.setIdleAnimation(object);
-                    if (wasDead) object.actor.revive();
-                }
+                this.updateLifeAnimation(object, wasDead);
             }
             if (object.objectId === this.network.getTargetId()) this.network.combat.updateTarget();
 

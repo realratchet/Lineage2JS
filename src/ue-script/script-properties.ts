@@ -27,3 +27,11 @@ export function findScriptPropertyKey(properties: Map<string, unknown>, name: st
 
     return cache.keys.get(name);
 }
+
+export function getScriptProperty<T>(properties: Map<string, T>, id: string): T | null {
+    const value = properties.get(id);
+    if (value !== undefined || properties.has(id)) return value;
+
+    const key = findScriptPropertyKey(properties, getScriptPropertyName(id));
+    return key === undefined ? null : properties.get(key);
+}

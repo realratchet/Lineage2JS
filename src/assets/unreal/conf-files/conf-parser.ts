@@ -25,17 +25,38 @@ export function parseConfigFile(fileContents: string): Map<string, [string, stri
     return sections;
 }
 
-export function findSection(fileContents: string, sectionName: string): number {
+export function findSection(fileContents: string, sectionName: string, required = true): number {
     const sectionHeader = `[${sectionName}]\r\n`;
     const indexOf = fileContents.indexOf(sectionHeader);
 
-    if (indexOf === -1)
-        throw new Error(`Section '${sectionName}' was not found in file contents!`);
+    if (indexOf === -1) {
+        if (required) throw new Error(`Section '${sectionName}' was not found in file contents!`);
+        return -1;
+    }
 
     return indexOf + sectionHeader.length;
 }
 
-export function skipToNextToken(fileContents: string, offset: number): number {
+export function* readConfigSection(fileContents: string, sectionName: string, required = true): Generator<[string, string]> {
+    let offset = findSection(fileContents, sectionName, required);
+    if (offset < 0) return;
+
+    while (true) {
+        offset = skipToNextToken(fileContents, offset);
+        if (offset >= fileContents.length || fileContents[offset] === "[") return;
+
+        let key: string, value: string, size: number;
+
+        try {
+            [key, value, size] = consumeNextValue(fileContents, offset);
+        } catch { return; }
+
+        yield [key, value];
+        offset += size;
+    }
+}
+
+function skipToNextToken(fileContents: string, offset: number): number {
     while (offset < fileContents.length) {
         if (fileContents[offset] === ';') {
             const eol = fileContents.indexOf('\r\n', offset);
@@ -74,21 +95,27 @@ export function consumeNextValue(fileContents: string, startOffset: number): [st
     return [varName, varValue, lineEnd - startOffset + 2];
 }
 
+function tupleContents(line: string, required = true): string {
+    const start = line.indexOf("(");
+    if (start === -1) {
+        if (required) throw new Error(`Could not find '(': ${line}`);
+        return "";
+    }
+
+    const end = line.indexOf(")", start);
+    if (end === -1) {
+        if (required) throw new Error(`Could not find ')': ${line}`);
+        return "";
+    }
+
+    return line.slice(start + 1, end);
+}
+
 export function consumeHSV(line: string): [number, number, number, number] {
-    const offsetLeft = line.indexOf("(");
-
-    if (offsetLeft === -1)
-        throw new Error(`Could not find '(': ${line}`);
-
-    const offsetRight = line.indexOf(")", offsetLeft);
-
-    if (offsetRight === -1)
-        throw new Error(`Could not find ')': ${line}`);
-
     let t = 0, h = 0, s = 0, b = 0;
 
     // UL2NTimeLight::LoadHSV 0x7bd8b7..0x7bd92c reads each named field independently.
-    for (const param of line.slice(offsetLeft + 1, offsetRight).trim().split(/,\s*|\s+(?=\w+\s*=)/)) {
+    for (const param of tupleContents(line).trim().split(/,\s*|\s+(?=\w+\s*=)/)) {
         const [k, v] = param.split("=").map(v => v.trim());
 
         switch (k.toLowerCase()) {
@@ -104,19 +131,9 @@ export function consumeHSV(line: string): [number, number, number, number] {
 }
 
 export function consumeRGB(line: string): [number, number, number, number, number] {
-    const offsetLeft = line.indexOf("(");
-
-    if (offsetLeft === -1)
-        throw new Error(`Could not find '(': ${line}`);
-
-    const offsetRight = line.indexOf(")", offsetLeft);
-
-    if (offsetRight === -1)
-        throw new Error(`Could not find ')': ${line}`);
-
     let t = 0, r = 0, g = 0, b = 0, a = 255;
 
-    for (const param of line.slice(offsetLeft + 1, offsetRight).split(",")) {
+    for (const param of tupleContents(line).split(",")) {
         const [k, v] = param.split("=").map(v => v.trim());
 
         switch (k.toLowerCase()) {
@@ -133,19 +150,9 @@ export function consumeRGB(line: string): [number, number, number, number, numbe
 }
 
 export function consumeScale(line: string): [number, number] {
-    const offsetLeft = line.indexOf("(");
-
-    if (offsetLeft === -1)
-        throw new Error(`Could not find '(': ${line}`);
-
-    const offsetRight = line.indexOf(")", offsetLeft);
-
-    if (offsetRight === -1)
-        throw new Error(`Could not find ')': ${line}`);
-
     let t = 0, s = 0;
 
-    for (const param of line.slice(offsetLeft + 1, offsetRight).split(",")) {
+    for (const param of tupleContents(line).split(",")) {
         const [k, v] = param.split("=").map(v => v.trim());
 
         switch (k.toLowerCase()) {
@@ -159,22 +166,11 @@ export function consumeScale(line: string): [number, number] {
 }
 
 export function consumeTuple(line: string): Record<string, string> {
-    const offsetLeft = line.indexOf("(");
-    if (offsetLeft === -1) return {};
-
-    const offsetRight = line.indexOf(")", offsetLeft);
-    if (offsetRight === -1) return {};
-
     const result: Record<string, string> = {};
-    const content = line.slice(offsetLeft + 1, offsetRight);
-
-    // Split by comma, but careful about potential nested parens if any (though usually simple here)
-    const parts = content.split(",");
-    for (const part of parts) {
+    for (const part of tupleContents(line, false).split(",")) {
         const [k, v] = part.split("=").map(s => s.trim());
-        if (k && v) {
-            result[k.toLowerCase()] = v;
-        }
+        if (k && v) result[k.toLowerCase()] = v;
     }
+
     return result;
 }

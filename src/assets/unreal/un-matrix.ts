@@ -1,8 +1,9 @@
 import FCoords from "./un-coords";
-import GMath from "./un-gmath";
+import { sinAngle, cosAngle } from "./utils/rotator";
 import FPlane from "./un-plane";
 import FVector from "./un-vector";
 import UObject from "./un-object";
+import type { Matrix4Arr } from "./library-types";
 import type { FRotator } from "./un-rotator";
 import type { FQuaternion } from "./un-quaternion";
 
@@ -47,7 +48,7 @@ export abstract class FMatrix extends UObject {
         ];
     }
 
-    public getElements4x4() {
+    public getElements4x4(): Matrix4Arr {
         return [
             this.planeX.x, this.planeX.y, this.planeX.z, this.planeX.w,
             this.planeY.x, this.planeY.y, this.planeY.z, this.planeY.w,
@@ -375,6 +376,18 @@ export abstract class FMatrix extends UObject {
         return result;
     }
 
+    public static fromCoords({ origin, xAxis, yAxis, zAxis }: FCoords): FMatrix {
+        const matrix = FMatrix.make();
+        const minusOrigin = origin.multiplyScalar(-1);
+
+        matrix.planeX.set(xAxis.x, yAxis.x, zAxis.x, 0);
+        matrix.planeY.set(xAxis.y, yAxis.y, zAxis.y, 0);
+        matrix.planeZ.set(xAxis.z, yAxis.z, zAxis.z, 0);
+        matrix.planeW.set(xAxis.dot(minusOrigin), yAxis.dot(minusOrigin), zAxis.dot(minusOrigin), 1);
+
+        return matrix;
+    }
+
     public static fromTranslation(vec: FVector): FMatrix {
         const res = FMatrix.make();
 
@@ -387,12 +400,12 @@ export abstract class FMatrix extends UObject {
     }
 
     public static fromRotator(rot: FRotator) {
-        const SR = GMath().sin(rot.roll),
-            SP = GMath().sin(rot.pitch),
-            SY = GMath().sin(rot.yaw),
-            CR = GMath().cos(rot.roll),
-            CP = GMath().cos(rot.pitch),
-            CY = GMath().cos(rot.yaw);
+        const SR = sinAngle(rot.roll),
+            SP = sinAngle(rot.pitch),
+            SY = sinAngle(rot.yaw),
+            CR = cosAngle(rot.roll),
+            CP = cosAngle(rot.pitch),
+            CY = cosAngle(rot.yaw);
 
         const M = FMatrix.make();
 

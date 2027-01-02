@@ -41,10 +41,25 @@ function getEditCaret(input: HTMLInputElement) { return (input.selectionDirectio
 
 export function glyphHtml(x: number, y: number, w: number, h: number, u: number, v: number) { return `<i style="left:${x}px;top:${y}px;width:${w}px;height:${h}px;background-position:${-u}px ${-v}px"></i>`; }
 
+const arrCheckTextures: string[] = [SKIN_SLOTS.checkBox, SKIN_SLOTS.checkBoxChecked];
+
 export type NDomCheckBox_T = HTMLDivElement & { setChecked(checked: boolean): void, getChecked(): boolean };
-export type NDomButton_T = HTMLDivElement & { setLabel(label: string): void, setEnabled(isEnabled: boolean): void, setTextures(normal: string, down: string, over?: string): void };
-export type NDomScrollPane_T = HTMLDivElement & { content: HTMLDivElement, setContentHeight(height: number, preserveScroll?: boolean): void, setHeight(height: number): void, setScroll(position: number, isClamped?: boolean): void, getScroll(): number };
-export type NDomEdit_T = HTMLDivElement & { input: HTMLInputElement, getValue(): string, setValue(value: string): void, appendValue(value: string): void, setEnabled(isEnabled: boolean): void, setWidthLimit(width: number): void, focus(): void };
+export type NDomButton_T = HTMLDivElement & { caption: HTMLDivElement, setLabel(label: string): void, setEnabled(isEnabled: boolean): void, setTextures(normal: string, down: string, over?: string): void };
+export type NDomScrollPane_T = HTMLDivElement & { content: HTMLDivElement, isDropTarget(target: Node): boolean, setContentHeight(height: number, preserveScroll?: boolean): void, setHeight(height: number): void, setScroll(position: number, isClamped?: boolean): void, getScroll(): number };
+export type NDomEdit_T = HTMLDivElement & { input: HTMLInputElement, background: HTMLCanvasElement, getValue(): string, setValue(value: string): void, appendValue(value: string): void, setEnabled(isEnabled: boolean): void, setWidthLimit(width: number): void, focus(): void };
+
+export function getWheelDelta(event: WheelEvent) {
+    const delta = (event as any).wheelDelta;
+
+    return typeof delta === "number" ? Math.trunc(delta / 120) : -Math.sign(event.deltaY);
+}
+
+export function bindWheelScroll(pane: NDomScrollPane_T, step: number) {
+    pane.addEventListener("wheel", event => {
+        event.stopImmediatePropagation();
+        pane.setScroll(pane.getScroll() - getWheelDelta(event) * step);
+    }, true);
+}
 
 export class NDomLayer {
     protected readonly tooltips = new NCTooltip();
@@ -53,6 +68,7 @@ export class NDomLayer {
     protected readonly manager: NWindowManager;
     protected readonly atlas = new Map<string, AtlasEntry_T>();
     protected readonly tileAnimations = new WeakMap<HTMLElement, Animation>();
+    protected readonly cacheCrestUrls = new WeakMap<CanvasImageSource, string>();
     protected readonly cacheWrapUrls = new Map<string, string>();
     protected readonly cacheTintUrls = new Map<string, string>();
     protected readonly linkedEdits = new WeakSet<Element>();
@@ -157,6 +173,39 @@ export class NDomLayer {
 
     public setMinimized(icon: HTMLElement, wnd: HTMLElement) {
         this.minimizedIcons.set(icon, wnd);
+    }
+
+    public placeIconCaption(icon: HTMLElement, caption: HTMLElement) { // NWindow 0x1001dfb0
+        this.place(caption, Math.min(0, this.manager.canvas.width - parseFloat(caption.style.width) - icon.offsetLeft), 32);
+    }
+
+    public trackIconCaption(icon: HTMLElement, caption: HTMLElement) {
+        window.addEventListener("mousemove", event => {
+            if (icon.hidden || event.buttons & 1) return;
+
+            const x = this.toUI(event.clientX) - icon.offsetLeft, y = this.toUI(event.clientY) - icon.offsetTop;
+
+            caption.hidden = x < 0 || x > 32 || y < 0 || y > 32;
+            this.placeIconCaption(icon, caption);
+        });
+    }
+
+    public dragMinimized(icon: HTMLElement, caption: HTMLElement, event: MouseEvent, onRestore: () => void) { // NWindow 0x1001dd10 / 0x1001dd50 / 0x100356e0.
+        icon.focus();
+        const x = this.toUI(event.clientX) - icon.offsetLeft, y = this.toUI(event.clientY) - icon.offsetTop;
+        let moved = false;
+
+        this.beginDrag(move => {
+            moved = true;
+            this.place(icon, this.toUI(move.clientX) - x, this.toUI(move.clientY) - y);
+            this.placeIconCaption(icon, caption);
+        }, up => {
+            if (moved) { this.minimizedIcons.get(icon).focus(); icon.blur(); return; }
+            if (!up || up.type !== "mouseup" && up.type !== "pointerup" || (up as MouseEvent).button !== 0) return;
+
+            this.manager.playRestoreSound();
+            onRestore();
+        });
     }
 
     public keepMinimizedOnScreen(isReset: boolean) {
@@ -296,6 +345,11 @@ export class NDomLayer {
     }
 
     public toUI(client: number) { return this.manager.canvas.toUI(client); }
+
+    public bindDragCancel(cancel: () => void) {
+        window.addEventListener("blur", cancel);
+        window.addEventListener("pointercancel", cancel);
+    }
 
     public beginDrag(onMove: (event: MouseEvent) => void, onStop: (event?: Event) => void = null) {
         this.cancelDrag();
@@ -446,6 +500,17 @@ export class NDomLayer {
     }
 
     public hasTexture(path: string, useIntrinsicAlpha = true) { return this.atlas.has(this.manager.canvas.getTextureKey(path, useIntrinsicAlpha)); }
+
+    public getCrestBackground(crest: CanvasImageSource) { // NWindow 0x100131f0: 16x12 sampled from v=4.
+        if (!this.cacheCrestUrls.has(crest)) this.cacheCrestUrls.set(crest, (crest as HTMLCanvasElement).toDataURL());
+
+        return `url(${this.cacheCrestUrls.get(crest)}) 0 -4px no-repeat`;
+    }
+
+    public setDragIcon(path: string) {
+        this.manager.setCursor(path === null ? "" : `url(${this.getWrapUrl(path)}) 16 16, default`);
+        document.documentElement.classList.toggle("ndom-item-drag", path !== null);
+    }
 
     public getWrapUrl(path: string, useIntrinsicAlpha = true): string {
         const key = this.manager.canvas.getTextureKey(path, useIntrinsicAlpha);
@@ -655,6 +720,16 @@ export class NDomLayer {
 
     public measureText(text: string, font: FontType_T = FontType_T.SMALL) { return this.manager.canvas.measureText(text, font); }
 
+    public bindButtonKeys(element: HTMLElement, onPress: (event: KeyboardEvent) => void, playSound = true) {
+        element.addEventListener("keydown", event => {
+            if (event.repeat || event.key !== "Enter" && event.key !== " ") return;
+
+            event.preventDefault();
+            if (playSound) this.manager.playButtonSound(true);
+            onPress(event);
+        });
+    }
+
     public button(parent: HTMLElement, x: number, y: number, w: number, h: number, normal: string, down: string, over: string = null, label: string = null, onPress: () => void = null, onHold: (isDown: boolean) => void = null, textureWidth: number = w, getTextureCrop: (path: string) => [number, number] = null): NDomButton_T { // NCButton states (0x100010ec); NCExButton 0x100017d0 / 0x10001810 notifies both edges without click audio.
         const element = document.createElement("div") as NDomButton_T;
         const face = document.createElement("div");
@@ -696,6 +771,7 @@ export class NDomLayer {
         face.className = "ndom-tile";
         this.place(face, 0, 0, w, h);
         caption.className = "ndom-text ndom-absolute";
+        element.caption = caption;
         element.append(face, caption);
         this.place(element, x, y, w, h);
         element.addEventListener("mouseenter", () => { isHover = true; update(); });
@@ -795,21 +871,16 @@ export class NDomLayer {
         tab.setAttribute("aria-label", typeof tooltip === "function" ? tooltip() : tooltip || label);
         tab.addEventListener("mousedown", event => { if (event.button === 0) event.preventDefault(); });
         if (tooltip) this.tooltip(parent, tab, tooltip);
-        tab.addEventListener("keydown", event => {
-            if (event.repeat || event.key !== "Enter" && event.key !== " ") return;
-
-            event.preventDefault();
-            select();
-        });
+        this.bindButtonKeys(tab, select, false);
 
         return tab;
     }
 
-    public shiftTabLabel(tab: NDomButton_T) { (tab.lastElementChild as HTMLElement).style.margin = "1px 0 0 2px"; } // C4 NWindow 0x1002e080
+    public shiftTabLabel(tab: NDomButton_T) { tab.caption.style.margin = "1px 0 0 2px"; } // C4 NWindow 0x1002e080
 
-    public checkbox(parent: HTMLElement, x: number, y: number, w: number, h: number, label: string, onChange: (checked: boolean) => void = null, checked = false): NDomCheckBox_T {
+    public checkbox(parent: HTMLElement, x: number, y: number, w: number, h: number, label: string, onChange: (checked: boolean) => void = null, checked = false, textures = arrCheckTextures): NDomCheckBox_T {
         const element = this.createWindow(x, y, w, h, parent) as NDomCheckBox_T;
-        const icon = this.tile(element, 0, 0, 12, 12, 0, 0, 12, 12, SKIN_SLOTS.checkBox);
+        const icon = this.tile(element, 0, 0, 12, 12, 0, 0, 12, 12, textures[0]);
 
         element.setAttribute("role", "checkbox");
         element.setAttribute("aria-label", label);
@@ -818,7 +889,7 @@ export class NDomLayer {
         element.setChecked = value => {
             checked = value;
             element.setAttribute("aria-checked", String(value));
-            this.setTile(icon, 12, 12, 0, 0, 12, 12, value ? SKIN_SLOTS.checkBoxChecked : SKIN_SLOTS.checkBox);
+            this.setTile(icon, 12, 12, 0, 0, 12, 12, value ? textures[1] : textures[0]);
         };
         element.addEventListener("mousedown", event => {
             if (event.button !== 0 || event.detail === 2 || element.getAttribute("aria-disabled") === "true") return;
@@ -876,6 +947,7 @@ export class NDomLayer {
 
         element.style.overflow = "hidden";
         element.content = content;
+        element.isDropTarget = target => content.contains(target) || target === element && thumb.hidden;
         element.getScroll = () => scroll;
         const setScroll = (position: number, isClamped = true, isForced = true) => {
             const previous = scroll;
@@ -1081,6 +1153,7 @@ export class NDomLayer {
         input.addEventListener("blur", updateTiles);
 
         element.input = input;
+        element.background = background;
         element.setWidthLimit = width => {
             widthLimit = width;
             if (width || !maxLength) input.removeAttribute("maxlength");

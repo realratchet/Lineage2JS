@@ -1,6 +1,6 @@
 import { AnimationAction } from "three";
 import { ObjectComponent } from "../../game/components";
-import { NPC_ENTER_EVENT } from "../../audio/components/sound-component";
+import { NPC_ENTER_EVENT } from "./actor-event-component";
 import { EPhysics_T } from "@l2js/engine/contracts/actor";
 import { PMoveType_T, type INpcEnterEvent } from "@l2js/engine/contracts/pawn";
 import { getProperty, setProperty, type ScriptHost_T, type ScriptValue_T } from "../../ue-script/vm";

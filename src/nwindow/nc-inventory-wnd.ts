@@ -1,14 +1,13 @@
 import getCrystalGradeSymbol from "./item-symbol";
 import NDomLayer, { NDOM_SCROLL_TEXTURES, type NDomButton_T, type NDomScrollPane_T } from "./ndom";
 import { DigitFont_T, FontType_T } from "@chronicle/nwindow/nwindow-canvas";
-import { ItemConsumeType_T, ItemEtcType_T, ItemWeaponType_T, ItemArmorType_T, CrystalGrade_T, type ItemInfo_T } from "@chronicle/assets/decode-worker/decode-protocol";
+import { isStackableItem, ItemEtcType_T, ItemWeaponType_T, ItemArmorType_T, CrystalGrade_T, type ItemInfo_T } from "@chronicle/assets/decode-worker/decode-protocol";
 import { InventoryChange_T, ItemType2_T, type HennaStatus_T } from "@chronicle/network/game-packets";
 import NCTooltip from "@chronicle/nwindow/nc-tooltip";
 import { INVENTORY_LAYOUT, PAGE_LAYOUT, TOOLTIP_LAYOUT } from "@chronicle/nwindow/window-layout";
 import SysString_T from "./sys-string";
 import NCItemSearch from "./nc-item-search";
-import { getFrameCrop } from "./nc-frame-ctrl";
-import { FRAME_CROPS, FRAME_METRICS, FRAME_TEXTURES } from "@chronicle/nwindow/frame-style";
+import NCFrameCtrl from "./nc-frame-ctrl";
 import NWindowStyle from "./nwindow-style";
 import { INVENTORY_STYLE } from "@chronicle/nwindow/window-style";
 import { minChronicle } from "../chronicle-range";
@@ -20,13 +19,6 @@ export const TEX_SELECTED = "L2UI.NWindow.item_click";
 export const TEX_DISABLED = "NWindow.ChatBack";
 const arrHennaSlots = [1, 2, 3, 3, 2, 3, 3, 2, 3, 3, 1, 2, 3, 3, 3, 2, 3, 3, 1, 2, 3, 3, 2, 3, 3, 1, 2, 3, 3, 2, 3, 1, 2, 3, 3, 2, 3, 3, 1, 2, 3, 3, 2, 3, 1, 2, 3, 2, 3, 1, 2, 3, 3, 1, 2, 3, 2, 3]; // NWindow 0x10074450, class table 0x100744a0.
 export const TEX_DUAL = "L2UI.InventoryWnd.Icon_dualcap";
-const TEX_FRAME_LEFT = FRAME_TEXTURES.frameLeft;
-const TEX_FRAME_MID = FRAME_TEXTURES.frameMid;
-const TEX_FRAME_RIGHT = FRAME_TEXTURES.frameRight;
-const TEX_CLOSE = FRAME_TEXTURES.frameClose;
-const TEX_CLOSE_DOWN = FRAME_TEXTURES.frameCloseDown;
-const TEX_MINIMIZE = FRAME_TEXTURES.frameMinimize;
-const TEX_MINIMIZE_DOWN = FRAME_TEXTURES.frameMinimizeDown;
 const TEX_ADENA = "L2UI.WindowIcon.WindowIconAdena";
 const TEX_WEIGHT = "L2UI.WindowIcon.Weight";
 const arrWeaponPAtk = [[0, 2, 3, 3, 4, 5], [0, 2, 4, 4, 5, 6], [0, 4, 6, 6, 8, 10]]; // 0x100741b0: one-handed 0x101af218, two-handed 0x101af248, bow 0x101af278.
@@ -93,7 +85,7 @@ function getWeaponTable(weaponType: number, bodyPart: number) { // 0x100741b0 ju
 
 export class NCInventoryWnd { // NCConsole 0x10060bc2, NCInventoryWnd::OnCreate 0x10099a60, OnPaint 0x10095870.
     public static getTextures(): string[] {
-        return [TEX_BACK, TEX_TAB, TEX_TAB_SELECTED, TEX_FRAME_LEFT, TEX_FRAME_MID, TEX_FRAME_RIGHT, TEX_CLOSE, TEX_CLOSE_DOWN, TEX_MINIMIZE, TEX_MINIMIZE_DOWN, TEX_FOLDED, TEX_CAPTION, TEX_ADENA, TEX_WEIGHT, TEX_TRASH, TEX_TRASH_ACTIVE, TEX_CRYSTAL, TEX_CRYSTAL_ACTIVE, TEX_SELECTED, `${TEX_TAB}_over`, TEX_OUTLINE, TEX_OUTLINE_DOWN, TEX_DUAL, TEX_HENNA, TEX_DISABLED, ...arrWeightBars, ...NCTooltip.getTextures(), "L2UI.NWindow.Number", ...NCItemSearch.getTextures(), ...NDOM_SCROLL_TEXTURES];
+        return [TEX_BACK, TEX_TAB, TEX_TAB_SELECTED, ...NCFrameCtrl.getTextures(), TEX_FOLDED, TEX_CAPTION, TEX_ADENA, TEX_WEIGHT, TEX_TRASH, TEX_TRASH_ACTIVE, TEX_CRYSTAL, TEX_CRYSTAL_ACTIVE, TEX_SELECTED, `${TEX_TAB}_over`, TEX_OUTLINE, TEX_OUTLINE_DOWN, TEX_DUAL, TEX_HENNA, TEX_DISABLED, ...arrWeightBars, ...NCTooltip.getTextures(), "L2UI.NWindow.Number", ...NCItemSearch.getTextures(), ...NDOM_SCROLL_TEXTURES];
     }
 
     public readonly element: HTMLDivElement;
@@ -106,10 +98,10 @@ export class NCInventoryWnd { // NCConsole 0x10060bc2, NCInventoryWnd::OnCreate 
     public onDropItem: (objectId: number, clientX: number, clientY: number, item: InventoryEntry_T) => boolean = null;
     public onHideBag: (owner: HTMLElement) => void = null;
     protected readonly layer: NDomLayer;
-    protected readonly folded: HTMLDivElement;
-    protected readonly caption: HTMLDivElement;
-    protected readonly foldedCaptionBack: HTMLDivElement;
-    protected readonly foldedCaptionText: HTMLDivElement;
+    protected folded: HTMLDivElement;
+    protected caption: HTMLDivElement;
+    protected foldedCaptionBack: HTMLDivElement;
+    protected foldedCaptionText: HTMLDivElement;
     protected readonly trash: HTMLDivElement;
     protected readonly crystal: HTMLDivElement;
     protected readonly equipment: HTMLDivElement;
@@ -151,95 +143,11 @@ export class NCInventoryWnd { // NCConsole 0x10060bc2, NCInventoryWnd::OnCreate 
         this.element = layer.createWindow(0, 0, INVENTORY_LAYOUT.width, INVENTORY_LAYOUT.height);
         this.element.hidden = true;
         this.element.tabIndex = -1;
-        this.element.setAttribute("role", "dialog");
-        this.element.setAttribute("aria-label", layer.getManager().getSysString(SysString_T.Inventory));
         layer.tile(this.element, 0, INVENTORY_LAYOUT.backY, INVENTORY_LAYOUT.width, INVENTORY_LAYOUT.backHeight, 0, 0, INVENTORY_LAYOUT.width, INVENTORY_LAYOUT.backHeight, TEX_BACK);
 
-        const { width } = INVENTORY_LAYOUT, { height, left, right, captionX, captionY, close: closeRect, minimize: minimizeRect } = FRAME_METRICS;
-        const frame = layer.createWindow(0, 0, width, height, this.element), canvas = layer.getManager().canvas;
-
-        layer.tile(frame, 0, 0, left, height, 0, 0, ...getFrameCrop(layer, TEX_FRAME_LEFT, 16, 20, FRAME_CROPS.left), TEX_FRAME_LEFT);
-        layer.tile(frame, left, 0, width - left - right, height, 0, 0, ...getFrameCrop(layer, TEX_FRAME_MID, 32, 20, FRAME_CROPS.middle), TEX_FRAME_MID);
-        layer.tile(frame, width - right, 0, right, height, 0, 0, ...getFrameCrop(layer, TEX_FRAME_RIGHT, 16, 20, FRAME_CROPS.right), TEX_FRAME_RIGHT);
-        layer.text(frame, layer.getManager().getSysString(SysString_T.Inventory), NWindowStyle.WINDOW_TITLE_COLOR, FontType_T.SMALL, captionX, captionY);
-
-        const closeCrop = FRAME_CROPS.close ? (path: string) => getFrameCrop(layer, path, 15, 15, FRAME_CROPS.close) : null;
-        const minimizeCrop = FRAME_CROPS.minimize ? (path: string) => getFrameCrop(layer, path, 15, 15, FRAME_CROPS.minimize) : null;
-        const close = layer.button(frame, width - closeRect[0], closeRect[1], closeRect[2], closeRect[3], TEX_CLOSE, TEX_CLOSE_DOWN, null, null, () => { layer.getManager().playWindowCloseSound(); this.setVisible(false); }, null, 15, closeCrop);
-        const minimize = layer.button(frame, width - minimizeRect[0], minimizeRect[1], minimizeRect[2], minimizeRect[3], TEX_MINIMIZE, TEX_MINIMIZE_DOWN, null, null, () => this.minimize(), null, 15, minimizeCrop);
-
-        minimize.setAttribute("aria-label", "Minimize");
-
-        this.folded = layer.createWindow(0, 0, 32, 32);
-        layer.setMinimized(this.folded, this.element);
-        this.folded.hidden = true;
-        this.folded.tabIndex = -1;
-        this.folded.setAttribute("aria-label", layer.getManager().getSysString(SysString_T.InventoryAltV));
-        layer.tile(this.folded, 0, 0, 32, 32, 0, 0, 32, 32, TEX_FOLDED);
-
-        const captionText = layer.getManager().getSysString(SysString_T.InventoryAltV);
-        const captionWidth = Math.ceil(layer.measureText(captionText)), captionHeight = canvas.getLineHeight();
-        const texture = canvas.getTexture(TEX_CAPTION);
-
-        this.caption = layer.createWindow(0, 32, captionWidth, captionHeight, this.folded);
-        this.caption.hidden = true;
-        this.caption.style.pointerEvents = "none";
-        this.foldedCaptionBack = layer.tile(this.caption, 0, 0, captionWidth, captionHeight, 0, 0, texture.width, texture.height, TEX_CAPTION);
-        this.foldedCaptionText = layer.text(this.caption, captionText, NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 0, 0);
-        this.folded.addEventListener("mousedown", event => { // NWindow 0x1001dd10 / 0x1001dd50 / 0x100356e0.
-            if (event.button !== 0) return;
-
-            event.preventDefault();
-            this.folded.focus();
-
-            const startX = layer.toUI(event.clientX) - this.folded.offsetLeft, startY = layer.toUI(event.clientY) - this.folded.offsetTop;
-            let isDragging = false;
-
-            layer.beginDrag(move => {
-                isDragging = true;
-                layer.place(this.folded, layer.toUI(move.clientX) - startX, layer.toUI(move.clientY) - startY);
-                this.placeCaption();
-            }, up => {
-                if (isDragging) {
-                    this.element.focus();
-                    this.folded.blur();
-                    return;
-                }
-                if (up.type !== "mouseup" && up.type !== "pointerup" || (up as MouseEvent).button !== 0) return;
-
-                layer.getManager().playRestoreSound();
-                this.setVisible(true);
-                this.element.focus();
-            });
-        });
-        window.addEventListener("mousemove", event => {
-            if (this.folded.hidden || event.buttons & 1) return;
-
-            const x = layer.toUI(event.clientX) - this.folded.offsetLeft, y = layer.toUI(event.clientY) - this.folded.offsetTop;
-
-            this.caption.hidden = x < 0 || x > 32 || y < 0 || y > 32;
-            this.placeCaption();
-        });
-
-        close.tabIndex = 0;
-        close.setAttribute("role", "button");
-        close.setAttribute("aria-label", "Close");
-        close.addEventListener("keydown", event => {
-            if (event.key !== "Enter" && event.key !== " ") return;
-
-            event.preventDefault();
-            this.layer.getManager().playButtonSound(true);
-            this.layer.getManager().playWindowCloseSound();
-            this.setVisible(false);
-        });
-        this.element.addEventListener("keydown", event => { if (event.key === "Escape") this.setVisible(false); });
+        this.createInventoryControls();
         window.addEventListener("pagehide", () => this.saveOrder(true));
-        frame.addEventListener("mousedown", event => {
-            if (event.button !== 0 || close.contains(event.target as Node) || minimize.contains(event.target as Node)) return;
 
-            event.preventDefault();
-            layer.dragWindow(this.element, event, (x, y) => this.place(x, y));
-        });
         const createPane = ([x, y, w, h]: number[]) => layer.createWindow(x, y, w, h, this.element);
 
         this.equipment = createPane(INVENTORY_LAYOUT.equipment);
@@ -292,12 +200,8 @@ export class NCInventoryWnd { // NCConsole 0x10060bc2, NCInventoryWnd::OnCreate 
         this.tooltip.classList.add("ndom-opaque", "ndom-tooltip");
         this.tooltip.hidden = true;
 
-        this.search = new NCItemSearch(layer, this.element, this.arrBags, () => {
-            this.endDrag();
-            this.heldSource = -1;
-            this.arrInput.forEach(input => { input.pressed = input.hovered = -1; input.isArmed = false; });
-            this.tooltip.hidden = true;
-        });
+        this.search = new NCItemSearch(layer, this.element, this.arrBags, () => this.resetInput());
+        layer.bindDragCancel(() => this.cancelDrag());
 
         [this.arrBags[0], this.arrBags[1], this.equipment].forEach((pane, source) => {
             pane.addEventListener("mousedown", event => {
@@ -344,6 +248,54 @@ export class NCInventoryWnd { // NCConsole 0x10060bc2, NCInventoryWnd::OnCreate 
     public setDwarvenCraft(hasDwarvenCraft: boolean) {
         this.hasDwarvenCraft = hasDwarvenCraft;
         if (hasDwarvenCraft) this.showTrash();
+    }
+
+    protected createInventoryControls() {
+        const layer = this.layer, canvas = layer.getManager().canvas;
+        const closeWindow = () => { layer.getManager().playWindowCloseSound(); this.setVisible(false); };
+        const { frame, close, minimize } = NCFrameCtrl.createFrame(layer, this.element, INVENTORY_LAYOUT.width, layer.getManager().getSysString(SysString_T.Inventory), closeWindow, () => this.minimize());
+
+        this.folded = layer.createWindow(0, 0, 32, 32);
+        layer.setMinimized(this.folded, this.element);
+        this.folded.hidden = true;
+        this.folded.tabIndex = -1;
+        this.folded.setAttribute("aria-label", layer.getManager().getSysString(SysString_T.InventoryAltV));
+        layer.tile(this.folded, 0, 0, 32, 32, 0, 0, 32, 32, TEX_FOLDED);
+
+        const captionText = layer.getManager().getSysString(SysString_T.InventoryAltV);
+        const captionWidth = Math.ceil(layer.measureText(captionText)), captionHeight = canvas.getLineHeight();
+        const texture = canvas.getTexture(TEX_CAPTION);
+
+        this.caption = layer.createWindow(0, 32, captionWidth, captionHeight, this.folded);
+        this.caption.hidden = true;
+        this.caption.style.pointerEvents = "none";
+        this.foldedCaptionBack = layer.tile(this.caption, 0, 0, captionWidth, captionHeight, 0, 0, texture.width, texture.height, TEX_CAPTION);
+        this.foldedCaptionText = layer.text(this.caption, captionText, NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 0, 0);
+        this.folded.addEventListener("mousedown", event => {
+            if (event.button !== 0) return;
+
+            event.preventDefault();
+            layer.dragMinimized(this.folded, this.caption, event, () => {
+                this.setVisible(true);
+                this.element.focus();
+            });
+        });
+        layer.trackIconCaption(this.folded, this.caption);
+
+        close.addEventListener("keydown", event => {
+            if (event.key !== "Enter" && event.key !== " ") return;
+
+            event.preventDefault();
+            this.layer.getManager().playButtonSound(true);
+            closeWindow();
+        });
+        this.element.addEventListener("keydown", event => { if (event.key === "Escape") this.setVisible(false); });
+        frame.addEventListener("mousedown", event => {
+            if (event.button !== 0 || close.contains(event.target as Node) || minimize.contains(event.target as Node)) return;
+
+            event.preventDefault();
+            layer.dragWindow(this.element, event, (x, y) => this.place(x, y));
+        });
     }
 
     protected showTrash() { // NWindow 0x10095a1a, show-only after User.dwarfCraft.
@@ -476,11 +428,7 @@ export class NCInventoryWnd { // NCConsole 0x10060bc2, NCInventoryWnd::OnCreate 
         this.folded.focus();
     }
 
-    protected placeCaption() { // NWindow 0x1001dfb0, final inventory Hide clears above-caption flag.
-        const width = parseFloat(this.caption.style.width), screenWidth = this.layer.getManager().canvas.width;
-
-        this.layer.place(this.caption, Math.min(0, screenWidth - width - this.folded.offsetLeft), 32);
-    }
+    protected placeCaption() { this.layer.placeIconCaption(this.folded, this.caption); } // NWindow 0x1001dfb0, final inventory Hide clears above-caption flag.
 
     public getItemOwner(item: InventoryEntry_T) { return item.slot >= 0 ? this.equipment : this.arrBags[Number(item.isQuest)]; }
     public updateKeyBindings() {
@@ -551,6 +499,7 @@ export class NCInventoryWnd { // NCConsole 0x10060bc2, NCInventoryWnd::OnCreate 
     }
 
     protected hideBags() { // NWindow 0x1002e330 / 0x1001e980.
+        this.cancelDrag();
         this.arrBags.forEach(bag => {
             if (this.onHideBag) this.onHideBag(bag);
             bag.hidden = true;
@@ -759,10 +708,7 @@ export class NCInventoryWnd { // NCConsole 0x10060bc2, NCInventoryWnd::OnCreate 
             if (this.isChoosingItem && event.button === 0) this.layer.getManager().playButtonSound(this.canChoose(item));
         });
         button.addEventListener("click", event => { if (event.button === 0 && this.isChoosingItem) choose(); });
-        button.addEventListener("keydown", event => {
-            if (event.repeat || event.key !== "Enter" && event.key !== " ") return;
-
-            event.preventDefault();
+        this.layer.bindButtonKeys(button, () => {
             if (this.isChoosingItem) {
                 this.layer.getManager().playButtonSound(this.canChoose(item));
                 choose();
@@ -770,7 +716,7 @@ export class NCInventoryWnd { // NCConsole 0x10060bc2, NCInventoryWnd::OnCreate 
                 if (this.onUse) this.onUse(item, false);
                 this.select(parent, 0);
             }
-        });
+        }, false);
         parent.appendChild(button);
     }
 
@@ -888,8 +834,7 @@ export class NCInventoryWnd { // NCConsole 0x10060bc2, NCInventoryWnd::OnCreate 
 
         if (input.isArmed && input.pressed >= 0 && item && this.frames.has(item.objectId)) {
             this.cursorSource = source;
-            this.layer.getManager().setCursor(`url(${this.layer.getWrapUrl(item.icon)}) 16 16, default`);
-            document.documentElement.classList.add("ndom-item-drag");
+            this.layer.setDragIcon(item.icon);
         }
         this.updateDragTargets(event);
     }
@@ -938,13 +883,23 @@ export class NCInventoryWnd { // NCConsole 0x10060bc2, NCInventoryWnd::OnCreate 
         this.layer.setTile(this.crystal, size, size, 0, 0, size, size, event && this.containsPoint(this.crystal, event) ? TEX_CRYSTAL_ACTIVE : TEX_CRYSTAL);
     }
 
+    protected resetInput() {
+        this.endDrag();
+        this.heldSource = -1;
+        this.arrInput.forEach(input => { input.pressed = input.hovered = -1; input.isArmed = false; });
+        this.tooltip.hidden = true;
+    }
+
+    protected cancelDrag() {
+        if (this.heldSource >= 0 || this.cursorSource >= 0 || this.arrInput.some(input => input.isArmed)) this.resetInput();
+    }
+
     protected endDrag() {
         this.updateDragTargets();
         if (this.cursorSource < 0) return;
 
         this.cursorSource = -1;
-        this.layer.getManager().setCursor("");
-        document.documentElement.classList.remove("ndom-item-drag");
+        this.layer.setDragIcon(null);
     }
 
     protected reorderItem(item: InventoryEntry_T, event: MouseEvent) { // NWindow 0x1009775a / 0x1001e790.
@@ -1019,7 +974,7 @@ export class NCInventoryWnd { // NCConsole 0x10060bc2, NCInventoryWnd::OnCreate 
 
         if (item.info.addName) runs.push([` ${item.info.addName}`, NWindowStyle.ITEM_ADD_NAME_COLOR]);
         if (item.info.crystalType > CrystalGrade_T.None) runs.push([" ", NWindowStyle.DEFAULT_COLOR], [`\`${getCrystalGradeSymbol(item.info.crystalType)}`, 0]);
-        if (this.showsCount(context) && item.info.consumeType >= ItemConsumeType_T.Charge && item.info.consumeType <= ItemConsumeType_T.Asset) runs.push([this.getCountText(item), NWindowStyle.DEFAULT_COLOR]); // 0x1002ea70
+        if (this.showsCount(context) && isStackableItem(item.info.consumeType)) runs.push([this.getCountText(item), NWindowStyle.DEFAULT_COLOR]); // 0x1002ea70
 
         return runs;
     }
@@ -1100,7 +1055,7 @@ export class NCInventoryWnd { // NCConsole 0x10060bc2, NCInventoryWnd::OnCreate 
             return lines;
         }
 
-        if (context & ItemTooltipContext_T.PurchaseLimit && info.consumeType >= ItemConsumeType_T.Charge && info.consumeType <= ItemConsumeType_T.Asset && item.maxCount > 0) line(SysString_T.QuantityPurchased, item.maxCount); // 0x10030770 appItoa
+        if (context & ItemTooltipContext_T.PurchaseLimit && isStackableItem(info.consumeType) && item.maxCount > 0) line(SysString_T.QuantityPurchased, item.maxCount); // 0x10030770 appItoa
 
         switch (item.itemClass) {
             case ItemType2_T.TYPE2_WEAPON: {

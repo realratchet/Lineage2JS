@@ -475,14 +475,12 @@ export class NCMacroWnd {
                     if (isDragging) return;
 
                     isDragging = true;
-                    this.layer.getManager().setCursor(`url(${this.layer.getWrapUrl(texture)}) 16 16, default`);
-                    document.documentElement.classList.add("ndom-item-drag");
+                    this.layer.setDragIcon(texture);
                 }, end => {
                     selected.hidden = true;
                     this.dropIcons.forEach(icon => icon.hidden = true);
                     if (isDragging) {
-                        this.layer.getManager().setCursor("");
-                        document.documentElement.classList.remove("ndom-item-drag");
+                        this.layer.setDragIcon(null);
                     }
                     if (!(end instanceof MouseEvent) || end.type !== "mouseup" && end.type !== "pointerup" || this.element.hidden || button.parentElement !== this.list) return;
 

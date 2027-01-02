@@ -1,4 +1,4 @@
-import { ItemConsumeType_T } from "@chronicle/assets/decode-worker/decode-protocol";
+import { isStackableItem } from "@chronicle/assets/decode-worker/decode-protocol";
 import { ItemTooltipContext_T } from "@chronicle/nwindow/nc-inventory-wnd";
 import NCPrivateShopWnd from "@chronicle/nwindow/nc-private-shop-wnd";
 import type { ShopItem_T, PrivateStoreBuyList_T, PrivateStoreManageBuy_T, PrivateStoreBuyItem_T } from "../network/game-packets";
@@ -47,7 +47,7 @@ export class NCPrivateBuyWnd extends NCPrivateShopWnd {
         if (!source.includes(entry) || count <= 0 || !this.isOwn && !this.canMove(item)) return;
 
         const consumeType = this.layer.getManager().strings.itemInfos[item.itemId].consumeType;
-        const isStackable = consumeType >= ItemConsumeType_T.Charge && consumeType <= ItemConsumeType_T.Asset;
+        const isStackable = isStackableItem(consumeType);
 
         if (this.isOwn) {
             this.selected[side] = null;
