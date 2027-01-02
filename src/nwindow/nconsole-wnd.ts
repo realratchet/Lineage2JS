@@ -1,69 +1,79 @@
-import NCBroadcastObserverWnd from "./nc-broadcast-observer-wnd";
+import NCBroadcastObserverWnd from "@chronicle/nwindow/nc-broadcast-observer-wnd";
+import EventMatchMessageWnd from "@chronicle/nwindow/event-match-message-wnd";
 import NCBroadcastGMWnd from "./nc-broadcast-gm-wnd";
+import type NCPartyWnd from "./nc-party-wnd";
 import type { EventMatchState_T } from "../network/network-event-match";
-import NCPluginsWnd from "./nc-plugins-wnd";
+import NCPluginsWnd from "@chronicle/nwindow/nc-plugins-wnd";
 import { loadBuiltInPlugins, loadPlugins, type InstalledPlugin_T } from "../plugins/plugin-file";
-import { PledgePowerMode_T } from "./nc-pledge-power-wnd";
-import { TradePane_T } from "./nc-trade-wnd";
+import { PledgePowerMode_T } from "@chronicle/nwindow/nc-pledge-power-wnd";
+import { TradePane_T } from "@chronicle/nwindow/nc-trade-wnd";
 import { loginExitUrl } from "../build-settings";
+import { getClientStorageKey } from "../game-version";
 import { setLoadingProgress, hideLoadingProgress, loadingTexts } from "../loading-progress";
-import * as GamePackets from "../network/game-packets";
+import * as GamePackets from "@chronicle/network/game-packets";
 import { EDrawType_T } from "@l2js/engine/contracts/actor";
-import { SHADER_OPTIONS, getAmbientOcclusionMode, type AudioConfig_T } from "@l2js/engine/contracts/config";
-import type { GameOptions_T } from "../game/game-options";
-import { WINDOW_ACTIONS, getDefaultWindowKeyBindings, getWindowKeyChord, validateWindowKeyBindings } from "../game/window-key-bindings";
+import { SHADER_OPTIONS, getAmbientOcclusionMode, type AudioConfig_T } from "@chronicle/assets/unreal/contracts/config";
+import { WaterEffect_T, type GameOptions_T } from "../game/game-options";
+import { getShaderOption, setShaderOption } from "@chronicle/game/shader-options";
+import { GM_WINDOW_ACTIONS, WINDOW_ACTIONS, getDefaultWindowKeyBindings, getWindowKeyChord, validateWindowKeyBindings, type WindowAction_T } from "../game/window-key-bindings";
 import { Vector3 } from "three";
 import { GAMMA_STEPS } from "../rendering/display-gamma";
-import NWindowManager from "./nwindow-manager";
-import { NAMEPLATE_FONT, type default as NWindowCanvas } from "./nwindow-canvas";
+import NWindowManager from "@chronicle/nwindow/nwindow-manager";
+import { NAMEPLATE_FONT, UI_SCALES, type default as NWindowCanvas } from "./nwindow-canvas";
 import type BaseActor from "../base-actor";
 import type RenderManager from "../rendering/render-manager";
 import Nameplate from "../rendering/nameplate";
 import GroundItemLabel from "../rendering/ground-item-label";
-import ChatBalloon from "../rendering/chat-balloon";
+import ChatBalloon, { CHAT_BALLOON_TEXTURES } from "@chronicle/rendering/chat-balloon";
 import LandmarkComponent from "../rendering/components/landmark-component";
 import NDomLayer from "./ndom";
+import NCCreditWnd from "./credit-wnd";
 import type { TargetStatus_T } from "./nc-target-status-wnd";
-import type { ShortcutEntry_T } from "./nc-shortcut-wnd";
+import type { ShortcutEntry_T } from "@chronicle/nwindow/shortcut-wnd";
+import { getMacroIconTexture } from "@chronicle/nwindow/nc-macro-wnd";
+import { getRelationMarks, RELATION_TEXTURES } from "@chronicle/nwindow/nameplate-marks";
 import NCCoolTimeIcon from "./nc-cool-time-icon";
 import { listReplayFiles, readReplayFile, saveReplayFile, deleteReplayFile } from "../network/replay-files";
-import L2ReplayFile from "../network/l2-replay-file";
-import { TEX_START_BACK, type LobbyPawnLabel_T } from "./nc-lobby-wnd";
+import L2ReplayFile from "@chronicle/network/l2-replay-file";
+import { TEX_START_BACK, type LobbyPawnLabel_T } from "@chronicle/nwindow/nc-lobby-wnd";
 import type { PawnCreateSelection_T } from "./nc-pawn-create-wnd";
-import { InventoryEquipmentSlot_T, ItemTooltipContext_T, ItemTooltipFlags_T, type InventoryEntry_T } from "./nc-inventory-wnd";
+import { InventoryEquipmentSlot_T, ItemTooltipContext_T, ItemTooltipFlags_T, type InventoryEntry_T } from "@chronicle/nwindow/nc-inventory-wnd";
 import type { GMClanInfo_T } from "./nc-gm-detail-status-wnd";
-import { convertDDSTextureInfo } from "@l2js/engine/dds/dxt-decode";
 import type { MenuButton_T } from "./nc-menu-wnd";
 import type { MainTab_T } from "./nc-main-wnd";
 import type { MapPartyMember_T } from "./nc-map-wnd";
-import { UI_SCALES, PAWN_LIMITS } from "./nc-option-wnd";
+import { PAWN_LIMITS } from "@chronicle/nwindow/nc-option-wnd";
+import { PARTY_INVITATIONS } from "@chronicle/nwindow/party-loot-options";
 import { DialogType_T } from "./nc-dialog-box";
 import type NetworkManager from "../network/network-manager";
 import type AssetManager from "../assets/asset-manager";
 import type { GameServerInfo_T } from "../network/login-client";
+import { decodeCrest } from "../network/crest-decoder";
 import { encodeCrestImage, PLEDGE_CREST_WIDTH, PLEDGE_CREST_HEIGHT, PLEDGE_LARGE_CREST_WIDTH, PLEDGE_LARGE_CREST_HEIGHT, ALLY_CREST_WIDTH, ALLY_CREST_HEIGHT } from "../network/crest-encoder";
-import NCTooltip from "./nc-tooltip";
-import { ItemConsumeType_T, ItemEtcType_T, SystemMessageGroup_T, type GameStrings_T } from "../assets/decode-worker/decode-protocol";
+import NCTooltip from "@chronicle/nwindow/nc-tooltip";
+import { isStackableItem, ItemEtcType_T, SystemMessageGroup_T, type GameStrings_T } from "@chronicle/assets/decode-worker/decode-protocol";
 import type { IEngineComponent } from "../game/components";
-import Skin, { type AbnormalStatusWndView_T, type ChatWndView_T, type MessengerWndView_T, type ChatFilterWndView_T, type CommandInfoWndView_T, type CommunityWndView_T, type DeliverWndView_T, type DialogBoxView_T, type WarningDialogBoxView_T, type FishViewportWndView_T, type GMClanWndView_T, type GMDetailStatusWndView_T, type GMInventoryWndView_T, type GMMagicSkillWndView_T, type GMQuestWndView_T, type GMStoreWndView_T, type GMWndView_T, type GMSnoopWndView_T, type GMSnoopManagerView_T, type GMPetitionWndView_T, type HennaInfoWndView_T, type HennaListWndView_T, type HeroTowerWndView_T, type InventoryWndView_T, type ItemEnchantWndView_T, type LoadingWndView_T, type LobbyWndView_T, type LoginServerWndView_T, type LoginWndView_T, type ReplayWndView_T, type ReplayLogoWndView_T, type MacroWndView_T, type MainWndView_T, type ManorShopWndView_T, type MapWndView_T, type TownMapWndView_T, type MatchWndView_T, type MenuWndView_T, type MessageWndView_T, type NPCHtmlViewerView_T, type ObserverWndView_T, type OlympiadControlWndView_T, type OlympiadPlayerWndView_T, type OlympiadTargetWndView_T, type OptionWndView_T, type PartyRoomMakingWndView_T, type PartyRoomWndView_T, type PawnCreateWndView_T, type PetStatusWndView_T, type PetWndView_T, type PetitionBeginWndView_T, type PetitionWndView_T, type PetitionFeedBackWndView_T, type PartyWndView_T, type CalcWndView_T, type QuestListInfoWndView_T, type TutorialViewerWndView_T, type TutorialBtnView_T, type SiegeInfoWndView_T, type ManorInfoWndView_T, type ManorSeedSettingWndView_T, type ManorCropSettingWndView_T, type ManorCropSellWndView_T, type XMasSealWndView_T, type PlayerStatusWndView_T, type PledgePowerWndView_T, type PrivateBuyWndView_T, type PrivateShopWndView_T, type RecipeBookWndView_T, type RecipeBuyListWndView_T, type RecipeBuyManufactureWndView_T, type RecipeManufactureWndView_T, type RecipeShopWndView_T, type RecipeTreeWndView_T, type RecordMarkView_T, type RestartMenuWndView_T, type SSQMainBoardView_T, type SelectDeliverWndView_T, type ShopWndView_T, type ShortCutWndView_T, type SkillWndView_T, type StoreWndView_T, type SummonedWndView_T, type SystemMenuWndView_T, type TargetStatusWndView_T, type TradeWndView_T, type TrainWndView_T, type VIPShopWndView_T, type ZoneTitleWndView_T } from "./skin";
+import Skin, { type AbnormalStatusWndView_T, type ChatWndView_T, type MessengerWndView_T, type ChatFilterWndView_T, type CommandInfoWndView_T, type CommunityWndView_T, type DeliverWndView_T, type DialogBoxView_T, type WarningDialogBoxView_T, type FishViewportWndView_T, type GMClanWndView_T, type GMDetailStatusWndView_T, type GMInventoryWndView_T, type GMMagicSkillWndView_T, type GMQuestWndView_T, type GMStoreWndView_T, type GMWndView_T, type GMSnoopWndView_T, type GMSnoopManagerView_T, type GMPetitionWndView_T, type HennaInfoWndView_T, type HennaListWndView_T, type HeroTowerWndView_T, type InventoryWndView_T, type ItemEnchantWndView_T, type LoadingWndView_T, type LobbyWndView_T, type LoginServerWndView_T, type LoginWndView_T, type ReplayWndView_T, type ReplayLogoWndView_T, type MacroWndView_T, type MainWndView_T, type ManorShopWndView_T, type MapWndView_T, type TownMapWndView_T, type MatchWndView_T, type MenuWndView_T, type MessageWndView_T, type NPCHtmlViewerView_T, type ObserverWndView_T, type OlympiadControlWndView_T, type OlympiadPlayerWndView_T, type OlympiadTargetWndView_T, type OptionWndView_T, type PartyRoomMakingWndView_T, type PartyRoomWndView_T, type PawnCreateWndView_T, type PetStatusWndView_T, type PetWndView_T, type PetitionBeginWndView_T, type PetitionWndView_T, type PetitionFeedBackWndView_T, type PartyWndView_T, type CalcWndView_T, type QuestListInfoWndView_T, type TutorialViewerWndView_T, type EffectButtonView_T, type SiegeInfoWndView_T, type ManorInfoWndView_T, type ManorSeedSettingWndView_T, type ManorCropSettingWndView_T, type ManorCropSellWndView_T, type XMasSealWndView_T, type PlayerStatusWndView_T, type PledgePowerWndView_T, type PrivateBuyWndView_T, type PrivateShopWndView_T, type RecipeBookWndView_T, type RecipeBuyListWndView_T, type RecipeBuyManufactureWndView_T, type RecipeManufactureWndView_T, type RecipeShopWndView_T, type RecipeTreeWndView_T, type RecordMarkView_T, type RestartMenuWndView_T, type SSQMainBoardView_T, type SelectDeliverWndView_T, type ShopWndView_T, type ShortCutWndView_T, type SkillWndView_T, type StoreWndView_T, type SummonedWndView_T, type SystemMenuWndView_T, type TargetStatusWndView_T, type TradeWndView_T, type TrainWndView_T, type VIPShopWndView_T, type ZoneTitleWndView_T } from "@chronicle/nwindow/skin";
 import type GameManager from "../game/game-manager";
 import SystemMessage_T from "./system-message";
+import type NCQuestWnd from "./nc-quest-wnd";
+import NCRadarWnd from "./nc-radar-wnd";
 import SysString_T from "./sys-string";
-import { CommandType_T } from "../network/command-parser";
+import { TEX_HELP_BACK } from "@chronicle/nwindow/nc-npc-html-viewer";
+import { CommandType_T } from "@chronicle/network/command-parser";
 import { EInputKey_T, EInputAction_T } from "@l2js/engine/contracts/input";
 import NWindowStyle from "./nwindow-style";
+import { maxChronicle, minChronicle } from "../chronicle-range";
 
-export type Nameplate_T = { actor: BaseActor, name: string, title: string, isNpc: boolean, hasQuestMark: boolean, isSummon: boolean, isAttackable: boolean, isSelf: boolean, isPartyMember: boolean, isPledgeMember: boolean, isDead: boolean, isSitting: boolean, isChairSitting: boolean, abnormalState: number, karma: number, pvpFlag: GamePackets.PvpFlag_T, relation: number, recommendations: number, nameColor: number, titleColor: number, clanCrestId: number, allyCrestId: number, isTarget: boolean, isMouseTarget: boolean, isChatRange: boolean, privateStoreType: GamePackets.PrivateStoreType_T, matchedStoreType: GamePackets.PrivateStoreType_T, storeMessage: string, chatMessage: string };
+export type Nameplate_T = { actor: BaseActor, name: string, title: string, isNpc: boolean, questMarkType: number, isSummon: boolean, isAttackable: boolean, isSelf: boolean, isPartyMember: boolean, isPledgeMember: boolean, isDead: boolean, isSitting: boolean, isChairSitting: boolean, abnormalState: number, karma: number, pvpFlag: GamePackets.PvpFlag_T, relation: number, recommendations: number, nameColor: number, titleColor: number, isLookingForParty: boolean, clanCrestId: number, allyCrestId: number, isTarget: boolean, isMouseTarget: boolean, isChatRange: boolean, privateStoreType: GamePackets.PrivateStoreType_T, matchedStoreType: GamePackets.PrivateStoreType_T, storeMessage: string, chatMessage: string };
+export type PlateText_T = { title: string, titleColor: number, notice: string };
 
+const waterReflectionKey = getClientStorageKey("option:WaterReflection");
 const TEX_TARGET_BRACKET = "L2ui.NWindow.target";
 const TEX_MOUSE_TARGET_BRACKET = "L2ui.NWindow.normal"; // UCanvas::Init 0x7f0769, TargetRenderType 1
-const arrWarMarks = [["l2ui_ch3.Pledge.war_single"], ["l2ui_ch3.Pledge.war_double"]];
-const arrAllyMarks = [["l2ui_ch3.Pledge.blueshield"], ["l2ui_ch3.Pledge.blueshield", "l2ui_ch3.Pledge.blueleader"], ["l2ui_ch3.Pledge.bluesword"], ["l2ui_ch3.Pledge.bluesword", "l2ui_ch3.Pledge.blueattleader"]];
-const arrEnemyMarks = [["l2ui_ch3.Pledge.redshield"], ["l2ui_ch3.Pledge.redshield", "l2ui_ch3.Pledge.redleader"], ["l2ui_ch3.Pledge.redsword"], ["l2ui_ch3.Pledge.redsword", "l2ui_ch3.Pledge.redattleader"]];
 const arrGaugeTextures = ["L2UI_CH3.Etc.Minibar_Magic", "L2UI_CH3.Etc.Minibar_Arrow", "L2UI_CH3.Etc.Minibar_water", "L2UI_CH3.Etc.Minibar_Food"];
 const arrGaugeBack = ["L2UI_CH3.Etc.Minibar_Back21", "L2UI_CH3.Etc.Minibar_Back22", "L2UI_CH3.Etc.Minibar_Back23"];
 const arrGaugeOrder = [GamePackets.GaugeColor_T.CYAN, GamePackets.GaugeColor_T.RED, GamePackets.GaugeColor_T.BLUE, GamePackets.GaugeColor_T.GREEN];
-const arrBalloonTextures = ["L2UI_ch3.ChatBack.balloon1_1", "L2UI_ch3.ChatBack.balloon1_2", "L2UI_ch3.ChatBack.balloon1_3", "L2UI_ch3.ChatBack.balloon1_4", "L2UI_ch3.ChatBack.balloon2_1", "L2UI_ch3.ChatBack.balloon2_2", "L2UI_ch3.ChatBack.balloon2_3", "L2UI_ch3.ChatBack.balloon2_4"];
 const storeMatchColors: Record<number, [number, number]> = { [GamePackets.PrivateStoreType_T.STORE_PRIVATE_SELL]: [NWindowStyle.GREEN_COLOR, NWindowStyle.STORE_SELL_MATCH_COLOR], [GamePackets.PrivateStoreType_T.STORE_PRIVATE_BUY]: [NWindowStyle.CYAN_COLOR, NWindowStyle.STORE_BUY_MATCH_COLOR], [GamePackets.PrivateStoreType_T.STORE_PRIVATE_MANUFACTURE]: [NWindowStyle.YELLOW_COLOR, NWindowStyle.STORE_MANUFACTURE_MATCH_COLOR], [GamePackets.PrivateStoreType_T.STORE_PRIVATE_PACKAGE_SELL]: [NWindowStyle.STORE_PACKAGE_SELL_COLOR, NWindowStyle.STORE_PACKAGE_SELL_MATCH_COLOR] };
 const arrChatStoreTypes = [GamePackets.PrivateStoreType_T.STORE_PRIVATE_NONE, GamePackets.PrivateStoreType_T.STORE_PRIVATE_SELL_MANAGE, GamePackets.PrivateStoreType_T.STORE_PRIVATE_BUY_MANAGE, GamePackets.PrivateStoreType_T.STORE_PRIVATE_MANUFACTURE_MANAGE];
 const storeBalloons: Record<number, [SysString_T, number]> = { [GamePackets.PrivateStoreType_T.STORE_PRIVATE_SELL]: [SysString_T.PrivateStoreSell, NWindowStyle.CHAT_TRADE_COLOR], [GamePackets.PrivateStoreType_T.STORE_PRIVATE_BUY]: [SysString_T.PrivateStoreBuy, NWindowStyle.STORE_BUY_BALLOON_COLOR], [GamePackets.PrivateStoreType_T.STORE_PRIVATE_MANUFACTURE]: [SysString_T.PrivateCreation, NWindowStyle.STORE_MANUFACTURE_BALLOON_COLOR], [GamePackets.PrivateStoreType_T.STORE_PRIVATE_PACKAGE_SELL]: [SysString_T.PrivateStoreSaleByBulk, NWindowStyle.STORE_PACKAGE_SELL_BALLOON_COLOR] }; // FDynamicActor::DrawChat 0x106185ef..0x1061889d: sysstring label, text colour.
@@ -74,6 +84,7 @@ const equipmentSlots: Record<number, number> = { // NWindow 0x100744e0, primary 
     4096: InventoryEquipmentSlot_T.Feet, 8192: InventoryEquipmentSlot_T.Back, 16384: InventoryEquipmentSlot_T.RightHand,
     32768: InventoryEquipmentSlot_T.Chest, 65536: InventoryEquipmentSlot_T.Hair, 131072: InventoryEquipmentSlot_T.Chest
 };
+const ACTION_REPEAT_DELAYS: Record<number, number> = { 2: 200, 5: 500 }; // Attack and pickup: C4 0x10109cbf
 const tmpNameplateAnchor = new Vector3();
 const tmpBalloonAnchor = new Vector3();
 const tmpBalloonUp = new Vector3();
@@ -86,53 +97,14 @@ const tmpGaugePosition = new Vector3();
 const tmpDropPoint = new Vector3();
 const tmpMapDirection = new Vector3();
 
-function getNameColor(plate: Nameplate_T): number { // User::GetNameColor 0x10466690. The server nameColor alpha byte is forced opaque: L2J sends 0x00RRGGBB.
-    if (plate.karma > 0) {
-        const k = Math.min(255, Math.max(plate.karma, Math.trunc(plate.karma / 16) + 100));
-
-        return (NWindowStyle.RED_COLOR | (255 - k) << 8 | (255 - k)) >>> 0;
-    }
-
-    if (plate.pvpFlag === GamePackets.PvpFlag_T.Flagged) return NWindowStyle.MAGENTA_COLOR;
-    if (!plate.isNpc && plate.nameColor !== 0xffffffff) return (0xff000000 | plate.nameColor) >>> 0;
-    if (plate.recommendations >= 1 && plate.recommendations <= 255) return (NWindowStyle.BLUE_COLOR | (255 - plate.recommendations) << 16 | (255 - Math.trunc(plate.recommendations / 2)) << 8) >>> 0;
-
-    return NWindowStyle.WHITE_COLOR;
-}
-
-function getRelationMarks(plate: Nameplate_T): string[] { // DrawTargetName 0x1051df34..0x1051e3a9.
-    const relation = plate.relation;
-
-    if (plate.isSelf) {
-        if (!(relation & GamePackets.UserRelation_T.OwnSiege)) return null;
-
-        return arrAllyMarks[(relation & GamePackets.UserRelation_T.OwnAttacker ? 2 : 0) + (relation & GamePackets.UserRelation_T.OwnLeader ? 1 : 0)];
-    }
-
-    if (relation & (GamePackets.UserRelation_T.Ally | GamePackets.UserRelation_T.Enemy)) {
-        if (!(relation & GamePackets.UserRelation_T.Siege)) return null;
-
-        return (relation & GamePackets.UserRelation_T.Ally ? arrAllyMarks : arrEnemyMarks)[(relation & GamePackets.UserRelation_T.Attacker ? 2 : 0) + (relation & GamePackets.UserRelation_T.Leader ? 1 : 0)];
-    }
-
-    if (!(relation & GamePackets.UserRelation_T.War)) return null;
-
-    return arrWarMarks[relation & GamePackets.UserRelation_T.MutualWar ? 1 : 0];
-}
-
-function getTitleColor(plate: Nameplate_T): number { // DrawTargetName 0x1051e746: nonzero NPC colour overrides green; summons blue, players cyan.
-    if (plate.isNpc) return plate.isSummon ? NWindowStyle.SUMMON_TITLE_COLOR : plate.titleColor || NWindowStyle.NPC_TITLE_COLOR;
-
-    return NWindowStyle.CHARACTER_TITLE_COLOR;
-}
-
-type Screen_T = "login" | "replay" | "servers" | "lobby" | "create" | "loading" | "world";
+export type Screen_T = "login" | "replay" | "servers" | "lobby" | "create" | "loading" | "world";
 type SkillPointerDrag_T = { type: "skill" | "action", id: number, pointerId: number, icon: string, button: HTMLElement, isDragging: boolean };
-enum WindowGroup_T { Game = 0, BroadcastObserver = 1, OlympiadObserver = 2 }
+export enum WindowGroup_T { Game = 0, BroadcastObserver = 1, OlympiadObserver = 2 }
 
 type WindowGroupEntry_T = { element: HTMLElement, modalIndex: number };
+export type ConsoleWindowAction_T = WindowAction_T | "chat" | "hud" | "friends" | "plugins" | "partyEffects" | "minimumFrameRate";
 
-function getEquipmentSlot(bodyPart: number, objectId: number, paperdoll: number[]): number {
+export function getEquipmentSlot(bodyPart: number, objectId: number, paperdoll: number[]): number {
     if (bodyPart & 0x6) {
         if (paperdoll[GamePackets.Paperdoll_T.PAPERDOLL_REAR] === objectId) return InventoryEquipmentSlot_T.RightEar;
         if (paperdoll[GamePackets.Paperdoll_T.PAPERDOLL_LEAR] === objectId) return InventoryEquipmentSlot_T.LeftEar;
@@ -154,7 +126,20 @@ function dropMissingGlyphs(table: any, missing: RegExp) { // UCanvas::DrawNormal
     }
 }
 
+export const enterChatWindowActions = new Map<string, ConsoleWindowAction_T>([
+    ["KeyB", "community"], ["KeyC", "actions"], ["KeyI", "character"], ["KeyK", "skills"],
+    ["KeyT", "status"], ["KeyU", "quest"], ["KeyV", "inventory"], ["KeyX", "systemMenu"]
+]);
+const moreEnterChatWindowActions = new Map<string, ConsoleWindowAction_T>([
+    ...enterChatWindowActions, ["KeyF", "partyEffects"], ["KeyM", "map"], ["KeyN", "clan"], ["KeyP", "minimumFrameRate"], ["KeyR", "macro"], ["KeyY", "friends"]
+]);
+const windowActions = new Map<string, ConsoleWindowAction_T>([["Alt+KeyF", "partyEffects"], ["Alt+KeyP", "minimumFrameRate"], ["Alt+Shift+KeyP", "plugins"]]);
+
+const { SHOUT, TELL, PARTY, CLAN, PETITION_PLAYER, PETITION_GM, TRADE, ALLIANCE, ANNOUNCEMENT, PARTYROOM_COMMANDER, CHANNEL_ALL, CRITICAL_ANNOUNCE } = GamePackets.Say2_T;
+const npcChatTypes = new Set<GamePackets.Say2_T>([SHOUT, TELL, PARTY, CLAN, PETITION_PLAYER, PETITION_GM, TRADE, ALLIANCE]);
+
 export class NConsoleWnd implements IEngineComponent<GameManager> {
+    protected readonly npcPetitionColors: Record<number, number> = { [ANNOUNCEMENT]: NWindowStyle.CHAT_ANNOUNCEMENT_COLOR, [PARTYROOM_COMMANDER]: NWindowStyle.CHAT_COMMANDER_COLOR, [CHANNEL_ALL]: NWindowStyle.CHAT_CHANNEL_COLOR, [CRITICAL_ANNOUNCE]: NWindowStyle.CHAT_CHANNEL_COLOR };
     protected manGame: GameManager;
     protected manNetwork: NetworkManager;
     protected nwindow: NWindowManager = null;
@@ -165,7 +150,9 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
     protected calcWnd: CalcWndView_T = null;
     protected questListInfoWnd: QuestListInfoWndView_T = null;
     protected tutorialViewerWnd: TutorialViewerWndView_T = null;
-    protected tutorialBtn: TutorialBtnView_T = null;
+    protected tutorialBtn: EffectButtonView_T = null;
+    protected questBtn: EffectButtonView_T = null;
+    protected mailBtn: EffectButtonView_T = null;
     protected siegeInfoWnd: SiegeInfoWndView_T = null;
     protected manorInfoWnd: ManorInfoWndView_T = null;
     protected manorSeedSettingWnd: ManorSeedSettingWndView_T = null;
@@ -182,6 +169,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
     protected messengerWnd: MessengerWndView_T = null;
     protected chatFilterWnd: ChatFilterWndView_T = null;
     protected loginWnd: LoginWndView_T = null;
+    protected creditWnd: NCCreditWnd = null;
     protected replayWnd: ReplayWndView_T = null;
     protected replayLogoWnd: ReplayLogoWndView_T = null;
     protected replayRequest = 0;
@@ -219,6 +207,13 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
     protected heroTowerWnd: HeroTowerWndView_T = null;
     protected commandInfoWnd: CommandInfoWndView_T = null;
     protected trainWnd: TrainWndView_T = null;
+    protected readonly defaultWaterEffect: WaterEffect_T = WaterEffect_T.None;
+    protected readonly repeatedItems: number[][] = [[734, 735], [1060, 1061], [1374, 1375], [1463, 1467], [1539, 1540], [1831, 1835], [2509, 2514], [3947, 3952], [4677, 4680], [5234, 5234], [5591, 5790], [6035, Infinity]]; // Potions and shots: C4 0x1006b700
+    protected readonly toggleRepeatDelay: number = 1000;
+    protected readonly helpTitleId: number = SysString_T.Help;
+    protected readonly shopStockMessage: SystemMessage_T = SystemMessage_T.TransferQuantityExceeded;
+    protected readonly asksSingleSale: boolean = false;
+    protected readonly closesStoreOnCancel: boolean = true;
     protected options: AssetManager["userConfig"] & { audio: AudioConfig_T; game: GameOptions_T };
     protected privateShopWnd: PrivateShopWndView_T = null;
     protected privateBuyWnd: PrivateBuyWndView_T = null;
@@ -236,7 +231,9 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
     protected cacheCrests = new Map<number, HTMLCanvasElement>();
     protected cacheServerCrests = new Map<number, Map<number, HTMLCanvasElement>>([[0, this.cacheCrests]]);
     protected broadcastObserverWnd: NCBroadcastObserverWnd = null;
+    protected eventMatchMessageWnd: EventMatchMessageWnd = null;
     protected broadcastGMWnd: NCBroadcastGMWnd = null;
+    protected broadcastCommandWnd: NPCHtmlViewerView_T = null;
     protected observerWnd: ObserverWndView_T = null;
     protected olympiadControlWnd: OlympiadControlWndView_T = null;
     protected isOlympiadObserver = false;
@@ -265,6 +262,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
     protected petitionFeedBackWnd: PetitionFeedBackWndView_T = null;
     protected optionWnd: OptionWndView_T = null;
     protected zoneTitleWnd: ZoneTitleWndView_T = null;
+    protected radarBoardWnd: NCRadarWnd = null;
     protected recordMark: RecordMarkView_T = null;
     protected messageWnd: MessageWndView_T = null;
     protected warningDialogBox: WarningDialogBoxView_T = null;
@@ -273,13 +271,13 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
     protected dialogBox: DialogBoxView_T = null;
     protected yesNoDialogBox: DialogBoxView_T = null;
     protected strings: GameStrings_T;
-    protected templates: GamePackets.CharTemplate_T[] = [];
     protected characterNames: string[] = [];
     protected statusInfo: GamePackets.UserInfo_T = null;
     protected readonly pageTitle = document.title;
     protected areHudWindowsAdded = false;
     protected screen: Screen_T = null;
     protected inputCtrl = false;
+    protected isJoypadForceAttack = false;
     protected inputShift = false;
     protected inputCorpseSelect = false;
     protected skillPointerDrag: SkillPointerDrag_T = null;
@@ -287,6 +285,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
     protected readonly nameplates = new Map<BaseActor, Nameplate>();
     protected readonly balloons = new Map<BaseActor, ChatBalloon>();
     protected pickupLabel: GroundItemLabel = null;
+    protected readonly pickupLabelColor: number = NWindowStyle.DEFAULT_COLOR;
 
     protected manRender: RenderManager;
 
@@ -306,23 +305,96 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         window.addEventListener("blur", () => { if (this.optionWnd) this.optionWnd.cancelKeyCapture(); });
     }
 
+    protected getWindowActions(): ReadonlyMap<string, ConsoleWindowAction_T> { return windowActions; }
+    protected getEnterChatWindowActions(): ReadonlyMap<string, ConsoleWindowAction_T> { return moreEnterChatWindowActions; }
+    protected isConsoleChord(chord: string): boolean { return chord === "Alt+KeyW" || chord === "Alt+PageUp" || chord === "Alt+PageDown"; }
+
+    protected getDefaultWindowAction(chord: string): ConsoleWindowAction_T | null { // NWindow C4 0x10076590.
+        const windowAction = this.getWindowActions().get(chord);
+
+        if (windowAction === "minimumFrameRate" && Object.values(this.options.game.windowKeyBindings).includes("Alt+Shift+KeyP")) return "plugins";
+        if (windowAction) return windowAction;
+
+        const action = this.getEnterChatWindowActions().get(chord);
+
+        if (action && this.options.game.enterChatting && !this.manGame.getComponent("input").isFreeCameraEnabled()) return action;
+        return chord === "Tab" || chord === "Shift+Tab" ? "inventory" : chord === "Alt+KeyJ" ? "chat" : chord === "Alt+KeyH" ? "hud" : chord === "Alt+KeyY" ? "friends" : null;
+    }
+
+    protected toggleHUD() { this.requestHUDVisible(this.layer.consoleRoot.hidden); }
+
+    protected canUseGMControls() { return this.screen === "world" && !!this.statusInfo && this.statusInfo.gmLevel > 0 && this.statusInfo.gmLevel < 7; }
+
     protected onWindowKeyDown(event: KeyboardEvent) {
         if (this.screen !== "world" || event.defaultPrevented || event.isComposing || event.metaKey) return;
 
-        const target = event.target as HTMLElement;
         const chord = getWindowKeyChord(event), bindings = this.options.game.windowKeyBindings;
-        const action = WINDOW_ACTIONS.find(action => bindings[action.id] === chord)?.id ?? (chord === "Tab" ? "inventory" : chord === "Alt+KeyP" ? "plugins" : chord === "Alt+KeyY" ? "friends" : null);
+
+        if (this.isChatEnter(event)) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            this.chatWnd.focusInput();
+            return;
+        }
+
+        if (this.onObserverKeyDown(event, chord)) return;
+
+        // A dialog can arrive while its parent is hidden.
+        const modals = chord === "Alt+KeyH" && this.layer.consoleRoot.hidden ? this.layer.getModalWindows() : null;
+        const modal = modals && modals[modals.length - 1];
+
+        if ((modal || this.isConsoleChord(chord)) && !Object.values(bindings).includes(chord)) {
+            if (modal ? !this.layer.consoleRoot.contains(modal) : !this.canHandleConsoleKey(event, chord !== "Alt+KeyW")) return;
+
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            if (event.repeat) return;
+            if (modal) {
+                this.onWindowAction("hud");
+                if (!this.layer.consoleRoot.hidden) modal.focus();
+            } else if (chord === "Alt+KeyW") this.closeWindows();
+            else this.chatWnd.selectAdjacentTab(chord === "Alt+PageDown");
+            return;
+        }
+
+        const action = WINDOW_ACTIONS.find(action => bindings[action.id] === chord)?.id ?? this.getDefaultWindowAction(chord);
 
         if (!action) return;
-        if ((target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable) &&
-            (action !== "plugins" || !this.chatWnd.isInputFocused())) return;
-        if (this.layer.getModalWindows().length || this.optionWnd.element.contains(target)) return;
-        if ((action === "gm" || action === "gmPetitions") && (this.windowGroup !== WindowGroup_T.Game || !this.statusInfo || !(this.statusInfo.gmLevel > 0 && this.statusInfo.gmLevel < 7))) return;
+        if (!this.canHandleConsoleKey(event, action === "plugins")) {
+            if (event.code === "Tab" && this.layer.getModalWindows().length) event.preventDefault(); // the browser would focus a button behind the question
+            return;
+        }
+        if (GM_WINDOW_ACTIONS.some(entry => entry.id === action) && (this.windowGroup !== WindowGroup_T.Game || !this.canUseGMControls())) return;
 
         event.preventDefault();
         event.stopImmediatePropagation();
         if (event.repeat) return;
 
+        this.onWindowAction(action);
+    }
+
+    protected onObserverKeyDown(event: KeyboardEvent, chord: string): boolean { // C4 0x10076288
+        if (this.windowGroup !== WindowGroup_T.BroadcastObserver) return false;
+        if (chord === "Alt+KeyJ" || chord === "Alt+Shift+KeyP" || WINDOW_ACTIONS.some(action => action.key !== chord && this.options.game.windowKeyBindings[action.id] === chord)) return false;
+        if (event.ctrlKey || event.shiftKey || event.repeat || !this.canHandleConsoleKey(event, false) || this.chatWnd.isInputFocused()) return true;
+        if (!event.altKey && this.manGame.getComponent("input").isFreeCameraEnabled()) return true;
+        if (this.broadcastObserverWnd.onShortcut(event.code)) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+        }
+
+        return true;
+    }
+
+    protected isChatEnter(event: KeyboardEvent) { // C4 0x10076144 reserves Enter for an edit field.
+        const target = event.target as HTMLElement;
+
+        return getWindowKeyChord(event) === "Enter" && !this.layer.getModalWindows().length && target instanceof Element && target.matches(".ndom-inventory-item, .ndom-window") && !this.isDialogBox(target);
+    }
+
+    protected isDialogBox(element: HTMLElement) { return element === this.dialogBox.element || element === this.yesNoDialogBox.element; }
+
+    protected onWindowAction(action: ConsoleWindowAction_T) {
         switch (action) {
             case "character": this.toggleCharacterStatus(); break;
             case "status": this.toggleSkillTab("status"); break;
@@ -331,16 +403,106 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
             case "quest": this.toggleSkillTab("quest"); break;
             case "clan": this.toggleSkillTab("clan"); break;
             case "inventory": this.toggleInventory(); break;
+            case "chat": this.chatWnd.setVisible(!this.chatWnd.isVisible()); break;
+            case "hud": // NCConsole C4 0x1005b640 ignores the key in replay mode.
+                if (!this.manNetwork.session.game?.isPlayingReplay()) this.toggleHUD();
+                break;
+            case "partyEffects": this.togglePartyEffects(); break;
+            case "minimumFrameRate": this.toggleMinimumFrameRate(); break;
             case "map": this.toggleMap(); break;
             case "systemMenu": this.toggleSystemMenu(); break;
             case "community": this.communityWnd.toggle(); break;
-            case "macro": this.macroWnd.setVisible(!this.macroWnd.isVisible()); break;
+            case "macro": this.macroWnd.toggle(); break;
             case "friends": this.toggleFriends(); break;
             case "plugins": this.pluginsWnd.setVisible(!this.pluginsWnd.isVisible()); break;
             case "gm": this.gmWnd.toggle(); break;
             case "gmPetitions": this.gmPetitionWnd.setVisible(true); this.gmPetitionWnd.focus(); break;
             default: throw new Error(`Unknown window action '${action}'.`);
         }
+    }
+
+    protected togglePartyEffects() {
+        (this.partyWnd as NCPartyWnd).toggleEffectIcons();
+        this.petStatusWnd.toggleEffectIcons();
+        this.summonedStatusWnd.toggleEffectIcons();
+    }
+
+    protected toggleMinimumFrameRate() { // ApplyMinFrame C4 0x100c6d00.
+        const enabled = !this.manRender.isMinimumFrameRateEnabled();
+        const id = enabled ? SystemMessage_T.MinimumFrameRateActivated : SystemMessage_T.MinimumFrameRateDeactivated;
+
+        this.manRender.setMinimumFrameRate(enabled);
+        this.optionWnd.setLowerDetail(enabled);
+        this.addSystemMessage(this.nwindow.getSystemMessage(id), this.strings.systemMessageColors[id]);
+    }
+
+    protected closePreviewShop() { if (this.previewShopWnd.isVisible()) this.previewShopWnd.setVisible(false); }
+    protected closeSSQMainBoard() { if (this.ssqMainBoard.isVisible()) this.ssqMainBoard.setVisible(false); }
+
+    protected closeWindows() { // NWindow C4 0x1005b790.
+        if (this.inventoryWnd.isVisible()) this.inventoryWnd.setVisible(false);
+        if (this.shopWnd.isVisible()) this.shopWnd.setVisible(false);
+        this.closePreviewShop();
+
+        for (const wnd of [this.vipShopWnd, this.storeWnd, this.tradeWnd, this.systemMenuWnd, this.helpWnd])
+            if (wnd.isVisible()) wnd.setVisible(false);
+
+        if (this.dialogBox.isOpen()) this.dialogBox.hide();
+        if (this.yesNoDialogBox.isOpen()) this.yesNoDialogBox.hide();
+        this.radarBoardWnd.setVisible(false);
+
+        for (const wnd of [this.privateShopWnd, this.privateBuyWnd, this.mainWnd])
+            if (wnd.isVisible()) wnd.setVisible(false);
+
+        this.closeSSQMainBoard();
+
+        for (const wnd of [this.petitionWnd, this.gmPetitionWnd, this.deliverWnd, this.selectDeliverWnd, this.siegeInfoWnd])
+            if (wnd.isVisible()) wnd.setVisible(false);
+    }
+
+    protected canHandleConsoleKey(event: KeyboardEvent, allowChatInput: boolean) {
+        const target = event.target as HTMLElement;
+
+        if ((event.code === "Tab" || event.code === "Space") && this.chatFilterWnd?.element.contains(target)) return false;
+        if ((target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable) &&
+            !this.isEditSkipped(event) && (!allowChatInput || !this.chatWnd.isInputFocused())) return false;
+        return !this.layer.getModalWindows().length && !this.optionWnd.element.contains(target);
+    }
+
+    protected isEditSkipped(event: KeyboardEvent) { return event.code === "Tab" && !this.layer.isLinkedEdit(event.target as HTMLElement); } // C4 0x100761cf
+    protected isRepeatedItem(itemId: number) { return this.repeatedItems.some(([first, last]) => itemId >= first && itemId <= last); }
+
+    protected onShortCutKeyDown(event: KeyboardEvent) { // C4 0x1007677c, 0x100767b6, 0x10108860
+        if (event.defaultPrevented || event.isComposing || event.metaKey) return;
+
+        const key = event.code || event.key;
+        const functionKey = /^F([1-9]|1[0-2])$/.exec(key);
+        const digit = /^(?:Digit)?([0-9])$/.exec(key);
+        let slot = functionKey ? Number(functionKey[1]) - 1 : digit ? (Number(digit[1]) + 9) % 10 : -1;
+
+        if (key === "Minus" || key === "-") slot = 10;
+        if (key === "Equal" || key === "=") slot = 11;
+        if (slot < 0 || slot >= GamePackets.SHORTCUT_SLOTS_PER_PAGE) return;
+        if (!this.canHandleConsoleKey(event, !!functionKey || event.altKey)) return;
+
+        const { forceAttackKey, fixedAttackKey, windowKeyBindings } = this.options.game;
+        const altAttack = functionKey && (forceAttackKey === "alt" || fixedAttackKey === "alt");
+
+        if (!functionKey && Object.values(windowKeyBindings).includes(getWindowKeyChord(event))) return;
+        if (event.altKey && !altAttack) {
+            if (event.ctrlKey || slot >= GamePackets.SHORTCUT_PAGE_COUNT || !functionKey && !this.manGame.getComponent("asset").playerController.isEnterChatting) return;
+            if (!event.repeat) this.shortCutWnd.setPage(slot);
+        } else if (functionKey) {
+            if (!this.manGame.getComponent("input").isFollowingPlayer() && !event.altKey && !event.ctrlKey && slot < 2) return;
+            this.shortCutWnd.onKeyDown(event);
+            return;
+        } else {
+            if (!this.manGame.getComponent("asset").playerController.isEnterChatting || this.chatWnd.isInputFocused() || this.manGame.getComponent("input").isFreeCameraEnabled()) return;
+            this.shortCutWnd.useSlot(this.shortCutWnd.getPage(), slot, event.ctrlKey, event.shiftKey, event.repeat);
+        }
+
+        event.preventDefault();
+        event.stopImmediatePropagation();
     }
 
     public setParent(parent: GameManager): this { this.manGame = parent; return this; }
@@ -382,7 +544,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         const render = this.manGame.getComponent("render");
 
         this.manNetwork = network;
-        this.options = { ...asset.userConfig, game: { ...asset.userConfig.game, extendedShadows: false, extendedGroundDetail: false, enhancedFog: false, invertMouseWheel: false, forceAttackKey: "ctrl", fixedAttackKey: "shift", corpseSelectKey: "shift", windowKeyBindings: getDefaultWindowKeyBindings(), titleStatus: true, titleStatusCp: false, titleStatusHp: true, titleStatusMp: true }, audio: { ...asset.userConfig.audio, backgroundAudio: "notices", enhancedAudio: false }, display: { ...asset.userConfig.display } };
+        this.options = { ...asset.userConfig, game: { ...asset.userConfig.game, waterReflection: render.hasWaterReflection() ? this.defaultWaterEffect : WaterEffect_T.None, extendedShadows: false, extendedGroundDetail: false, enhancedFog: false, invertMouseWheel: false, useJoystick: true, forceAttackKey: "ctrl", fixedAttackKey: "shift", corpseSelectKey: "shift", windowKeyBindings: getDefaultWindowKeyBindings(), titleStatus: true, titleStatusCp: false, titleStatusHp: true, titleStatusMp: true }, audio: { ...asset.userConfig.audio, backgroundAudio: "notices", enhancedAudio: false }, display: { ...asset.userConfig.display } };
         this.manRender = render;
         this.nwindow = new NWindowManager(asset, this.skin.textures);
         this.nwindow.canvas.onSkinImageError = text => this.reportPluginError(text);
@@ -394,7 +556,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
             window.addEventListener(type, (event: KeyboardEvent | MouseEvent) => {
                 const { forceAttackKey, fixedAttackKey, corpseSelectKey } = this.options.game;
 
-                this.inputCtrl = event[`${forceAttackKey}Key`];
+                this.inputCtrl = this.isJoypadForceAttack || event[`${forceAttackKey}Key`];
                 this.inputShift = event[`${fixedAttackKey}Key`];
                 this.inputCorpseSelect = event[`${corpseSelectKey}Key`] && (!this.inputCtrl || corpseSelectKey === forceAttackKey);
                 if (type === "mousedown" && (event as MouseEvent).button === 0) network.resetMacros();
@@ -425,10 +587,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
 
         window.addEventListener("keydown", replayInput, true);
         window.addEventListener("keyup", replayInput, true);
-        window.addEventListener("keydown", event => { // UL2Console 0x100760c4..0x100760e1.
-            if (!this.manGame.getComponent("input").isFollowingPlayer() && !event.altKey && !event.ctrlKey && !event.metaKey && /^F[12]$/.test(event.code || event.key)) return;
-            if (this.screen === "world") this.shortCutWnd.onKeyDown(event);
-        }, true);
+        window.addEventListener("keydown", event => { if (this.screen === "world") this.onShortCutKeyDown(event); }, true);
         window.addEventListener("keydown", event => { // UL2Console 0x100760e7..0x10076126.
             if (event.isComposing || event.key !== "Escape" || this.screen !== "world" || !network.actors.inWorld) return;
             if ((event.target as HTMLElement).closest(".ndom-item-search")) return;
@@ -440,7 +599,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         window.addEventListener("keydown", event => {
             const target = event.target as HTMLElement;
 
-            if (event.key !== "Enter" || this.screen !== "lobby" || event.repeat || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey || !this.lobbyDialogBox.element.hidden || !this.dialogBox.element.hidden || !this.yesNoDialogBox.element.hidden) return;
+            if (event.key !== "Enter" || !this.isLobbyVisible() || event.repeat || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey || !this.lobbyDialogBox.element.hidden || !this.dialogBox.element.hidden || !this.yesNoDialogBox.element.hidden) return;
             if (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable) return;
 
             event.preventDefault();
@@ -516,8 +675,16 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
     public showManorCropSetting(settings: GamePackets.ManorCropSettings_T) { this.manorCropSettingWnd.show(settings); }
     public showManorDefaultInfo(info: GamePackets.ManorDefaultInfo_T) { this.manorInfoWnd.showDefaultInfo(info); }
     public showManorSellCropList(info: GamePackets.ManorSellCropList_T) { this.manorCropSellWnd.showSellCropList(info); }
-    public showManorProcureCropDetail(detail: GamePackets.ManorProcureCropDetail_T) { this.manorCropSellWnd.changeWnd.showDetail(detail); }
-    public addSiegeClans(isDefender: boolean, list: GamePackets.SiegeClanList_T) { this.siegeInfoWnd.addClans(isDefender, list.clans); }
+    public showManorProcureCropDetail(detail: GamePackets.ManorProcureCropDetail_T) { this.manorCropSellWnd.showDetail(detail); }
+    public addSiegeClans(isDefender: boolean, list: GamePackets.SiegeClanList_T) {
+        if (this.manNetwork.getSiegeInfo()?.castleId !== list.castleId) return;
+        const [, pageCount, pageIndex] = list.unknown; // Engine 0x104285d2 / 0x1042874c sends start/end on page boundaries.
+
+        this.siegeInfoWnd.addClans(isDefender, list.clans, pageIndex, pageCount);
+    }
+
+    @minChronicle("C3")
+    public refreshSiegeCrests(crestId: number, isAlly: boolean) { this.siegeInfoWnd.refreshCrests(crestId, isAlly); }
 
     public setPetInfo(info: GamePackets.PetStatus_T) {
         this.petWnd.setInfo(info);
@@ -545,7 +712,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         const wnd = statusType === GamePackets.PetStatusType_T.Summon ? this.summonedWnd : this.petWnd;
 
         wnd.setVisible(true);
-        this.nwindow.playWindowSound();
+        this.playPetSound(true);
         wnd.element.focus();
     }
     public hidePet() {
@@ -554,9 +721,22 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.petStatusWnd.setVisible(false);
         this.summonedStatusWnd.setVisible(false);
         this.summonedStatusWnd.resetGauge();
-        this.nwindow.playWindowCloseSound();
+        this.playPetSound(false);
     }
+
+    @minChronicle("C1")
+    protected playPetSound(isOpen: boolean) {
+        if (isOpen) this.nwindow.playWindowSound();
+        else this.nwindow.playWindowCloseSound();
+    }
+
     public isCorpseSelect() { return this.inputCorpseSelect; }
+    public setJoypadForceAttack(isForced: boolean) {
+        if (this.isJoypadForceAttack !== isForced) this.inputCtrl = isForced;
+        this.isJoypadForceAttack = isForced;
+    }
+    public useShortcutSlot(slot: number) { this.shortCutWnd.onUse(this.shortCutWnd.getPage(), slot, this.inputCtrl, this.inputShift); }
+    public turnShortcutPage(step: number) { this.shortCutWnd.setPage((this.shortCutWnd.getPage() + step + GamePackets.SHORTCUT_PAGE_COUNT) % GamePackets.SHORTCUT_PAGE_COUNT); }
     public getInputModifiers() { return [this.inputCtrl, this.inputShift]; }
     public sendMacroText(text: string) { this.chatWnd.sendText(text, this.inputShift); }
 
@@ -602,8 +782,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         }
         if (!drag.isDragging) {
             drag.isDragging = true;
-            this.nwindow.setCursor(`url(${this.layer.getWrapUrl(drag.icon)}) 16 16, default`);
-            document.documentElement.classList.add("ndom-item-drag");
+            this.layer.setDragIcon(drag.icon);
         }
 
         this.macroWnd.highlightCommand(event.clientX, event.clientY);
@@ -638,8 +817,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         if (this.skillPointerDrag.type === "skill") this.skillWnd.clearSelection();
         else if (this.mainWnd.element.contains(this.skillPointerDrag.button)) this.mainWnd.actionWnd.clearSelection();
         this.skillPointerDrag = null;
-        this.nwindow.setCursor("");
-        document.documentElement.classList.remove("ndom-item-drag");
+        this.layer.setDragIcon(null);
     }
 
     protected getShortCutSlot(clientX: number, clientY: number) {
@@ -672,7 +850,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
 
         await this.nwindow.ready;
 
-        await this.layer.loadTextures([...new Set([...this.skin.getTextures(this.strings), TEX_START_BACK])]);
+        await this.layer.loadTextures([...new Set(this.skin.getTextures(this.strings))]);
 
         const network = this.manNetwork, render = this.manRender;
 
@@ -731,42 +909,56 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.messengerWnd.onSend = (peer, message) => network.sendFriendMessage(peer, message);
         this.chatWnd.onFriends = () => this.toggleFriends();
         this.broadcastObserverWnd = new NCBroadcastObserverWnd(this.layer);
-        this.broadcastGMWnd = new NCBroadcastGMWnd(this.layer);
-        this.broadcastGMWnd.onCommand = command => network.sendBypassBuildCmd(command);
+        this.broadcastObserverWnd.onSelect = (team, index) => network.eventMatch.selectFighter(team, index);
+        this.eventMatchMessageWnd = new EventMatchMessageWnd(this.layer);
+        this.createBroadcastGMWnd(network);
         this.observerWnd = this.skin.createObserverWnd(this.layer);
         this.observerWnd.onReturn = () => network.observerReturn();
         this.chatWnd.onOptions = index => {
-            if (this.chatFilterWnd.isVisible()) this.chatFilterWnd.setVisible(false);
-            else this.chatFilterWnd.show(index, this.chatWnd.getFilter(index));
+            const isOpen = !this.chatFilterWnd.isVisible();
+
+            if (isOpen) this.showChatFilter(index);
+            else this.chatFilterWnd.setVisible(false);
+            this.playChatFilterSound(isOpen);
         };
+        this.chatWnd.onTabChanged = index => { if (this.chatFilterWnd.isVisible()) this.showChatFilter(index); };
         this.chatWnd.onHideOptions = () => this.chatFilterWnd.setVisible(false);
         this.chatFilterWnd.onApply = (index, filter) => this.chatWnd.setFilter(index, filter);
         this.olympiadPlayerWnds = [this.skin.createOlympiadPlayerWnd(this.layer, GamePackets.OlympiadSide_T.PlayerOne), this.skin.createOlympiadPlayerWnd(this.layer, GamePackets.OlympiadSide_T.PlayerTwo)];
         this.olympiadAbnormalWnds = [this.skin.createAbnormalStatusWnd(this.layer), this.skin.createAbnormalStatusWnd(this.layer)];
         this.olympiadTargetWnd = this.skin.createOlympiadTargetWnd(this.layer);
+        this.setOlympiadStyles();
         for (let i = 0; i < 2; i++) {
             const player = this.olympiadPlayerWnds[i], abnormal = this.olympiadAbnormalWnds[i].element;
 
-            this.layer.place(abnormal, i === 0 ? 0 : Math.trunc(this.nwindow.canvas.width - parseFloat(player.element.style.width)), 47);
+            this.layer.place(abnormal, i === 0 ? 0 : this.getOlympiadEffectsX(this.nwindow.canvas.width), 47);
             player.onExpand = delta => this.layer.place(abnormal, parseFloat(abnormal.style.left), parseFloat(abnormal.style.top) + delta);
         }
-        this.targetStatusWnd.onClose = () => network.cancelTarget();
+        this.targetStatusWnd.onClose = () => { // NCTargetStatusWnd C4 0x1010d6f0
+            network.cancelTarget(true);
+            this.nwindow.playWindowCloseSound();
+        };
         this.restartMenuWnd.onRestart = type => network.requestRestartPoint(type);
         this.shortCutWnd.onUse = (page, slot) => network.useShortCut(page, slot, this.inputCtrl, this.inputShift);
         this.shortCutWnd.onMove = (page, slot, targetPage, targetSlot) => network.moveShortCut(page, slot, targetPage, targetSlot);
         this.shortCutWnd.onDelete = (page, slot) => network.deleteShortCut(page, slot);
         this.shortCutWnd.onDrop = (page, slot, x, y) => this.macroWnd.dropCommand(`/${this.getStrings().commands[27]} ${page + 1} ${slot + 1}`, x * this.nwindow.canvas.cssScale, y * this.nwindow.canvas.cssScale);
         this.shortCutWnd.onDragMove = (x, y) => this.macroWnd.highlightCommand(x * this.nwindow.canvas.cssScale, y * this.nwindow.canvas.cssScale);
-        this.shortCutWnd.onDrag = entry => {
-            this.nwindow.setCursor(entry ? `url(${this.layer.getWrapUrl(entry.icon)}) 16 16, default` : "");
-            document.documentElement.classList.toggle("ndom-item-drag", !!entry);
-        };
+        this.shortCutWnd.onDrag = entry => this.layer.setDragIcon(entry ? entry.icon : null);
         this.shortCutWnd.onAutoSoulShot = (page, slot) => network.toggleShortCut(page, slot);
+
+        const joypad = this.manGame.getComponent("input").joypad;
+
+        joypad.onActive = isActive => this.shortCutWnd.setJoypadOn(isActive);
+        joypad.onExtend = (index, isPressed) => this.shortCutWnd.setJoypadSide(index, isPressed);
+        this.shortCutWnd.setJoypadOn(joypad.getActive());
+
         this.playerStatusWnd.onClick = () => network.requestAction(render.player, this.inputShift);
         this.chatWnd.onSend = (text, type, target) => network.say(text, type, target);
         this.chatWnd.onBuildCommand = command => network.sendBypassBuildCmd(command);
         this.chatWnd.onCommand = (command, isShift) => network.execCommand(command, isShift, this.inputCtrl, this.inputShift);
         this.chatWnd.onExpandText = text => network.expandChatText(text);
+        this.chatWnd.isEnterChatting = () => this.options.game.enterChatting;
         this.chatWnd.setSystemMsgWnd(this.options.game.systemMsgWnd);
         this.chatWnd.setOldChatting(this.options.game.oldChatting);
         this.chatWnd.setSystemMessageFilters(this.options.game.systemMsgWndDamage, this.options.game.systemMsgWndExpendableItem);
@@ -779,7 +971,15 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.loginWnd.onExit = () => { if (loginExitUrl) location.assign(loginExitUrl); };
         this.loginWnd.onLogin = (account, password) => void network.connectLogin(account, password);
         this.loginWnd.auth.onError = text => this.showMessage(text);
-        this.loginWnd.loginFunction.onOption = index => { if (index === 2) this.optionWnd.toggle(); else if (index === 4) void this.showReplayList(); };
+        this.loginWnd.loginFunction.onOption = index => { // NCLoginFunctionWnd C4 0x1009d394
+            if (index === 0) this.showMessage(this.nwindow.getSystemMessage(SystemMessage_T.NewAccountInformation));
+            else if (index === 1) this.showMessage(this.nwindow.getSystemMessage(SystemMessage_T.LostAccountInformation));
+            else if (index === 2) this.optionWnd.toggle();
+            else if (index === 3) void this.showCredits();
+            else if (index === 4) void this.showReplayList();
+        };
+
+        this.createCreditWnd();
 
         this.replayLogoWnd = this.skin.createReplayLogoWnd(this.layer);
         this.replayWnd = this.skin.createReplayWnd(this.layer);
@@ -792,12 +992,16 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.loginServerWnd = this.skin.createLoginServerWnd(this.layer);
         this.loginServerWnd.onSelect = serverId => void network.connectGame(serverId);
         this.loginServerWnd.onCancel = () => network.cancelLogin();
-        this.loginServerWnd.serverInfo.viewer.onLink = path => void this.showServerHelp(path.split("\\").pop());
-        this.loginServerWnd.serverInfo.viewer.onFile = path => void this.showServerHelp(path.split("\\").pop());
-        void this.showServerHelp("server_help.htm");
+        const serverInfo = this.loginServerWnd.serverInfo;
+
+        if (serverInfo) {
+            serverInfo.viewer.onLink = path => void this.showServerHelp(path.split("\\").pop());
+            serverInfo.viewer.onFile = path => void this.showServerHelp(path.split("\\").pop());
+            void this.showServerHelp("server_help.htm");
+        }
 
         this.lobbyWnd = this.skin.createLobbyWnd(this.layer);
-        this.lobbyDialogBox = this.skin.createDialogBox(this.layer);
+        this.lobbyDialogBox = this.skin.createDialogBox(this.layer, 52);
         this.lobbyWnd.element.appendChild(this.lobbyDialogBox.element);
         this.lobbyDialogBox.element.style.pointerEvents = "auto";
         this.lobbyWnd.onSelect = index => network.previewCharacter(index);
@@ -849,6 +1053,10 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.tutorialViewerWnd.onFile = path => { void this.loadHtmlFile(this.tutorialViewerWnd, path); };
         this.tutorialBtn = this.skin.createTutorialBtn(this.layer);
         this.tutorialBtn.onPress = id => network.tutorialQuestionMark(id);
+        this.questBtn = this.skin.createQuestBtn(this.layer);
+        this.questBtn.onPress = id => this.openQuest(id);
+        this.mailBtn = this.skin.createMailBtn(this.layer);
+        this.mailBtn.onPress = () => this.communityWnd.openMail();
         this.npcItemHtmlViewer = this.skin.createNPCHtmlViewer(this.layer);
         this.npcItemHtmlViewer.onBypass = command => network.bypass(command);
         this.npcItemHtmlViewer.onLink = path => network.link(path);
@@ -868,15 +1076,14 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
 
             if (this.screen === "world" && this.communityWnd.isVisible()) await this.communityWnd.viewer.setHtml(html);
         };
-        this.helpWnd = this.skin.createNPCHtmlViewer(this.layer, 311, 145, "L2UI_ch3.NpcWnd.Npc2_back");
+        this.helpWnd = this.skin.createNPCHtmlViewer(this.layer, 311, this.helpTitleId, TEX_HELP_BACK);
         this.helpWnd.onLink = path => network.link(path);
         this.helpWnd.onFile = path => { void this.loadHtmlFile(this.helpWnd, path); };
         this.inventoryWnd = this.skin.createInventoryWnd(this.layer);
         this.petWnd = this.skin.createPetWnd(this.layer, this.inventoryWnd);
         this.summonedWnd = this.skin.createSummonedWnd(this.layer, this.inventoryWnd);
-        this.summonedWnd.onAction = id => network.useAction(id, this.inputCtrl, this.inputShift);
         this.petWnd.onUseItem = objectId => network.usePetItem(objectId);
-        this.petWnd.onAction = id => network.useAction(id, this.inputCtrl, this.inputShift);
+        this.petWnd.onAction = this.summonedWnd.onAction = id => network.useAction(id, this.inputCtrl, this.inputShift);
         this.petWnd.onGetItem = item => this.transferPetItem(item, false);
         this.petWnd.onRename = () => this.renamePet();
         this.petWnd.onHideBag = owner => {
@@ -905,13 +1112,13 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.inventoryWnd.onDropItem = (objectId, clientX, clientY, item) => {
             const target = document.elementFromPoint(clientX, clientY);
 
-            if (target && this.petWnd.element.contains(target) && item.slot < 0) {
+            if (target && item.slot < 0 && this.petWnd.element.contains(target)) {
                 this.transferPetItem(item, true);
                 return false;
             }
             if (this.registerSkillDrop("item", objectId, clientX, clientY)) return true;
             if (target && target.closest(".ndom-window")) return false;
-            if (this.screen !== "world" || !network.getParent().getComponent("input").traceScreenPoint(clientX, clientY, tmpDropPoint)) return false;
+            if (this.screen !== "world" || this.isPlayerAt(clientX, clientY) || !network.getParent().getComponent("input").traceScreenPoint(clientX, clientY, tmpDropPoint)) return false;
 
             this.dropInventoryItem(item, tmpDropPoint);
             return true;
@@ -937,7 +1144,8 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.recipeBookWnd.onTooltip = (recipe, button, isDetailed) => this.inventoryWnd.showTooltip(
             { objectId: recipe.id, itemId: recipe.itemId, name: this.strings.itemNames[recipe.itemId], icon: this.strings.itemIcons[recipe.productId], count: 0, enchant: 0, customType1: 0, customType2: 0, itemClass: -1, bodyPart: 0, info: this.strings.itemInfos[recipe.itemId], slot: -1, isQuest: false, isMoney: false },
             button,
-            isDetailed
+            isDetailed,
+            ItemTooltipContext_T.HideCount // C4 0x100307b1
         );
         this.recipeManufactureWnd = this.skin.createRecipeManufactureWnd(this.layer);
         this.recipeManufactureWnd.onCreate = id => network.makeRecipeItem(id);
@@ -967,9 +1175,10 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.recipeShopWnd.onPrice = row => {
             this.dialogBox.showQuantity(this.formatSystemMessage(SystemMessage_T.EnterManufacturingPrice, this.strings.itemNames[row.recipe.itemId]), 0, this.strings.itemInfos[row.recipe.itemId].consumeType, (price, value) => {
                 if (value) this.recipeShopWnd.transfer(row, price);
-            }, id => this.dialogBox.show(this.nwindow.getSystemMessage(id), DialogType_T.OK, null, true, 0, id), true, SystemMessage_T.EnterManufacturingPrice);
+            }, id => this.showNotice(id), true, SystemMessage_T.EnterManufacturingPrice);
             this.dialogBox.owner = this.recipeShopWnd.getGrid(0);
         };
+        this.recipeShopWnd.onHide = () => { if (this.dialogBox.owner === this.recipeShopWnd.getGrid(0)) this.dialogBox.hide(); };
         this.recipeShopWnd.onHideTooltip = () => this.inventoryWnd.hideTooltip();
         this.recipeShopWnd.onTooltip = (row, button, context, isDetailed) => {
             const recipe = row.recipe;
@@ -978,7 +1187,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
                 { objectId: recipe.id, itemId: recipe.itemId, name: this.strings.itemNames[recipe.itemId], icon: this.strings.itemIcons[recipe.productId], count: 0, enchant: 0, customType1: 0, customType2: 0, itemClass: -1, bodyPart: 0, info: this.strings.itemInfos[recipe.itemId], slot: -1, isQuest: false, isMoney: false },
                 button,
                 isDetailed,
-                context,
+                context | ItemTooltipContext_T.HideCount,
                 row.price,
                 ItemTooltipFlags_T.WeightOnly
             );
@@ -1045,7 +1254,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
                 const current = this.manorShopWnd.getPressedItem(side);
 
                 if (current && count > 0) this.manorShopWnd.transfer(side, current, Math.min(count, current.count));
-            }, id => this.dialogBox.show(this.nwindow.getSystemMessage(id), DialogType_T.OK, null, true, 0, id), false, SystemMessage_T.MoveItemQuantity);
+            }, id => this.showNotice(id), false, SystemMessage_T.MoveItemQuantity);
             this.dialogBox.owner = this.manorShopWnd.getGrid(side);
         };
         this.manorShopWnd.onSubmit = (isSell, listId, items) => {
@@ -1136,7 +1345,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
                 maxCount,
                 this.strings.itemInfos[item.itemId].consumeType,
                 count => this.gmStoreWnd.transferQuantity(side, count),
-                id => this.dialogBox.show(this.nwindow.getSystemMessage(id), DialogType_T.OK, null, true, 0, id),
+                id => this.showNotice(id),
                 false,
                 SystemMessage_T.MoveItemQuantity
             );
@@ -1172,16 +1381,16 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
             );
             wnd.onSelect = () => { if (this.dialogBox.isOpen() && !this.dialogBox.isYesNo()) this.dialogBox.hide(); };
             wnd.onFocusDialog = () => { if (this.dialogBox.isOpen()) this.dialogBox.focus(); };
-            wnd.onHide = () => { if (this.dialogBox.owner === wnd.element || this.dialogBox.owner === wnd.getGrid(0) || this.dialogBox.owner === wnd.getGrid(1)) this.dialogBox.hide(); };
+            wnd.onHide = () => { if (this.dialogBox.owner === wnd.getGrid(0) || this.dialogBox.owner === wnd.getGrid(1)) this.dialogBox.hide(); }; // C4 0x1001e980
             if (wnd === this.manorShopWnd || wnd === this.gmStoreWnd) continue;
             wnd.onMove = (side, item, isPointer, isDrag) => {
                 if (wnd === this.privateBuyWnd && this.privateBuyWnd.isOwnMode()) {
-                    const quantity = () => {
+                    const quantity = (chosenPrice = 0) => {
                         const selected = wnd.getPressedItem(side);
 
                         if (!selected) return;
                         const consumeType = this.strings.itemInfos[selected.itemId].consumeType;
-                        const isStackable = consumeType >= ItemConsumeType_T.Charge && consumeType <= ItemConsumeType_T.Asset;
+                        const isStackable = isStackableItem(consumeType);
                         const needsQuantity = side === 0 || isStackable && (isDrag ? this.privateBuyWnd.getOwnedCount(selected) > 1 : isPointer || selected.count > 1);
 
                         if (!needsQuantity) { wnd.transfer(side, selected, 1); return; }
@@ -1191,85 +1400,52 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
                         this.dialogBox.showQuantity(this.formatSystemMessage(messageId, this.strings.itemNames[selected.itemId]), allCount, consumeType, count => {
                             const current = wnd.getPressedItem(side);
 
-                            if (current && count > 0) wnd.transfer(side, current, Math.min(count, 1e8));
-                        }, id => { this.dialogBox.show(this.nwindow.getSystemMessage(id), DialogType_T.OK, null, true, 0, id); }, false, messageId);
+                            if (!current || count <= 0) return;
+                            if (side === 0) current.price = chosenPrice;
+                            wnd.transfer(side, current, Math.min(count, 1e8));
+                        }, id => this.showNotice(id), false, messageId);
                         this.dialogBox.owner = wnd.getGrid(side);
                     };
 
-                    if (side === 1) { quantity(); return; }
-                    this.dialogBox.showQuantity(this.nwindow.getSystemMessage(SystemMessage_T.EnterPrice), 0, this.strings.itemInfos[item.itemId].consumeType, price => {
-                        const selected = wnd.getPressedItem(0);
-
-                        if (!selected || price <= 0) return;
-                        selected.price = price;
-                        const reference = (selected as GamePackets.ShopItem_T & { referencePrice: number }).referencePrice;
-
-                        if (reference > 0 && (price <= Math.trunc(reference / 5) || price >= (reference * 5 | 0))) {
-                            this.dialogBox.show(this.nwindow.getSystemMessage(SystemMessage_T.ConfirmUnusualItemPrice), DialogType_T.OK_CANCEL, isOk => { if (isOk) quantity(); }, true, 0, SystemMessage_T.ConfirmUnusualItemPrice);
-                            this.dialogBox.owner = wnd.getGrid(0);
-                        } else quantity();
-                    }, id => { this.dialogBox.show(this.nwindow.getSystemMessage(id), DialogType_T.OK, null, true, 0, id); }, true, SystemMessage_T.EnterPrice);
-                    this.dialogBox.owner = wnd.getGrid(0);
+                    if (side === 1) quantity();
+                    else this.askStorePrice(wnd, item, quantity);
                     return;
                 }
                 if (wnd === this.privateShopWnd && this.privateShopWnd.isOwnMode()) {
-                    const quantity = () => {
+                    const quantity = (chosenPrice = 0, isConfirmed = false) => {
                         const selected = wnd.getPressedItem(side);
 
                         if (!selected) return;
                         const consumeType = this.strings.itemInfos[selected.itemId].consumeType;
-                        const needsQuantity = consumeType >= ItemConsumeType_T.Charge && consumeType <= ItemConsumeType_T.Asset && (side === 1 && isDrag ? this.privateShopWnd.getOriginalCount(selected) > 1 : selected.count > 1);
+                        const needsQuantity = isStackableItem(consumeType) && (side === 1 && isDrag ? this.privateShopWnd.getOriginalCount(selected) > 1 : selected.count > 1 || side === 0 && !isConfirmed && this.asksSingleSale);
 
                         if (!needsQuantity) { wnd.transfer(side, selected, 1); return; }
                         this.dialogBox.showQuantity(this.formatSystemMessage(SystemMessage_T.MoveItemQuantity, this.strings.itemNames[selected.itemId]), selected.count, consumeType, count => {
                             const current = wnd.getPressedItem(side);
 
                             if (!current || count <= 0) return;
+                            if (side === 0) current.price = chosenPrice;
                             if (count > current.count) {
-                                this.addSystemMessage(this.nwindow.getSystemMessage(SystemMessage_T.InputQuantityExceeded), this.strings.systemMessageColors[SystemMessage_T.InputQuantityExceeded]);
-                                network.playSystemMessageSound(SystemMessage_T.InputQuantityExceeded);
+                                this.onQuantityExceeded();
                                 return;
                             }
                             wnd.transfer(side, current, count);
-                        }, id => { this.dialogBox.show(this.nwindow.getSystemMessage(id), DialogType_T.OK, null, true, 0, id); }, true, SystemMessage_T.MoveItemQuantity);
+                        }, id => this.showNotice(id), true, SystemMessage_T.MoveItemQuantity);
                         this.dialogBox.owner = wnd.getGrid(side);
                     };
 
-                    if (side === 1) { quantity(); return; }
-                    this.dialogBox.showQuantity(this.formatSystemMessage(SystemMessage_T.EnterSalesPrice, this.strings.itemNames[item.itemId]), 0, this.strings.itemInfos[item.itemId].consumeType, price => {
-                        const selected = wnd.getPressedItem(0);
-
-                        if (!selected || price <= 0) return;
-                        selected.price = price;
-                        const reference = (selected as GamePackets.ShopItem_T & { referencePrice: number }).referencePrice;
-
-                        if (reference > 0 && (price <= Math.trunc(reference / 5) || price >= (reference * 5 | 0))) {
-                            this.dialogBox.show(this.nwindow.getSystemMessage(SystemMessage_T.ConfirmUnusualItemPrice), DialogType_T.OK_CANCEL, isOk => { if (isOk) quantity(); }, true, 0, SystemMessage_T.ConfirmUnusualItemPrice);
-                            this.dialogBox.owner = wnd.getGrid(0);
-                        } else quantity();
-                    }, id => { this.dialogBox.show(this.nwindow.getSystemMessage(id), DialogType_T.OK, null, true, 0, id); }, true, SystemMessage_T.EnterSalesPrice);
-                    this.dialogBox.owner = wnd.getGrid(0);
+                    if (side === 1) quantity();
+                    else this.askStorePrice(wnd, item, quantity);
                     return;
                 }
                 if (wnd === this.privateBuyWnd && !this.privateBuyWnd.canMove(item)) return;
                 if (wnd === this.privateShopWnd && this.privateShopWnd.isPackageMode()) { wnd.transfer(side, item, 1); return; }
                 const consumeType = this.strings.itemInfos[item.itemId].consumeType;
-                const isStackable = consumeType >= ItemConsumeType_T.Charge && consumeType <= ItemConsumeType_T.Asset;
+                const isStackable = isStackableItem(consumeType);
                 const needsQuantity = isStackable && (wnd === this.privateShopWnd || wnd === this.privateBuyWnd ? isPointer || side === 0 || item.count > 1 : side === 0 && !wnd.isSellMode() && !wnd.isStoreMode() || item.count > 1);
 
-                if (!needsQuantity) { wnd.transfer(side, item, 1); return; }
-
-                this.dialogBox.showQuantity(this.formatSystemMessage(SystemMessage_T.MoveItemQuantity, this.strings.itemNames[item.itemId]), item.count, consumeType, count => {
-                    const selected = wnd.getPressedItem(side);
-
-                    if (selected && (wnd === this.privateShopWnd && count > selected.count || wnd === this.privateBuyWnd && count > this.privateBuyWnd.getMaxCount(selected))) {
-                        this.addSystemMessage(this.nwindow.getSystemMessage(SystemMessage_T.InputQuantityExceeded), this.strings.systemMessageColors[SystemMessage_T.InputQuantityExceeded]);
-                        network.playSystemMessageSound(SystemMessage_T.InputQuantityExceeded);
-                        return;
-                    }
-                    if (selected) wnd.transfer(side, selected, count);
-                }, id => { this.dialogBox.show(this.nwindow.getSystemMessage(id), DialogType_T.OK, null, true, 0, id); }, false, SystemMessage_T.MoveItemQuantity);
-                this.dialogBox.owner = wnd.isStoreMode() ? wnd.getGrid(side) : wnd.element;
+                if (needsQuantity) this.askMoveQuantity(wnd, side, item);
+                else wnd.transfer(side, item, 1);
             };
             wnd.onConfirm = (isSell, items) => {
                 if (wnd === this.privateBuyWnd) {
@@ -1283,10 +1459,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
                         wnd.setVisible(false);
                     };
 
-                    if (!this.privateBuyWnd.needsPriceConfirmation()) { send(); return; }
-
-                    this.dialogBox.show(this.nwindow.getSystemMessage(SystemMessage_T.ConfirmUnusualItemPrice), DialogType_T.OK_CANCEL, isOk => { if (isOk) send(); }, true, 0, SystemMessage_T.ConfirmUnusualItemPrice);
-                    this.dialogBox.owner = wnd.element;
+                    this.confirmStoreOrder(wnd, send);
                     return;
                 }
                 if (wnd === this.privateShopWnd) {
@@ -1300,17 +1473,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
                         wnd.setVisible(false);
                     };
 
-                    if (!this.privateShopWnd.needsPriceConfirmation()) { send(); return; }
-
-                    this.dialogBox.show(
-                        this.nwindow.getSystemMessage(SystemMessage_T.ConfirmUnusualItemPrice),
-                        DialogType_T.OK_CANCEL,
-                        isOk => { if (isOk) send(); else wnd.setVisible(false); },
-                        true,
-                        0,
-                        SystemMessage_T.ConfirmUnusualItemPrice
-                    );
-                    this.dialogBox.owner = wnd.element;
+                    this.confirmStoreOrder(wnd, send);
                     return;
                 }
                 if (wnd === this.deliverWnd) {
@@ -1342,8 +1505,8 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
                     this.dialogBox.owner = wnd.element;
                     return;
                 }
-                if (!isSell && wnd.getItems(0).some(stock => stock.count > 0 && items.filter(item => item.itemId === stock.itemId).reduce((sum, item) => sum + item.count, 0) > stock.count)) {
-                    this.dialogBox.show(this.nwindow.getSystemMessage(SystemMessage_T.TransferQuantityExceeded), DialogType_T.OK, null, true, 0, SystemMessage_T.TransferQuantityExceeded);
+                if (!isSell && this.shopStockMessage && wnd.getItems(0).some(stock => stock.count > 0 && items.filter(item => item.itemId === stock.itemId).reduce((sum, item) => sum + item.count, 0) > stock.count)) {
+                    this.showNotice(this.shopStockMessage);
                     this.dialogBox.owner = wnd.element;
                     return;
                 }
@@ -1354,8 +1517,25 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         }
         this.tradeWnd = this.skin.createTradeWnd(this.layer);
         this.tradeWnd.onConfirm = isConfirmed => network.confirmTrade(isConfirmed);
-        this.tradeWnd.onHideTooltip = () => this.inventoryWnd.hideTooltip();
+        let tradeTooltip: HTMLDivElement = null;
+        this.tradeWnd.onHideTooltip = () => {
+            this.inventoryWnd.hideTooltip();
+            tradeTooltip?.remove();
+            tradeTooltip = null;
+        };
         this.tradeWnd.onTooltip = (item, button, isDetailed) => {
+            if (!button || button.dataset.objectId !== String(item.objectId)) { // setItems refreshes the hover once textures finish loading.
+                this.tradeWnd.onHideTooltip();
+                return;
+            }
+            if (tradeTooltip) this.tradeWnd.onHideTooltip();
+            if (!this.strings.itemInfos[item.itemId]) {
+                this.inventoryWnd.hideTooltip();
+                const rect = button.getBoundingClientRect();
+
+                tradeTooltip = new NCTooltip().createDOM(this.layer, this.tradeWnd.element, this.layer.toUI(rect.left), this.layer.toUI(rect.top), button.getAttribute("aria-label"));
+                return;
+            }
             this.inventoryWnd.showTooltip(
                 { objectId: item.objectId, itemId: item.itemId, name: this.strings.itemNames[item.itemId], icon: this.strings.itemIcons[item.itemId], count: item.count, enchant: item.enchantLevel, customType1: "customType1" in item ? item.customType1 as number : 0, customType2: item.customType2, itemClass: item.type2, bodyPart: item.bodyPart, info: this.strings.itemInfos[item.itemId], slot: -1, isQuest: item.type2 === GamePackets.ItemType2_T.TYPE2_QUEST, isMoney: item.type2 === GamePackets.ItemType2_T.TYPE2_MONEY },
                 button,
@@ -1364,26 +1544,23 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         };
         this.tradeWnd.onSelect = () => { if (this.dialogBox.isOpen() && !this.dialogBox.isYesNo()) this.dialogBox.hide(); };
         this.tradeWnd.onFocusDialog = () => { if (this.dialogBox.isOpen()) this.dialogBox.focus(); };
+        this.tradeWnd.onHide = () => { if (this.dialogBox.owner === this.tradeWnd.element) this.dialogBox.hide(); }; // C4 0x1001e980
         this.tradeWnd.onOffer = (item, isDrop) => {
             if (!network.canAddTradeItem(item.objectId)) return;
 
             const consumeType = this.strings.itemInfos[item.itemId].consumeType;
 
-            if (consumeType >= ItemConsumeType_T.Charge && consumeType <= ItemConsumeType_T.Asset && item.count > 1) {
+            if (isStackableItem(consumeType) && item.count > 1) {
                 this.dialogBox.showQuantity(this.formatSystemMessage(SystemMessage_T.MoveItemQuantity, this.strings.itemNames[item.itemId]), item.initialCount, consumeType, count => {
                     const pressed = this.tradeWnd.getPressedItem();
 
                     if (!pressed || count === 0) return;
 
-                    if (count > pressed.count) {
-                        this.addSystemMessage(this.nwindow.getSystemMessage(SystemMessage_T.InputQuantityExceeded), this.strings.systemMessageColors[SystemMessage_T.InputQuantityExceeded]);
-                        network.playSystemMessageSound(SystemMessage_T.InputQuantityExceeded);
-                        return;
-                    }
-
+                    if (count > pressed.count) return this.onQuantityExceeded();
                     network.addTradeItem(pressed.objectId, count);
                     this.tradeWnd.clearSelection();
-                }, id => this.dialogBox.show(this.nwindow.getSystemMessage(id), DialogType_T.OK, null, true, 0, id), false, SystemMessage_T.MoveItemQuantity);
+                }, id => this.showNotice(id), false, SystemMessage_T.MoveItemQuantity);
+                this.dialogBox.owner = this.tradeWnd.element;
                 return;
             }
 
@@ -1396,6 +1573,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
                 case "characterStatus": this.toggleCharacterStatus(); break;
                 case "inventory": this.toggleInventory(); break;
                 case "map": this.toggleMap(); break;
+                case "community": this.communityWnd.toggle(); break;
                 case "system": this.toggleSystemMenu(); break;
                 default: throw new Error(`Unknown menu button '${button}'.`);
             }
@@ -1407,9 +1585,6 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.mainWnd.questWnd.onShow = () => network.requestQuestList();
         this.mainWnd.clanWnd.onAction = (action, member) => this.clanAction(action, member);
         this.mainWnd.questWnd.onAbort = id => this.showQuestAbort(id);
-        this.mainWnd.questWnd.onHide = () => {
-            if (this.dialogBox.owner === this.mainWnd.questWnd.element) this.dialogBox.hide();
-        };
         this.skillWnd = this.mainWnd.skillWnd;
         this.skillWnd.onShow = () => network.requestSkillList();
         this.skillWnd.onUse = id => network.useSkill(id, this.inputCtrl, this.inputShift);
@@ -1437,17 +1612,24 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.macroWnd.shortcuts = network.items.shortcuts;
         this.macroWnd.onSave = macro => network.makeMacro(macro);
         this.macroWnd.onUse = id => network.activateMacro(id);
-        this.macroWnd.onDelete = macro => this.dialogBox.show(this.formatSystemMessage(SystemMessage_T.ConfirmDeleteMacro, macro.name), DialogType_T.OK_CANCEL, isOk => { if (isOk) network.deleteMacro(macro.id); }, true, 0, SystemMessage_T.ConfirmDeleteMacro);
-        this.macroWnd.onError = id => {
-            this.addSystemMessage(this.nwindow.getSystemMessage(id), this.strings.systemMessageColors[id]);
-            network.playSystemMessageSound(id);
+        this.macroWnd.onDelete = (macro, onConfirmed) => {
+            this.dialogBox.show(this.formatSystemMessage(SystemMessage_T.ConfirmDeleteMacro, macro.name), DialogType_T.OK_CANCEL, isOk => {
+                if (!isOk) return;
+
+                network.deleteMacro(macro.id);
+                onConfirmed();
+            }, true, 0, SystemMessage_T.ConfirmDeleteMacro);
+            this.dialogBox.owner = this.macroWnd.element;
         };
+        this.macroWnd.onHide = () => { if (this.dialogBox.owner === this.macroWnd.element) this.dialogBox.hide(); }; // C4 0x1001e980
+        this.macroWnd.onError = id => this.showMacroError(id);
         this.macroWnd.onHelp = () => {
             this.helpWnd.setVisible(!this.helpWnd.isVisible());
             if (this.helpWnd.isVisible()) void this.loadHtmlFile(this.helpWnd, "help_macro.htm");
         };
         this.macroWnd.onDrop = (id, x, y) => this.registerSkillDrop("macro", id, x, y);
         this.zoneTitleWnd = this.skin.createZoneTitleWnd(this.layer);
+        this.radarBoardWnd = new NCRadarWnd(this.layer, this.manRender);
         this.recordMark = this.skin.createRecordMark(this.layer);
         godWindows.add(this.recordMark.element);
         const beforeOptions = new Set(this.layer.root.children);
@@ -1457,6 +1639,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         for (const wnd of this.layer.root.children)
             if (!beforeOptions.has(wnd)) godWindows.add(wnd);
         this.optionWnd.getOptions = () => this.getGameOptions();
+        this.optionWnd.hasJoystick = () => this.manGame.getComponent("input").joypad.isConnected();
         this.optionWnd.onApply = options => this.setGameOptions(options);
         this.optionWnd.getAudioOptions = () => this.getAudioOptions();
         this.optionWnd.onApplyAudio = options => this.setAudioOptions(options);
@@ -1464,26 +1647,18 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.optionWnd.onApplyGamma = gamma => this.setGamma(gamma);
         this.optionWnd.getFogPreset = () => Number(this.manNetwork.getParent().getComponent("ui").fogPreset);
         this.optionWnd.onApplyFogPreset = preset => this.manNetwork.getParent().getComponent("ui").setFogPreset(String(preset));
-        this.optionWnd.getPawnRange = () => this.manRender.getPawnRange();
+        this.optionWnd.getPawnRange = () => this.manRender.getConfiguredPawnRange();
+        this.optionWnd.getMinimumFrameRate = () => this.manRender.isMinimumFrameRateEnabled();
+        this.optionWnd.onApplyMinimumFrameRate = enabled => this.manRender.setMinimumFrameRate(enabled);
         this.optionWnd.onApplyPawnRange = range => this.setPawnRange(range);
         this.optionWnd.canChangePartyLoot = () => !network.isInParty() && !this.partyRoomWnd.isVisible();
-        this.optionWnd.canUseGMControls = () => this.screen === "world" && !!this.statusInfo && this.statusInfo.gmLevel > 0 && this.statusInfo.gmLevel < 7;
+        this.optionWnd.canUseGMControls = () => this.canUseGMControls();
         this.optionWnd.getAntiAliasingLevels = () => this.manRender.getAntiAliasingLevels();
+        this.optionWnd.hasWaterReflection = () => this.manRender.hasWaterReflection();
         this.optionWnd.getUIScale = () => this.nwindow.canvas.uiScale;
-        this.optionWnd.getUIScales = () => UI_SCALES.filter(scale => {
-            const [width, height] = this.nwindow.canvas.getScreenSize(scale);
-
-            return scale <= 1 || scale === this.nwindow.canvas.uiScale || width >= 800 && height >= 600;
-        });
+        this.optionWnd.getUIScales = () => UI_SCALES.filter(scale => scale === this.nwindow.canvas.uiScale || this.nwindow.canvas.fitsScreen(scale));
         this.optionWnd.onApplyUIScale = scale => this.setUIScale(scale);
-        this.optionWnd.onInitialize = () => {
-            this.layer.cancelDrag();
-            this.shortCutWnd.resetLayout();
-            this.chatWnd.resetLayout();
-            this.nwindow.resetWindowPositions();
-            this.layer.resetWindowPositions();
-            this.placeScreens(true);
-        };
+        this.optionWnd.onInitialize = () => this.resetWindows();
         this.gmPetitionWnd = this.skin.createGMPetitionWnd(this.layer);
         this.gmPetitionWnd.onSay = text => {
             // GetCommandType 0x1044c490: /// has a separate dispatch class only when followed by text.
@@ -1503,21 +1678,18 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         godWindows.add(this.petitionFeedBackWnd.element);
         this.petitionFeedBackWnd.onSubmit = (rating, text) => network.votePetition(rating, text);
         this.petitionFeedBackWnd.onClose = () => this.petitionWnd.setEvaluationEnabled(false);
-        this.petitionFeedBackWnd.onValidation = id => this.dialogBox.show(this.nwindow.getSystemMessage(id), DialogType_T.OK, null, true, 0, id);
+        this.petitionFeedBackWnd.onValidation = id => this.showNotice(id);
         this.petitionWnd = this.skin.createPetitionWnd(this.layer);
         godWindows.add(this.petitionWnd.element);
+        if (this.petitionWnd.minimizedElement) godWindows.add(this.petitionWnd.minimizedElement);
         this.petitionWnd.onEvaluate = () => this.petitionFeedBackWnd.setVisible(true);
         this.petitionWnd.onSay = text => network.say(text, GamePackets.Say2_T.PETITION_PLAYER);
         this.petitionWnd.onCancel = () => network.cancelPetition();
         this.petitionBeginWnd = this.skin.createPetitionBeginWnd(this.layer, this.strings.petitionCategories);
         this.petitionBeginWnd.getHtml = path => network.getParent().getComponent("asset").getL2Text(path);
-        this.petitionBeginWnd.onSubmit = (text, category) => {
-            network.petition(text, category);
-            this.petitionWnd.reset();
-            this.petitionWnd.addString(`${this.nwindow.getSysString(SysString_T.ContentsOfAPetition)} : ${text}`, NWindowStyle.DEFAULT_COLOR);
-        };
+        this.petitionBeginWnd.onSubmit = (text, category) => this.submitPetition(text, category);
         this.petitionBeginWnd.onCancel = () => network.cancelPetition();
-        this.petitionBeginWnd.onValidation = id => this.dialogBox.show(this.nwindow.getSystemMessage(id), DialogType_T.OK, null, true, 0, id);
+        this.petitionBeginWnd.onValidation = id => this.showNotice(id);
         this.pluginsWnd = new NCPluginsWnd(this.layer, network.plugins, text => this.reportPluginError(text));
         network.plugins.onChange = () => this.pluginsWnd.refresh();
         network.plugins.onError = text => this.reportPluginError(text);
@@ -1528,38 +1700,167 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.systemMenuWnd.onSelect = item => {
             switch (item) {
                 case "community": this.communityWnd.toggle(); break;
-                case "macro": this.macroWnd.setVisible(!this.macroWnd.isVisible()); break;
+                case "macro": this.macroWnd.toggle(); break;
                 case "help": void this.toggleHelp(); break;
-                case "petition": this.petitionBeginWnd.setVisible(!this.petitionBeginWnd.isVisible()); if (this.petitionBeginWnd.isVisible()) this.petitionBeginWnd.focus(); break;
+                case "petition":
+                    if (this.petitionBeginWnd.isVisible()) this.petitionBeginWnd.setVisible(false);
+                    else this.openPetitionBegin();
+                    break;
                 case "options": this.optionWnd.toggle(); break;
-                case "restart": this.dialogBox.show(this.nwindow.getSystemMessage(SystemMessage_T.ConfirmRestartGame), DialogType_T.OK_CANCEL, isOk => { if (isOk) network.requestRestart(); }, true, 0, SystemMessage_T.ConfirmRestartGame); break;
+                case "restart": this.dialogBox.show(this.nwindow.getSystemMessage(SystemMessage_T.ConfirmRestartGame), DialogType_T.OK_CANCEL, isOk => {
+                    if (!isOk) return;
+                    this.systemMenuWnd.setVisible(false); // C4 0x100b6807
+                    network.requestRestart();
+                }, true, 0, SystemMessage_T.ConfirmRestartGame); break;
                 case "exit": this.dialogBox.show(this.nwindow.getSystemMessage(SystemMessage_T.ConfirmQuitGame), DialogType_T.OK_CANCEL, isOk => { if (isOk) network.logout(); }, true, 0, SystemMessage_T.ConfirmQuitGame); break;
             }
         };
 
         godWindows.add(network.getParent().getComponent("ui").getStatsWindow());
-        this.layer.setConsoleWindows(Array.from(this.layer.root.children).filter(wnd => !godWindows.has(wnd)) as HTMLElement[]);
-        this.layer.setRootWindows([this.lobbyWnd.element, this.pawnCreateWnd.element, this.characterLoadingStatus, this.loadingWnd.element, this.petitionWnd.element, this.petitionFeedBackWnd.element, this.layer.consoleRoot, this.layer.root, this.fishViewportWnd.element, this.replayLogoWnd.element]);
+        this.setRootWindows(godWindows);
         this.placeScreens();
         this.show(null);
     }
 
-    protected getDOMWindows() { return [this.loginWnd, this.replayWnd, this.replayLogoWnd, this.loginServerWnd, this.lobbyWnd, this.pawnCreateWnd, this.loadingWnd, this.npcHtmlViewer, this.tutorialViewerWnd, this.tutorialBtn, this.npcItemHtmlViewer, this.communityWnd, this.helpWnd, this.inventoryWnd, this.tradeWnd, this.shopWnd, this.manorShopWnd, this.recipeBookWnd, this.recipeManufactureWnd, this.recipeTreeWnd, this.recipeShopWnd, this.recipeBuyListWnd, this.recipeBuyManufactureWnd, this.hennaListWnd, this.hennaInfoWnd, this.ssqMainBoard, this.itemEnchantWnd, this.matchWnd, this.partyRoomMakingWnd, this.partyRoomWnd, this.heroTowerWnd, this.fishViewportWnd, this.commandInfoWnd, this.trainWnd, this.gmSkillWnd, this.gmInventoryWnd, this.gmStoreWnd, this.gmQuestWnd, this.gmDetailWnd, this.gmClanWnd, this.gmWnd, this.olympiadControlWnd, this.broadcastObserverWnd, this.broadcastGMWnd, this.observerWnd, this.previewShopWnd, this.storeWnd, this.deliverWnd, this.privateShopWnd, this.privateBuyWnd, this.vipShopWnd, this.selectDeliverWnd, this.menuWnd, this.mainWnd, this.mapWnd, this.townMapWnd, this.macroWnd, this.pluginsWnd, this.systemMenuWnd, this.optionWnd, this.zoneTitleWnd, this.recordMark, this.messageWnd, this.warningDialogBox, this.godDialogBox, this.lobbyDialogBox, this.dialogBox, this.yesNoDialogBox, this.playerStatusWnd, this.petStatusWnd, this.partyWnd, this.calcWnd, this.questListInfoWnd, this.siegeInfoWnd, this.manorInfoWnd, this.manorSeedSettingWnd, this.manorCropSettingWnd, this.manorCropSellWnd, this.manorCropSellWnd.changeWnd, this.xmasSealWnd, this.summonedStatusWnd, this.abnormalStatusWnd, this.targetStatusWnd, this.restartMenuWnd, this.shortCutWnd, this.chatWnd, this.messengerWnd, this.chatFilterWnd, this.petitionBeginWnd, this.petitionWnd, this.petitionFeedBackWnd, this.gmPetitionWnd, this.gmSnoopManager, ...this.gmSnoopWnds, ...this.olympiadPlayerWnds, ...this.olympiadAbnormalWnds, this.olympiadTargetWnd]; }
+    protected openPetitionBegin() {
+        this.petitionBeginWnd.reset(); // C4 0x100b68dc
+        this.petitionBeginWnd.setVisible(true);
+        this.petitionBeginWnd.focus();
+    }
+
+    @minChronicle("C2")
+    protected createCreditWnd() {
+        if (!this.strings.credits.length) {
+            this.loginWnd.loginFunction.setOptionEnabled(3, false);
+            return;
+        }
+
+        this.creditWnd = new NCCreditWnd(this.layer, this.manNetwork.getParent().getComponent("asset"), this.manRender.audioManager, this.strings.credits);
+        this.layer.setBackground(this.creditWnd.element);
+        this.creditWnd.onExit = () => this.showLogin();
+    }
+
+    @maxChronicle("C4")
+    protected setOlympiadStyles() { this.olympiadAbnormalWnds.forEach(wnd => wnd.element.classList.remove("ndom-opaque")); } // C4 style 0x5002
+
+    protected setRootWindows(godWindows: Set<Element>) {
+        const minimizedPetition = this.petitionWnd.minimizedElement;
+
+        this.layer.setConsoleWindows(Array.from(this.layer.root.children).filter(wnd => !godWindows.has(wnd)) as HTMLElement[]);
+        this.layer.setRootWindows([this.lobbyWnd.element, this.pawnCreateWnd.element, this.characterLoadingStatus, this.loadingWnd.element, this.petitionWnd.element, ...(minimizedPetition ? [minimizedPetition] : []), this.petitionFeedBackWnd.element, this.layer.consoleRoot, this.layer.root, this.fishViewportWnd.element, this.replayLogoWnd.element]);
+        for (const wnd of this.getUnstuckableWindows()) wnd.classList.add("ndom-unstuckable");
+    }
+
+    protected getUnstuckableWindows(): HTMLElement[] { // created without style 0x1000
+        const wnds = [this.gmPetitionWnd, this.petitionBeginWnd, this.petitionWnd, this.petitionFeedBackWnd, this.partyRoomMakingWnd, this.manorInfoWnd, this.manorSeedSettingWnd, this.manorSeedSettingWnd.changeWnd, this.manorCropSettingWnd, this.manorCropSettingWnd.changeWnd, this.manorCropSellWnd, this.manorCropSellWnd.changeWnd, this.commandInfoWnd, this.heroTowerWnd, this.fishViewportWnd, this.gmWnd, this.gmInventoryWnd, this.gmSkillWnd, this.gmDetailWnd, this.gmQuestWnd, this.gmStoreWnd, this.gmClanWnd, ...(this.broadcastGMWnd ? [this.broadcastGMWnd, this.broadcastGMWnd.fenceWnd] : [])];
+
+        return [this.macroWnd.info, ...wnds.map(wnd => wnd.element)];
+    }
+
+    @minChronicle("C4")
+    protected createBroadcastGMWnd(network: NetworkManager) {
+        this.broadcastGMWnd = new NCBroadcastGMWnd(this.layer);
+        this.broadcastGMWnd.onCommand = command => network.sendBypassBuildCmd(command);
+        this.broadcastGMWnd.onAlert = (messageId, value) => this.dialogBox.show(value === undefined ? this.nwindow.getSystemMessage(messageId) : this.formatSystemMessage(messageId, value), DialogType_T.OK, null, true, 0, messageId);
+        this.broadcastGMWnd.onGetTargetName = () => this.manNetwork.actors.objects.get(this.manNetwork.getTargetId())?.name ?? null;
+        this.broadcastGMWnd.onGetConfig = () => this.manNetwork.getParent().getComponent("asset").getScriptConfig();
+        this.broadcastGMWnd.fenceWnd.onGetLocation = () => this.manNetwork.getPlayerLocation().toArray();
+        this.broadcastCommandWnd = this.skin.createNPCHtmlViewer(this.layer);
+        this.broadcastCommandWnd.onBypass = command => network.execCommand(command);
+        this.broadcastGMWnd.onShowCommands = commands => {
+            this.broadcastCommandWnd.setVisible(true);
+            void this.broadcastCommandWnd.show(`<html><body>${commands.map(command => `<a action="bypass ${command}">${command}</a><br1>`).join("")}</body></html>`);
+        };
+    }
+
+    protected askMoveQuantity(wnd: ShopWndView_T | StoreWndView_T | DeliverWndView_T | ManorShopWndView_T | GMStoreWndView_T | PrivateBuyWndView_T | PrivateShopWndView_T, side: number, item: GamePackets.ShopItem_T) {
+        this.dialogBox.showQuantity(this.formatSystemMessage(SystemMessage_T.MoveItemQuantity, this.strings.itemNames[item.itemId]), item.count, this.strings.itemInfos[item.itemId].consumeType, count => {
+            const selected = wnd.getPressedItem(side); // C4 0x101194b0, 0x10104fe0 clear the selection on a new list.
+
+            if (selected && (wnd === this.privateShopWnd && count > selected.count || wnd === this.privateBuyWnd && count > this.privateBuyWnd.getMaxCount(selected))) {
+                this.onQuantityExceeded();
+                return;
+            }
+            if (selected) wnd.transfer(side, selected, count);
+        }, id => this.showNotice(id), false, SystemMessage_T.MoveItemQuantity);
+        this.dialogBox.owner = wnd.getGrid(side);
+    }
+
+    protected askStorePrice(wnd: PrivateBuyWndView_T | PrivateShopWndView_T, item: GamePackets.ShopItem_T, onPrice: (price: number, confirmed: boolean) => void) {
+        const isBuy = wnd === this.privateBuyWnd;
+        const id = isBuy ? SystemMessage_T.EnterPrice : SystemMessage_T.EnterSalesPrice;
+        const text = isBuy ? this.nwindow.getSystemMessage(id) : this.formatSystemMessage(id, this.strings.itemNames[item.itemId]);
+
+        this.dialogBox.showQuantity(text, 0, this.strings.itemInfos[item.itemId].consumeType, price => {
+            const selected = wnd.getPressedItem(0);
+
+            if (!selected || price <= 0) return;
+            selected.price = price;
+            if (wnd.needsPriceConfirmation(selected)) this.confirmStorePrice(wnd.getGrid(0), isOk => { if (isOk) onPrice(price, true); });
+            else onPrice(price, false);
+        }, id => this.showNotice(id), true, id);
+        this.dialogBox.owner = wnd.getGrid(0);
+    }
+
+    protected confirmStorePrice(owner: HTMLElement, onAnswer: (confirmed: boolean) => void) {
+        const id = SystemMessage_T.ConfirmUnusualItemPrice;
+
+        this.dialogBox.show(this.nwindow.getSystemMessage(id), DialogType_T.OK_CANCEL, onAnswer, true, 0, id);
+        this.dialogBox.owner = owner;
+    }
+
+    protected confirmStoreOrder(wnd: PrivateBuyWndView_T | PrivateShopWndView_T, send: () => void) {
+        if (!wnd.needsPriceConfirmation()) { send(); return; }
+
+        this.confirmStorePrice(wnd.element, isOk => {
+            if (!isOk) {
+                if (wnd === this.privateShopWnd && this.closesStoreOnCancel) wnd.setVisible(false);
+                return;
+            }
+            if (!wnd.isOwnMode() && wnd.getItems(1).length) send(); // C4 0x100e4a00, 0x100e7d00 use the list shown when the player confirms.
+            else wnd.setVisible(false);
+        });
+    }
+
+    protected onQuantityExceeded() {
+        this.addSystemMessage(this.nwindow.getSystemMessage(SystemMessage_T.InputQuantityExceeded), this.strings.systemMessageColors[SystemMessage_T.InputQuantityExceeded]);
+        this.manNetwork.playSystemMessageSound(SystemMessage_T.InputQuantityExceeded);
+    }
+
+    protected getDOMWindows() { return [this.loginWnd, this.replayWnd, this.replayLogoWnd, this.loginServerWnd, this.lobbyWnd, this.pawnCreateWnd, this.loadingWnd, this.npcHtmlViewer, this.tutorialViewerWnd, this.tutorialBtn, this.questBtn, this.mailBtn, this.npcItemHtmlViewer, this.communityWnd, this.helpWnd, this.inventoryWnd, this.tradeWnd, this.shopWnd, this.manorShopWnd, this.pledgePowerWnd, this.recipeBookWnd, this.recipeManufactureWnd, this.recipeTreeWnd, this.recipeShopWnd, this.recipeBuyListWnd, this.recipeBuyManufactureWnd, this.hennaListWnd, this.hennaInfoWnd, this.ssqMainBoard, this.itemEnchantWnd, this.matchWnd, this.partyRoomMakingWnd, this.partyRoomWnd, this.heroTowerWnd, this.fishViewportWnd, this.commandInfoWnd, this.trainWnd, this.gmSkillWnd, this.gmInventoryWnd, this.gmStoreWnd, this.gmQuestWnd, this.gmDetailWnd, this.gmClanWnd, this.gmWnd, this.olympiadControlWnd, this.broadcastObserverWnd, ...(this.broadcastGMWnd ? [this.broadcastGMWnd, this.broadcastGMWnd.fenceWnd, this.broadcastCommandWnd] : []), this.observerWnd, this.previewShopWnd, this.storeWnd, this.deliverWnd, this.privateShopWnd, this.privateBuyWnd, this.vipShopWnd, this.selectDeliverWnd, this.menuWnd, this.mainWnd, this.mapWnd, this.townMapWnd, this.macroWnd, this.pluginsWnd, this.systemMenuWnd, this.optionWnd, this.zoneTitleWnd, this.radarBoardWnd, this.recordMark, this.messageWnd, this.warningDialogBox, this.godDialogBox, this.lobbyDialogBox, this.dialogBox, this.yesNoDialogBox, this.playerStatusWnd, this.petStatusWnd, this.partyWnd, this.calcWnd, this.questListInfoWnd, this.siegeInfoWnd, this.manorInfoWnd, this.manorSeedSettingWnd, this.manorCropSettingWnd, this.manorCropSellWnd, this.manorCropSellWnd.changeWnd, this.xmasSealWnd, this.summonedStatusWnd, this.abnormalStatusWnd, this.targetStatusWnd, this.restartMenuWnd, this.shortCutWnd, this.chatWnd, this.messengerWnd, this.chatFilterWnd, this.petitionBeginWnd, this.petitionWnd, this.petitionFeedBackWnd, this.gmPetitionWnd, this.gmSnoopManager, ...this.gmSnoopWnds, ...this.olympiadPlayerWnds, ...this.olympiadAbnormalWnds, this.olympiadTargetWnd]; }
 
     protected getSavedWindows(): [string, HTMLElement][] { return [["DebugStatsWnd", this.manNetwork.getParent().getComponent("ui").getStatsWindow()], ["InventoryWnd", this.inventoryWnd.element], ["MainWnd", this.mainWnd.element], ["MenuWnd", this.menuWnd.element], ["SystemMenuWnd", this.systemMenuWnd.element], ["OptionWnd", this.optionWnd.element], ["MapWnd", this.mapWnd.element], ["TownMapWnd", this.townMapWnd.element], ["MacroWnd", this.macroWnd.element], ["CommunityWnd", this.communityWnd.element], ["PetWnd", this.petWnd.element], ["SummonedWnd", this.summonedWnd.element], ["PledgePowerWnd", this.pledgePowerWnd.element], ["NPCHtmlViewer", this.npcHtmlViewer.element], ["NPCItemHtmlViewer", this.npcItemHtmlViewer.element], ["HelpHtmlViewer", this.helpWnd.element], ["TradeWnd", this.tradeWnd.element], ["ShopWnd", this.shopWnd.element], ["PreviewShopWnd", this.previewShopWnd.element], ["ManorShopWnd", this.manorShopWnd.element], ["StoreWnd", this.storeWnd.element], ["DeliverWnd", this.deliverWnd.element], ["SelectDeliverWnd", this.selectDeliverWnd.element], ["PrivateShopWnd", this.privateShopWnd.element], ["PrivateBuyWnd", this.privateBuyWnd.element], ["VIPShopWnd", this.vipShopWnd.element], ["RecipeBookWnd", this.recipeBookWnd.element], ["RecipeManufactureWnd", this.recipeManufactureWnd.element], ["RecipeBuyManufactureWnd", this.recipeBuyManufactureWnd.element], ["RecipeTreeWnd", this.recipeTreeWnd.element], ["RecipeShopWnd", this.recipeShopWnd.element], ["RecipeBuyListWnd", this.recipeBuyListWnd.element], ["HennaListWnd", this.hennaListWnd.element], ["HennaInfoWnd", this.hennaInfoWnd.element], ["SSQMainBoard", this.ssqMainBoard.element], ["ItemEnchantWnd", this.itemEnchantWnd.element], ["MatchWnd", this.matchWnd.element], ["PartyRoomWnd", this.partyRoomWnd.element], ["HeroTowerWnd", this.heroTowerWnd.element], ["TrainWnd", this.trainWnd.element], ["FishViewportWnd", this.fishViewportWnd.element], ["CommandInfoWnd", this.commandInfoWnd.element], ["OlympiadControlWnd", this.olympiadControlWnd.element], ["GMWnd", this.gmWnd.element], ["GMMagicSkillWnd", this.gmSkillWnd.element], ["GMInventoryWnd", this.gmInventoryWnd.element], ["GMStoreWnd", this.gmStoreWnd.element], ["GMQuestWnd", this.gmQuestWnd.element], ["GMDetailStatusWnd", this.gmDetailWnd.element], ["GMClanWnd", this.gmClanWnd.element], ["PlayerStatusWnd", this.playerStatusWnd.element], ["PetStatusWnd", this.petStatusWnd.element], ["PartyWnd", this.partyWnd.element], ["CalcWnd", this.calcWnd.element], ["QuestListInfoWnd", this.questListInfoWnd.element], ["SiegeInfoMainWnd", this.siegeInfoWnd.element], ["ManorInfoWnd", this.manorInfoWnd.element], ["ManorSeedInfoSettingWnd", this.manorSeedSettingWnd.element], ["ManorCropInfoSettingWnd", this.manorCropSettingWnd.element], ["ManorCropSellWnd", this.manorCropSellWnd.element], ["ManorCropSellChangeWnd", this.manorCropSellWnd.changeWnd.element], ["XMasSealWnd", this.xmasSealWnd.element], ["SummonedStatusWnd", this.summonedStatusWnd.element], ["AbnormalStatusWnd", this.abnormalStatusWnd.element], ["TargetStatusWnd", this.targetStatusWnd.element], ["ShortCutWnd", this.shortCutWnd.element], ["ChatWnd", this.chatWnd.element], ["OlympiadPlayerWnd1", this.olympiadPlayerWnds[0].element], ["OlympiadPlayerWnd2", this.olympiadPlayerWnds[1].element], ["OlympiadAbnormalWnd1", this.olympiadAbnormalWnds[0].element], ["OlympiadAbnormalWnd2", this.olympiadAbnormalWnds[1].element], ["OlympiadTargetWnd", this.olympiadTargetWnd.element]]; }
+
+    protected restoreWindows() {
+        for (const [name, element] of this.getSavedWindows()) this.layer.restoreWindow(element, name);
+    }
+
+    protected resetWindows() {
+        this.layer.cancelDrag();
+        this.shortCutWnd.resetLayout();
+        this.chatWnd.resetLayout();
+        this.nwindow.resetWindowPositions();
+        this.layer.resetWindowPositions();
+        this.placeScreens(true);
+    }
 
     protected placeScreens(isReset: boolean = false) {
         if (!this.loginWnd) return;
 
         const width = this.nwindow.canvas.width, height = this.nwindow.canvas.height;
 
+        if (this.creditWnd) this.creditWnd.placeOnScreen(width, height);
         for (const wnd of this.getDOMWindows()) wnd.placeOnScreen(width, height);
-        for (const [name, element] of this.getSavedWindows()) this.layer.restoreWindow(element, name);
+        this.eventMatchMessageWnd.placeOnScreen(width, height);
+        this.olympiadAbnormalWnds[1].element.style.left = `${this.getOlympiadEffectsX(width)}px`;
+        this.restoreWindows();
+        this.layer.keepMinimizedOnScreen(isReset);
         this.inventoryWnd.placeFoldedOnScreen?.(isReset);
         this.manRender.radar.uiScale = this.nwindow.canvas.cssScale;
     }
 
     protected show(screen: Screen_T) {
+        if (this.creditWnd) this.creditWnd.close();
         if (screen && screen !== "loading") hideLoadingProgress();
         this.screen = screen;
         if (screen === "world")
@@ -1575,7 +1876,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.pawnCreateWnd.setVisible(screen === "create");
         this.setCharacterLoading(false);
         this.loadingWnd.setVisible(screen === "loading");
-        this.manRender.radar.isVisible = screen === "world" && this.windowGroup === WindowGroup_T.Game;
+        this.radarBoardWnd.setVisible(screen === "world" && this.windowGroup === WindowGroup_T.Game);
         this.layer.setTransparencyMode(screen === "world" && this.options.game.transparencyMode); // 0x10038e93: only children of the game console root take the flag.
 
         if (screen === "loading") {
@@ -1589,6 +1890,14 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
             this.fishViewportWnd.setVisible(false);
         } else if (screen !== "world") this.hideWorld();
         this.updateTitle();
+    }
+
+    protected showChatFilter(index: number) { this.chatFilterWnd.show(index, this.chatWnd.getFilter(index)); }
+
+    @minChronicle("C3")
+    protected playChatFilterSound(isOpen: boolean) { // C4 0x10057602
+        if (isOpen) this.nwindow.playWindowSound();
+        else this.nwindow.playWindowCloseSound();
     }
 
     protected reportPluginError(text: string) {
@@ -1608,9 +1917,9 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
 
     public playSystemMessageSound(id: SystemMessage_T) { this.nwindow.playSystemMessageSound(id); }
 
-    public showConfirm(messageId: SystemMessage_T, text: string, onAnswer: (isOk: boolean) => void) {
+    public showConfirm(messageId: SystemMessage_T, text: string, onAnswer: (isOk: boolean) => void, timeout = 0) {
         if (!messageId) this.dialogBox.hide();
-        else this.dialogBox.show(text, DialogType_T.OK_CANCEL, onAnswer, messageId !== SystemMessage_T.ResurrectionInvitation, 0, messageId); // NCGaraDialogBox::SetDialog, NWindow RVA 0x8b90: replacement does not decline resurrection.
+        else this.dialogBox.show(text, DialogType_T.OK_CANCEL, onAnswer, messageId !== SystemMessage_T.ResurrectionInvitation, timeout, messageId); // NCGaraDialogBox::SetDialog, NWindow RVA 0x8b90: replacement does not decline resurrection.
     }
 
     public showAllyDismiss() {
@@ -1624,18 +1933,16 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
     }
 
     public showPartyInvite(name: string, onAnswer: (isAccepted: boolean) => void, itemDistribution = 0) {
-        this.yesNoDialogBox.show(
-            this.formatSystemMessage([SystemMessage_T.PartyInvitationFindersKeepers, SystemMessage_T.PartyInvitationRandom, SystemMessage_T.PartyInvitationRandomIncludingSpoil, SystemMessage_T.PartyInvitationByTurn, SystemMessage_T.PartyInvitationByTurnIncludingSpoil][itemDistribution], name),
-            DialogType_T.YES_NO,
-            onAnswer,
-            true,
-            10000,
-            [SystemMessage_T.PartyInvitationFindersKeepers, SystemMessage_T.PartyInvitationRandom, SystemMessage_T.PartyInvitationRandomIncludingSpoil, SystemMessage_T.PartyInvitationByTurn, SystemMessage_T.PartyInvitationByTurnIncludingSpoil][itemDistribution]
-        );
+        const message = PARTY_INVITATIONS[itemDistribution];
+
+        this.yesNoDialogBox.show(this.formatSystemMessage(message, name), DialogType_T.YES_NO, onAnswer, true, 10000, message);
     }
-    public showTradeInvite(name: string, onAnswer: (isAccepted: boolean) => void) { this.yesNoDialogBox.show(this.formatSystemMessage(SystemMessage_T.TradeInvitation, name), DialogType_T.YES_NO, onAnswer, true, 10000, SystemMessage_T.TradeInvitation); }
+    public showTradeInvite(name: string, onAnswer: (isAccepted: boolean) => void) {
+        this.yesNoDialogBox.show(this.formatSystemMessage(SystemMessage_T.TradeInvitation, name), DialogType_T.YES_NO, onAnswer, true, 10000, SystemMessage_T.TradeInvitation);
+        return true;
+    }
     public showAllyInvite(requestor: string, allyName: string, onAnswer: (isAccepted: boolean) => void) { this.yesNoDialogBox.show(this.formatSystemMessage(SystemMessage_T.AllianceInvitation, requestor, allyName), DialogType_T.YES_NO, onAnswer, true, 10000, SystemMessage_T.AllianceInvitation); }
-    public showPledgeInvite(requestor: string, pledgeName: string, onAnswer: (isAccepted: boolean) => void) { this.yesNoDialogBox.show(this.formatSystemMessage(SystemMessage_T.ClanInvitation, requestor, pledgeName), DialogType_T.YES_NO, onAnswer, true, 10000, SystemMessage_T.ClanInvitation); }
+    public showPledgeInvite(requestor: string, invite: GamePackets.PledgeInvite_T, onAnswer: (isAccepted: boolean) => void) { this.yesNoDialogBox.show(this.formatSystemMessage(SystemMessage_T.ClanInvitation, requestor, invite.pledgeName), DialogType_T.YES_NO, onAnswer, true, 10000, SystemMessage_T.ClanInvitation); }
     public showWarRequest(messageId: number, names: string[], duration: number, onAnswer: (isAccepted: boolean) => void) { this.yesNoDialogBox.show(this.formatSystemMessage(messageId, ...names), DialogType_T.YES_NO, onAnswer, true, duration, messageId); }
     public toggleFriends() {
         const visible = !this.messengerWnd.isVisible();
@@ -1644,17 +1951,25 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         if (visible) this.manNetwork.requestFriendList();
     }
 
-    public setFriends(friends: GamePackets.FriendEntry_T[]) { this.messengerWnd.setFriends(friends); }
+    public setFriends(friends: GamePackets.FriendEntry_T[], isReset = false) { this.messengerWnd.setFriends(friends, isReset); }
     public receiveFriendMessage(result: number, peer: string, message: string) { this.messengerWnd.receiveMessage(result, peer, message); }
 
     public showFriendInvite(name: string, onAnswer: (isAccepted: boolean) => void) { this.yesNoDialogBox.show(this.formatSystemMessage(SystemMessage_T.FriendInvitation, name), DialogType_T.YES_NO, onAnswer, true, 10000, SystemMessage_T.FriendInvitation); }
-    public showCommandChannelInvite(name: string, onAnswer: (isAccepted: boolean) => void) { this.yesNoDialogBox.show(this.formatSystemMessage(SystemMessage_T.CommandChannelInvitation, name), DialogType_T.YES_NO, onAnswer, true, 0, SystemMessage_T.CommandChannelInvitation); }
+    public showCommandChannelInvite(name: string, onAnswer: (isAccepted: boolean) => void) { this.yesNoDialogBox.show(this.formatSystemMessage(SystemMessage_T.CommandChannelInvitation, name), DialogType_T.YES_NO, onAnswer, true, 10000, SystemMessage_T.CommandChannelInvitation); }
 
     protected formatSystemMessage(id: SystemMessage_T, ...params: string[]): string {
-        return this.nwindow.getSystemMessage(id).replace(/\$[sc](\d)/g, (_match, index) => params[Number(index) - 1] ?? "");
+        let template = this.nwindow.getSystemMessage(id);
+
+        // NWindow 0x1006a414..0x1006a53a consumes all three characters of the siege date placeholder.
+        if (id === SystemMessage_T.ConfirmSetSiegeTime && params.length === 1) template = template.replace(" $s. ", " $s1 ");
+        return template.replace(/\$[sc](\d)/g, (_match, index) => params[Number(index) - 1] ?? "");
     }
 
-    protected async showServerHelp(name: string) { await this.loginServerWnd.serverInfo.viewer.setHtml(await this.manNetwork.getParent().getComponent("asset").getL2Text(name)); }
+    protected async showServerHelp(name: string) {
+        const serverInfo = this.loginServerWnd.serverInfo;
+
+        if (serverInfo) await serverInfo.viewer.setHtml(await this.manNetwork.getParent().getComponent("asset").getL2Text(name));
+    }
     protected async loadHtmlFile(wnd: Pick<NPCHtmlViewerView_T, "isVisible" | "show">, path: string) {
         const name = path.replace(/^\.\.[\\/]L2text[\\/]/i, ""), isHelp = wnd === this.helpWnd;
 
@@ -1688,6 +2003,16 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.show("login");
     }
 
+    protected async showCredits() {
+        if (this.screen !== "login" && this.screen !== "servers") return;
+
+        this.manNetwork.cancelLogin();
+        this.messageWnd.hide();
+        this.optionWnd.setVisible(false);
+        this.show(null);
+        await this.creditWnd.open(this.manNetwork.session.lobby.getLoginMusic());
+    }
+
     protected async refreshReplayList() {
         const files = await listReplayFiles();
 
@@ -1698,6 +2023,10 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         if (this.screen !== "login" && this.screen !== "servers") return;
         this.replayRequest++;
         this.manNetwork.cancelLogin();
+        await this.openReplayList();
+    }
+
+    protected async openReplayList() {
         this.messageWnd.hide();
         this.show("replay");
         this.replayWnd.focus();
@@ -1745,22 +2074,32 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
     }
 
     public getSystemMessage(id: SystemMessage_T) { return this.nwindow.getSystemMessage(id); }
+    public getZoneName(x: number, y: number, z: number) { return this.nwindow.getZoneName(x, y, z); }
 
     public setLoginBusy(isBusy: boolean) { this.loginWnd.setBusy(isBusy); }
 
     public showServers(servers: GameServerInfo_T[], lastServerId: number) {
         this.loginWnd.auth.clearPassword();
-        this.loginServerWnd.setServers(servers.map(server => ({ id: server.id, name: this.strings.serverNames[server.id] || String(server.id), isUp: server.isUp, currentPlayers: server.currentPlayers, maxPlayers: server.maxPlayers, pvp: server.pvp, isTestServer: server.isTestServer, ping: 9999 })), lastServerId);
+        this.loginServerWnd.setServers(servers, lastServerId);
         this.messageWnd.show("");
         this.show("servers");
     }
 
     public setServerPing(serverId: number, ping: number) { this.loginServerWnd.serverSelect.setServerPing(serverId, ping); }
 
+    public hideCharacters() {
+        if (this.screen !== "lobby") return;
+        this.lobbyDialogBox.hide();
+        this.lobbyWnd.setVisible(false);
+    }
+
+    @minChronicle("C4")
+    protected hideLobbyMessage() { this.messageWnd.hide(); }
+
     public showCharacters(characters: GamePackets.CharSelectEntry_T[]) {
         this.characterNames = characters.map(character => character.name);
-        this.messageWnd.hide();
-        this.lobbyWnd.setCharacters(characters.map(character => ({ name: character.name, level: character.level, className: this.nwindow.getClassName(character.activeClassId), curHp: character.curHp, maxHp: character.maxHp, curMp: character.curMp, maxMp: character.maxMp, sp: character.sp, exp: character.exp, karma: character.karma, deleteSeconds: character.deleteSeconds })));
+        this.hideLobbyMessage();
+        this.lobbyWnd.setCharacters(characters.map(character => ({ name: character.name, level: character.level, className: this.nwindow.getClassName(character.activeClassId), curHp: character.curHp, maxHp: character.maxHp, curMp: character.curMp, maxMp: character.maxMp, sp: character.sp, exp: character.exp, karma: character.karma, deleteSeconds: character.deleteSeconds, isDeletionMarked: character.isDeletionMarked })));
         this.show("lobby");
     }
 
@@ -1778,7 +2117,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         status.classList.toggle("above-message", hasMessage);
         status.classList.toggle("above-start", hasMessage && this.screen === "lobby");
     }
-    public isLobbyVisible() { return this.screen === "lobby"; }
+    public isLobbyVisible() { return this.screen === "lobby" && !this.lobbyWnd.element.hidden; }
     public getScreen() { return this.screen; }
     public getScreenCanvas() { return this.nwindow.canvas; }
     public async createPluginPanel(title: string, width: number, icon: string, iconSize: number, onCommand: (command: string) => void) {
@@ -1788,16 +2127,16 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
     public isMouseOver(x: number, y: number) { return !!document.elementFromPoint(x, y)?.closest(".ndom-layer") || document.documentElement.classList.contains("nwindow-cursor"); }
 
     public showCreateCharacter(templates: GamePackets.CharTemplate_T[]) {
-        this.templates = templates;
         this.pawnCreateWnd.setTemplates(templates);
         this.show("create");
     }
 
-    protected createCharacter(name: string, selection: PawnCreateSelection_T) {
-        const classId = this.pawnCreateWnd.getTemplate(selection).classId;
-        const template = this.templates.find(entry => entry.classId === classId);
+    public showCharacterCreationFailure(reason: number) { this.pawnCreateWnd.showCreationFailure(reason); }
 
-        this.manNetwork.createCharacter({ name, race: template.race, sex: selection.sex, classId, INT: template.INT, STR: template.STR, CON: template.CON, MEN: template.MEN, DEX: template.DEX, WIT: template.WIT, hairStyle: selection.hairStyle, hairColor: selection.hairColor, face: selection.face });
+    protected createCharacter(name: string, selection: PawnCreateSelection_T) {
+        const { race, classId, INT, STR, CON, MEN, DEX, WIT } = this.pawnCreateWnd.getTemplate(selection);
+
+        this.manNetwork.createCharacter({ name, race, sex: selection.sex, classId, INT, STR, CON, MEN, DEX, WIT, hairStyle: selection.hairStyle, hairColor: selection.hairColor, face: selection.face });
     }
 
     public showLoading(isTeleport = false) {
@@ -1812,9 +2151,29 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
 
         this.areHudWindowsAdded = true;
         this.petStatusWnd.onTargetAction = this.summonedStatusWnd.onTargetAction = objectId => this.manNetwork.requestPetAction(objectId, this.inputShift);
-        this.partyWnd.onAction = objectId => this.manNetwork.requestPartyMemberAction(objectId, this.inputShift, this.inputCtrl);
-        this.partyWnd.onAssist = objectId => this.manNetwork.requestPartyMemberTarget(objectId);
-        void this.nwindow.canvas.loadTextures([TEX_TARGET_BRACKET, TEX_MOUSE_TARGET_BRACKET, ...arrGaugeTextures, ...arrGaugeBack, ...arrBalloonTextures, ...arrWarMarks.flat(), ...arrAllyMarks.flat(), ...arrEnemyMarks.flat()]);
+        this.partyWnd.onAction = objectId => this.onPartyAction(objectId);
+        this.partyWnd.onAssist = objectId => this.manNetwork.requestPartyMemberTarget(objectId, this.inputShift); // KeyDown(Shift) in C4 0x10071ac9.
+        this.loadHudTextures([TEX_TARGET_BRACKET, TEX_MOUSE_TARGET_BRACKET]);
+    }
+
+    protected onPartyAction(objectId: number) { this.manNetwork.requestPartyMemberAction(objectId, this.inputShift, this.inputCtrl); }
+
+    protected loadHudTextures(targetTextures: string[]) { void this.nwindow.canvas.loadTextures([...targetTextures, ...arrGaugeTextures, ...arrGaugeBack, ...CHAT_BALLOON_TEXTURES, ...RELATION_TEXTURES]); }
+    protected isNameFlagged(plate: Nameplate_T): boolean { return plate.pvpFlag === GamePackets.PvpFlag_T.Flagged || plate.pvpFlag === GamePackets.PvpFlag_T.Expiring && plate.actor.getGuiltyNamePhase(); }
+
+    protected getRecommendationShade(recommendations: number): number { return Math.trunc(recommendations / 2); } // C4 0x1046671b
+    protected getNameColor(plate: Nameplate_T): number { // User::GetNameColor 0x10466690. The alpha byte is forced opaque.
+        if (plate.karma > 0) {
+            const k = Math.min(255, Math.max(plate.karma, Math.trunc(plate.karma / 16) + 100));
+
+            return (NWindowStyle.RED_COLOR | (255 - k) << 8 | (255 - k)) >>> 0;
+        }
+
+        if (this.isNameFlagged(plate)) return NWindowStyle.MAGENTA_COLOR;
+        if (!plate.isNpc && plate.nameColor !== 0xffffffff) return (0xff000000 | plate.nameColor) >>> 0;
+        if (plate.recommendations >= 1 && plate.recommendations <= 255) return (NWindowStyle.BLUE_COLOR | (255 - plate.recommendations) << 16 | (255 - this.getRecommendationShade(plate.recommendations)) << 8) >>> 0;
+
+        return NWindowStyle.WHITE_COLOR;
     }
 
     public showWorld() {
@@ -1830,7 +2189,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.yesNoDialogBox.hide();
 
         this.prepareWorld();
-        this.manRender.radar.isVisible = showConsole && this.windowGroup === WindowGroup_T.Game;
+        this.radarBoardWnd.setVisible(showConsole && this.windowGroup === WindowGroup_T.Game);
         if (!showConsole || this.windowGroup !== WindowGroup_T.Game) return;
 
         this.gmSnoopManager.setVisible(true);
@@ -1867,7 +2226,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
             this.recipeShopWnd.reset();
         }
         if (this.tradeWnd.isVisible()) this.manNetwork.confirmTrade(false);
-        if (this.partyRoomWnd.isVisible()) this.partyRoomWnd.terminate();
+        this.leaveHUDPartyRoom();
         this.optionWnd.setVisible(false);
         this.petitionWnd.setVisible(false);
 
@@ -1876,8 +2235,18 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         else this.hide();
     }
 
-    public showHUD() { // NCConsole::Show 0x1005c530.
-        this.layer.consoleRoot.hidden = false;
+    protected leaveHUDPartyRoom() { if (this.partyRoomWnd.isVisible()) this.partyRoomWnd.terminate(); }
+
+    protected resetHUDTarget() { this.targetStatusWnd.setVisible(false); }
+
+    protected resetHUDDialogs() {
+        const modals = this.layer.getModalWindows();
+
+        for (const dialog of [this.dialogBox, this.yesNoDialogBox])
+            if (!modals.includes(dialog.element)) dialog.hide();
+    }
+
+    protected showConsoleWindows() {
         let wnd = this.layer.getNextWindow(this.layer.consoleRoot);
 
         while (wnd) {
@@ -1885,7 +2254,11 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
             else if (!this.messengerWnd.setChildVisible(wnd, false)) this.setGroupWindowVisible(wnd, true);
             wnd = this.layer.getNextWindow(this.layer.consoleRoot, wnd);
         }
+    }
 
+    public showHUD() { // NCConsole::Show 0x1005c530.
+        this.layer.consoleRoot.hidden = false;
+        this.showConsoleWindows();
         for (const owner of [this.siegeInfoWnd, this.deliverWnd, this.selectDeliverWnd, this.gmPetitionWnd, this.petitionWnd, this.mainWnd, this.ssqMainBoard, this.communityWnd, this.macroWnd, this.pluginsWnd]) this.setGroupWindowVisible(owner.element, false);
         this.macroWnd.setInfoVisible(false);
         this.macroWnd.setEditorVisible(false);
@@ -1893,17 +2266,16 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.shortCutWnd.setVisible(true);
         this.chatWnd.setVisible(true);
         this.inventoryWnd.setVisible(false);
-        this.targetStatusWnd.setVisible(false);
+        this.resetHUDTarget();
         this.playerStatusWnd.setVisible(true);
-        this.dialogBox.hide();
-        this.yesNoDialogBox.hide();
+        this.resetHUDDialogs();
         this.menuWnd.setVisible(true);
 
         for (const owner of [this.systemMenuWnd, this.storeWnd, this.shopWnd, this.previewShopWnd, this.vipShopWnd, this.tradeWnd, this.npcHtmlViewer, this.npcItemHtmlViewer, this.trainWnd, this.matchWnd, this.partyRoomMakingWnd, this.partyRoomWnd, this.mapWnd, this.tutorialViewerWnd]) this.setGroupWindowVisible(owner.element, false);
-        this.manRender.radar.isVisible = true;
+        this.radarBoardWnd.setVisible(true);
         this.petWnd.setVisible(false);
         this.summonedWnd.setVisible(false);
-        for (const owner of [this.recipeBookWnd, this.recipeTreeWnd, this.recipeManufactureWnd, this.recipeShopWnd, this.recipeBuyListWnd, this.recipeBuyManufactureWnd, this.hennaListWnd, this.hennaInfoWnd, this.gmWnd, this.gmInventoryWnd, this.gmSkillWnd, this.gmDetailWnd, this.gmQuestWnd, this.gmStoreWnd, this.gmClanWnd, this.privateShopWnd, this.privateBuyWnd, this.optionWnd, this.petitionBeginWnd, this.calcWnd, this.pledgePowerWnd, this.townMapWnd, this.manorShopWnd, this.zoneTitleWnd, this.xmasSealWnd, this.manorInfoWnd, this.manorSeedSettingWnd, this.manorCropSettingWnd, this.manorCropSellWnd, this.manorCropSellWnd.changeWnd, this.manorSeedSettingWnd.changeWnd, this.manorCropSettingWnd.changeWnd, this.questListInfoWnd, this.commandInfoWnd, this.heroTowerWnd, this.olympiadTargetWnd, this.olympiadControlWnd, this.tutorialBtn, this.itemEnchantWnd]) this.setGroupWindowVisible(owner.element, false);
+        for (const owner of [this.recipeBookWnd, this.recipeTreeWnd, this.recipeManufactureWnd, this.recipeShopWnd, this.recipeBuyListWnd, this.recipeBuyManufactureWnd, this.hennaListWnd, this.hennaInfoWnd, this.gmWnd, this.gmInventoryWnd, this.gmSkillWnd, this.gmDetailWnd, this.gmQuestWnd, this.gmStoreWnd, this.gmClanWnd, this.privateShopWnd, this.privateBuyWnd, this.optionWnd, this.petitionBeginWnd, this.calcWnd, this.pledgePowerWnd, this.townMapWnd, this.manorShopWnd, this.zoneTitleWnd, this.xmasSealWnd, this.manorInfoWnd, this.manorSeedSettingWnd, this.manorCropSettingWnd, this.manorCropSellWnd, this.manorCropSellWnd.changeWnd, this.manorSeedSettingWnd.changeWnd, this.manorCropSettingWnd.changeWnd, this.questListInfoWnd, this.commandInfoWnd, this.heroTowerWnd, this.olympiadTargetWnd, this.olympiadControlWnd, this.tutorialBtn, this.questBtn, this.mailBtn, this.itemEnchantWnd, ...(this.broadcastGMWnd ? [this.broadcastGMWnd] : []), this.broadcastObserverWnd]) this.setGroupWindowVisible(owner.element, false);
         for (let i = 0; i < 2; i++) {
             this.olympiadPlayerWnds[i].setVisible(false);
             this.olympiadAbnormalWnds[i].setVisible(false);
@@ -1926,8 +2298,10 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
             this.setGroupWindowVisible(wnd, false);
             wnd = this.layer.getNextWindow(this.layer.consoleRoot, wnd);
         }
-        this.manRender.radar.isVisible = false;
+        this.radarBoardWnd.setVisible(false);
     }
+
+    protected getItemHtmlViewer() { return this.npcItemHtmlViewer; }
 
     public showNpcHtml(html: string, type: number) {
         if (type === 0) {
@@ -1935,12 +2309,23 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         }
         this.nwindow.playWindowSound();
         if (type === 0) void this.npcHtmlViewer.showPacket(html, this.nwindow.getSysString(SysString_T.Chat));
-        else if (type > 0) void this.npcItemHtmlViewer.showPacket(html, this.strings.itemNames[type]);
+        else if (type > 0) {
+            void this.getItemHtmlViewer().showPacket(html, this.strings.itemNames[type]);
+        }
     }
 
     public showTutorialHtml(html: string) { void this.tutorialViewerWnd.show(html); }
     public hideTutorialHtml() { this.tutorialViewerWnd.hide(); }
-    public showTutorialQuestionMark(id: number) { this.tutorialBtn.show(id, parseInt(this.chatWnd.element.style.top) - (this.options.game.systemMsgWnd ? 130 : 0)); }
+    public showTutorialQuestionMark(id: number) { this.tutorialBtn.show(id, ...this.getEffectButtonAnchor()); }
+    protected getEffectButtonAnchor(): [number, number] { return [parseInt(this.chatWnd.element.style.top) - (this.options.game.systemMsgWnd ? 130 : 0), 0]; } // C4 0x1005cf40
+    public showQuestArrived(id: number) { this.questBtn.show(id, ...this.getEffectButtonAnchor()); } // C4 0x10067870
+    public showMailArrived() { this.mailBtn.show(0, ...this.getEffectButtonAnchor()); } // C4 0x1006a0f0
+
+    protected openQuest(id: number) { // C4 0x100028c4: the tab toggles like Alt+U.
+        this.toggleSkillTab("quest");
+        (this.mainWnd.questWnd as NCQuestWnd).selectQuest(id);
+    }
+
     public setReplayRecording(visible: boolean) { this.recordMark.setVisible(visible && this.screen === "world"); }
 
     public tick(deltaTime: number) {
@@ -1959,7 +2344,9 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
 
         this.summonedStatusWnd.tick(deltaTime);
         this.matchWnd.tick(deltaTime);
+        this.petitionWnd.tick(deltaTime);
         this.broadcastObserverWnd.tick();
+        this.eventMatchMessageWnd.tick();
         this.partyRoomWnd.tick(deltaTime);
         this.optionWnd.updatePartyLootControl();
         this.commandInfoWnd.tick(deltaTime);
@@ -1969,12 +2356,16 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.communityWnd.viewer.tick(deltaSeconds);
         this.npcHtmlViewer.tick(deltaSeconds);
         this.tutorialViewerWnd.tick(deltaSeconds);
-        this.tutorialBtn.tick(deltaTime);
+        for (const button of [this.tutorialBtn, this.questBtn, this.mailBtn]) {
+            if (!button.isVisible()) continue;
+            button.setAnchor(...this.getEffectButtonAnchor());
+            button.tick(deltaTime);
+        }
         this.npcItemHtmlViewer.tick(deltaSeconds);
         this.helpWnd.tick(deltaSeconds);
         this.petitionBeginWnd.tick(deltaSeconds);
         this.petitionFeedBackWnd.tick(deltaSeconds);
-        this.loginServerWnd.serverInfo.viewer.tick(deltaSeconds);
+        this.loginServerWnd.serverInfo?.viewer.tick(deltaSeconds);
     }
     public setBoard(part: GamePackets.ShowBoardPart_T) {
         if (part.show) void this.communityWnd.setBoard(part.actions, part.content);
@@ -1983,7 +2374,49 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
 
     public hasNameplate(actor: BaseActor): boolean { return this.nameplates.get(actor)?.visible === true; }
 
-    public updateNameplates() { // FDynamicActor::Render anchor (cylinder top) and DrawTargetName 0x1051d780 layout, LargeFont.
+    protected formatPickupCount(count: number) { return count.toLocaleString("en-US"); }
+
+    protected getRideNameOffset(type: number): number { return type === GamePackets.MountType_T.STRIDER ? 8 : type === GamePackets.MountType_T.WYVERN ? 28 : 0; }
+
+    protected getTitleColor(plate: Nameplate_T): number { // DrawTargetName 0x1051e746: nonzero NPC colour overrides green; summons blue, players cyan.
+        if (plate.isNpc) return plate.isSummon ? NWindowStyle.SUMMON_TITLE_COLOR : plate.titleColor || NWindowStyle.NPC_TITLE_COLOR;
+
+        return NWindowStyle.CHARACTER_TITLE_COLOR;
+    }
+
+    protected getPlateText(plate: Nameplate_T): PlateText_T { // C4 0x1051e82d
+        if (plate.isLookingForParty) return { title: this.nwindow.getSysString(SysString_T.LookingForParty), titleColor: NWindowStyle.YELLOW_COLOR, notice: "" };
+
+        return { title: plate.title, titleColor: this.getTitleColor(plate), notice: "" };
+    }
+
+    protected getBalloonRise(hasTitle: boolean): number { return hasTitle ? 35 : 25; } // FDynamicActor::DrawChat 0x106183c6..0x10618516
+
+    protected getBalloonStoreType(type: GamePackets.PrivateStoreType_T): GamePackets.PrivateStoreType_T { return type; }
+
+    public isMatchNameHidden(objectId: number) { return this.broadcastObserverWnd.isNameHidden(objectId); }
+
+    protected placeTeamIcons() {
+        const { camera, renderer } = this.manRender, pixels = Math.max(1, Math.floor(renderer.getPixelRatio()));
+        const width = renderer.domElement.width / pixels, height = renderer.domElement.height / pixels;
+
+        this.broadcastObserverWnd.placeTeamIcons(objectId => {
+            const nameplate = this.nameplates.get(this.manNetwork.actors.objects.get(objectId)?.actor);
+
+            if (!nameplate?.visible) return null;
+
+            tmpNameplateAnchor.copy(nameplate.position).project(camera);
+
+            return { x: Math.round((tmpNameplateAnchor.x + 1) * 0.5 * width), y: Math.round((1 - tmpNameplateAnchor.y) * 0.5 * height) };
+        });
+    }
+
+    public updateNameplates() {
+        this.drawNameplates();
+        if (this.broadcastObserverWnd) this.placeTeamIcons();
+    }
+
+    protected drawNameplates() { // FDynamicActor::Render anchor (cylinder top) and DrawTargetName 0x1051d780 layout, LargeFont.
         if (this.pickupLabel) {
             this.pickupLabel.visible = false;
             if (this.screen !== "world") {
@@ -2026,7 +2459,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
                 }
                 const label = this.pickupLabel;
 
-                label.setLabel(canvas, pickup.stackable ? `${itemName}(${pickup.count.toLocaleString("en-US")})` : itemName);
+                label.setLabel(canvas, pickup.stackable ? `${itemName}(${this.formatPickupCount(pickup.count)})` : itemName, this.pickupLabelColor);
                 tmpNameplateAnchor.x = Math.trunc((tmpNameplateAnchor.x + 1) * 0.5 * width) / width * 2 - 1;
                 tmpNameplateAnchor.y = 1 - Math.trunc((1 - tmpNameplateAnchor.y) * 0.5 * height) / height * 2;
                 label.position.copy(tmpNameplateAnchor.unproject(camera));
@@ -2061,7 +2494,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
 
                 tmpNameplateAnchor.z += (box.max.z - box.min.z) * 0.5; // FDynamicActor::Render 0x10620f61..0x10621025; USkeletalMesh::GetRenderBoundingBox 0x1066f950.
             }
-            if (plate.actor.ridePawn) tmpNameplateAnchor.z += plate.actor.rideType === GamePackets.MountType_T.STRIDER ? 8 : plate.actor.rideType === GamePackets.MountType_T.WYVERN ? 28 : 0; // 0x1062109f..0x106210cb.
+            if (plate.actor.ridePawn) tmpNameplateAnchor.z += this.getRideNameOffset(plate.actor.rideType); // 0x1062109f..0x106210cb.
             tmpNameplateAnchor.z += Number(plate.actor.getUnrealScriptProperty("NameOffset")) + (plate.isDead ? Number(plate.actor.getUnrealScriptProperty("DeadNameOffset")) : 0); // FDynamicActor::Render 0x10621096 / 0x106210ce.
             tmpBalloonAnchor.copy(tmpNameplateAnchor);
             tmpNameplateAnchor.project(camera);
@@ -2084,26 +2517,27 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
                     this.nameplates.set(plate.actor, nameplate);
                     this.manRender.nameplateScene.add(nameplate);
                 }
-                const marks = getRelationMarks(plate);
+                const marks = getRelationMarks(plate), text = this.getPlateText(plate);
                 const bracket = plate.isTarget ? TEX_TARGET_BRACKET : plate.isMouseTarget ? TEX_MOUSE_TARGET_BRACKET : null;
 
                 nameplate.update(
                     canvas,
                     plate.name,
-                    plate.title,
-                    getNameColor(plate),
-                    getTitleColor(plate),
+                    text.title,
+                    this.getNameColor(plate),
+                    text.titleColor,
                     bracket && canvas.hasTexture(bracket) ? bracket : null,
                     this.getCachedCrest(plate.clanCrestId),
                     this.getCachedCrest(plate.allyCrestId),
-                    marks && marks.every(path => canvas.hasTexture(path)) ? marks : null
+                    marks && marks.every(path => canvas.hasTexture(path)) ? marks : null,
+                    text.notice
                 );
                 tmpNameplateAnchor.x = sx / width * 2 - 1;
                 tmpNameplateAnchor.y = 1 - sy / height * 2;
                 nameplate.position.copy(tmpNameplateAnchor.unproject(camera));
                 nameplate.scale.set(nameplate.width * scale, nameplate.height * scale, 1);
                 nameplate.visible = true;
-                if (plate.hasQuestMark) {
+                if (plate.questMarkType >= 0) {
                     tmpAlarmPosition.copy(plate.actor.position);
                     tmpAlarmPosition.z += 50;
                     tmpAlarmDelta.subVectors(tmpAlarmPosition, camera.position);
@@ -2119,13 +2553,13 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
                 }
             }
 
-            const store = plate.isSitting ? storeBalloons[plate.privateStoreType] : null, isChat = arrChatStoreTypes.includes(plate.privateStoreType);
+            const storeType = this.getBalloonStoreType(plate.privateStoreType), store = plate.isSitting ? storeBalloons[storeType] : null, isChat = arrChatStoreTypes.includes(storeType);
             const text = store ? (plate.storeMessage ? `${this.nwindow.getSysString(store[0])}\n${plate.storeMessage}` : this.nwindow.getSysString(store[0])) : isChat ? plate.chatMessage : null;
 
-            if (!text || !plate.isChatRange || !arrBalloonTextures.every(path => canvas.hasTexture(path))) continue;
+            if (!text || !plate.isChatRange || !CHAT_BALLOON_TEXTURES.every(path => canvas.hasTexture(path))) continue;
 
             tmpBalloonUp.set(0, 1, 0).applyQuaternion(camera.quaternion);
-            tmpBalloonAnchor.addScaledVector(tmpBalloonUp, Math.trunc(tmpBalloonAnchor.distanceTo(camera.position)) / 1000 * (plate.title ? 35 : 25)).project(camera); // FDynamicActor::DrawChat 0x106183c6..0x10618516: 35 with a title, else 25.
+            tmpBalloonAnchor.addScaledVector(tmpBalloonUp, Math.trunc(tmpBalloonAnchor.distanceTo(camera.position)) / 1000 * this.getBalloonRise(!!plate.title)).project(camera);
 
             if (tmpBalloonAnchor.z < -1 || tmpBalloonAnchor.z >= 1 || Math.abs(tmpBalloonAnchor.x) > 1 || Math.abs(tmpBalloonAnchor.y) > 1) continue;
 
@@ -2142,7 +2576,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
             balloon.setText(canvas, text, isChat ? NWindowStyle.WHITE_COLOR : matchColors ? matchColors[1] : store[1], isChat, matchColors ? matchColors[0] : 0);
             tmpBalloonAnchor.x = Math.trunc((tmpBalloonAnchor.x + 1) * 0.5 * width) / width * 2 - 1;
             tmpBalloonAnchor.y = 1 - Math.trunc((1 - tmpBalloonAnchor.y) * 0.5 * height) / height * 2;
-            balloon.position.copy(tmpBalloonAnchor.unproject(camera));
+            balloon.position.copy(tmpBalloonAnchor.unproject(camera)).lerp(camera.position, 1e-4); // FDynamicActor::Render 0x106215e6 draws it after the name of the same actor
             balloon.scale.set(balloon.width * scale, balloon.height * scale, 1);
             balloon.visible = true;
         }
@@ -2164,14 +2598,31 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.nwindow.invalidate();
     }
 
+    protected hasGaugeTextures(canvas: NWindowCanvas): boolean { return arrGaugeBack.every(path => canvas.getTexture(path)); }
+
+    protected drawGauge(canvas: NWindowCanvas, color: GamePackets.GaugeColor_T, x: number, y: number, fill: number): boolean {
+        const [left, middle, right] = arrGaugeBack.map(path => canvas.getTexture(path)), texture = canvas.getTexture(arrGaugeTextures[color]);
+
+        if (!texture) return false;
+
+        // UCanvas::DrawDepthBar 0x7f9f26..0x7fa23d: 96x2 fill and three background pieces.
+        canvas.drawTile(x - 1, y - 1, left.width, 4, 0, 0, left.width, left.height, arrGaugeBack[0], 128);
+        canvas.drawTile(x - 1 + left.width, y - 1, 98 - left.width - right.width, 4, 0, 0, middle.width, middle.height, arrGaugeBack[1], 128);
+        canvas.drawTile(x + 97 - right.width, y - 1, right.width, 4, 0, 0, right.width, right.height, arrGaugeBack[2], 128);
+        canvas.drawTile(x, y, fill, 2, 0, 0, texture.width, texture.height, arrGaugeTextures[color], 128);
+
+        return true;
+    }
+
+    protected stepGauge(anchor: Vector3, down: Vector3, distance: number) { anchor.add(down.multiplyScalar(distance)); }
+
     protected paintGauges(canvas: NWindowCanvas) {
         if (this.gauges.size === 0) return;
 
         const camera = this.manRender.camera, player = this.manRender.player;
         const now = this.manNetwork.getParent().getCurrentTime();
-        const left = canvas.getTexture(arrGaugeBack[0]), middle = canvas.getTexture(arrGaugeBack[1]), right = canvas.getTexture(arrGaugeBack[2]);
 
-        if (!left || !middle || !right) return;
+        if (!this.hasGaugeTextures(canvas)) return;
 
         tmpGaugeAnchor.copy(player.position);
         tmpGaugeAnchor.z += player.getCollisionHeight() * 2;
@@ -2197,26 +2648,15 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
 
             const x = (tmpGaugePosition.x + 1) * 0.5 * canvas.width - 44, y = (1 - tmpGaugePosition.y) * 0.5 * canvas.height;
             const fill = Math.trunc(96 * remaining / gauge.maximum);
-            const texture = canvas.getTexture(arrGaugeTextures[color]);
 
-            if (!texture) continue;
-
-            // UCanvas::DrawDepthBar 0x7f9f26..0x7fa23d: 96x2 fill and three background pieces.
-            canvas.drawTile(x - 1, y - 1, left.width, 4, 0, 0, left.width, left.height, arrGaugeBack[0], 128);
-            canvas.drawTile(x - 1 + left.width, y - 1, 98 - left.width - right.width, 4, 0, 0, middle.width, middle.height, arrGaugeBack[1], 128);
-            canvas.drawTile(x + 97 - right.width, y - 1, right.width, 4, 0, 0, right.width, right.height, arrGaugeBack[2], 128);
-            canvas.drawTile(x, y, fill, 2, 0, 0, texture.width, texture.height, arrGaugeTextures[color], 128);
-
-            if (color === GamePackets.GaugeColor_T.CYAN || color === GamePackets.GaugeColor_T.RED) {
-                tmpGaugeDown.multiplyScalar(distance * 3);
-                tmpGaugeAnchor.add(tmpGaugeDown);
-            }
+            if (this.drawGauge(canvas, color, x, y, fill) && (color === GamePackets.GaugeColor_T.CYAN || color === GamePackets.GaugeColor_T.RED)) this.stepGauge(tmpGaugeAnchor, tmpGaugeDown, distance * 3);
         }
 
         if (this.gauges.size === 0) this.updateGaugeOverlay();
     }
 
     public hideWorld() {
+        this.radarBoardWnd.setVisible(false);
         this.replayLogoWnd.setVisible(false);
         this.recordMark.setVisible(false);
         this.zoneTitleWnd.clear();
@@ -2231,7 +2671,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.abnormalStatusWnd.setVisible(false);
         this.npcHtmlViewer.hide();
         this.tutorialViewerWnd.hide();
-        this.tutorialBtn.hide();
+        for (const button of [this.tutorialBtn, this.questBtn, this.mailBtn]) button.hide();
         this.npcItemHtmlViewer.hide();
         this.communityWnd.hide();
         this.helpWnd.hide();
@@ -2286,7 +2726,9 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.gmDetailClan = null;
         this.olympiadControlWnd.setVisible(false);
         this.broadcastObserverWnd.setVisible(false);
-        this.broadcastGMWnd.setVisible(false);
+        this.eventMatchMessageWnd.hide();
+        this.broadcastGMWnd?.setVisible(false);
+        this.broadcastCommandWnd?.setVisible(false);
         this.observerWnd.setVisible(false);
         this.isOlympiadObserver = false;
         this.windowGroup = WindowGroup_T.Game;
@@ -2321,47 +2763,73 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.shortCutWnd.setVisible(false);
         this.chatWnd.setVisible(false);
         this.chatWnd.setPledgeChat(0, 0);
-        this.chatWnd.resetRecipients();
+        this.chatWnd.clear();
         this.messengerWnd.reset();
         this.chatFilterWnd.setVisible(false);
-        this.restartMenuWnd.setVisible(false);
+        this.hideDeath();
         this.targetStatusWnd.setTarget(null);
     }
 
-
     public showSSQStatus(status: GamePackets.SSQStatus_T) { this.ssqMainBoard.show(status); }
 
+    protected getActiveSkills(effects: GamePackets.AbnormalStatus_T[]) {
+        return new Set(effects.filter(effect => this.strings.skillInfos[`${effect.id}:${effect.level}`]?.isToggle).map(effect => `${effect.id}:${effect.level}`));
+    }
+
+    protected getToggleKey(id: number, level: number, _isToggle: boolean) { return `${id}:${level}`; }
+
+    protected getVisibleEffects(effects: GamePackets.AbnormalStatus_T[]) { return effects.slice(0, 31); }
+
     public setAbnormalStatus(effects: GamePackets.AbnormalStatus_T[]) {
-        const active = new Set(effects.filter(effect => this.strings.skillInfos[`${effect.id}:${effect.level}`]?.isToggle).map(effect => `${effect.id}:${effect.level}`));
+        const visible = this.getVisibleEffects(effects);
+        const active = this.getActiveSkills(effects);
 
         this.shortCutWnd.setActiveSkills(active);
         this.skillWnd.setActiveSkills(active);
-        this.abnormalStatusWnd.setEffects(effects.slice(0, 31));
+        this.abnormalStatusWnd.setEffects(visible);
+        this.showAbnormalStatus();
     }
-    public setSecondaryAbnormalStatus(effects: GamePackets.AbnormalStatus_T[]) { this.abnormalStatusWnd.setSecondaryEffects(effects); }
+
+    protected showAbnormalStatus() { // C4 0x10115af2, 0x10115cf8, 0x10117a9b show the window again with the first effect.
+        if (this.windowGroup === WindowGroup_T.Game && this.abnormalStatusWnd.hasEffects()) this.abnormalStatusWnd.setVisible(true);
+    }
+
+    public setSecondaryAbnormalStatus(effects: GamePackets.AbnormalStatus_T[]) {
+        this.abnormalStatusWnd.setSecondaryEffects(effects);
+        this.showAbnormalStatus();
+    }
+
     public setShortBuff(effect: GamePackets.AbnormalStatus_T) {
         const skill = this.strings.skillInfos[`${effect.id}:${effect.level}`];
 
         this.abnormalStatusWnd.setShortEffect(skill && skill.name && skill.name.charCodeAt(0) !== 0 ? effect : null);
+        this.showAbnormalStatus();
     }
 
-    public setSkillCoolTime(id: number, duration: number, remaining: number) { // retail keys by id and level and loses the cool time when the skill is upgraded, servers keep it.
+    public setSkillCoolTime(id: number, duration: number, remaining: number) {
         if (duration < 0 || remaining < 0 || remaining > duration) throw new Error(`Invalid skill reuse time ${duration}/${remaining}.`);
 
         if (remaining === 0) this.skillCoolTimes.delete(id);
         else this.skillCoolTimes.set(id, new NCCoolTimeIcon(duration, remaining, this.manNetwork.getParent().getCurrentTime()));
     }
 
-    public render() {
-        const now = this.manNetwork.getParent().getCurrentTime();
-
+    protected updateCoolTimes(now: number) {
         for (const [key, coolTime] of this.skillCoolTimes) {
             const wasFinishing = coolTime.isFinishing;
 
             coolTime.update(now);
-            if (coolTime.isFinishing && !wasFinishing && coolTime.texture && this.shortCutWnd.hasCoolTime(key)) void this.manNetwork.getParent().getComponent("audio").playInterfaceSound("ItemSound.cooltime_end"); // NCShortCutWnd::OnPaint, NWindow RVA 0x106d2d.
-            if (!coolTime.texture) this.skillCoolTimes.delete(key);
+            if (coolTime.isExpired) this.skillCoolTimes.delete(key);
+            if (wasFinishing || !coolTime.isFinishing || !coolTime.texture) continue;
+
+            if (this.shortCutWnd.hasCoolTime(key) || this.skillWnd && this.skillWnd.hasCoolTime(coolTime))
+                void this.manNetwork.getParent().getComponent("audio").playInterfaceSound("ItemSound.cooltime_end"); // NCShortCutWnd 0x10106d2d, NCSkillItemWnd 0x100adb4d.
         }
+    }
+
+    public render() {
+        const now = this.manNetwork.getParent().getCurrentTime();
+
+        this.updateCoolTimes(now);
         if (this.skillWnd) this.skillWnd.renderCoolTimes();
         if (this.shortCutWnd) this.shortCutWnd.renderCoolTimes();
 
@@ -2384,6 +2852,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.statusInfo = info;
         this.chatWnd.setPledgeChat(info.clanId, info.allyId);
         this.messengerWnd.setPlayerName(info.name);
+        this.mapWnd.setPlayerName(info.name);
         this.optionWnd.updateGMControls();
         this.trainWnd.setStatus(info);
         this.mainWnd.actionWnd.setClass(info.classId);
@@ -2445,10 +2914,11 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         if (this.statusInfo?.clanId === clanId) this.mainWnd.detailStatusWnd.setStatus(this.statusInfo);
     }
 
-    public setRunning(isRunning: boolean) {
+    public setRunning(isRunning: boolean, environment?: number) {
         if (!this.statusInfo) return;
 
         this.statusInfo.isRunning = isRunning;
+        this.statusInfo.environment = environment;
         this.mainWnd.detailStatusWnd.setStatus(this.statusInfo);
     }
 
@@ -2466,6 +2936,15 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
 
     public setMacros(macros: GamePackets.Macro_T[]) { this.macroWnd.setMacros(macros); }
 
+    protected showMacroError(id: SystemMessage_T) { this.showLocalMessage(id); }
+
+    protected showLocalMessage(id: SystemMessage_T) { // C4 0x1007d380
+        const isPopup = this.strings.systemMessageGroups[id] === SystemMessageGroup_T.Popup;
+
+        this.addSystemMessage(this.nwindow.getSystemMessage(id), this.strings.systemMessageColors[id], isPopup ? SystemMessageGroup_T.Popup : SystemMessageGroup_T.Default);
+        this.manNetwork.playSystemMessageSound(id);
+    }
+
     protected setGroupWindowVisible(wnd: HTMLElement, isVisible: boolean) {
         if (wnd === this.macroWnd.editor) {
             this.macroWnd.setEditorVisible(isVisible);
@@ -2480,7 +2959,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
             return;
         }
         if (this.messengerWnd.setChildVisible(wnd, isVisible)) return;
-        const owner = [...this.getDOMWindows(), this.petWnd, this.summonedWnd, this.pledgePowerWnd, this.manorSeedSettingWnd.changeWnd, this.manorCropSettingWnd.changeWnd].find(owner => owner.element === wnd);
+        const owner = [...this.getDOMWindows(), this.petWnd, this.summonedWnd, this.manorSeedSettingWnd.changeWnd, this.manorCropSettingWnd.changeWnd].find(owner => owner.element === wnd);
 
         if (owner && "setVisible" in owner) owner.setVisible(isVisible);
         else if (owner && !isVisible && "hide" in owner) owner.hide();
@@ -2510,7 +2989,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
             if (entry.modalIndex !== -1) this.layer.setModal(entry.element, true);
         }
         this.windowGroup = group;
-        this.manRender.radar.isVisible = this.screen === "world" && !this.layer.consoleRoot.hidden && group === WindowGroup_T.Game; // NCRadarWnd is a console child, 0x1007e5e0.
+        this.radarBoardWnd.setVisible(this.screen === "world" && !this.layer.consoleRoot.hidden && group === WindowGroup_T.Game); // NCRadarWnd, 0x1007e5e0
         if (group === WindowGroup_T.OlympiadObserver) {
             this.olympiadControlWnd.setVisible(true);
             for (let i = 0; i < 2; i++) {
@@ -2531,8 +3010,10 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         if (state.observing && this.windowGroup !== WindowGroup_T.BroadcastObserver) this.setWindowGroup(WindowGroup_T.BroadcastObserver);
         else if (!state.observing && this.windowGroup === WindowGroup_T.BroadcastObserver) this.setWindowGroup(WindowGroup_T.Game);
         this.broadcastObserverWnd.setState(state);
-        this.broadcastGMWnd.setState(state.management, state.gmVisible);
+        this.broadcastGMWnd?.setState(state.management, state.gmVisible);
     }
+
+    public showEventMatchMessage(type: GamePackets.EventMatchMessage_T, message: string): void { this.eventMatchMessageWnd?.show(type, message); }
 
     public setOlympiadMode(mode: GamePackets.OlympiadMode_T) {
         if (mode === GamePackets.OlympiadMode_T.Observer) {
@@ -2560,7 +3041,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         const index = this.olympiadPlayerWnds.findIndex(wnd => wnd.getObjectId() === objectId);
 
         if (index < 0) return;
-        this.olympiadAbnormalWnds[index].setEffects(effects.slice(0, 31));
+        this.olympiadAbnormalWnds[index].setEffects(this.getVisibleEffects(effects));
         this.olympiadAbnormalWnds[index].setVisible(effects.length > 0);
     }
 
@@ -2570,23 +3051,34 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.olympiadTargetWnd.reset();
     }
 
-    public notifyOlympiadSkill(objectId: number, skillId: number) {
-        if (skillId < 0 || skillId > 1999) return;
+    public notifyOlympiadSkill(objectId: number, skillId: number, targetId = 0) {
+        if (skillId < 0 || skillId >= 2000) return; // C4 0x1012e930
         const skill = this.strings.skillInfos[`${skillId}:1`];
+
+        if (skill) this.broadcastObserverWnd?.addSkillMessage(objectId, targetId, skill.name);
         const message = this.formatSystemMessage(SystemMessage_T.UseSkill, skill ? skill.name : "");
 
         for (const wnd of this.olympiadPlayerWnds)
             if (wnd.getObjectId() === objectId) wnd.appendMessage(message);
     }
 
-    public notifyOlympiadAttack(attackerId: number, defenderId: number, attackerName: string, isMiss: boolean, isCritical: boolean) {
+    public notifyOlympiadAttack(attackerId: number, defenderId: number, attackerName: string, isMiss: boolean, isCritical: boolean, isShieldDefense = false) {
         for (const wnd of this.olympiadPlayerWnds) {
             if (wnd.getObjectId() === attackerId) {
                 if (isCritical) wnd.appendMessage(this.nwindow.getSystemMessage(SystemMessage_T.CriticalHit));
-            } else if (wnd.getObjectId() === defenderId && isMiss) wnd.appendMessage(this.formatSystemMessage(SystemMessage_T.AttackAvoided, attackerName));
+            } else if (wnd.getObjectId() === defenderId) {
+                if (isMiss) wnd.appendMessage(this.formatSystemMessage(SystemMessage_T.AttackAvoided, attackerName));
+                else if (isShieldDefense) wnd.appendMessage(this.nwindow.getSystemMessage(SystemMessage_T.ShieldDefenseSucceeded)); // C4 0x1013d542
+            }
         }
     }
     public setGMPledgeInfo(info: GamePackets.GMViewPledgeInfo_T) { this.gmClanWnd.setInfo(info); }
+
+    @minChronicle("C2")
+    public setGMHenna(name: string, henna: GamePackets.HennaStatus_T) {
+        this.gmDetailWnd.setGMHenna(name, henna);
+        this.gmInventoryWnd.setGMHenna(name, henna);
+    }
 
     public setGMCharacterInfo(info: GamePackets.GMViewCharacterInfo_T, clan: GMClanInfo_T, crest: CanvasImageSource) {
         this.gmDetailClan = clan;
@@ -2603,42 +3095,23 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
     public setPledgeCrest(crestId: number, data: Uint8Array): HTMLCanvasElement {
         if (crestId <= 0 || !data.length || this.cacheCrests.has(crestId)) return null;
 
-        if (data.length < 128) throw new Error(`Invalid crest DDS length ${data.length}`);
-        const header = new DataView(data.buffer, data.byteOffset, data.byteLength);
-        const height = header.getUint32(12, true), width = header.getUint32(16, true), fourCC = header.getUint32(84, true);
-        const blockSize = fourCC === 0x31545844 ? 8 : fourCC === 0x33545844 || fourCC === 0x35545844 ? 16 : 0;
-
-        if (header.getUint32(0, true) !== 0x20534444 || !(header.getUint32(8, true) & 0x80000) || !width || !height || width & (width - 1) || height & (height - 1) || !blockSize)
-            throw new Error(`Invalid crest DDS ${crestId}`);
-        const mipCount = header.getUint32(28, true) || 1;
-        let mipWidth = width, mipHeight = height, remaining = data.length - 128;
-
-        if (mipCount > remaining / blockSize) throw new Error(`Invalid crest DDS mip count ${crestId}`);
-        for (let index = 0; index < mipCount; index++) {
-            const size = Math.max(4, mipWidth) * Math.max(4, mipHeight) * blockSize / 16;
-
-            if (size > remaining) throw new Error(`Truncated crest DDS mip ${crestId}`);
-            remaining -= size;
-            mipWidth = Math.ceil(mipWidth / 2);
-            mipHeight = Math.ceil(mipHeight / 2);
-        }
-        const info = { textureType: "dds", buffer: data.slice().buffer } as any;
-
-        if (!convertDDSTextureInfo(info)) throw new Error(`Unsupported crest DDS ${crestId}`);
+        const { width, height, rgba } = decodeCrest(crestId, data);
         const canvas = document.createElement("canvas");
 
-        canvas.width = info.width;
-        canvas.height = info.height;
-        canvas.getContext("2d", { willReadFrequently: true }).putImageData(new ImageData(new Uint8ClampedArray(info.buffer), info.width, info.height), 0, 0);
+        canvas.width = width;
+        canvas.height = height;
+        canvas.getContext("2d", { willReadFrequently: true }).putImageData(new ImageData(new Uint8ClampedArray(rgba.buffer, rgba.byteOffset, rgba.byteLength), width, height), 0, 0);
         this.cacheCrests.set(crestId, canvas);
         return canvas;
     }
     public setGMQuestList(info: GamePackets.GMViewQuestList_T) { void this.gmQuestWnd.setQuestList(info); }
     public setGMSkillInfo(info: GamePackets.GMViewSkillInfo_T) { void this.gmSkillWnd.setSkillInfo(info); }
-    public setGMWarehouseInfo(info: GamePackets.GMViewWarehouseWithdrawList_T) { void this.gmStoreWnd.setWarehouseInfo(info); }
+    public setGMWarehouseInfo(info: GamePackets.GMViewWarehouseWithdrawList_T) {
+        void this.gmStoreWnd.setWarehouseInfo({ ...info, items: info.items.filter(item => !!this.strings.itemInfos[item.itemId]) });
+    }
     public setGMInventoryInfo(info: GamePackets.GMViewItemList_T) {
         let hasEar = false, hasRing = false;
-        const entries = info.items.map(item => {
+        const entries = info.items.filter(item => !!this.strings.itemInfos[item.itemId]).map(item => {
             let slot = -1;
 
             if (item.isEquipped) {
@@ -2646,12 +3119,14 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
                 else if (item.bodyPart & 0x30) { slot = hasRing ? InventoryEquipmentSlot_T.RightFinger : InventoryEquipmentSlot_T.LeftFinger; hasRing = true; }
                 else if (item.bodyPart !== 131072) slot = equipmentSlots[item.bodyPart] ?? -1;
             }
-            return { objectId: item.objectId, itemId: item.itemId, name: this.strings.itemNames[item.itemId], icon: this.strings.itemIcons[item.itemId], count: item.count, enchant: item.enchantLevel, customType1: item.customType1, customType2: item.customType2, itemClass: item.type2, bodyPart: item.bodyPart, info: this.strings.itemInfos[item.itemId], slot, isQuest: item.type2 === GamePackets.ItemType2_T.TYPE2_QUEST, isMoney: item.type2 === GamePackets.ItemType2_T.TYPE2_MONEY };
+            return this.createInventoryEntry(item, slot);
         });
 
         void this.gmInventoryWnd.setInventoryInfo(info, entries);
     }
-    public setSkills(skills: GamePackets.SkillEntry_T[]) { void this.skillWnd.setSkills(skills); }
+    public setSkills(skills: GamePackets.SkillEntry_T[]) {
+        void this.skillWnd.setSkills(skills);
+    }
     public setQuestStates(states: GamePackets.QuestState_T[]) { void this.mainWnd.questWnd.setStates(states); }
     public clearQuestLocation() { this.mainWnd.questWnd.clearLocation(); }
 
@@ -2678,8 +3153,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
 
     public showTownMap(info: GamePackets.TownMap_T) { void this.townMapWnd.show(info); }
 
-    public showMap(_mapId: number) { this.toggleMap(true); } // NWindow 0x1005bcf0..0x1005bd66: both packet branches play sound16.
-
+    public showMap(status: number) { this.mapWnd.setSSQStatus?.(status); this.toggleMap(true); } // NWindow 0x1005bcf0..0x1005bd66: both packet branches play sound16.
 
     public chooseInventoryItem(itemId: number) { void this.itemEnchantWnd.show(itemId, this.inventoryWnd.getEnchantItems()); }
     public clearInventoryChoice() { this.inventoryWnd.clearChoice(); this.itemEnchantWnd.setVisible(false); }
@@ -2736,7 +3210,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
     }
     public showPartyMatchList(list: GamePackets.PartyMatchList_T) { this.matchWnd.show(list); }
     public showPartyMatchDetail(detail: GamePackets.PartyMatchDetail_T) {
-        this.matchWnd.setVisible(false);
+        if (!this.partyRoomWnd.minimized.isVisible()) this.matchWnd.setVisible(false); // C4 0x100b1c10
         this.partyRoomWnd.show(detail);
     }
     public setPartyRoomMembers(mode: GamePackets.PartyRoomRole_T, members: GamePackets.PartyRoomMember_T[], isReset: boolean) {
@@ -2757,7 +3231,10 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
     public showAquireSkillList(skills: GamePackets.AquireSkillEntry_T[], mode: GamePackets.AquireSkillMode_T) { void this.trainWnd.showAquireList(skills, mode); }
     public showAquireSkillInfo(info: GamePackets.AquireSkillInfo_T) { void this.trainWnd.showAquireInfo(info); }
     public hideTrainWnd() { this.trainWnd.setVisible(false); }
-    public showManorShop(list: GamePackets.BuyListSeed_T | GamePackets.SellListProcure_T, isSell: boolean) { void this.manorShopWnd.showManor(isSell, list.adena, "manorId" in list ? list.manorId : list.listId, list.items); }
+    public showManorShop(list: GamePackets.BuyListSeed_T | GamePackets.SellListProcure_T, isSell: boolean) {
+        this.prepareShop(isSell);
+        void this.manorShopWnd.showManor(isSell, list.adena, "manorId" in list ? list.manorId : list.listId, list.items);
+    }
     public showEnchantSkillList(skills: GamePackets.EnchantSkill_T[]) { void this.trainWnd.showEnchantList(skills); }
     public showEnchantSkillInfo(info: GamePackets.EnchantSkillInfo_T) { void this.trainWnd.showEnchantInfo(info); }
     public showHennaList(list: GamePackets.HennaEquipList_T, isRemove = false) {
@@ -2772,7 +3249,15 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         void this.hennaInfoWnd.show(info, isRemove);
     }
 
-    public showShop(isSell: boolean, money: number, items: GamePackets.ShopItem_T[]) { void this.shopWnd.show(isSell, money, items); }
+    protected prepareShop(isSell: boolean, otherWnd: ShopWndView_T = null) { // C4 0x10066d10, 0x10066f00
+        this.npcHtmlViewer.setVisible(false);
+        if (otherWnd) otherWnd.setVisible(false);
+        if (isSell) this.inventoryWnd.setVisible(false);
+    }
+    public showShop(isSell: boolean, money: number, items: GamePackets.ShopItem_T[]) { // NConsoleWnd C4 0x100787d5 / 0x10078db5
+        this.prepareShop(isSell, this.previewShopWnd);
+        void this.shopWnd.show(isSell, money, items.filter(item => !!this.strings.itemInfos[item.itemId]));
+    }
     public showWarehouse(isWithdraw: boolean, list: GamePackets.WarehouseList_T) {
         this.npcHtmlViewer.setVisible(false);
         if (!isWithdraw) this.inventoryWnd.setVisible(false);
@@ -2781,9 +3266,16 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
     public showPackageTargets(targets: GamePackets.PackageTarget_T[]) { if (targets.length) this.selectDeliverWnd.show(targets); }
     public showPackage(list: GamePackets.PackageSendableList_T) { if (list.items.length) void this.deliverWnd.showPackage(list); }
     public showPreviewShop(list: GamePackets.ShopPreviewList_T) {
-        void this.previewShopWnd.show(false, list.adena, list.items.map(item => ({ ...item, type1: item.type2, type2: -1, objectId: 0, count: 0, enchantLevel: 0, customType2: 0 })));
+        const items = list.items.filter(item => !!this.strings.itemInfos[item.itemId]);
+
+        this.prepareShop(false, this.shopWnd);
+        void this.previewShopWnd.show(false, list.adena, items.map(item => ({ ...item, type1: item.type2, type2: -1, objectId: 0, count: 0, enchantLevel: 0, customType2: 0 })));
     }
-    public setTradeItems(mode: TradePane_T, items: GamePackets.TradeItem_T[], recalculatedItemCount = items.length) { void this.tradeWnd.setItems(mode, [...items], recalculatedItemCount); }
+    public setTradeItems(mode: TradePane_T, items: GamePackets.TradeItem_T[], recalculatedItemCount = items.length) {
+        const visible = mode === TradePane_T.Available ? items.filter(item => !!this.strings.itemInfos[item.itemId]) : [...items];
+
+        void this.tradeWnd.setItems(mode, visible, visible.length === items.length ? recalculatedItemCount : visible.length);
+    }
     public recalculateTradeRows(mode: TradePane_T, itemCount: number) { this.tradeWnd.recalculateRows(mode, itemCount); }
     public finishTrade() {
         this.tradeWnd.reset();
@@ -2799,12 +3291,18 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         return `${item.enchant > 0 && item.info.canShowEnchant ? `+${item.enchant}` : ""}${item.name}${item.info.addName ? `-${item.info.addName}` : ""}`;
     }
 
+    protected isPlayerAt(clientX: number, clientY: number) { // GetTargetedActor(1): C4 0x1006a7a0
+        const actor = this.manNetwork.getParent().getComponent("input").traceScreenActor(clientX, clientY), object = actor ? this.manNetwork.actors.findObjectByActor(actor as any) : null;
+
+        return !!object && (object.kind === "user" || object.kind === "player");
+    }
+
     protected dropInventoryItem(item: InventoryEntry_T, point: Vector3, isPet: boolean = false) {
         const consumeType = item.info.consumeType;
         const location = { x: point.x, y: point.y, z: point.z };
 
         const isCastleGuard = item.info.templateClass === "etc" && item.info.etcType === ItemEtcType_T.CastleGuard;
-        const isQuantity = !isCastleGuard && consumeType >= ItemConsumeType_T.Charge && consumeType <= ItemConsumeType_T.Asset && item.count > 1;
+        const isQuantity = !isCastleGuard && isStackableItem(consumeType) && item.count > 1;
         const messageId = isCastleGuard ? SystemMessage_T.ConfirmPlaceItem : isQuantity ? SystemMessage_T.DiscardItemQuantity : SystemMessage_T.ConfirmDiscardItem;
         const text = this.formatSystemMessage(messageId, item.name);
         const drop = (count: number) => isPet ? this.manNetwork.dropItemFromPet(item.objectId, count, location) : this.manNetwork.dropItem(item.objectId, count, location);
@@ -2814,7 +3312,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
             item.count,
             consumeType,
             drop,
-            id => this.dialogBox.show(this.nwindow.getSystemMessage(id), DialogType_T.OK, null, true, 0, id),
+            id => this.showNotice(id),
             false,
             messageId
         );
@@ -2825,7 +3323,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
 
     protected destroyInventoryItem(item: InventoryEntry_T) { // NWindow 0x10097bb1 / 0x10009741.
         const consumeType = item.info.consumeType;
-        const isQuantity = consumeType >= ItemConsumeType_T.Charge && consumeType <= ItemConsumeType_T.Asset && item.count > 1;
+        const isQuantity = isStackableItem(consumeType) && item.count > 1;
         const messageId = isQuantity ? SystemMessage_T.DestroyItemQuantity : SystemMessage_T.ConfirmDestroyItem;
         const text = this.formatSystemMessage(messageId, this.getInventoryItemName(item));
         const destroy = (count: number) => {
@@ -2833,7 +3331,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
             this.nwindow.playTrashSound();
         };
 
-        if (isQuantity) this.dialogBox.showQuantity(text, item.count, consumeType, destroy, id => this.dialogBox.show(this.nwindow.getSystemMessage(id), DialogType_T.OK, null, true, 0, id), false, messageId);
+        if (isQuantity) this.dialogBox.showQuantity(text, item.count, consumeType, destroy, id => this.showNotice(id), false, messageId);
         else this.dialogBox.show(text, DialogType_T.OK_CANCEL, isOk => { if (isOk) destroy(1); }, true, 0, messageId);
 
         this.dialogBox.owner = this.inventoryWnd.getItemOwner(item);
@@ -2870,13 +3368,25 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         return true;
     }
 
+    protected getItemUseMessage(item: InventoryEntry_T) { return item.info.isRecipe ? SystemMessage_T.ConfirmItemRegistration : item.info.popup; }
+
+    public useShortCutItem(objectId: number) { // C4 0x100802f0
+        const item = this.manNetwork.items.inventory.get(objectId), entry = item && this.strings.itemInfos[item.itemId] ? this.createInventoryEntry(item, -1) : null;
+        const messageId = entry ? this.getItemUseMessage(entry) : 0;
+
+        if (messageId > 0) {
+            this.dialogBox.show(this.formatSystemMessage(messageId, entry.name), DialogType_T.OK_CANCEL, isOk => { if (isOk) this.manNetwork.useItem(objectId); }, true, 0, messageId);
+            this.dialogBox.owner = this.shortCutWnd.element;
+        } else this.manNetwork.useItem(objectId);
+    }
+
     protected useInventoryItem(item: InventoryEntry_T, isRight: boolean) { // NWindow 0x10094be0 / 0x10094ed0 / 0x10096da0 / 0x10097240.
         const network = this.manNetwork;
 
         if (item.slot >= 0) {
             if (!this.unequipInventoryItem(item)) return;
         } else {
-            const messageId = item.info.isRecipe ? SystemMessage_T.ConfirmItemRegistration : item.info.popup;
+            const messageId = this.getItemUseMessage(item);
 
             if (messageId > 0) {
                 this.dialogBox.show(this.formatSystemMessage(messageId, item.name), DialogType_T.OK_CANCEL, isOk => { if (isOk) network.useItem(item.objectId); }, true, 0, messageId);
@@ -2887,7 +3397,11 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         if (isRight) network.resetMacros();
     }
 
+    protected isInventoryLocked() { return this.shopWnd.isVisible() && this.shopWnd.isSellMode() || this.storeWnd.isVisible() && !this.storeWnd.isSellMode() || this.tradeWnd.isVisible() || this.deliverWnd.isVisible(); } // C4 0x1005bb50
+
     public toggleInventory() {
+        if (this.isInventoryLocked()) return;
+
         this.nwindow.playPanelSound("inventory", !this.inventoryWnd.isVisible());
 
         if (this.inventoryWnd.isVisible()) this.inventoryWnd.setVisible(false);
@@ -2919,8 +3433,13 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         const game = localStorage.getItem("option:*"), audio = localStorage.getItem("audio:*"), gamma = localStorage.getItem("gamma:*");
 
         const options = game === null ? {} : JSON.parse(game);
+        const reflection = localStorage.getItem(waterReflectionKey);
+        const shader = getShaderOption(options);
 
+        if (shader !== undefined) options.postProcessType = shader;
+        if (reflection !== null) options.waterReflection = JSON.parse(reflection);
         delete options.screenshotQuality;
+        delete options.screenShotQuality;
         if (typeof options.shadowRangeScale === "number") {
             options.extendedShadows = options.shadowRangeScale > 1;
             delete options.shadowRangeScale;
@@ -2979,6 +3498,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
                 case "oldChatting":
                 case "enterChatting":
                 case "invertMouseWheel":
+                case "useJoystick":
                 case "titleStatus":
                 case "titleStatusCp":
                 case "titleStatusHp":
@@ -2993,10 +3513,15 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
                     break;
                 case "antiAliasing":
                 case "textureDetail":
+                case "waterReflection":
                     if (!Number.isInteger(value) || (value as number) < 0 || (value as number) > 2) throw new Error(`Invalid game option '${key}'.`);
                     break;
                 case "renderActorLimitOpt":
                     if (!Number.isInteger(value) || (value as number) < 1 || (value as number) > 6) throw new Error(`Invalid game option '${key}'.`);
+                    break;
+                case "modelDetail":
+                case "skipAnim":
+                    if (value !== 0 && value !== 1) throw new Error(`Invalid game option '${key}'.`);
                     break;
                 case "partyLooting":
                     if (!Number.isInteger(value) || (value as number) < GamePackets.PartyLootType_T.ITEM_LOOTER || (value as number) > GamePackets.PartyLootType_T.ITEM_ORDER_SPOIL) throw new Error(`Invalid game option '${key}'.`);
@@ -3023,8 +3548,9 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         }
 
         const asset = this.manNetwork.getParent().getComponent("asset");
+        const waterReflection = this.manRender.hasWaterReflection() ? options.waterReflection ?? this.options.game.waterReflection ?? this.defaultWaterEffect : WaterEffect_T.None;
 
-        this.options.game = { ...asset.userConfig.game, staticMeshLod: asset.userConfig.game.staticMeshLod ?? false, skillEffectLighting: "pawnOnly", extendedShadows: false, extendedGroundDetail: false, enhancedFog: false, invertMouseWheel: false, forceAttackKey: "ctrl", fixedAttackKey: options.forceAttackKey === "shift" ? "ctrl" : "shift", corpseSelectKey: "shift", titleStatus: true, titleStatusCp: false, titleStatusHp: true, titleStatusMp: true, ...options, windowKeyBindings: options.windowKeyBindings === undefined ? getDefaultWindowKeyBindings() : validateWindowKeyBindings(options.windowKeyBindings) };
+        this.options.game = { ...asset.userConfig.game, staticMeshLod: asset.userConfig.game.staticMeshLod ?? false, skillEffectLighting: "pawnOnly", extendedShadows: false, extendedGroundDetail: false, enhancedFog: false, invertMouseWheel: false, useJoystick: true, forceAttackKey: "ctrl", fixedAttackKey: options.forceAttackKey === "shift" ? "ctrl" : "shift", corpseSelectKey: "shift", titleStatus: true, titleStatusCp: false, titleStatusHp: true, titleStatusMp: true, modelDetail: 0, skipAnim: 0, ...options, waterReflection, windowKeyBindings: options.windowKeyBindings === undefined ? getDefaultWindowKeyBindings() : validateWindowKeyBindings(options.windowKeyBindings) };
         this.nwindow.setWindowKeyBindings(this.options.game.windowKeyBindings);
 
         for (const wnd of [this.inventoryWnd, this.menuWnd, this.mainWnd, this.systemMenuWnd]) {
@@ -3034,8 +3560,10 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         asset.playerController.isEnterChatting = this.options.game.enterChatting;
 
         this.manGame.getComponent("input").setInvertMouseWheel(this.options.game.invertMouseWheel);
+        this.manGame.getComponent("input").joypad.setUsed(this.options.game.useJoystick);
         this.manRender.setPawnLimit(PAWN_LIMITS[this.options.game.renderActorLimitOpt - 1]);
         this.manRender.setPawnShadow(this.options.game.pawnShadow, this.options.game.extendedShadows);
+        this.manRender.setWaterReflection(this.options.game.waterReflection);
         this.manRender.setStaticMeshLod(this.options.game.staticMeshLod);
         this.manRender.setAmbientOcclusion(this.options.game.ambientOcclusion);
         this.manRender.setLightShafts(this.options.game.lightShafts);
@@ -3047,6 +3575,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.manRender.setRenderDeco(this.options.game.renderDeco, this.options.game.extendedGroundDetail);
         this.manRender.setUseTrilinear(this.options.game.useTrilinear);
         this.manRender.setTextureDetail(this.options.game.textureDetail);
+        this.manRender.setPawnDetail(this.options.game.modelDetail === 1, this.options.game.skipAnim === 1);
         this.manRender.setAntiAliasing(this.options.game.antiAliasing);
         this.manRender.setPostProcessType(this.options.game.postProcessType);
 
@@ -3079,9 +3608,17 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         localStorage.setItem("option:UIScale", String(scale));
     }
 
+    protected saveGameOptions(options: Partial<GameOptions_T>) {
+        const { waterReflection, ...common } = options;
+
+        if (waterReflection !== undefined && this.manRender.hasWaterReflection()) localStorage.setItem(waterReflectionKey, String(waterReflection));
+        setShaderOption(common, options.postProcessType);
+        localStorage.setItem("option:*", JSON.stringify(common));
+    }
+
     public setGameOptions(options: Partial<GameOptions_T>) {
         this.applyGameOptions(options);
-        localStorage.setItem("option:*", JSON.stringify(options));
+        this.saveGameOptions(options);
         if (this.helpPath && this.helpWnd.isVisible()) void this.loadHtmlFile(this.helpWnd, this.helpPath);
     }
 
@@ -3152,43 +3689,67 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         if (showWindow) this.inventoryWnd.setVisible(true);
 
         const paperdoll = this.statusInfo ? this.statusInfo.paperdollObjects : [];
+        const entries: InventoryEntry_T[] = [];
 
-        void this.inventoryWnd.setItems(items.map(item => ({ objectId: item.objectId, itemId: item.itemId, name: this.strings.itemNames[item.itemId], icon: this.strings.itemIcons[item.itemId], count: item.count, enchant: item.enchantLevel, customType1: "customType1" in item ? item.customType1 : 0, customType2: item.customType2, itemClass: item.type2, bodyPart: item.bodyPart, info: this.strings.itemInfos[item.itemId], slot: item.isEquipped ? getEquipmentSlot(item.bodyPart, item.objectId, paperdoll) : -1, isQuest: item.type2 === GamePackets.ItemType2_T.TYPE2_QUEST, isMoney: item.type2 === GamePackets.ItemType2_T.TYPE2_MONEY })), isFull);
+        for (const item of items)
+            if (this.strings.itemInfos[item.itemId]) entries.push(this.createInventoryEntry(item, item.isEquipped ? getEquipmentSlot(item.bodyPart, item.objectId, paperdoll) : -1)); // AddInventoryItem 0x1006e457
+
+        void this.inventoryWnd.setItems(entries, isFull);
     }
 
+    protected createInventoryEntry(item: GamePackets.InventoryItem_T, slot: number): InventoryEntry_T { return { objectId: item.objectId, itemId: item.itemId, name: this.strings.itemNames[item.itemId], icon: this.strings.itemIcons[item.itemId], count: item.count, enchant: item.enchantLevel, customType1: "customType1" in item ? item.customType1 : 0, customType2: item.customType2, itemClass: item.type2, bodyPart: item.bodyPart, info: this.strings.itemInfos[item.itemId], slot, isQuest: item.type2 === GamePackets.ItemType2_T.TYPE2_QUEST, isMoney: item.type2 === GamePackets.ItemType2_T.TYPE2_MONEY }; }
+
     public setPetInventory(items: GamePackets.InventoryItem_T[], isFull: boolean = false) {
-        void this.petWnd.setItems(items.map(item => ({ objectId: item.objectId, itemId: item.itemId, name: this.strings.itemNames[item.itemId], icon: this.strings.itemIcons[item.itemId], count: item.count, enchant: item.enchantLevel, customType1: "customType1" in item ? item.customType1 : 0, customType2: item.customType2, itemClass: item.type2, bodyPart: item.bodyPart, info: this.strings.itemInfos[item.itemId], slot: -1, isEquipped: item.isEquipped, isQuest: item.type2 === GamePackets.ItemType2_T.TYPE2_QUEST, isMoney: item.type2 === GamePackets.ItemType2_T.TYPE2_MONEY })), isFull);
+        const visible = items.filter(item => !!this.strings.itemInfos[item.itemId]);
+
+        void this.petWnd.setItems(visible.map(item => ({ ...this.createInventoryEntry(item, -1), isEquipped: item.isEquipped })), isFull);
     }
 
     protected transferPetItem(item: InventoryEntry_T, isGiving: boolean) { // NWindow 0x100979d6 / 0x100de644, kinds 54/55.
+        const { actors, items } = this.manNetwork, petId = actors.petInfo.objectId;
+        const source = isGiving ? items.inventory : items.petInventory;
+        const isAvailable = (count: number) => {
+            const current = source.get(item.objectId);
+
+            return petId >= 0 && actors.petInfo.objectId === petId && current?.itemId === item.itemId && (!isGiving || !current.isEquipped) && count > 0 && count <= current.count;
+        };
+
+        if (!isAvailable(item.count)) return;
         const consumeType = item.info.consumeType;
         const transfer = (count: number) => {
+            if (!isAvailable(count)) return;
             if (isGiving) this.manNetwork.giveItemToPet(item.objectId, count);
             else this.manNetwork.getItemFromPet(item.objectId, count);
         };
 
-        if (consumeType >= ItemConsumeType_T.Charge && consumeType <= ItemConsumeType_T.Asset && item.count > 1) {
+        if (isStackableItem(consumeType) && item.count > 1) {
+            const messageId = SystemMessage_T.MoveItemQuantity;
+
             this.dialogBox.showQuantity(
-                this.formatSystemMessage(SystemMessage_T.MoveItemQuantity, item.name),
+                this.formatSystemMessage(messageId, item.name),
                 item.count,
                 consumeType,
                 transfer,
-                id => this.dialogBox.show(this.nwindow.getSystemMessage(id), DialogType_T.OK, null, true, 0, id),
+                id => this.showNotice(id),
                 false,
-                SystemMessage_T.MoveItemQuantity
+                messageId
             );
             this.dialogBox.owner = isGiving ? this.inventoryWnd.getItemOwner(item) : this.petWnd.getItemOwner();
         } else transfer(1);
     }
 
-    protected showQuestAbort(id: number) {
-        this.dialogBox.show(this.nwindow.getSystemMessage(id > 0 ? SystemMessage_T.ConfirmQuitQuest : SystemMessage_T.SelectQuestToQuit), DialogType_T.OK_CANCEL, isOk => {
-            if (!isOk || id <= 0) return;
+    protected getOlympiadEffectsX(width: number) { return Math.trunc(width - parseFloat(this.olympiadPlayerWnds[1].element.style.width)); }
 
-            this.manNetwork.abortQuest(id);
-            this.mainWnd.questWnd.clearLocation();
+    protected showQuestAbort(id: number) {
+        this.dialogBox.show(this.nwindow.getSystemMessage(id > 0 ? SystemMessage_T.ConfirmQuitQuest : SystemMessage_T.SelectQuestToQuit), id > 0 ? DialogType_T.OK_CANCEL : DialogType_T.OK, isOk => { // kind 0x1f hides Cancel: C4 0x10008ad6
+            if (isOk && id > 0) this.confirmQuestAbort(id);
         }, true, 0, id > 0 ? SystemMessage_T.ConfirmQuitQuest : SystemMessage_T.SelectQuestToQuit);
         if (id > 0) this.dialogBox.owner = this.mainWnd.questWnd.element;
+    }
+
+    protected confirmQuestAbort(id: number) {
+        this.manNetwork.abortQuest(id);
+        this.mainWnd.questWnd.clearLocation();
     }
 
     public clanAction(action: string, member: GamePackets.ClanMember_T) {
@@ -3231,7 +3792,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
                 }, true, 0, SystemMessage_T.ConfirmChangeTitle);
                 break;
             case "dismiss":
-                if (!member) { this.clanError(SystemMessage_T.ClanDissolutionAlreadyRequested); break; }
+                if (!member) { this.clanError(SystemMessage_T.SelectClanMember); break; }
                 if (!member.name) break;
 
                 dialog.show(
@@ -3252,7 +3813,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
             case "authorize":
                 if (!this.statusInfo || !(this.statusInfo.clanRelation & GamePackets.ClanRelation_T.PledgeMaster) || !member || !member.name) break;
                 if (!member.objectId) {
-                    dialog.show(this.nwindow.getSystemMessage(SystemMessage_T.TargetNotInGame), DialogType_T.OK_CANCEL, null, true, 0, SystemMessage_T.TargetNotInGame);
+                    dialog.show(this.nwindow.getSystemMessage(SystemMessage_T.TargetNotInGame), DialogType_T.OK, null, true, 0, SystemMessage_T.TargetNotInGame);
                     break;
                 }
 
@@ -3417,9 +3978,10 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
     public setMountable(canMount: boolean) { if (this.mainWnd) this.mainWnd.actionWnd.setMountable(canMount); }
 
     public setTarget(target: TargetStatus_T) {
-        if (!target && this.targetStatusWnd.isVisible()) this.nwindow.playWindowCloseSound();
         this.targetStatusWnd.setTarget(target);
     }
+
+    public onPlayerSelected(name: string) { this.gmWnd.fillTarget(name); } // C4 0x10071cf0
 
     public startFishing() { this.fishViewportWnd.start(); }
     public startFishingCombat(hp: number, time: number, mode: GamePackets.FishingMode_T, lureType: GamePackets.FishingLureType_T) {
@@ -3440,7 +4002,7 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         const window = this.gmSnoopWnds.find(window => window.getConversationId() === snoop.conversationId) || this.gmSnoopWnds.find(window => window.getConversationId() === -1);
 
         if (!window) {
-            this.dialogBox.show(this.nwindow.getSystemMessage(SystemMessage_T.PetitionsUnavailable), DialogType_T.OK, null, true, 0, SystemMessage_T.PetitionsUnavailable);
+            this.showNotice(SystemMessage_T.PetitionsUnavailable);
             return;
         }
 
@@ -3455,6 +4017,12 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         this.petitionBeginWnd.focus();
     }
 
+    protected submitPetition(text: string, category: number) {
+        this.manNetwork.petition(text, category);
+        this.petitionWnd.reset();
+        this.petitionWnd.addString(`${this.nwindow.getSysString(SysString_T.ContentsOfAPetition)} : ${text}`, NWindowStyle.DEFAULT_COLOR);
+    }
+
     public enablePetitionEvaluation() { this.petitionWnd.setEvaluationEnabled(true); }
 
     public addChat(name: string, text: string, type: GamePackets.Say2_T) {
@@ -3466,19 +4034,49 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
         else if (type === GamePackets.Say2_T.PARTYROOM_COMMANDER || type === GamePackets.Say2_T.CHANNEL_ALL) this.commandInfoWnd.addChat(name, text, type);
         else this.chatWnd.addCreatureSay(name, text, type);
     }
+
+    public getNpcChatType(type: GamePackets.Say2_T): GamePackets.Say2_T { // NpcSay has its own type table, C4 0x10064cd0.
+        return this.npcPetitionColors[type] !== undefined ? GamePackets.Say2_T.PETITION_GM : npcChatTypes.has(type) ? type : GamePackets.Say2_T.ALL;
+    }
+
+    public addNpcChat(name: string, text: string, type: GamePackets.Say2_T) {
+        const color = this.npcPetitionColors[type];
+
+        if (color === undefined) this.addChat(name, text, this.getNpcChatType(type));
+        else this.addPetitionNotice(`${type === GamePackets.Say2_T.ANNOUNCEMENT ? this.nwindow.getSysString(SysString_T.Announcements) : name}: ${text}`, color);
+    }
+
     public addSystemMessage(text: string, color: number, group = SystemMessageGroup_T.Default) {
-        if (group === SystemMessageGroup_T.Petition) { // NCChatWnd 0x1005357d..0x100535f7 routes petition notices separately in cyan.
-            this.gmPetitionWnd.addString(text, NWindowStyle.CHAT_ANNOUNCEMENT_COLOR);
-            if (!this.gmPetitionWnd.isVisible()) {
-                this.petitionWnd.addString(text, NWindowStyle.CHAT_ANNOUNCEMENT_COLOR);
-                this.petitionWnd.setVisible(true);
-            }
-        } else if (group === SystemMessageGroup_T.Popup) this.dialogBox.show(text, DialogType_T.OK, null); // C4 NWindow 0x10081a7b
+        if (group === SystemMessageGroup_T.Petition) this.addPetitionNotice(text, NWindowStyle.CHAT_ANNOUNCEMENT_COLOR); // NCChatWnd 0x1005357d..0x100535f7 routes petition notices separately in cyan.
+        else if (group === SystemMessageGroup_T.Popup) this.dialogBox.show(text, DialogType_T.OK, null); // C4 NWindow 0x10081a7b
         else this.chatWnd.addSystemMessage(text, color, group);
+    }
+
+    protected addPetitionNotice(text: string, color: number) {
+        this.gmPetitionWnd.addString(text, color);
+        if (this.gmPetitionWnd.isVisible()) return;
+
+        this.petitionWnd.addString(text, color);
+        this.petitionWnd.setVisible(true);
     }
 
     public clearShortCuts() { this.shortCutWnd.clearSlots(); }
     public removeShortCut(slot: number) { this.shortCutWnd.setSlot(Math.trunc(slot / GamePackets.SHORTCUT_SLOTS_PER_PAGE), slot % GamePackets.SHORTCUT_SLOTS_PER_PAGE, null); }
+
+    protected getItemShortCutTooltip(item: InventoryEntry_T): ShortcutEntry_T["tooltip"] {
+        return NCTooltip.shortcutItem(this.inventoryWnd.getItemTitle(item), item.info.crystalType);
+    }
+
+    protected getSkillShortCutTooltip(id: number, level: number): ShortcutEntry_T["tooltip"] { return NCTooltip.shortcutSkill(this.strings, id, level); }
+
+    protected getItemShortCut(item: GamePackets.InventoryItem_T, isAutoSoulShot: boolean, name = this.strings.itemNames[item.itemId]): ShortcutEntry_T {
+        const tooltip = name && this.strings.itemInfos[item.itemId] ? this.getItemShortCutTooltip(this.createInventoryEntry(item, -1)) : name || "";
+
+        return { icon: this.strings.itemIcons[item.itemId], label: name || "", tooltip, isAutoSoulShot };
+    }
+
+    @minChronicle("C4")
+    protected setMissingRecipeIcon(entry: ShortcutEntry_T) { entry.icon = "NWindow.BlackTexture"; }
 
     public setShortCut(shortcut: GamePackets.ShortCut_T, item: GamePackets.InventoryItem_T = null, isAutoSoulShot = false, macro: GamePackets.Macro_T = null) {
         const strings = this.strings;
@@ -3486,41 +4084,60 @@ export class NConsoleWnd implements IEngineComponent<GameManager> {
 
         switch (shortcut.type) {
             case GamePackets.ShortCutType_T.TYPE_ITEM:
-                if (item) entry = { icon: strings.itemIcons[item.itemId], label: strings.itemNames[item.itemId], tooltip: `${strings.itemNames[item.itemId]} (${item.count.toLocaleString("en-US")})`, isAutoSoulShot };
+                if (item) entry = { ...this.getItemShortCut(item, isAutoSoulShot), repeatDelay: this.isRepeatedItem(item.itemId) ? 200 : 0 };
                 break;
             case GamePackets.ShortCutType_T.TYPE_SKILL: {
-                const info = NCTooltip.shortcutSkill(strings, shortcut.id, shortcut.level);
+                const info = this.getSkillShortCutTooltip(shortcut.id, shortcut.level);
+                const skillKey = `${shortcut.id}:${shortcut.level}`, skill = strings.skillInfos[skillKey];
 
-                entry = { icon: strings.skillInfos[`${shortcut.id}:${shortcut.level}`]?.icon || strings.skillIcons[shortcut.id], label: info.title, tooltip: info, skillKey: `${shortcut.id}:${shortcut.level}`, skillId: shortcut.id, isPluginActive: shortcut.characterType !== 2 && this.manNetwork.plugins.isArmed(shortcut.id) };
+                entry = { icon: skill?.icon || strings.skillIcons[shortcut.id], label: typeof info === "string" ? info : info.title, tooltip: info, skillKey, skillId: shortcut.id, repeatDelay: skill?.isToggle ? this.toggleRepeatDelay : 0, toggleKey: this.getToggleKey(shortcut.id, shortcut.level, skill?.isToggle), isPluginActive: shortcut.characterType !== 2 && this.manNetwork.plugins.isArmed(shortcut.id) };
                 break;
             }
             case GamePackets.ShortCutType_T.TYPE_ACTION: {
-                const action = strings.actions[shortcut.id];
+                const action = strings.actions[shortcut.id], label = action?.command || "";
 
-                entry = { icon: action.icon, label: action.command, tooltip: action.command, isPluginActive: this.manNetwork.plugins.isArmed(shortcut.id, true) };
+                // A server shortcut can lack a local action row (C4 0x10080854).
+                entry = { icon: action?.icon, label, tooltip: label, repeatDelay: ACTION_REPEAT_DELAYS[shortcut.id] || 0, isPluginActive: this.manNetwork.plugins.isArmed(shortcut.id, true) };
                 break;
             }
             case GamePackets.ShortCutType_T.TYPE_MACRO:
-                if (macro) entry = { icon: `L2UI.MacroWnd.Macro_Icon${macro.icon + 1}`, label: macro.name, tooltip: macro.name, acronym: macro.acronym };
+                if (macro) entry = { icon: getMacroIconTexture(macro.icon), label: macro.name, tooltip: macro.name, acronym: macro.acronym };
                 break;
             case GamePackets.ShortCutType_T.TYPE_RECIPE: {
-                const recipe = strings.recipes.find(recipe => recipe.id === shortcut.id);
+                const recipe = strings.recipes.find(recipe => recipe.id === shortcut.id), label = recipe && strings.itemNames[recipe.itemId] || "";
 
-                if (recipe) entry = { icon: strings.itemIcons[recipe.productId], label: strings.itemNames[recipe.itemId], tooltip: strings.itemNames[recipe.itemId] };
+                entry = { icon: recipe && strings.itemIcons[recipe.productId], label, tooltip: label, isRecipe: true };
                 break;
             }
             default: break;
         }
 
+        // Registered slots stay usable without a local icon (C4 0x10109ae8).
+        if (entry && !entry.icon) {
+            if (entry.isRecipe) this.setMissingRecipeIcon(entry);
+            else entry.icon = "NWindow.BlackTexture";
+        }
         this.shortCutWnd.setSlot(Math.trunc(shortcut.slot / GamePackets.SHORTCUT_SLOTS_PER_PAGE), shortcut.slot % GamePackets.SHORTCUT_SLOTS_PER_PAGE, entry && entry.icon ? entry : null);
     }
 
     public showDeath(options: boolean[]) {
+        this.dropDeathQuestion();
+        this.answerDeathQuestion();
+        if (!options.some(Boolean)) return; // C4 0x1006fee0
+
         this.restartMenuWnd.setOptions(options);
         this.restartMenuWnd.setVisible(true);
     }
 
-    public hideDeath() { this.restartMenuWnd.setVisible(false); }
+    @maxChronicle("C4")
+    protected dropDeathQuestion() { this.dialogBox.hide(); } // C4 0x10007cc0
+
+    @maxChronicle("C5")
+    protected answerDeathQuestion() { // C4 0x10006b30
+        if (this.yesNoDialogBox.isOpen()) this.yesNoDialogBox.close(false);
+    }
+
+    public hideDeath() { this.restartMenuWnd.deactivate(); } // OnRevive clears the active menu (C4 0x10066063).
 }
 
 export type GameGUI_T = Pick<NConsoleWnd, keyof NConsoleWnd>;

@@ -1,5 +1,5 @@
 import { NormalBlending, Vector3 } from "three";
-import GroundPickup from "./ground-pickup";
+import GroundPickup from "@chronicle/objects/ground-pickup";
 import L2NMover from "../physics/l2-nmover";
 import type { DecodeLibrary } from "@l2js/engine";
 import type RenderManager from "../rendering/render-manager";

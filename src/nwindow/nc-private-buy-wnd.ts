@@ -1,6 +1,6 @@
-import { ItemConsumeType_T } from "../assets/decode-worker/decode-protocol";
-import { ItemTooltipContext_T } from "./nc-inventory-wnd";
-import NCPrivateShopWnd from "./nc-private-shop-wnd";
+import { isStackableItem } from "@chronicle/assets/decode-worker/decode-protocol";
+import { ItemTooltipContext_T } from "@chronicle/nwindow/nc-inventory-wnd";
+import NCPrivateShopWnd from "@chronicle/nwindow/nc-private-shop-wnd";
 import type { ShopItem_T, PrivateStoreBuyList_T, PrivateStoreManageBuy_T, PrivateStoreBuyItem_T } from "../network/game-packets";
 import SysString_T from "./sys-string";
 
@@ -13,13 +13,13 @@ export class NCPrivateBuyWnd extends NCPrivateShopWnd {
     public getTooltipCount(item: ShopItem_T) { const count = item.count | 0; return count > 0 ? count : (item as PrivateBuyItem_T).ownedCount; }
     public getMaxCount(item: ShopItem_T) { return (item as PrivateBuyItem_T).maxCount; }
     public getOwnedCount(item: ShopItem_T) { return (item as PrivateBuyItem_T).ownedCount; }
+    protected changeVisitorCount(item: PrivateBuyItem_T, delta: number) { item.count += delta; item.maxCount += delta; }
     public async showManageBuyStore(list: PrivateStoreManageBuy_T) {
-        this.setVisible(false);
         this.setOwnMode(true);
 
-        const strings = this.layer.getManager().strings;
-        const items = list.items.filter(item => strings.itemInfos[item.itemId]?.templateClass != null).map(item => this.makeManageItem(item, false));
-        const listed = list.listed.filter(item => strings.itemInfos[item.itemId]?.templateClass != null).map(item => this.makeManageItem(item, true));
+        // C4 Engine 0x104061ad opens the buyer's manager even with zero inventory entries.
+        const items = this.filterStoreItems(list.items).map(item => this.makeManageItem(item, false));
+        const listed = this.filterStoreItems(list.listed).map(item => this.makeManageItem(item, true));
         const pending = this.show(false, list.adena, items, listed);
 
         this.ownerId = list.playerId;
@@ -28,11 +28,12 @@ export class NCPrivateBuyWnd extends NCPrivateShopWnd {
         await pending;
     }
     public async showBuyStore(list: PrivateStoreBuyList_T) {
-        this.setOwnMode(false);
-        this.setVisible(false);
-        if (!list.items.length) return;
+        const items = this.filterStoreItems(list.items);
+        if (!items.length) { this.setVisible(false); return; }
 
-        const pending = this.show(false, list.adena, list.items.map(item => ({ ...item, ownedCount: item.count, type1: item.type2, customType2: 0 })));
+        this.setOwnMode(false);
+
+        const pending = this.show(false, list.adena, items.map(item => ({ ...item, ownedCount: item.count, type1: item.type2 }))); // The half-word before the body part is customType2 (C4 0x10406340, 0x1007cca0)
 
         this.ownerId = list.storePlayerId;
         this.layer.activate(this.element);
@@ -46,7 +47,7 @@ export class NCPrivateBuyWnd extends NCPrivateShopWnd {
         if (!source.includes(entry) || count <= 0 || !this.isOwn && !this.canMove(item)) return;
 
         const consumeType = this.layer.getManager().strings.itemInfos[item.itemId].consumeType;
-        const isStackable = consumeType >= ItemConsumeType_T.Charge && consumeType <= ItemConsumeType_T.Asset;
+        const isStackable = isStackableItem(consumeType);
 
         if (this.isOwn) {
             this.selected[side] = null;
@@ -73,9 +74,9 @@ export class NCPrivateBuyWnd extends NCPrivateShopWnd {
             if (!isStackable) count = 1;
             const existing = isStackable ? destination.find(target => target.itemId === item.itemId) : null;
 
-            if (existing) { existing.count += count; existing.maxCount += count; }
+            if (existing) this.changeVisitorCount(existing, count);
             else if (destination.length < this.capacity) destination.push({ ...entry, count });
-            if (isStackable && entry.count > count) { entry.count -= count; entry.maxCount -= count; }
+            if (isStackable && entry.count > count) this.changeVisitorCount(entry, -count);
             else source.splice(source.indexOf(entry), 1);
         }
         this.selected[side] = null;

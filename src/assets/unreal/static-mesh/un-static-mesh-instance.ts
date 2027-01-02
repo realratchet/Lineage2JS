@@ -2,7 +2,6 @@ import { type APackage, type Constructable_T, type UExport, BufferValue, FArray,
 import UObject from "../un-object";
 import FRawColorStream from "../un-raw-color-stream";
 import ULight from "../un-light";
-import type { UStaticMeshActor } from "./un-static-mesh-actor";
 import type { DecodeLibrary } from "../decode-library";
 import type { Matrix4Arr } from "../library-types";
 import type { IStaticMeshObjectDecodeInfo } from "./un-static-mesh";
@@ -65,25 +64,7 @@ export abstract class UStaticMeshInstance extends UObject {
 
     declare public unkArrIndex: number[];
 
-    declare protected actor: UStaticMeshActor;
-
-    public setActor(actor: UStaticMeshActor) { this.actor = actor; return this; }
-
-    public getDecodeInfo(_library: DecodeLibrary): { color: Float32Array | Uint8Array | null, lights: ILightInstanceDecodeInfo } {
-        const len = this.colorStream.getElemCount();
-        const color: Uint8Array | null = len > 0 ? new Uint8Array(len * 3) : null;
-
-        const rawColors = len > 0 ? this.colorStream.toTypedArray() : null;
-
-        for (let i = 0; i < len; i++) {
-            const offset = i * 3;
-            const sourceOffset = i * 4;
-
-            color[offset + 0] = rawColors[sourceOffset];
-            color[offset + 1] = rawColors[sourceOffset + 1];
-            color[offset + 2] = rawColors[sourceOffset + 2];
-        }
-
+    public getLightInfo(matrix: Matrix4Arr): ILightInstanceDecodeInfo {
         // let validEnvironment: FStaticMeshLightInfo = null;
         // let startIndex: number;
         // let finishIndex: number;
@@ -141,15 +122,7 @@ export abstract class UStaticMeshInstance extends UObject {
             }
         }
 
-        return {
-            color,
-            lights: {
-                matrix: this.actor.getWorldMatrixElements(),
-                flags: flags.buffer,
-                scene: sceneRanges,
-                environment: environmentRanges
-            }
-        };
+        return { matrix, flags: flags.buffer, scene: sceneRanges, environment: environmentRanges };
     }
 
     protected doLoad(pkg: APackage, exp: UExport): this {

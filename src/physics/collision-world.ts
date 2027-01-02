@@ -1,12 +1,14 @@
 import { NativeFunctionIndex_T } from "../ue-script/native-function-index";
 import type RAPIER from "@dimforge/rapier3d";
 import { Box3, Vector3 } from "three";
-import type { ActorCollisionProfile_T, CollisionPrimitive_T, ICollidable } from "../objects/objects";
-import { pointPrimitive, queryPrimitive, sweptBounds, sweptIntersectsBox, type PrimitiveHit_T } from "./collision-primitive";
+import { getTraceProperty, type ActorCollisionProfile_T, type CollisionPrimitive_T, type ICollidable } from "../objects/objects";
+import { pointPrimitive, queryPrimitive, type PrimitiveHit_T } from "./collision-primitive";
 import buildCollisionModel, { findCoplanarSurface } from "./collision-model";
+import { sweptBounds, sweptIntersectsBox } from "./collision-bounds";
 import CollisionOctree from "./collision-octree";
 import type { DecodeLibrary } from "@l2js/engine";
 import type PhysicsVolume from "../objects/physics-volume";
+import type { BSPVolume } from "../objects/volume-actor";
 import type MusicVolume from "../objects/music-volume";
 import type Projector from "../objects/projector";
 import { getProperty, getScriptVM, type ScriptHost_T, type ScriptValue_T, type UnScriptVM } from "../ue-script/vm";
@@ -18,10 +20,11 @@ import type Volume from "../objects/volume";
 import type Terrain from "../objects/terrain";
 import type { ScriptComponent } from "../game/script-component";
 import { beginTouch, endTouch, releaseTouching, type TouchActor_T } from "../objects/components/transform-component";
-import VolumeCollisionComponent from "./components/volume-collision-component";
+import VolumeCollisionComponent, { refreshVolumeCylinder } from "./components/volume-collision-component";
 
 const tmpVolumeBounds = new Box3();
 const tmpMaterialLocation = new Vector3();
+const tmpTerrainLocation = new Vector3();
 const tmpBodyPosition = new Vector3();
 const tmpTestDelta = new Vector3();
 const tmpRayDelta = new Vector3();
@@ -43,6 +46,7 @@ const tmpOverlapOffset = new Vector3();
 const CELL_SIZE = 1024;
 const PAWN_CELL_SIZE = 64;
 const MAX_QUERY_CELLS = 4096;
+const TERRAIN_TRACE_BACKOFF = 0.5;
 const MAX_ENTRY_CELLS = 16384;
 // const ACTORBOX_EPSILON = Math.fround(4.2);
 const DYNAMIC_CELL_MARGIN = 256; // Non-pawn movers retain a margin between dynamic re-grids.
@@ -52,7 +56,7 @@ const CHECK_RESULT_POOL_SIZE = 128;
 const RAY_RESULT_POOL_SIZE = 2;
 
 export type CollisionActor_T = BaseActor | CollidingMesh | StaticMeshActor | Volume;
-type CollisionSource_T = CollisionActor_T | PhysicsVolume | MusicVolume | Projector;
+type CollisionSource_T = CollisionActor_T | BSPVolume | Projector;
 
 export type CollisionQuery_T = {
     hit?: CheckResult_T | null;
@@ -703,9 +707,7 @@ export class CollisionWorld {
                 continue;
             }
             if (primitive.kind !== "cylinder") continue;
-            primitive.center.fromArray(getTraceProperty(actor, "Location") as number[]);
-            primitive.radius = getTraceProperty(actor, "CollisionRadius") as number;
-            primitive.halfHeight = getTraceProperty(actor, "CollisionHeight") as number;
+            refreshVolumeCylinder(actor, primitive);
             if (!entry.active || !getTraceProperty(actor, "bCollideActors")) {
                 group.tree.removeActor(actor.actorUuid);
                 continue;
@@ -889,11 +891,7 @@ export class CollisionWorld {
                 if (!entry.active || getTraceProperty(actor, "bDeleteMe") || !getTraceProperty(actor, "bCollideActors") || !getTraceProperty(actor, "bBlockNonZeroExtentTraces")) continue;
                 if (isJoinedTo(actor, source) || isJoinedTo(source, actor)) continue;
                 if (getTraceProperty(actor, "bOnlyAffectPawns") && !profile.isPawn) continue;
-                if (primitive.kind === "cylinder") {
-                    primitive.center.fromArray(getTraceProperty(actor, "Location") as number[]);
-                    primitive.radius = getTraceProperty(actor, "CollisionRadius") as number;
-                    primitive.halfHeight = getTraceProperty(actor, "CollisionHeight") as number;
-                }
+                if (primitive.kind === "cylinder") refreshVolumeCylinder(actor, primitive);
                 if (vm ? this.isOverlapping(source, actor, vm, location) : pointPrimitive(primitive, location, tmpEncroachmentExtent)) actors.push(actor);
             }
         }
@@ -928,11 +926,7 @@ export class CollisionWorld {
                 if (isOwnedBy(source, actor)) continue;
 
                 if (primitive.kind === "bsp" && primitive.model.planes.length === 0) continue;
-                if (primitive.kind === "cylinder") {
-                    primitive.center.fromArray(getTraceProperty(actor, "Location") as number[]);
-                    primitive.radius = getTraceProperty(actor, "CollisionRadius") as number;
-                    primitive.halfHeight = getTraceProperty(actor, "CollisionHeight") as number;
-                }
+                if (primitive.kind === "cylinder") refreshVolumeCylinder(actor, primitive);
 
                 const hit = queryPrimitive(primitive, start, end, zeroExtentVector);
                 if (!hit) continue;
@@ -1075,6 +1069,13 @@ export class CollisionWorld {
 
             const hit = pointPrimitive(entry.primitive, query.location, query.extent);
             if (hit) {
+                if (entry.primitive.kind === "terrain") {
+                    const height = 2 * query.extent.z;
+                    const z = query.location.z + height - Math.max(0, height * hit.time - TERRAIN_TRACE_BACKOFF);
+
+                    // TerrainInfo::PointCheck C3 0x1069dc59, ULevel::MultiPointCheck 0x10564a25.
+                    if (!(entry.actor as Terrain).isInZone(tmpTerrainLocation.copy(query.location).setZ(z), false)) continue;
+                }
                 if (unsupported) this.stats.unsupportedQueries++;
                 if (records && records.length) return (entry.actor as CollidingMesh).getCollisionActor(hit.item);
                 return (entry.actor as any).scriptActor || entry.actor;
@@ -1334,6 +1335,8 @@ export class CollisionWorld {
     protected setAnalyticalHit(entry: AnalyticalEntry_T, primitive: CollisionPrimitive_T, hit: PrimitiveHit_T, item: number, actorItem = item): void {
         const time = Math.max(0, hit.time - getTraceBackoff(primitive, this.analyticalTestDistance, this.analyticalZeroExtent) / this.analyticalTestDistance);
         if (!this.analyticalMoveHits && (time > this.analyticalBestTime || time === this.analyticalBestTime && entry.order >= this.analyticalBestOrder)) return;
+        // ULevel::MultiLineCheck C3 0x105662c9 tests the location backed off by TerrainInfo::LineCheck.
+        if (primitive.kind === "terrain" && !(entry.actor as Terrain).isInZone(tmpTerrainLocation.copy(this.analyticalStart).lerp(this.analyticalEnd, time), true)) return;
         const records = (entry.actor as any).collisionActors;
         const actor = records && records.length ? (entry.actor as any).getCollisionActor(actorItem) : (entry.actor as any).scriptActor || entry.actor;
         if (this.analyticalQuery.traceShadowCast && !getTraceProperty(actor, "bShadowCast")) return;
@@ -1531,7 +1534,7 @@ export class CollisionWorld {
 
         if (source.isPawn && target.isPawn && actor.isEnterRising?.()) return false;
         if (target.worldGeometry) return source.collideWorld;
-        if (!zeroExtent && source.isPawn && target.isPawn && target.collisionRadius === 0 && target.collisionHeight === 0) return false; // xmas tree
+        if (!zeroExtent && source.isPawn && target.isPawn && target.collisionRadius === 0 && target.collisionHeight === 0 && actor.getCollisionPrimitive()?.kind === "cylinder") return false; // xmas tree
         if (!target.collideActors || !source.collideActors) return false;
         if (!(source.isPawn ? target.blockPlayers : target.blockActors)) return false;
 
@@ -1678,12 +1681,6 @@ function getTraceMaterial(primitive: CollisionPrimitive_T, hit: PrimitiveHit_T, 
     return skins.length ? skins[0] : null;
 }
 
-function getTraceProperty(actor: ScriptHost_T, name: string): any {
-    if (actor.getUnrealScriptProperty) return actor.getUnrealScriptProperty(name);
-    const properties = actor.scriptProperties;
-    return properties instanceof Map ? properties.get(name) : properties?.[name];
-}
-
 function isActorClass(actor: ScriptHost_T, name: string, vm: UnScriptVM): boolean {
     return vm.invokeNative(actor, actor, NativeFunctionIndex_T.IsA, "IsA", [name]) as boolean;
 }
@@ -1748,7 +1745,7 @@ function encroachmentOverlap(source: ScriptHost_T, sourceProfile: ActorCollision
 
 function getTraceBackoff(primitive: CollisionPrimitive_T | null, testDistance: number, zeroExtent: boolean): number {
     if (!primitive) return 0;
-    if (primitive.kind === "terrain") return 0.5;
+    if (primitive.kind === "terrain") return TERRAIN_TRACE_BACKOFF;
     if (primitive.kind === "bsp") return zeroExtent ? 0.5 : Math.max(0.1, Math.min(4, 0.1 * testDistance));
     if (primitive.kind === "staticMesh" && primitive.collisionModel && (zeroExtent ? primitive.useSimpleLineCollision : primitive.useSimpleBoxCollision))
         return zeroExtent ? 0.5 : Math.max(0.1, Math.min(4, 0.1 * testDistance));

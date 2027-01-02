@@ -1,20 +1,19 @@
 import { DECODE_CACHE_VERSION } from "../assets/decode-version";
-import AudioManager from "../audio/audio-manager";
+import AudioManager from "@chronicle/audio/audio-manager";
 import GameManager from "../game/game-manager";
-import PhysicsManager from "../physics/physics-manager";
-import SkillViewerAssetManager from "./skill-viewer-asset-manager";
-import SkillViewerRenderManager from "./skill-viewer-render-manager";
+import PhysicsManager from "@chronicle/physics/physics-manager";
+import SkillViewerAssetManager from "@chronicle/skill-viewer/skill-viewer-asset-manager";
+import SkillViewerRenderManager from "@chronicle/skill-viewer/skill-viewer-render-manager";
 import SkillViewerFloor from "./skill-viewer-floor";
-import SkillViewerStage from "./skill-viewer-npc";
-import PlayerSkillViewerStage from "./skill-viewer-player";
+import SkillViewerStage from "@chronicle/skill-viewer/skill-viewer-npc";
+import PlayerSkillViewerStage from "@chronicle/skill-viewer/skill-viewer-player";
 import SkillViewerUI from "./skill-viewer-ui";
 import UnScriptVM from "../ue-script/vm";
 import { ZUpOrbitControls } from "../rendering/camera/controllers/zup-orbit-controls";
-import type { AssetList_T } from "../assets/asset-manager";
-import type NetworkManager from "../network/network-manager";
+import type NetworkManager from "@chronicle/network/network-manager";
 import type { HTMLViewportElement_T } from "../rendering/render-manager";
 import type { LoadSettings_T } from "@l2js/engine/contracts/config";
-import fetchAsset from "../assets/asset-source";
+import { loadAssetList, type AssetList_T } from "../assets/asset-source";
 import pickAssetSource from "../asset-source-picker";
 
 const FLOOR_SIZE = 20000;
@@ -63,7 +62,7 @@ export async function runSkillViewer(isPlayer: boolean = false): Promise<void> {
 
     viewport.classList.add("skill-viewer-viewport");
 
-    const assetList = await (await fetchAsset("asset-list.json")).json();
+    const assetList = await loadAssetList();
     const game = await SkillViewerGame.initialize(viewport, assetList, loadSettings, isPlayer ? 0 : undefined);
     const renderManager = game.getComponent("render"), assetManager = game.getComponent("asset") as SkillViewerAssetManager;
     const controls = new ZUpOrbitControls(renderManager.camera, renderManager.renderer.domElement);

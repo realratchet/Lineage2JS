@@ -15,7 +15,11 @@
             ],
             "@l2js/core/*": [
                 "./node_modules/@l2js/core/src/*"
-            ]
+            ],
+            "@chronicle/network/*": ["./src/network/c4/*", "./src/network/*"],
+            "@chronicle/nwindow/*": ["./src/nwindow/c4/*", "./src/nwindow/*"],
+            "@chronicle/assets/decode-worker/*": ["./src/assets/decode-worker/c4/*", "./src/assets/decode-worker/*"],
+            "@chronicle/*": ["./src/*"]
         },
         "noImplicitAny": true,
         "noImplicitReturns": true,
@@ -26,10 +30,18 @@
         "declaration": true,
         "emitDeclarationOnly": true,
         "isolatedModules": true,
+        "experimentalDecorators": true,
         "skipLibCheck": true
     },
+    "include": ["src"],
     "exclude": [
         "node_modules",
-        "bin"
+        "bin",
+        "src/**/prelude",
+        "src/**/c1",
+        "src/**/c2",
+        "src/**/c3",
+        "src/**/c5",
+        "src/**/interlude"
     ],
 }

@@ -4,7 +4,7 @@ import type BaseEmitter from "./emitters/base-emitter";
 import type BaseActor from "../base-actor";
 import type Terrain from "./terrain";
 import type { L2Environment } from "../rendering/l2-env";
-import { Box3, Color, Fog, InstancedBufferAttribute, Object3D, Sphere, Vector3, Vector4, Mesh, Quaternion, BufferGeometry, Material } from "three";
+import { Box3, BufferAttribute, Color, DynamicDrawUsage, Fog, InstancedBufferAttribute, Object3D, Sphere, Vector3, Vector4, Mesh, Quaternion, BufferGeometry, Material } from "three";
 import type { TerrainDecoration } from "./terrain-decoration";
 import type { EnvWind_T } from "@l2js/engine/contracts/config";
 import type TerrainWind from "../rendering/terrain-wind";
@@ -22,8 +22,9 @@ import AntiPortalActor from "./anti-portal-actor";
 import { PolyFlags_T, type BSPBrushPolygonDecodeInfo_T, type IBaseZoneDecodeInfo, type IBSPSectionDecodeInfo_T, type IBSPZoneDecodeInfo_T, type IBSPNodeDecodeInfo_T, type IBSPLeafDecodeInfo_T } from "@l2js/engine/contracts/zone";
 import { decodeProjectorTexture } from "../assets/decoders/material-decoder";
 import type { BatchGroup_T, BatchRenderGroup_T, LitActorMesh } from "./lit-actor";
-import type { BatchElement_T } from "@l2js/engine/contracts/mesh";
-import { usesAlphaCore } from "../materials/mesh-static-material/mesh-static-material";
+import type { BatchElement_T, IStaticMeshActorDecodeInfo } from "@l2js/engine/contracts/mesh";
+import { type default as MeshStaticMaterial, usesAlphaCore } from "../materials/mesh-static-material/mesh-static-material";
+import { EActorViewType_T } from "@l2js/engine/contracts/actor";
 import { setScriptObjectProperty } from "./actor-properties";
 import type { ScriptObjectFactory_T } from "../game/script-component";
 
@@ -75,9 +76,22 @@ type BatchBounds_T = { position: THREE.BufferAttribute | THREE.InterleavedBuffer
 type BatchMaterialLayout_T = { lookup: Uint8Array, count: number, offsets: Uint32Array, transparentStart: number };
 type BatchRunBounds_T = { bounds: Box3, start: number, count: number, position: BatchBounds_T["position"], version: number, stamp: number };
 type BatchPacking_T = { source: BatchBounds_T["source"], index: THREE.BufferAttribute, indexVersion: number, layout: BatchMaterialLayout_T, stamp: number, ranges: Map<number, { offset: number, count: number, stamp: number, copied: boolean }>, opaqueBounds: BatchRunBounds_T[] };
+type ActorView_T = { type: EActorViewType_T, start: number, alpha: number };
+type ActorViewMaterials_T = { source: Material | Material[], fade: Material | Material[] };
+type BatchActorView_T = { alpha: Uint8Array, attribute: BufferAttribute, base: Material | Material[], source: Material[], materials: Material[], slots: Map<number, number> };
+const ACTOR_VIEW_BAND = 256;
+const ACTOR_VIEW_DURATION = 1000;
 const cacheBatchBounds = new WeakMap<BufferGeometry, BatchBounds_T>();
 const cacheBatchPacking = new WeakMap<BufferGeometry, BatchPacking_T>();
 const cacheBatchMaterialLayout = new WeakMap<BatchElement_T[], BatchMaterialLayout_T>();
+
+function getActiveZones(mask: bigint): number[] {
+    const zones: number[] = [];
+    for (let i = 0; i < 64; i++)
+        if (mask & (1n << BigInt(i))) zones.push(i);
+
+    return zones;
+}
 
 function hasLightmap(m: any) { return m?.defines?.USE_LIGHTMAP !== undefined; }
 
@@ -314,13 +328,17 @@ function getBatchMaterialLayout(elements: BatchElement_T[], geometry: BufferGeom
     return layout.offsets ? layout : null;
 }
 
-function rebuildBatchGroups(object: any, geometry: BufferGeometry, visibleGroups: BatchGroup_T[], transparentMaterials: Set<number>) {
+function rebuildBatchGroups(object: any, geometry: BufferGeometry, visibleGroups: BatchGroup_T[], transparentMaterials: Set<number>, actorView: BatchActorView_T | undefined) {
     // same-object render items draw in insertion order, so transparent groups must interleave material indexes far->near
     const transparentLookup = getTransparentLookup(object, transparentMaterials);
 
+    let hasActorViewGroups = false;
     for (let i = 0, len = visibleGroups.length; i < len; i++) {
         const group = visibleGroups[i];
-        group.transparent = transparentLookup[group.materialIndex] && usesAlphaCore(Array.isArray(object.material) ? object.material[group.materialIndex] : object.material) ? 2 : transparentLookup[group.materialIndex];
+        if (actorView && group.materialIndex >= actorView.source.length) {
+            hasActorViewGroups = true;
+            group.transparent = 1;
+        } else group.transparent = transparentLookup[group.materialIndex] && usesAlphaCore(Array.isArray(object.material) ? object.material[group.materialIndex] : object.material) ? 2 : transparentLookup[group.materialIndex];
     }
 
     visibleGroups.sort((a, b) => {
@@ -358,7 +376,7 @@ function rebuildBatchGroups(object: any, geometry: BufferGeometry, visibleGroups
     const position = geometry.getAttribute("position");
     const positionVersion = (position as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute ? (position as THREE.InterleavedBufferAttribute).data.version : (position as THREE.BufferAttribute).version;
     const groups: BatchRenderGroup_T[] = object.batchRenderGroups || (object.batchRenderGroups = []);
-    const layout = getBatchMaterialLayout(object.batchElements, geometry, transparentLookup);
+    const layout = hasActorViewGroups ? null : getBatchMaterialLayout(object.batchElements, geometry, transparentLookup);
     let packing = cacheBatchPacking.get(geometry);
     if (!packing || packing.source !== source || packing.index !== index || packing.indexVersion !== index.version || packing.layout !== layout) {
         packing = { source, index, indexVersion: index.version, layout, stamp: 0, ranges: new Map(), opaqueBounds: [] };
@@ -537,6 +555,14 @@ function isActorInRange(min: number[], max: number[], position: Vector3, rangeSq
     return x * x + y * y + z * z <= rangeSq;
 }
 
+export type SectorClippingRanges_T = { staticMesh: number, staticMeshLod: number, terrain: number };
+
+function isWithinPlanarRange(x: number, y: number, view: Vector3, rangeSq: number) {
+    const dx = x - view.x, dy = y - view.y;
+
+    return dx * dx + dy * dy <= rangeSq;
+}
+
 function buildBatchBounds(elements: any[], centers: Float64Array, order: number[], nodes: BatchBoundsNode_T[], start: number, end: number): number {
     const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
     for (let i = start; i < end; i++) {
@@ -587,6 +613,8 @@ type StaticMeshActorDecodeInfo_T = {
     type: "StaticMeshActor";
     zoneMask: bigint; // Added for conservative culling
     dontBatch?: boolean;
+    position?: Vector3Arr;
+    instance?: IStaticMeshActorDecodeInfo["instance"];
     bounds: {
         min: number[];
         max: number[];
@@ -744,13 +772,21 @@ export class SectorObject extends GameObject {
     public readonly retainedResources = new Set<{ dispose(): void }>();
 
     public outdoorZoneMask: bigint = 1n << 1n; // sun-affected zones, visible from outside the sector
+    public backdropZoneMask = 0n;
 
     protected renderDeco = true;
     protected extendedGroundDetail = false;
     protected sortTransparent = true;
     protected staticMeshLod = false;
     public lodTransitioning = false;
+    public staticMeshActorViewTransitioning = false;
+    protected readonly staticMeshActorViews = new Map<string, ActorView_T>();
+    protected readonly cacheBatchActorViews = new WeakMap<LitActorMesh, BatchActorView_T>();
+    protected readonly cacheActorViewMaterials = new WeakMap<LitActorMesh, ActorViewMaterials_T>();
+    protected readonly cacheBatchActorViewMaterials = new Map<MeshStaticMaterial, MeshStaticMaterial>();
+    protected readonly actorViewMaterials = new Set<MeshStaticMaterial>();
     protected readonly cacheTerrainVisibility = new WeakMap<Mesh, TerrainVisibility_T>();
+    protected readonly terrainRangeHidden = new WeakSet<Terrain>();
     protected cacheTerrainSegments: Map<string, Terrain[]>;
     protected readonly arrTerrainSectorKeys: number[] = [];
     protected terrainRenderables?: { batches: THREE.Mesh[], standalone: any[], stitched: Terrain[], decorations: Map<string, TerrainDecoration[]>, decorationGroups: Object3D[] };
@@ -777,6 +813,7 @@ export class SectorObject extends GameObject {
     protected visibilityCacheTopLevelOnly = false;
     protected visibilityCacheDistanceSq = Infinity;
     protected visibilityCacheEmitterDistanceSq = Infinity;
+    protected visibilityCacheClippingRanges: SectorClippingRanges_T | null = null;
     protected visibilityCacheEnvVersion = -1;
     protected visibilityCacheTimeStep = -1;
     protected lastLoggedStaticMeshLeaf: number | null = null;
@@ -1486,6 +1523,9 @@ export class SectorObject extends GameObject {
         if (outdoorMask === (1n << 0n)) outdoorMask |= 1n << 1n;
 
         this.outdoorZoneMask = outdoorMask;
+        this.backdropZoneMask = 0n;
+        for (const node of this.bspNodes)
+            if (node.surfFlags & PolyFlags_T.PF_FakeBackdrop && node.zones[1] >= 0) this.backdropZoneMask |= 1n << BigInt(node.zones[1]);
     }
 
     protected getRangeIgnoredNodes(library: DecodeLibrary): Uint8Array {
@@ -2018,78 +2058,60 @@ export class SectorObject extends GameObject {
     public updateVisibleBSPSections(cameraPosition: THREE.Vector3, cameraFrustum: THREE.Frustum, frustumCullingEnabled: boolean = true) {
         if (!this.bspGroup || !this.bspSections || !this.nodeToSection) return;
 
-        const cameraLeaf = this.findPositionLeaf(cameraPosition);
-        const isCameraInSector = cameraLeaf !== null && cameraLeaf >= 0;
-
+        const leafIndex = this.findPositionLeaf(cameraPosition);
+        const isCameraInSector = leafIndex !== null && leafIndex >= 0;
         this.helpers.visible = isCameraInSector;
 
         const leafOnlyMode = !isCameraInSector;
-
-        const activeZoneMask = leafOnlyMode ? this.outdoorZoneMask : this.getActiveZoneMask(cameraPosition, cameraLeaf);
-
-        let currentZone: number | null = null;
-        const leafIndex = cameraLeaf;
-        if (leafIndex !== null && leafIndex >= 0 && leafIndex < this.bspLeaves.length) {
-            currentZone = this.bspLeaves[leafIndex].zone;
-        }
-        if (currentZone === null || currentZone < 0) {
-            currentZone = this.findPositionZone(cameraPosition);
-        }
-
-        const zoneChanged = currentZone !== null && currentZone >= 0 && (this.lastLoggedZone === null || this.lastLoggedZone !== currentZone);
-        const leafChanged = leafIndex !== null && leafIndex >= 0 && (this.lastLoggedLeaf === null || this.lastLoggedLeaf !== leafIndex);
-
-        if (zoneChanged || leafChanged) {
-            if (zoneChanged) {
-                const previousZone = this.lastLoggedZone !== null ? this.lastLoggedZone : "unknown";
-                console.log(`[Zone Change] Zone: ${previousZone} -> ${currentZone}`);
-                this.lastLoggedZone = currentZone;
-            }
-            if (leafChanged) {
-                const previousLeaf = this.lastLoggedLeaf !== null ? this.lastLoggedLeaf : "unknown";
-                console.log(`[Leaf Change] Leaf: ${previousLeaf} -> ${leafIndex}`);
-                this.lastLoggedLeaf = leafIndex;
-            }
-        }
+        const activeZoneMask = leafOnlyMode ? this.outdoorZoneMask : this.getActiveZoneMask(cameraPosition, leafIndex);
+        const zoneChanged = this.logCameraChange(cameraPosition, leafIndex);
+        const currentZone = this.lastLoggedZone;
 
         const { visibleNodes, finalZoneMask, occludedNodes } = this.traverseBSP(cameraPosition, activeZoneMask, cameraFrustum, frustumCullingEnabled, 0, leafOnlyMode);
         this.occludedBSPNodes = occludedNodes;
 
-        const visibleSections = new Set<number>();
-        visibleNodes.forEach(nodeIndex => {
-            const sectionIndex = this.nodeToSection![nodeIndex];
-            if (sectionIndex !== undefined && sectionIndex >= 0) {
-                visibleSections.add(sectionIndex);
-            }
-        });
+        const visibleSections = this.getVisibleSections(visibleNodes);
 
         let visibleMeshCount = 0;
-        const visibleMeshNames: string[] = [];
-        const hiddenMeshNames: string[] = [];
-        this.bspGroup.children.forEach((child) => {
+        this.bspGroup.children.forEach(child => {
             if (child instanceof Mesh && (child as any).sectionIndex !== undefined) {
-                const sectionIndex = (child as any).sectionIndex;
-                const wasVisible = child.visible;
-                child.visible = visibleSections.has(sectionIndex);
-                if (child.visible) {
-                    visibleMeshCount++;
-                    if (!wasVisible) visibleMeshNames.push(`${child.name || `Section_${sectionIndex}`}`);
-                } else {
-                    if (wasVisible) hiddenMeshNames.push(`${child.name || `Section_${sectionIndex}`}`);
-                }
+                child.visible = visibleSections.has((child as any).sectionIndex);
+                if (child.visible) visibleMeshCount++;
             }
         });
         this.sortTranslucentBSP(cameraPosition);
 
-        if (zoneChanged && currentZone !== null && currentZone >= 0) {
-            const finalActiveZones: number[] = [];
-            for (let i = 0; i < 64; i++) {
-                if (finalZoneMask & (1n << BigInt(i))) {
-                    finalActiveZones.push(i);
-                }
-            }
+        if (zoneChanged) {
+            const finalActiveZones = getActiveZones(finalZoneMask);
             console.log(`[BSP Visibility] Zone: ${currentZone}, Active zones: [${finalActiveZones.join(', ')}], Visible nodes: ${visibleNodes.size}, Visible sections: ${visibleSections.size}/${this.bspSections!.length}, Visible meshes: ${visibleMeshCount}`);
         }
+    }
+
+    protected logCameraChange(position: THREE.Vector3, leaf: number | null): boolean {
+        let zone = leaf !== null && leaf >= 0 && leaf < this.bspLeaves.length ? this.bspLeaves[leaf].zone : null;
+        if (zone === null || zone < 0) zone = this.findPositionZone(position);
+
+        const zoneChanged = zone !== null && zone >= 0 && zone !== this.lastLoggedZone;
+        if (zoneChanged) {
+            console.log(`[Zone Change] Zone: ${this.lastLoggedZone ?? "unknown"} -> ${zone}`);
+            this.lastLoggedZone = zone;
+        }
+        if (leaf !== null && leaf >= 0 && leaf !== this.lastLoggedLeaf) {
+            console.log(`[Leaf Change] Leaf: ${this.lastLoggedLeaf ?? "unknown"} -> ${leaf}`);
+            this.lastLoggedLeaf = leaf;
+        }
+
+        return zoneChanged;
+    }
+
+    protected getVisibleSections(visibleNodes: Set<number>): Set<number> {
+        const sections = new Set<number>();
+        visibleNodes.forEach(nodeIndex => {
+            const index = this.nodeToSection[nodeIndex];
+            if (index !== undefined && index >= 0) sections.add(index);
+        });
+
+        return sections;
     }
 
     protected animatedLights?: DynamicLight[];
@@ -2121,7 +2143,7 @@ export class SectorObject extends GameObject {
         for (const light of this.animatedLights) light.update(environment, this.brightness);
     }
 
-    protected isVisibilityCacheValid(environment: L2Environment, cameraPosition: Vector3, cameraFrustum: THREE.Frustum, frustumCullingEnabled: boolean, topLevelOnly: boolean, staticMeshCullDistanceSq: number, emitterCullDistanceSq: number) {
+    protected isVisibilityCacheValid(environment: L2Environment, cameraPosition: Vector3, cameraFrustum: THREE.Frustum, frustumCullingEnabled: boolean, topLevelOnly: boolean, staticMeshCullDistanceSq: number, emitterCullDistanceSq: number, clippingRanges: SectorClippingRanges_T | null) {
         const envVersion = environment.getEnvVersion();
         const timeStep = Math.floor(environment.getTimeOfDay() * 600);
         let unchanged = this.visibilityCacheInitialized
@@ -2130,6 +2152,7 @@ export class SectorObject extends GameObject {
             && this.visibilityCacheTopLevelOnly === topLevelOnly
             && this.visibilityCacheDistanceSq === staticMeshCullDistanceSq
             && this.visibilityCacheEmitterDistanceSq === emitterCullDistanceSq
+            && this.visibilityCacheClippingRanges === clippingRanges
             && this.visibilityCacheEnvVersion === envVersion
             && this.visibilityCacheTimeStep === timeStep;
 
@@ -2149,6 +2172,7 @@ export class SectorObject extends GameObject {
         this.visibilityCacheTopLevelOnly = topLevelOnly;
         this.visibilityCacheDistanceSq = staticMeshCullDistanceSq;
         this.visibilityCacheEmitterDistanceSq = emitterCullDistanceSq;
+        this.visibilityCacheClippingRanges = clippingRanges;
         this.visibilityCacheEnvVersion = envVersion;
         this.visibilityCacheTimeStep = timeStep;
 
@@ -2297,55 +2321,147 @@ export class SectorObject extends GameObject {
         }
     }
 
-    public updateVisibility(environment: L2Environment, cameraPosition: THREE.Vector3, cameraFrustum: THREE.Frustum, frustumCullingEnabled: boolean = true, topLevelOnly: boolean = false, staticMeshCullDistanceSq: number = Infinity, emitterCullDistanceSq: number = Infinity, auxiliary = false, now = performance.now()) {
+    protected getStaticMeshActorViewAlpha(uuid: string, x: number, y: number, camera: Vector3, range: number, now: number, auxiliary: boolean): number {
+        const distanceSq = (x - camera.x) ** 2 + (y - camera.y) ** 2;
+
+        if (auxiliary) return distanceSq < (range + ACTOR_VIEW_BAND) ** 2 ? 255 : -1;
+        let view = this.staticMeshActorViews.get(uuid);
+
+        if (!view) this.staticMeshActorViews.set(uuid, view = { type: EActorViewType_T.EAVT_None, start: now, alpha: 255 });
+        let previous = view.type;
+        let elapsed = Math.max(0, now - view.start);
+
+        if (elapsed >= ACTOR_VIEW_DURATION) {
+            if (previous === EActorViewType_T.EAVT_InSighting) previous = EActorViewType_T.EAVT_InSight;
+            if (previous === EActorViewType_T.EAVT_OutSighting) previous = EActorViewType_T.EAVT_OutSight;
+        }
+
+        const type = distanceSq <= (range - ACTOR_VIEW_BAND) ** 2 ? EActorViewType_T.EAVT_InSight
+            : distanceSq < range ** 2 ? EActorViewType_T.EAVT_InSighting
+            : distanceSq < (range + ACTOR_VIEW_BAND) ** 2 ? EActorViewType_T.EAVT_OutSighting : EActorViewType_T.EAVT_OutSight;
+        const inSight = type <= EActorViewType_T.EAVT_InSighting;
+
+        // AActor::SetActorViewType C4 0x104f4780
+        if (previous === EActorViewType_T.EAVT_None || inSight !== (previous <= EActorViewType_T.EAVT_InSighting)) {
+            const reverse = previous === EActorViewType_T.EAVT_InSighting && type === EActorViewType_T.EAVT_OutSighting || previous === EActorViewType_T.EAVT_OutSighting && type === EActorViewType_T.EAVT_InSighting;
+
+            elapsed = reverse ? ACTOR_VIEW_DURATION - elapsed : 0;
+            view.start = now - elapsed;
+            previous = type;
+        }
+
+        view.type = previous;
+        if (previous === EActorViewType_T.EAVT_InSighting || previous === EActorViewType_T.EAVT_OutSighting) {
+            this.staticMeshActorViewTransitioning = true;
+            const fraction = Math.min(1, elapsed / ACTOR_VIEW_DURATION);
+
+            view.alpha = Math.trunc(Math.fround((previous === EActorViewType_T.EAVT_InSighting ? fraction : 1 - fraction) * 255));
+        } else view.alpha = previous === EActorViewType_T.EAVT_InSight ? 255 : -1;
+
+        return view.alpha;
+    }
+
+    protected setStaticMeshActorViewAlpha(mesh: LitActorMesh, alpha: number): void {
+        let materials = this.cacheActorViewMaterials.get(mesh);
+
+        if (alpha < 0 || alpha === 255) {
+            if (materials && mesh.material === materials.fade) mesh.material = materials.source;
+            return;
+        }
+
+        if (!materials || mesh.material !== materials.source && mesh.material !== materials.fade) {
+            const source = mesh.material;
+            const fade = Array.isArray(source) ? source.map(material => this.createActorViewMaterial(material, false)) : this.createActorViewMaterial(source, false);
+
+            this.cacheActorViewMaterials.set(mesh, materials = { source, fade });
+        }
+
+        const { source, fade } = materials;
+        if (Array.isArray(fade)) {
+            for (let i = 0; i < fade.length; i++)
+                if (fade[i] !== (source as Material[])[i]) (fade[i] as MeshStaticMaterial).uniforms.texModifierAlpha.value = alpha / 255;
+        } else if (fade !== source) (fade as MeshStaticMaterial).uniforms.texModifierAlpha.value = alpha / 255;
+        mesh.material = fade;
+    }
+
+    protected createActorViewMaterial(material: Material, batched: boolean): Material {
+        const source = material as MeshStaticMaterial;
+        if (!source.isStaticMeshMaterial) return material;
+
+        let fade = batched ? this.cacheBatchActorViewMaterials.get(source) : null;
+        if (!fade) {
+            fade = source.createActorViewMaterial(batched);
+            if (batched) this.cacheBatchActorViewMaterials.set(source, fade);
+            this.actorViewMaterials.add(fade);
+        }
+
+        return fade;
+    }
+
+    protected getBatchActorView(mesh: LitActorMesh): BatchActorView_T {
+        let view = this.cacheBatchActorViews.get(mesh);
+        if (view) return view;
+
+        const base = mesh.material, source = Array.isArray(base) ? base : [base];
+        const alpha = new Uint8Array(mesh.batchElements.length).fill(255);
+        const attribute = new BufferAttribute(new Uint8Array(mesh.geometry.getAttribute("position").count).fill(255), 1, true).setUsage(DynamicDrawUsage);
+
+        mesh.geometry.setAttribute("actorViewAlpha", attribute);
+        this.cacheBatchActorViews.set(mesh, view = { alpha, attribute, base, source, materials: source.slice(), slots: new Map() });
+        return view;
+    }
+
+    protected getBatchActorViewSlot(mesh: LitActorMesh, view: BatchActorView_T, index: number): number {
+        let slot = view.slots.get(index);
+        if (slot !== undefined) {
+            if (slot !== index) mesh.material = view.materials;
+            return slot;
+        }
+
+        const source = view.source[index], fade = this.createActorViewMaterial(source, true);
+
+        slot = fade === source ? index : view.materials.push(fade) - 1;
+        view.slots.set(index, slot);
+        if (slot !== index) mesh.material = view.materials;
+        return slot;
+    }
+
+    public disposeStaticMeshActorViews(): void {
+        for (const material of this.actorViewMaterials)
+            if (!this.retainedResources.has(material)) material.dispose();
+        this.actorViewMaterials.clear();
+        this.cacheBatchActorViewMaterials.clear();
+        this.staticMeshActorViews.clear();
+    }
+
+    public updateVisibility(environment: L2Environment, cameraPosition: THREE.Vector3, cameraFrustum: THREE.Frustum, frustumCullingEnabled: boolean = true, topLevelOnly: boolean = false, staticMeshCullDistanceSq: number = Infinity, emitterCullDistanceSq: number = Infinity, auxiliary = false, now = performance.now(), clippingRanges: SectorClippingRanges_T | null = null) {
         if (!auxiliary) this.updateLights(environment);
 
-        if (this.isVisibilityCacheValid(environment, cameraPosition, cameraFrustum, frustumCullingEnabled, topLevelOnly, staticMeshCullDistanceSq, emitterCullDistanceSq) && !this.lodTransitioning) {
+        if (this.isVisibilityCacheValid(environment, cameraPosition, cameraFrustum, frustumCullingEnabled, topLevelOnly, staticMeshCullDistanceSq, emitterCullDistanceSq, clippingRanges) && !this.lodTransitioning && !this.staticMeshActorViewTransitioning) {
             if (this.terrainRenderables) for (const terrain of this.terrainRenderables.stitched)
                 if (terrain.needsStitchedLightingUpdate()) terrain.update(this, environment);
             return;
         }
 
-        if (!auxiliary) this.lodTransitioning = false;
+        if (!auxiliary) {
+            this.lodTransitioning = false;
+            this.staticMeshActorViewTransitioning = false;
+            if (!clippingRanges) this.staticMeshActorViews.clear();
+        }
         const library = (this as any).decodeLibrary as DecodeLibrary;
 
         if (!this.bspGroup && !this.staticMeshGroup) {
-            this.updateTerrainSectors(environment, cameraPosition, cameraFrustum, frustumCullingEnabled);
+            this.updateTerrainSectors(environment, cameraPosition, cameraFrustum, frustumCullingEnabled, true, 0n, clippingRanges?.terrain);
             return;
         }
 
-        const cameraLeaf = this.findPositionLeaf(cameraPosition);
-        const isCameraInSector = cameraLeaf !== null && cameraLeaf >= 0;
-
+        const leafIndex = this.findPositionLeaf(cameraPosition);
+        const isCameraInSector = leafIndex !== null && leafIndex >= 0;
         this.helpers.visible = isCameraInSector;
 
         const leafOnlyMode = !isCameraInSector;
-        const activeZoneMask = leafOnlyMode ? this.outdoorZoneMask : this.getActiveZoneMask(cameraPosition, cameraLeaf);
-
-        let currentZone: number | null = null;
-        const leafIndex = cameraLeaf;
-        if (leafIndex !== null && leafIndex >= 0 && leafIndex < this.bspLeaves.length) {
-            currentZone = this.bspLeaves[leafIndex].zone;
-        }
-        if (currentZone === null || currentZone < 0) {
-            currentZone = this.findPositionZone(cameraPosition);
-        }
-
-        const zoneChanged = currentZone !== null && currentZone >= 0 && (this.lastLoggedZone === null || this.lastLoggedZone !== currentZone);
-        const leafChanged = leafIndex !== null && leafIndex >= 0 && (this.lastLoggedLeaf === null || this.lastLoggedLeaf !== leafIndex);
-
-        if (!auxiliary && (zoneChanged || leafChanged)) {
-            if (zoneChanged) {
-                const previousZone = this.lastLoggedZone !== null ? this.lastLoggedZone : "unknown";
-                console.log(`[Zone Change] Zone: ${previousZone} -> ${currentZone}`);
-                this.lastLoggedZone = currentZone;
-            }
-            if (leafChanged) {
-                const previousLeaf = this.lastLoggedLeaf !== null ? this.lastLoggedLeaf : "unknown";
-                console.log(`[Leaf Change] Leaf: ${previousLeaf} -> ${leafIndex}`);
-                this.lastLoggedLeaf = leafIndex;
-            }
-        }
+        const activeZoneMask = leafOnlyMode ? this.outdoorZoneMask : this.getActiveZoneMask(cameraPosition, leafIndex);
+        if (!auxiliary) this.logCameraChange(cameraPosition, leafIndex);
 
         const { visibleNodes, visibleLeaves, finalZoneMask, occludedNodes } = this.traverseBSP(
             cameraPosition,
@@ -2361,13 +2477,7 @@ export class SectorObject extends GameObject {
         this.occludedBSPNodes = occludedNodes;
 
         if (this.bspGroup && this.bspSections && this.nodeToSection) {
-            const visibleSections = new Set<number>();
-            visibleNodes.forEach(nodeIndex => {
-                const sectionIndex = this.nodeToSection![nodeIndex];
-                if (sectionIndex !== undefined && sectionIndex >= 0) {
-                    visibleSections.add(sectionIndex);
-                }
-            });
+            const visibleSections = this.getVisibleSections(visibleNodes);
             let visibleMeshCount = 0;
             let bspAmbientColor: ColorByte | null = null;
             let bspLightmapColor: ColorByte | null = null;
@@ -2443,21 +2553,13 @@ export class SectorObject extends GameObject {
                 }
             });
 
-            // if (!auxiliary && zoneChanged && bspAmbientColor) {
+            // if (!auxiliary && bspAmbientColor) {
             //     console.log(`[BSP Ambient] Outdoor: ${outdoorCount}, Indoor: ${indoorCount}, Color: rgb(${bspAmbientColor.r.toFixed(2)}, ${bspAmbientColor.g.toFixed(2)}, ${bspAmbientColor.b.toFixed(2)})`);
             // }
 
             this.sortTranslucentBSP(cameraPosition);
 
-            if (zoneChanged && currentZone !== null && currentZone >= 0) {
-                const finalActiveZones: number[] = [];
-                for (let i = 0; i < 64; i++) {
-                    if (finalZoneMask & (1n << BigInt(i))) {
-                        finalActiveZones.push(i);
-                    }
-                }
-                // console.log(`[BSP Visibility] Zone: ${currentZone}, Active zones: [${finalActiveZones.join(', ')}], Visible nodes: ${visibleNodes.size}, Visible sections: ${visibleSections.size}/${this.bspSections!.length}, Visible meshes: ${visibleMeshCount}`);
-            }
+            // console.log(`[BSP Visibility] Zone: ${this.lastLoggedZone}, Active zones: [${getActiveZones(finalZoneMask).join(', ')}], Visible nodes: ${visibleNodes.size}, Visible sections: ${visibleSections.size}/${this.bspSections!.length}, Visible meshes: ${visibleMeshCount}`);
         }
 
         if (library && this.staticMeshGroup && this.staticMeshMap.size > 0) {
@@ -2478,8 +2580,11 @@ export class SectorObject extends GameObject {
                         const isRangeIgnored = !!(actor as any).isRangeIgnored;
                         const isFrustumVisible = !frustumCullingEnabled || (isRangeIgnored ? intersectsActorBounds(actor.bounds.min, actor.bounds.max, cameraFrustum, true) : cameraFrustum.intersectsBox(tmpActorBox));
                         const isZoneVisible = !frustumCullingEnabled || !actor.zoneMask || !!(actor.zoneMask & finalZoneMask);
+                        if (!isFrustumVisible || !isZoneVisible || !this.zoneVisibility.intersectsBounds(actor.zoneMask, actor.bounds.min, actor.bounds.max)) continue;
 
-                        if (isFrustumVisible && isZoneVisible && this.zoneVisibility.intersectsBounds(actor.zoneMask, actor.bounds.min, actor.bounds.max) && (isRangeIgnored || isActorInRange(actor.bounds.min, actor.bounds.max, cameraPosition, staticMeshCullDistanceSq))) {
+                        const inRange = isRangeIgnored || clippingRanges || isActorInRange(actor.bounds.min, actor.bounds.max, cameraPosition, staticMeshCullDistanceSq);
+
+                        if (inRange) {
                             this.staticActorVisibleStamps[actorIndex] = stamp;
                         }
                     }
@@ -2504,8 +2609,9 @@ export class SectorObject extends GameObject {
 
             for (const { object, uuid, actorIndex } of this.staticMeshVisibilityEntries) {
                 if ((object as any).isBatch) {
-                    const batchElements = (object as any).batchElements;
-                    const geometry = (object as any).geometry;
+                    const mesh = object as LitActorMesh;
+                    const batchElements = mesh.batchElements;
+                    const geometry = mesh.geometry;
                     if (!batchElements || !geometry) continue;
 
                     const sortedTransparentMats = (object as any).sortedTransparentMaterialIndexes as Set<number> | undefined;
@@ -2522,6 +2628,8 @@ export class SectorObject extends GameObject {
                         elemRelight = (object as any).elemRelight = new Uint8Array(batchElements.length);
                     const batchVisibility = this.getBatchVisibility(batchElements), leafVisibility = batchVisibility.visible, centers = batchVisibility.centers;
                     let visibilityChanged = false, lodChanged = false;
+                    let actorView = this.cacheBatchActorViews.get(mesh), actorViewChanged = false;
+                    let alphaStart = Infinity, alphaEnd = 0;
                     const useBounds = frustumCullingEnabled && batchVisibility.nodes.length > 0;
                     const { indices, frustumVisible } = batchVisibility;
                     let count = batchElements.length;
@@ -2537,7 +2645,7 @@ export class SectorObject extends GameObject {
                         const ei = useBounds ? indices[i] : i;
                         const elem = batchElements[ei];
 
-                        let elemVisible = false, distSq = 0;
+                        let elemVisible = false, distSq = 0, alpha = 255;
                         let inVisibleLeaves = leafVisibility[ei] === 1;
                         if (leafVisibility[ei] === 2) {
                             inVisibleLeaves = !elem.leaves || elem.leaves.length === 0;
@@ -2556,10 +2664,34 @@ export class SectorObject extends GameObject {
                             const y = cameraPosition.y - centers[offset + 1];
                             const z = cameraPosition.z - centers[offset + 2];
                             distSq = x * x + y * y + z * z;
-                            elemVisible = isFrustumVisible && (!frustumCullingEnabled || !elem.zoneMask || elem.zoneMask === finalZoneMask || !!(elem.zoneMask & finalZoneMask)) && this.zoneVisibility.intersectsBounds(elem.zoneMask, elem.boundsMin, elem.boundsMax) && (elem.isRangeIgnored || useBounds && distSq <= staticMeshCullDistanceSq || isActorInRange(elem.boundsMin, elem.boundsMax, cameraPosition, staticMeshCullDistanceSq));
+                            if (isFrustumVisible && (!frustumCullingEnabled || !elem.zoneMask || elem.zoneMask === finalZoneMask || !!(elem.zoneMask & finalZoneMask)) && this.zoneVisibility.intersectsBounds(elem.zoneMask, elem.boundsMin, elem.boundsMax)) {
+                                if (elem.isRangeIgnored) elemVisible = true;
+                                else if (clippingRanges && elem.position) {
+                                    const range = elem.hasStaticMeshLod ? clippingRanges.staticMeshLod : clippingRanges.staticMesh;
+
+                                    alpha = this.getStaticMeshActorViewAlpha(elem.uuid, elem.position[0], elem.position[1], cameraPosition, range, now, auxiliary);
+                                    elemVisible = alpha >= 0;
+                                } else elemVisible = useBounds && distSq <= staticMeshCullDistanceSq || isActorInRange(elem.boundsMin, elem.boundsMax, cameraPosition, staticMeshCullDistanceSq);
+                            }
                         }
 
-                        const lod = (object as LitActorMesh).batchLods?.[ei];
+                        if (!auxiliary) {
+                            if (!elemVisible) alpha = 255;
+                            const previous = actorView ? actorView.alpha[ei] : 255;
+
+                            if (previous !== alpha) {
+                                if (!actorView) actorView = this.getBatchActorView(mesh);
+                                const { startVertex, count: vertexCount } = mesh.perActorAmbient[ei];
+
+                                actorView.alpha[ei] = alpha;
+                                (actorView.attribute.array as Uint8Array).fill(alpha, startVertex, startVertex + vertexCount);
+                                alphaStart = Math.min(alphaStart, startVertex);
+                                alphaEnd = Math.max(alphaEnd, startVertex + vertexCount);
+                                if ((previous === 255) !== (alpha === 255)) actorViewChanged = true;
+                            }
+                        }
+
+                        const lod = mesh.batchLods?.[ei];
                         if (!auxiliary && elemVisible && lod) {
                             if (lod.update(cameraPosition, this.staticMeshLod, now)) lodChanged = true;
                             if (lod.transitioning) this.lodTransitioning = true;
@@ -2574,10 +2706,21 @@ export class SectorObject extends GameObject {
                         }
                     }
 
+                    if (alphaStart < alphaEnd) {
+                        const attribute = actorView.attribute, range = attribute.updateRanges[0];
+                        if (range) {
+                            alphaStart = Math.min(alphaStart, range.start);
+                            alphaEnd = Math.max(alphaEnd, range.start + range.count);
+                            attribute.clearUpdateRanges();
+                        }
+                        attribute.addUpdateRange(alphaStart, alphaEnd - alphaStart);
+                        attribute.needsUpdate = true;
+                    }
+
                     let sortChanged = false;
                     const previousGroups = (object as any).visibleBatchGroups as BatchGroup_T[];
 
-                    if (!visibilityChanged && !lodChanged && sortedTransparentMats?.size && previousGroups) {
+                    if (!visibilityChanged && !lodChanged && !actorViewChanged && (actorView || sortedTransparentMats?.size) && previousGroups) {
                         let previousDistance = Infinity, previousMaterial = -1;
 
                         for (const group of previousGroups) {
@@ -2596,23 +2739,24 @@ export class SectorObject extends GameObject {
 
                     if (visibilityChanged) (object as any).needsRelightPass = true; // catch up a newly-visible element's dynamic lighting
 
-                    if (visibilityChanged || lodChanged || sortChanged) {
+                    const rebuildGroups = visibilityChanged || lodChanged || actorViewChanged;
+                    if (rebuildGroups || sortChanged) {
                         let groupPool = (object as any).batchGroupPool as BatchGroup_T[];
                         if (!groupPool) groupPool = (object as any).batchGroupPool = [];
 
                         let visibleGroups = (object as any).visibleBatchGroups as BatchGroup_T[];
                         if (!visibleGroups) visibleGroups = (object as any).visibleBatchGroups = [];
 
-                        let groupCount = visibilityChanged || lodChanged ? 0 : visibleGroups.length;
+                        let groupCount = rebuildGroups ? 0 : visibleGroups.length;
 
-                        if (visibilityChanged || lodChanged) for (let i = 0; i < count; i++) {
+                        if (rebuildGroups) for (let i = 0; i < count; i++) {
                             const ei = useBounds ? indices[i] : i;
                             if (!elemVisibility[ei]) continue;
 
-                            const distance = elemDistances[ei];
+                            const distance = elemDistances[ei], fading = !auxiliary && clippingRanges && actorView && actorView.alpha[ei] !== 255;
 
                             for (const g of batchElements[ei].groups) {
-                                if (!g.count || g.lod !== undefined && !((object as LitActorMesh).batchLods[ei].mask & (1 << g.lod))) continue;
+                                if (!g.count || g.lod !== undefined && !(mesh.batchLods[ei].mask & (1 << g.lod))) continue;
 
                                 let entry = groupPool[groupCount];
                                 if (!entry) entry = groupPool[groupCount] = { elementIndex: 0, start: 0, packedStart: 0, count: 0, materialIndex: 0, distance: 0, transparent: 0, ordinal: 0 };
@@ -2620,7 +2764,7 @@ export class SectorObject extends GameObject {
                                 entry.elementIndex = ei;
                                 entry.start = g.start;
                                 entry.count = g.count;
-                                entry.materialIndex = g.materialIndex;
+                                entry.materialIndex = fading ? this.getBatchActorViewSlot(mesh, actorView, g.materialIndex) : g.materialIndex;
                                 entry.distance = distance;
                                 entry.ordinal = groupCount;
 
@@ -2631,7 +2775,7 @@ export class SectorObject extends GameObject {
                         visibleGroups.length = groupCount;
 
                         if (groupCount > 0) {
-                            rebuildBatchGroups(object, geometry, visibleGroups, sortedTransparentMats);
+                            rebuildBatchGroups(object, geometry, visibleGroups, sortedTransparentMats, actorView);
                         } else {
                             geometry.clearGroups();
                         }
@@ -2639,9 +2783,11 @@ export class SectorObject extends GameObject {
                         object.visible = groupCount > 0;
                     }
 
+                    if (!auxiliary && !clippingRanges && actorView && mesh.material === actorView.materials) mesh.material = actorView.base;
+
                     if (this.sortTransparent && object.visible && (object as any).sortedIndexBuffers) {
-                        const mesh = object as LitActorMesh, index = geometry.index;
-                        const packing = cacheBatchPacking.get(geometry), repacked = visibilityChanged || lodChanged || sortChanged;
+                        const index = geometry.index;
+                        const packing = cacheBatchPacking.get(geometry), repacked = rebuildGroups || sortChanged;
                         const ranges = packing && packing.index === index && packing.indexVersion === index.version ? packing.ranges : null;
                         let changed = false;
 
@@ -2674,6 +2820,7 @@ export class SectorObject extends GameObject {
 
                 } else {
                     let isVisible = this.staticActorVisibleStamps[actorIndex] === stamp;
+                    const mesh = object as LitActorMesh;
 
                     if (!isVisible && (object as any).actorBoundsMin && !isCameraInSector) {
                         tmpActorBox.min.fromArray((object as any).actorBoundsMin);
@@ -2682,11 +2829,19 @@ export class SectorObject extends GameObject {
                         const isFrustumVisible = !frustumCullingEnabled || ((object as any).actorRangeIgnored ? intersectsActorBounds((object as any).actorBoundsMin, (object as any).actorBoundsMax, cameraFrustum, true) : cameraFrustum.intersectsBox(tmpActorBox));
                         const zoneMask = (object as any).actorZoneMask as bigint;
                         const isZoneVisible = !frustumCullingEnabled || !zoneMask || !!(zoneMask & finalZoneMask);
-                        isVisible = isFrustumVisible && isZoneVisible && ((object as any).actorRangeIgnored || isActorInRange((object as any).actorBoundsMin, (object as any).actorBoundsMax, cameraPosition, staticMeshCullDistanceSq));
+                        if (isFrustumVisible && isZoneVisible)
+                            isVisible = mesh.actorRangeIgnored || !!clippingRanges || isActorInRange(mesh.actorBoundsMin, mesh.actorBoundsMax, cameraPosition, staticMeshCullDistanceSq);
                     }
 
-                    object.visible = isVisible && !this.hiddenActorUuids.has(uuid);
-                    const mesh = object as LitActorMesh;
+                    if (isVisible && this.hiddenActorUuids.has(uuid)) isVisible = false;
+                    let alpha = 255;
+                    if (isVisible && clippingRanges && !mesh.actorRangeIgnored) {
+                        const range = mesh.hasStaticMeshLod ? clippingRanges.staticMeshLod : clippingRanges.staticMesh;
+
+                        alpha = this.getStaticMeshActorViewAlpha(uuid, mesh.matrixWorld.elements[12], mesh.matrixWorld.elements[13], cameraPosition, range, now, auxiliary);
+                    }
+                    if (clippingRanges && !auxiliary || this.cacheActorViewMaterials.has(mesh)) this.setStaticMeshActorViewAlpha(mesh, alpha);
+                    object.visible = isVisible && alpha >= 0;
                     if (!auxiliary && object.visible && mesh.lod) {
                         mesh.lod.update(cameraPosition, this.staticMeshLod, now, mesh.matrixWorld);
                         if (mesh.lod.transitioning) this.lodTransitioning = true;
@@ -2744,7 +2899,7 @@ export class SectorObject extends GameObject {
         }
 
         const terrainZoneVisible = !frustumCullingEnabled || (finalZoneMask & this.outdoorZoneMask) !== 0n;
-        this.updateTerrainSectors(environment, cameraPosition, cameraFrustum, frustumCullingEnabled, terrainZoneVisible, finalZoneMask & this.outdoorZoneMask);
+        this.updateTerrainSectors(environment, cameraPosition, cameraFrustum, frustumCullingEnabled, terrainZoneVisible, finalZoneMask & this.outdoorZoneMask, clippingRanges?.terrain);
     }
 
     protected updateStaticVisibleLeaves(visibleLeaves: Set<number>): void {
@@ -2879,7 +3034,7 @@ export class SectorObject extends GameObject {
             for (let i = 0; i < decorations.length; i++) decorations[i].updateWind(wind, deltaTime, cameraPosition, cameraFrustum, simulation);
     }
 
-    protected updateTerrainSectors(environment: L2Environment, cameraPosition: THREE.Vector3, cameraFrustum: THREE.Frustum, frustumCullingEnabled: boolean, zoneVisible: boolean = true, outdoorMask = 0n) {
+    protected updateTerrainSectors(environment: L2Environment, cameraPosition: THREE.Vector3, cameraFrustum: THREE.Frustum, frustumCullingEnabled: boolean, zoneVisible: boolean = true, outdoorMask = 0n, terrainCullDistanceSq = Infinity) {
         if (!this.terrainRenderables) {
             const batches: Mesh[] = [];
             const standalone: any[] = [];
@@ -2921,7 +3076,7 @@ export class SectorObject extends GameObject {
 
         for (const batch of this.terrainRenderables.batches) {
             const batchGeo = batch.geometry as BufferGeometry;
-            const sectors = (batch as any).sectors as any[];
+            const sectors = (batch as any).sectors as Terrain[];
             const originalGroups = (batch as any).originalGroups as any[];
             if (!sectors || !batchGeo || !originalGroups) continue;
 
@@ -2935,7 +3090,8 @@ export class SectorObject extends GameObject {
             let visibleCount = 0;
             for (let i = 0; i < sectors.length; i++) {
                 const sector = sectors[i];
-                const isVisible = zoneVisible && (!frustumCullingEnabled || intersectsBoxIgnoringRange(sector.bounds, cameraFrustum)); // bIgnoredRange meshes draw past the fog plane, terrain must still occlude them
+                const isVisible = zoneVisible && (!frustumCullingEnabled || intersectsBoxIgnoringRange(sector.bounds, cameraFrustum)) // bIgnoredRange meshes draw past the fog plane, terrain must still occlude them
+                    && (terrainCullDistanceSq === Infinity || isWithinPlanarRange(sector.decorationCenter.x, sector.decorationCenter.y, cameraPosition, terrainCullDistanceSq));
                 if (isVisible) {
                     if (cached.visible[visibleCount] !== i) { changed = true; cached.visible[visibleCount] = i; }
                     visibleCount++;
@@ -2981,6 +3137,13 @@ export class SectorObject extends GameObject {
         }
 
         for (const terrain of this.terrainRenderables.standalone) {
+            if (terrainCullDistanceSq !== Infinity && !isWithinPlanarRange(terrain.decorationCenter.x, terrain.decorationCenter.y, cameraPosition, terrainCullDistanceSq)) {
+                if (terrain.visible) {
+                    terrain.visible = false;
+                    this.terrainRangeHidden.add(terrain);
+                }
+            } else if (this.terrainRangeHidden.delete(terrain)) terrain.visible = true;
+
             const isVisible = zoneVisible && terrain.visible;
             if (isVisible) {
                 terrain.update?.(this, environment);

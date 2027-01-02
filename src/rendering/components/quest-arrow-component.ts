@@ -1,6 +1,7 @@
 import { Object3D, Vector3 } from "three";
 import { EPhysics_T } from "@l2js/engine/contracts/actor";
 import type RenderManager from "../render-manager";
+import { minChronicle } from "../../chronicle-range";
 
 const tmpLocation = new Vector3();
 
@@ -18,6 +19,7 @@ export class QuestArrowComponent {
         this.effect = null;
     }
 
+    @minChronicle("C3")
     public draw() {
         if (!this.createEffect || !this.getDestination || !this.canDraw()) return;
 

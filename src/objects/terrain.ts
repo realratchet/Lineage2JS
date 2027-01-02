@@ -1,9 +1,11 @@
-import DynamicLight from "./dynamic-light";
+import type DynamicLight from "./dynamic-light";
 import type TerrainDecoration from "./terrain-decoration";
-import { SectorObject } from "./zone-object";
+import type { SectorObject } from "./zone-object";
+import { visitLightVertices } from "../assets/decoders/static-lighting";
 import type { L2Environment } from "../rendering/l2-env";
 import { Box3, DynamicDrawUsage, Vector3 } from "three";
 import type { CollisionPrimitive_T, ICollidable } from "./objects";
+import type { Vector3Arr } from "@l2js/engine";
 import RAPIER, { ColliderDesc, RigidBodyDesc } from "@dimforge/rapier3d";
 import { ColorByte } from "../utils/color-byte";
 import buildTriangleIndex from "../physics/triangle-index";
@@ -17,6 +19,24 @@ const tmpNormal = new Vector3();
 // const tmpSun = new Color();
 const cbAmbient = new ColorByte();
 const cbLight = new ColorByte();
+
+type TerrainEdge_T = { start: number, stride: number, count: number };
+
+const eastEdge = { start: 16, stride: 17, count: 17 };
+const southEdge = { start: 16 * 17, stride: 1, count: 17 };
+const southEastCorner = { start: 16 * 17 + 16, stride: 1, count: 1 };
+
+function copyEdgeColors(target: Uint8ClampedArray, neighbor: Uint8ClampedArray, edge: TerrainEdge_T) {
+    if (!neighbor) return;
+
+    for (let i = 0; i < edge.count; i++) {
+        const source = i * edge.stride * 3;
+        const dest = edge.start * 3 + source;
+        target[dest] = neighbor[source];
+        target[dest + 1] = neighbor[source + 1];
+        target[dest + 2] = neighbor[source + 2];
+    }
+}
 
 function expandTerrainPasses(geometry: THREE.BufferGeometry, material: THREE.Material | THREE.Material[]): THREE.Material | THREE.Material[] {
     const materials = Array.isArray(material) ? material : [material];
@@ -86,6 +106,8 @@ export class Terrain extends GameMesh implements ICollidable {
     public terrainSegmentUuid: string;
     public terrainInfoUuid: string;
     public terrainInfoActor: ScriptHost_T = null;
+    protected sector: SectorObject = null;
+    protected zone: ScriptHost_T = null;
 
     public useShadowLerp: boolean = true;
     public lightingRevision: number = 0;
@@ -94,6 +116,8 @@ export class Terrain extends GameMesh implements ICollidable {
     public batchVertexOffset: number = 0;
     public batchIndexOffset: number = 0;
     public batchSectorIndex: number = -1;
+    declare public batchGroupOffset: number;
+    declare public batchGroupCount: number;
 
     public constructor(geometry: THREE.BufferGeometry, material: THREE.Material | THREE.Material[], fieldInfo?: TerrainFieldInfo_T, lightingInfo?: TerrainLightingInfo_T) {
         super(geometry, expandTerrainPasses(geometry, material));
@@ -129,6 +153,25 @@ export class Terrain extends GameMesh implements ICollidable {
         if (offsetY !== undefined) this.offsetY = offsetY;
         if (heightmapX !== undefined) this.heightmapX = heightmapX;
         if (heightmapY !== undefined) this.heightmapY = heightmapY;
+    }
+
+    public setTerrainInfo(sector: SectorObject): void {
+        if (this.sector === sector) return;
+
+        const actor = sector.getTerrainInfoActor(this.terrainInfoUuid);
+        const zone = sector.pointRegion(tmpVertex.fromArray(getProperty(actor, "Location") as Vector3Arr)).Zone;
+
+        this.terrainInfoActor = actor;
+        this.sector = sector;
+        this.zone = zone;
+    }
+
+    public isInZone(location: Vector3, acceptLevelZone: boolean): boolean {
+        if (!this.sector) return true;
+
+        const zone = this.sector.pointRegion(location).Zone;
+
+        return zone === this.zone || acceptLevelZone && zone === this.sector.levelInfoActor;
     }
 
     public getDecoLayerAlpha(location: THREE.Vector3, radius: number = 0): number {
@@ -259,36 +302,9 @@ export class Terrain extends GameMesh implements ICollidable {
     protected syncStitchedBoundaryColors() {
         const cache = this.staticLightingCache!;
 
-        if (this.stitchEastNeighbor?.staticLightingCache) {
-            const n = this.stitchEastNeighbor.staticLightingCache;
-            for (let y = 0; y < 17; y++) {
-                const selfIdx = (y * 17 + 16) * 3;
-                const neighborIdx = (y * 17 + 0) * 3;
-                cache[selfIdx + 0] = n[neighborIdx + 0];
-                cache[selfIdx + 1] = n[neighborIdx + 1];
-                cache[selfIdx + 2] = n[neighborIdx + 2];
-            }
-        }
-
-        if (this.stitchSouthNeighbor?.staticLightingCache) {
-            const n = this.stitchSouthNeighbor.staticLightingCache;
-            for (let x = 0; x < 17; x++) {
-                const selfIdx = (16 * 17 + x) * 3;
-                const neighborIdx = (0 * 17 + x) * 3;
-                cache[selfIdx + 0] = n[neighborIdx + 0];
-                cache[selfIdx + 1] = n[neighborIdx + 1];
-                cache[selfIdx + 2] = n[neighborIdx + 2];
-            }
-        }
-
-        if (this.stitchCornerNeighbor?.staticLightingCache) {
-            const n = this.stitchCornerNeighbor.staticLightingCache;
-            const selfIdx = (16 * 17 + 16) * 3;
-            const neighborIdx = (0 * 17 + 0) * 3;
-            cache[selfIdx + 0] = n[neighborIdx + 0];
-            cache[selfIdx + 1] = n[neighborIdx + 1];
-            cache[selfIdx + 2] = n[neighborIdx + 2];
-        }
+        copyEdgeColors(cache, this.stitchEastNeighbor?.staticLightingCache, eastEdge);
+        copyEdgeColors(cache, this.stitchSouthNeighbor?.staticLightingCache, southEdge);
+        copyEdgeColors(cache, this.stitchCornerNeighbor?.staticLightingCache, southEastCorner);
 
         this.lastStitchEastRevision = this.stitchEastNeighbor?.lightingRevision ?? -1;
         this.lastStitchSouthRevision = this.stitchSouthNeighbor?.lightingRevision ?? -1;
@@ -310,49 +326,33 @@ export class Terrain extends GameMesh implements ICollidable {
 
         const ox = this.position.x, oy = this.position.y, oz = this.position.z;
 
-        for (const { instance: light, flags } of lights) {
+        for (const entry of lights) {
+            const light = entry.instance;
             if (!light) continue;
 
-            const bitPtrIter = this.iterFlags(flags);
-            let bitMask = 0x1;
-            let bitPtr = bitPtrIter.next().value;
             const col = light.color;
+            visitLightVertices(entry, vertexCount, vi => {
+                const sourceVi = vertexOffset + vi;
+                tmpVertex.fromBufferAttribute(attrPositions, sourceVi);
 
-            for (let vi = 0; vi < vertexCount; vi++) {
-                if ((bitPtr & bitMask) !== 0) {
-                    const sourceVi = vertexOffset + vi;
-                    tmpVertex.fromBufferAttribute(attrPositions, sourceVi);
-
-                    if (!this.batchGeometry) {
-                        tmpVertex.x += ox;
-                        tmpVertex.y += oy;
-                        tmpVertex.z += oz;
-                    }
-
-                    tmpNormal.fromBufferAttribute(attrNormals, sourceVi);
-
-                    // 0.5 inferred from the static-mesh bake constant (dbl_AABA38, 0x90c0ed) and the sun map's SampleIntensity*127.5 (flt_AAC438, 0x9a4514); CalcLight's own factor not independently read
-                    const intensity = light.sampleIntensity(tmpVertex, tmpNormal) * 0.5;
-
-                    if (intensity > 0) {
-                        target[targetOffset + vi * 3 + 0] += Math.floor(col.r * intensity);
-                        target[targetOffset + vi * 3 + 1] += Math.floor(col.g * intensity);
-                        target[targetOffset + vi * 3 + 2] += Math.floor(col.b * intensity);
-                    }
+                if (!this.batchGeometry) {
+                    tmpVertex.x += ox;
+                    tmpVertex.y += oy;
+                    tmpVertex.z += oz;
                 }
 
-                bitMask = (bitMask << 1) % 0x100;
-                if (!bitMask) {
-                    bitPtr = bitPtrIter.next().value;
-                    bitMask = 1;
+                tmpNormal.fromBufferAttribute(attrNormals, sourceVi);
+
+                // 0.5 inferred from the static-mesh bake constant (dbl_AABA38, 0x90c0ed) and the sun map's SampleIntensity*127.5 (flt_AAC438, 0x9a4514); CalcLight's own factor not independently read
+                const intensity = light.sampleIntensity(tmpVertex, tmpNormal) * 0.5;
+
+                if (intensity > 0) {
+                    target[targetOffset + vi * 3 + 0] += Math.floor(col.r * intensity);
+                    target[targetOffset + vi * 3 + 1] += Math.floor(col.g * intensity);
+                    target[targetOffset + vi * 3 + 2] += Math.floor(col.b * intensity);
                 }
-            }
+            });
         }
-    }
-
-    protected *iterFlags(arr: Uint8Array): Generator<number, null, unknown> {
-        for (let i = 0, len = arr.length; i < len; i++) yield arr[i];
-        return null;
     }
 
     protected getShadowMapIndex(timeOfDay: number): number {
@@ -476,8 +476,8 @@ export class Terrain extends GameMesh implements ICollidable {
         for (let i = 0; i < 3; i++) {
             const origin = this.position.getComponent(i);
             const a = Math.fround(positions[i] + origin);
-            const b = Math.fround(positions[16 * 17 * 3 + i] + origin);
-            const d = Math.fround(positions[16 * 3 + i] + origin);
+            const b = Math.fround(positions[southEdge.start * 3 + i] + origin);
+            const d = Math.fround(positions[eastEdge.start * 3 + i] + origin);
             const first = Math.fround(a + Math.fround((b - a) / 2));
 
             this.decorationCenter.setComponent(i, Math.fround(first + Math.fround((d - a) / 2)));
@@ -509,108 +509,59 @@ export class Terrain extends GameMesh implements ICollidable {
     protected lastStitchSouthRevision: number = -1;
     protected lastStitchCornerRevision: number = -1;
 
-    public stitchWestToEast(neighbor: Terrain) {
-        const targetGeometry = this.batchGeometry || this.geometry;
-        const attr = targetGeometry.getAttribute("position");
+    protected stitchEdge(neighbor: Terrain, edge: TerrainEdge_T): boolean | null {
+        const attr = (this.batchGeometry || this.geometry).getAttribute("position");
         const nAttr = (neighbor.batchGeometry || neighbor.geometry).getAttribute("position");
-        if (!attr || !nAttr) return false;
+        if (!attr || !nAttr) return null;
 
         const pos = attr.array as Float32Array;
         const nPos = nAttr.array as Float32Array;
-
-        const selfOffset = this.batchVertexOffset * 3;
-        const neighborOffset = neighbor.batchVertexOffset * 3;
-
-        const useAbsolute = !!(this.batchGeometry && neighbor.batchGeometry);
-        const hDiff = useAbsolute ? 0 : neighbor.position.z - this.position.z;
+        const selfOffset = (this.batchVertexOffset + edge.start) * 3 + 2;
+        const neighborOffset = neighbor.batchVertexOffset * 3 + 2;
+        const hDiff = this.batchGeometry && neighbor.batchGeometry ? 0 : neighbor.position.z - this.position.z;
         let changed = false;
 
-        for (let y = 0; y < 17; y++) {
-            const selfIdx = selfOffset + (y * 17 + 16) * 3 + 2; // Right Edge (x=16)
-            const neighborIdx = neighborOffset + (y * 17 + 0) * 3 + 2; // Neighbor Left Edge (x=0)
-            const height = nPos[neighborIdx] + hDiff;
+        for (let i = 0; i < edge.count; i++) {
+            const offset = i * edge.stride * 3;
+            const height = nPos[neighborOffset + offset] + hDiff;
+            if (pos[selfOffset + offset] === height) continue;
 
-            if (pos[selfIdx] === height) continue;
-
-            pos[selfIdx] = height;
+            pos[selfOffset + offset] = height;
             changed = true;
         }
+
+        if (!changed) return false;
+
+        attr.needsUpdate = true;
+        if (!this.batchGeometry) this.geometry.computeVertexNormals();
+        return true;
+    }
+
+    public stitchWestToEast(neighbor: Terrain) {
+        const changed = this.stitchEdge(neighbor, eastEdge);
+        if (changed === null) return false;
 
         this.stitchEastNeighbor = neighbor;
         this.lastStitchEastRevision = -1;
-
-        if (!changed) return false;
-
-        attr.needsUpdate = true;
-        if (!this.batchGeometry) this.geometry.computeVertexNormals();
-        return true;
+        return changed;
     }
 
     public stitchNorthToSouth(neighbor: Terrain) {
-        const targetGeometry = this.batchGeometry || this.geometry;
-        const attr = targetGeometry.getAttribute("position");
-        const nAttr = (neighbor.batchGeometry || neighbor.geometry).getAttribute("position");
-        if (!attr || !nAttr) return false;
-
-        const pos = attr.array as Float32Array;
-        const nPos = nAttr.array as Float32Array;
-
-        const selfOffset = this.batchVertexOffset * 3;
-        const neighborOffset = neighbor.batchVertexOffset * 3;
-
-        const useAbsolute = !!(this.batchGeometry && neighbor.batchGeometry);
-        const hDiff = useAbsolute ? 0 : neighbor.position.z - this.position.z;
-        let changed = false;
-
-        for (let x = 0; x < 17; x++) {
-            const selfIdx = selfOffset + (16 * 17 + x) * 3 + 2; // Bottom Edge (y=16)
-            const neighborIdx = neighborOffset + (0 * 17 + x) * 3 + 2; // Neighbor Top Edge (y=0)
-            const height = nPos[neighborIdx] + hDiff;
-
-            if (pos[selfIdx] === height) continue;
-
-            pos[selfIdx] = height;
-            changed = true;
-        }
+        const changed = this.stitchEdge(neighbor, southEdge);
+        if (changed === null) return false;
 
         this.stitchSouthNeighbor = neighbor;
         this.lastStitchSouthRevision = -1;
-
-        if (!changed) return false;
-
-        attr.needsUpdate = true;
-        if (!this.batchGeometry) this.geometry.computeVertexNormals();
-        return true;
+        return changed;
     }
 
     public stitchCorner(neighbor: Terrain) {
-        const targetGeometry = this.batchGeometry || this.geometry;
-        const attr = targetGeometry.getAttribute("position");
-        const nAttr = (neighbor.batchGeometry || neighbor.geometry).getAttribute("position");
-        if (!attr || !nAttr) return false;
-
-        const pos = attr.array as Float32Array;
-        const nPos = nAttr.array as Float32Array;
-
-        const selfOffset = this.batchVertexOffset * 3;
-        const neighborOffset = neighbor.batchVertexOffset * 3;
-
-        const useAbsolute = !!(this.batchGeometry && neighbor.batchGeometry);
-        const hDiff = useAbsolute ? 0 : neighbor.position.z - this.position.z;
-
-        const selfIdx = selfOffset + (16 * 17 + 16) * 3 + 2; // Bottom-Right corner
-        const neighborIdx = neighborOffset + (0 * 17 + 0) * 3 + 2; // Neighbor Top-Left corner
-        const height = nPos[neighborIdx] + hDiff;
+        const changed = this.stitchEdge(neighbor, southEastCorner);
+        if (changed === null) return false;
 
         this.stitchCornerNeighbor = neighbor;
         this.lastStitchCornerRevision = -1;
-
-        if (pos[selfIdx] === height) return false;
-
-        pos[selfIdx] = height;
-        attr.needsUpdate = true;
-        if (!this.batchGeometry) this.geometry.computeVertexNormals();
-        return true;
+        return changed;
     }
 
     public releaseStitching() { this.stitchEastNeighbor = this.stitchSouthNeighbor = this.stitchCornerNeighbor = null; } // neighbours chained every unloaded sector to the next
@@ -618,9 +569,7 @@ export class Terrain extends GameMesh implements ICollidable {
     public static stitchAll(terrains: Terrain[]) {
         const terrainMap = new Map<string, Terrain>();
         for (const t of terrains) {
-            t.stitchEastNeighbor = null;
-            t.stitchSouthNeighbor = null;
-            t.stitchCornerNeighbor = null;
+            t.releaseStitching();
 
             const key = `${t.mapX}_${t.mapY}_${t.offsetX}_${t.offsetY}`;
             terrainMap.set(key, t);

@@ -1,4 +1,6 @@
 import { characterCreationRaces } from "../build-settings";
+import type { CharTemplate_T } from "@chronicle/network/game-packets";
+import { FACE_OPTIONS, HAIR_COLOR_OPTIONS, HAIR_STYLE_FEMALE, HAIR_STYLE_MALE } from "@chronicle/nwindow/pawn-create-options";
 import { FontType_T } from "./nwindow-canvas";
 import { NDOM_EDIT_TEXTURES, NDomLayer, NDomButton_T, NDomEdit_T } from "./ndom";
 import { SKIN_SLOTS } from "./skin-textures";
@@ -8,7 +10,7 @@ import NWindowStyle from "./nwindow-style";
 
 export type PawnCreateStep_T = "race" | "class" | "sex" | "appearance";
 export type PawnCreateSelection_T = { race: number, isMystic: boolean, sex: PawnCreateSex_T, hairStyle: number, hairColor: number, face: number, step: PawnCreateStep_T };
-export type PawnCreateTemplate_T = { race: number, classId: number };
+export type PawnCreateTemplate_T = CharTemplate_T;
 
 const TEXT_COLOR = NWindowStyle.DEFAULT_COLOR;
 const BOTTOM_STRIP = 52;
@@ -20,20 +22,25 @@ const TEX_MENU_BACK = "L2UI_CH3.LobbyWnd.lobby_menuback";
 const TEX_TEXTBOX1 = "L2UI_CH3.Etc.textbox1";
 const TEX_TEXTBOX2 = "L2UI_CH3.Etc.textbox2";
 const TEX_TEXTBOX3 = "L2UI_CH3.Etc.textbox3";
-const TEX_PREV = "L2UI_CH3.Button.PREV1";
-const TEX_PREV_DOWN = "L2UI_CH3.Button.PREV1_down";
-const TEX_NEXT = "L2UI_CH3.Button.NEXT1";
-const TEX_NEXT_DOWN = "L2UI_CH3.Button.NEXT1_down";
-const TEX_BIGBUTTON = SKIN_SLOTS.bigButton;
-const TEX_BIGBUTTON_DOWN = SKIN_SLOTS.bigButtonDown;
-const TEX_LEFT = "l2ui.LobbyWnd.left";
-const TEX_LEFT_DOWN = "l2ui.LobbyWnd.left_click";
-const TEX_RIGHT = "l2ui.LobbyWnd.right";
-const TEX_RIGHT_DOWN = "l2ui.LobbyWnd.right_click";
-const TEX_ZOOMIN = "l2ui.LobbyWnd.zoomin";
-const TEX_ZOOMIN_DOWN = "l2ui.LobbyWnd.zoomin_click";
-const TEX_ZOOMOUT = "l2ui.LobbyWnd.zoomout";
-const TEX_ZOOMOUT_DOWN = "l2ui.LobbyWnd.zoomout_click";
+
+type PawnCreateSkin_T = {
+    setup: Rect_T, nameLabel: SysString_T, labelX: number, labelY: number[],
+    nameEdit: Rect_T, selectX: number, selectY: number[], selectWidth: number, selectHeight: number, selectText: Point_T,
+    arrowWidth: number, prev: [string, string], next: [string, string], prevX: number,
+    info: Rect_T, infoText: Point_T, infoTextWidth: number,
+    button: string, buttonDown: string, buttonOver: string, buttonWidth: number, buttonHeight: number, buttonY: [number, number], menu: Rect_T, roundButtons: string
+};
+
+type Point_T = [number, number];
+type Rect_T = [number, number, number, number];
+
+const pawnCreateSkin: PawnCreateSkin_T = {
+    setup: [24, 27, 256, 205], nameLabel: SysString_T.CharacterNameLabel, labelX: 33, labelY: [20, 55, 79, 103, 127, 151, 175],
+    nameEdit: [66, 17, 128, 17], selectX: 86, selectY: [52, 76, 100, 124, 148, 172], selectWidth: 136, selectHeight: 17, selectText: [3, 3],
+    arrowWidth: 15, prev: ["L2UI_CH3.Button.PREV1", "L2UI_CH3.Button.PREV1_down"], next: ["L2UI_CH3.Button.NEXT1", "L2UI_CH3.Button.NEXT1_down"], prevX: 136 - 33,
+    info: [24, 249, 256, 205], infoText: [7, 7], infoTextWidth: 242,
+    button: SKIN_SLOTS.bigButton, buttonDown: SKIN_SLOTS.bigButtonDown, buttonOver: `${SKIN_SLOTS.bigButton}_over`, buttonWidth: 96, buttonHeight: 23, buttonY: [20, 45], menu: [120 + 34, 138 + 10, 120, 138], roundButtons: "l2ui.LobbyWnd"
+};
 
 const RACE_OPTIONS = [SysString_T.Human, SysString_T.Elf, SysString_T.DarkElf, SysString_T.Orc, SysString_T.Dwarf]; // NCPawnSetupWnd init 0x100ce9c0 / sex pick 0x100ceff0: sysstring ids per selector.
 enum PawnCreateClass_T { Unselected = -1, Fighter = 0, Mystic = 1 }
@@ -41,10 +48,6 @@ enum PawnCreateSex_T { Unselected = -1, Male = 0, Female = 1 }
 
 const CLASS_OPTIONS = [SysString_T.Fighter, SysString_T.Mystic];
 const SEX_OPTIONS = [SysString_T.Male, SysString_T.Female];
-const HAIR_STYLE_MALE = [SysString_T.TypeA, SysString_T.TypeB, SysString_T.TypeC, SysString_T.TypeD, SysString_T.TypeE];
-const HAIR_STYLE_FEMALE = [SysString_T.TypeA, SysString_T.TypeB, SysString_T.TypeC, SysString_T.TypeD, SysString_T.TypeE, SysString_T.TypeF, SysString_T.TypeG];
-const HAIR_COLOR_OPTIONS = [SysString_T.TypeA, SysString_T.TypeB, SysString_T.TypeC, SysString_T.TypeD];
-const FACE_OPTIONS = [SysString_T.TypeA, SysString_T.TypeB, SysString_T.TypeC];
 
 const BASE_CLASS_IDS = [[0, 10], [18, 25], [31, 38], [44, 49], [53]]; // 0x100cc610: base class id per race, fighter / mystic.
 
@@ -59,17 +62,19 @@ export class NCSelectCtrl { // NCSelectCtrl OnCreate 0x100ce7b0, OnPaint 0x100cc
     protected index = -1;
     protected isEnabled = true;
 
-    public constructor(layer: NDomLayer, parent: HTMLElement, x: number, y: number, width: number, height: number) {
+    public constructor(layer: NDomLayer, parent: HTMLElement, x: number, y: number) {
+        const width = pawnCreateSkin.selectWidth, height = pawnCreateSkin.selectHeight;
+
         this.layer = layer;
         this.element = layer.createWindow(x, y, width, height, parent);
 
         layer.tile(this.element, 0, 0, 8, 17, 0, 0, 8, 17, TEX_TEXTBOX1);
         layer.tile(this.element, 8, 0, width - 54, 17, 0, 0, 8, 17, TEX_TEXTBOX2);
         layer.tile(this.element, width - 46, 0, 8, 17, 0, 0, 8, 17, TEX_TEXTBOX3);
-        this.caption = layer.text(this.element, "", TEXT_COLOR, FontType_T.SMALL, 3, 3);
+        this.caption = layer.text(this.element, "", TEXT_COLOR, FontType_T.SMALL, ...pawnCreateSkin.selectText);
         this.caption.hidden = true;
-        this.prevButton = layer.button(this.element, width - 33, 1, 15, 15, TEX_PREV, TEX_PREV_DOWN, TEX_PREV, null, () => this.step(-1));
-        this.nextButton = layer.button(this.element, width - 15, 1, 15, 15, TEX_NEXT, TEX_NEXT_DOWN, TEX_NEXT, null, () => this.step(1));
+        this.prevButton = layer.button(this.element, pawnCreateSkin.prevX, 1, pawnCreateSkin.arrowWidth, 15, ...pawnCreateSkin.prev, pawnCreateSkin.prev[0], null, () => this.step(-1));
+        this.nextButton = layer.button(this.element, width - pawnCreateSkin.arrowWidth, 1, pawnCreateSkin.arrowWidth, 15, ...pawnCreateSkin.next, pawnCreateSkin.next[0], null, () => this.step(1));
     }
 
     public getCount() { return this.options.length; }
@@ -126,19 +131,21 @@ export class NCPawnSetupWnd { // NCPawnSetupWnd OnCreate 0x100cf680, OnPaint 0x1
     public constructor(layer: NDomLayer, parent: HTMLElement) {
         const manager = layer.getManager();
 
-        this.element = layer.createWindow(24, 27, 256, 205, parent);
+        this.element = layer.createWindow(...pawnCreateSkin.setup, parent);
         this.element.style.pointerEvents = "auto";
 
-        layer.tile(this.element, 0, 0, 256, 205, 0, 0, 256, 205, TEX_SETUP_BACK);
-        [[SysString_T.CharacterNameLabel, 20], [SysString_T.Race, 55], [SysString_T.Class, 79], [SysString_T.Gender, 103], [SysString_T.Hairstyle, 127], [SysString_T.HairColor, 151], [SysString_T.Face, 175]].forEach(([id, y]) => layer.text(this.element, manager.getSysString(id), TEXT_COLOR, FontType_T.SMALL, 33, y));
+        layer.tile(this.element, 0, 0, pawnCreateSkin.setup[2], pawnCreateSkin.setup[3], 0, 0, pawnCreateSkin.setup[2], pawnCreateSkin.setup[3], TEX_SETUP_BACK);
+        [pawnCreateSkin.nameLabel, SysString_T.Race, SysString_T.Class, SysString_T.Gender, SysString_T.Hairstyle, SysString_T.HairColor, SysString_T.Face].forEach((id, index) => layer.text(this.element, manager.getSysString(id), TEXT_COLOR, FontType_T.SMALL, pawnCreateSkin.labelX, pawnCreateSkin.labelY[index]));
 
-        this.nameEdit = layer.edit(this.element, 66, 17, 128, 17);
-        this.raceCtrl = new NCSelectCtrl(layer, this.element, 86, 52, 136, 17);
-        this.classCtrl = new NCSelectCtrl(layer, this.element, 86, 76, 136, 17);
-        this.sexCtrl = new NCSelectCtrl(layer, this.element, 86, 100, 136, 17);
-        this.hairStyleCtrl = new NCSelectCtrl(layer, this.element, 86, 124, 136, 17);
-        this.hairColorCtrl = new NCSelectCtrl(layer, this.element, 86, 148, 136, 17);
-        this.faceCtrl = new NCSelectCtrl(layer, this.element, 86, 172, 136, 17);
+        const createSelect = (index: number) => new NCSelectCtrl(layer, this.element, pawnCreateSkin.selectX, pawnCreateSkin.selectY[index]);
+
+        this.nameEdit = layer.edit(this.element, ...pawnCreateSkin.nameEdit);
+        this.raceCtrl = createSelect(0);
+        this.classCtrl = createSelect(1);
+        this.sexCtrl = createSelect(2);
+        this.hairStyleCtrl = createSelect(3);
+        this.hairColorCtrl = createSelect(4);
+        this.faceCtrl = createSelect(5);
 
         this.raceCtrl.setOptions(characterCreationRaces.map(race => RACE_OPTIONS[race]));
         this.classCtrl.setOptions(CLASS_OPTIONS);
@@ -231,15 +238,16 @@ export class NCPawnInfoWnd { // NCPawnInfoWnd OnCreate 0x100ccc10, OnPaint 0x100
 
     public constructor(layer: NDomLayer, parent: HTMLElement) {
         this.layer = layer;
-        this.element = layer.createWindow(24, 249, 256, 205, parent);
+        this.element = layer.createWindow(...pawnCreateSkin.info, parent);
         this.element.style.pointerEvents = "auto";
 
-        layer.tile(this.element, 0, 0, 256, 205, 0, 0, 256, 205, TEX_SETUP_BACK);
+        const [, , width, height] = pawnCreateSkin.info;
 
+        layer.tile(this.element, 0, 0, width, height, 0, 0, width, height, TEX_SETUP_BACK);
         for (let i = 1; i < 13; i += 2)
-            layer.tile(this.element, 5, i * 15 + 5, 256 - 10, 15, 0, 0, 8, 15, TEX_TEXTBACKLINE);
+            layer.tile(this.element, 5, i * 15 + 5, width - 10, 15, 0, 0, 8, 15, TEX_TEXTBACKLINE);
 
-        this.description = layer.createWindow(7, 7, 249, 198, this.element);
+        this.description = layer.createWindow(...pawnCreateSkin.infoText, width - pawnCreateSkin.infoText[0], height - pawnCreateSkin.infoText[1], this.element);
         this.description.style.overflow = "hidden";
         this.setDescription(0);
     }
@@ -250,7 +258,7 @@ export class NCPawnInfoWnd { // NCPawnInfoWnd OnCreate 0x100ccc10, OnPaint 0x100
         if (text === undefined) throw new Error(`Missing character description ${index}.`);
 
         this.description.replaceChildren();
-        this.layer.wrappedText(this.description, 0, 0, TEXT_COLOR, text, 242, 6);
+        this.layer.wrappedText(this.description, 0, 0, TEXT_COLOR, text, pawnCreateSkin.infoTextWidth, 6);
     }
 }
 
@@ -260,17 +268,26 @@ export class NCPawnCreateFunctionWnd { // NCPawnCreateFunctionWnd OnCreate 0x100
     public constructor(layer: NDomLayer, parent: HTMLElement, onCreate: () => void, onBack: () => void) {
         const manager = layer.getManager();
 
-        this.element = layer.createWindow(0, 0, 120, 138, parent);
+        const [, , width, height] = pawnCreateSkin.menu, x = 13;
+        const over = layer.hasTexture(pawnCreateSkin.buttonOver) ? pawnCreateSkin.buttonOver : pawnCreateSkin.button;
+
+        this.element = layer.createWindow(0, 0, width, height, parent);
         this.element.style.pointerEvents = "auto";
 
-        layer.tile(this.element, 0, 0, 120, 138, 0, 0, 120, 138, TEX_MENU_BACK);
-        layer.button(this.element, 13, 20, 96, 23, TEX_BIGBUTTON, TEX_BIGBUTTON_DOWN, null, manager.getSysString(SysString_T.CreateCharacter), onCreate);
-        layer.button(this.element, 13, 45, 96, 23, TEX_BIGBUTTON, TEX_BIGBUTTON_DOWN, null, manager.getSysString(SysString_T.Previous), onBack);
+        layer.tile(this.element, 0, 0, width, height, 0, 0, width, height, TEX_MENU_BACK);
+        layer.button(this.element, x, pawnCreateSkin.buttonY[0], pawnCreateSkin.buttonWidth, pawnCreateSkin.buttonHeight, pawnCreateSkin.button, pawnCreateSkin.buttonDown, over, manager.getSysString(SysString_T.CreateCharacter), onCreate);
+        layer.button(this.element, x, pawnCreateSkin.buttonY[1], pawnCreateSkin.buttonWidth, pawnCreateSkin.buttonHeight, pawnCreateSkin.button, pawnCreateSkin.buttonDown, over, manager.getSysString(SysString_T.Previous), onBack);
     }
 }
 
 export class NCPawnCreateWnd { // NCPawnCreateWnd OnCreate 0x100cfbd0: character create root, (0,0) ScreenX x ScreenY-52, no paint of its own.
-    public static getTextures(): string[] { return [TEX_SETUP_BACK, TEX_TEXTBACKLINE, TEX_MENU_BACK, TEX_TEXTBOX1, TEX_TEXTBOX2, TEX_TEXTBOX3, TEX_PREV, TEX_PREV_DOWN, TEX_NEXT, TEX_NEXT_DOWN, TEX_BIGBUTTON, TEX_BIGBUTTON_DOWN, `?${TEX_BIGBUTTON}_over`, TEX_LEFT, TEX_LEFT_DOWN, TEX_RIGHT, TEX_RIGHT_DOWN, TEX_ZOOMIN, TEX_ZOOMIN_DOWN, TEX_ZOOMOUT, TEX_ZOOMOUT_DOWN, ...NDOM_EDIT_TEXTURES]; }
+    public static getTextures(): string[] {
+        return [
+            TEX_SETUP_BACK, TEX_TEXTBACKLINE, TEX_MENU_BACK,
+            TEX_TEXTBOX1, TEX_TEXTBOX2, TEX_TEXTBOX3, ...pawnCreateSkin.prev, ...pawnCreateSkin.next, pawnCreateSkin.button, pawnCreateSkin.buttonDown, `?${pawnCreateSkin.buttonOver}`,
+            ...["left", "right", "zoomin", "zoomout"].flatMap(name => [`${pawnCreateSkin.roundButtons}.${name}`, `${pawnCreateSkin.roundButtons}.${name}_click`]), ...NDOM_EDIT_TEXTURES
+        ];
+    }
 
     public readonly element: HTMLDivElement;
     public onChange: (selection: PawnCreateSelection_T) => void = null;
@@ -300,10 +317,10 @@ export class NCPawnCreateWnd { // NCPawnCreateWnd OnCreate 0x100cfbd0: character
         this.info = new NCPawnInfoWnd(layer, this.element);
         this.functionWnd = new NCPawnCreateFunctionWnd(layer, this.element, () => this.create(), () => { if (this.onBack) this.onBack(); });
 
-        this.leftButton = this.createRoundButton(TEX_LEFT, TEX_LEFT_DOWN, null, isDown => { if (this.onRotate) this.onRotate(isDown ? 2 : 0); }); // flag 2 buttons (0x100cfd77): no implicit '_over' texture
-        this.rightButton = this.createRoundButton(TEX_RIGHT, TEX_RIGHT_DOWN, null, isDown => { if (this.onRotate) this.onRotate(isDown ? -2 : 0); });
-        this.zoomInButton = this.createRoundButton(TEX_ZOOMIN, TEX_ZOOMIN_DOWN, () => this.toggleZoom());
-        this.zoomOutButton = this.createRoundButton(TEX_ZOOMOUT, TEX_ZOOMOUT_DOWN, () => this.toggleZoom());
+        this.leftButton = this.createRoundButton("left", null, isDown => { if (this.onRotate) this.onRotate(isDown ? 2 : 0); }); // flag 2 buttons (0x100cfd77): no implicit '_over' texture
+        this.rightButton = this.createRoundButton("right", null, isDown => { if (this.onRotate) this.onRotate(isDown ? -2 : 0); });
+        this.zoomInButton = this.createRoundButton("zoomin", () => this.toggleZoom());
+        this.zoomOutButton = this.createRoundButton("zoomout", () => this.toggleZoom());
 
         this.showControls(false);
 
@@ -314,8 +331,9 @@ export class NCPawnCreateWnd { // NCPawnCreateWnd OnCreate 0x100cfbd0: character
         };
     }
 
-    protected createRoundButton(normal: string, down: string, onPress: () => void, onHold: (isDown: boolean) => void = null): NDomButton_T {
-        const button = this.layer.button(this.element, 0, 0, 44, 44, normal, down, normal, null, onPress, onHold);
+    protected createRoundButton(name: string, onPress: () => void, onHold: (isDown: boolean) => void = null): NDomButton_T {
+        const normal = `${pawnCreateSkin.roundButtons}.${name}`;
+        const button = this.layer.button(this.element, 0, 0, 44, 44, normal, `${normal}_click`, normal, null, onPress, onHold);
 
         button.style.pointerEvents = "auto";
 
@@ -358,10 +376,16 @@ export class NCPawnCreateWnd { // NCPawnCreateWnd OnCreate 0x100cfbd0: character
         return this.isValidName(name) ? null : SystemMessage_T.InvalidName;
     }
 
-    protected isValidName(name: string) { // 0x1006a570, 0x10081c50
-        const manager = this.layer.getManager(), normalized = name.toLowerCase();
+    protected getFilterText(name: string) { return name.replace(/[A-Z]/g, c => c.toLowerCase()); } // C4 0x10072fb9.
 
-        return manager.canvas.hasGlyphs(name) && !manager.strings.obsceneWords.some(word => normalized.includes(word)) && !Object.values(manager.strings.npcNames).some(npc => npc.toLowerCase() === normalized);
+    protected isValidName(name: string) { // 0x1006a570, 0x10081c50
+        const manager = this.layer.getManager(), text = this.getFilterText(name);
+
+        if (!manager.canvas.hasCharacterNameGlyphs(name) || manager.strings.characterNameFilter.some(word => text.includes(word))) return false;
+
+        const normalized = name.toLowerCase();
+
+        return !Object.values(manager.strings.npcNames).some(npc => npc.toLowerCase() === normalized);
     }
 
     protected create() { // slot78 0x100ce4e0
@@ -377,6 +401,27 @@ export class NCPawnCreateWnd { // NCPawnCreateWnd OnCreate 0x100cfbd0: character
         if (this.onCreate) this.onCreate(this.setup.nameEdit.getValue(), this.setup.getSelection(this.step));
     }
 
+    protected rejectName(id: SystemMessage_T) {
+        this.onSystemMessage(id);
+        this.setup.nameEdit.setValue("");
+        this.setup.nameEdit.focus();
+    }
+
+    public showCreationFailure(reason: number) { // C4 0x100658f0.
+        switch (reason) {
+            case 0: this.onSystemMessage(SystemMessage_T.CharacterCreationFailed); break;
+            case 1:
+                this.onSystemMessage(SystemMessage_T.CharacterLimitReached);
+                this.setup.reset();
+                this.step = "race";
+                this.showControls(false);
+                break;
+            case 2: this.rejectName(SystemMessage_T.NameAlreadyExists); break;
+            case 3: this.rejectName(SystemMessage_T.InvalidCharacterNameLength); break;
+            case 4: this.rejectName(SystemMessage_T.InvalidName); break;
+        }
+    }
+
     public placeOnScreen(screenWidth: number, screenHeight: number) { // NCWnd::MoveChildWindow 0x100351d0: round buttons anchored bottom-centre at dy -56, menu bottom-right (-34,-10).
         const width = screenWidth, height = screenHeight - BOTTOM_STRIP;
         const centre = Math.trunc(width / 2 - 44 / 2), y = height - 44 - 56;
@@ -386,7 +431,7 @@ export class NCPawnCreateWnd { // NCPawnCreateWnd OnCreate 0x100cfbd0: character
         this.layer.place(this.zoomInButton, centre, y);
         this.layer.place(this.zoomOutButton, centre, y);
         this.layer.place(this.rightButton, centre + 66, y);
-        this.layer.place(this.functionWnd.element, width - 120 - 34, height - 138 - 10);
+        this.layer.place(this.functionWnd.element, width - pawnCreateSkin.menu[0], height - pawnCreateSkin.menu[1]);
     }
 
     public setVisible(isVisible: boolean) {
@@ -406,9 +451,9 @@ export class NCPawnCreateWnd { // NCPawnCreateWnd OnCreate 0x100cfbd0: character
         const classId = BASE_CLASS_IDS[selection.race][selection.isMystic ? 1 : 0];
         const template = this.templates.find(entry => entry.classId === classId);
 
-        if (!template) throw new Error(`No character template for race ${selection.race} class ${classId}.`);
+        if (template) return template;
 
-        return template;
+        throw new Error(`No character template for race ${selection.race} class ${classId}.`);
     }
 }
 

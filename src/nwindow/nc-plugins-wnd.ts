@@ -3,16 +3,16 @@ import { NDOM_SCROLL_TEXTURES, type default as NDomLayer, type NDomButton_T, typ
 import type PluginHost from "../plugins/plugin-host";
 import { importPlugin } from "../plugins/plugin-file";
 import { SKIN_SLOTS } from "./skin-textures";
+import { PLUGIN_STYLE } from "@chronicle/nwindow/window-style";
 
 const WIDTH = 420;
 const HEIGHT = 300;
 const BODY_INSET = 11;
-const TEX_BACK = "L2UI_CH3.MacroWnd.macro2_back";
 const TEX_BUTTON = SKIN_SLOTS.smallButton;
 const TEX_BUTTON_DOWN = SKIN_SLOTS.smallButtonDown;
 
 export class NCPluginsWnd {
-    public static getTextures() { return [TEX_BACK, TEX_BUTTON, TEX_BUTTON_DOWN, ...NCFrameCtrl.getTextures(), ...NDOM_SCROLL_TEXTURES]; }
+    public static getTextures() { return [PLUGIN_STYLE.back, TEX_BUTTON, TEX_BUTTON_DOWN, ...NCFrameCtrl.getTextures(), ...NDOM_SCROLL_TEXTURES]; }
 
     public readonly element: HTMLDivElement;
     protected readonly background: HTMLCanvasElement;
@@ -155,10 +155,14 @@ export class NCPluginsWnd {
 
         const canvas = this.layer.getManager().canvas;
         const { width, height } = this.background, context = this.background.getContext("2d");
-        const panel = canvas.getTexture(TEX_BACK);
+        const panel = canvas.getTexture(PLUGIN_STYLE.back);
 
         context.clearRect(0, 0, width, height);
         context.imageSmoothingEnabled = false;
+        this.drawBackground(context, panel, width, height, x, y, w, h);
+    }
+
+    protected drawBackground(context: CanvasRenderingContext2D, panel: ImageBitmap, width: number, height: number, x: number, y: number, w: number, h: number) {
         context.drawImage(panel, 0, 0, 256, 12, 0, 0, width, 12);
         context.drawImage(panel, 0, 12, 256, 1, 0, 12, width, height - 17);
         context.drawImage(panel, 0, 376, 256, 5, 0, height - 5, width, 5);
@@ -179,13 +183,7 @@ export class NCPluginsWnd {
         button.tabIndex = 0;
         button.setAttribute("role", "button");
         button.setAttribute("aria-label", label);
-        button.addEventListener("keydown", event => {
-            if (event.repeat || event.key !== "Enter" && event.key !== " ") return;
-
-            event.preventDefault();
-            this.layer.getManager().playButtonSound(true);
-            press();
-        });
+        this.layer.bindButtonKeys(button, press);
         return button;
     }
 

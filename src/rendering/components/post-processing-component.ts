@@ -9,7 +9,7 @@ import type NameplateDepth from "../nameplate-depth";
 import type SkyRenderer from "../sky-renderer";
 import AmbientOcclusion from "../postprocessing/ambient-occlusion";
 import LightShafts from "../postprocessing/light-shafts";
-import UGlowPass from "../postprocessing/uglow-pass";
+import UGlowPass from "@chronicle/rendering/postprocessing/uglow-pass";
 
 type WorldRenderItem_T = RenderItem | AmbientOcclusion["item"] | LightShafts["item"];
 
@@ -55,7 +55,8 @@ export class PostProcessingComponent {
 
     public prepareFrame(renderer: WebGLRenderer, environment: L2Environment, skyRenderer: SkyRenderer, camera: PerspectiveCamera, fog: Fog): boolean {
         this.worldPassPending = false;
-        const postProcess = this.preset = this.postProcessType ? environment.getEnv().postProcess[this.postProcessType] : null;
+        const postProcess = this.postProcessType ? environment.getEnv().postProcess[this.postProcessType] : null;
+        this.preset = postProcess;
         this.displayGammaPass.setPostProcess(renderer, !!postProcess?.hdr, !!postProcess?.glow);
         if (!postProcess?.hdr) this.uGlowPass?.resetExposure();
         this.lightShaftStrength = this.lightShaftsEnabled ? skyRenderer.getLightShaftSource(environment.getTimeOfDay(), camera, tmpLightShaftSource) : 0;

@@ -1,5 +1,6 @@
 import "./un-object-mixin";
-import getPrebuiltClass from "@generated/classes";
+import createPrebuiltClasses from "@generated/classes";
+import { makePrebuiltLayout } from "@l2js/core/unreal/un-struct";
 import { ANativePackage, APackage, type CorePackage_T, type EnginePackage_T, type NativeTypes_T, type UExport, type UImport, type UName, type UObject as CoreUObject, type UStruct, addClassDependency, addPackageDependendency } from "@l2js/core";
 import UObject from "./un-object";
 import UAActor from "./un-aactor";
@@ -17,14 +18,14 @@ import UWeapon from "./un-weapon";
 import UVolume from "./un-volume";
 import UModel from "./model/un-model";
 import UPolys from "./un-polys";
-import ULevel, { ULevelBase } from "./un-level";
+import ULevel, { ULevelBase } from "@chronicle/assets/unreal/un-level";
 import FScale from "./un-scale";
 import FVector from "./un-vector";
 import UBrush from "./un-brush";
 import FColor from "./un-color";
 import ULevelInfo from "./un-level-info";
 import FZoneInfo from "./un-zone-info";
-import ATerrainInfo from "./un-terrain-info";
+import ATerrainInfo from "@chronicle/assets/unreal/un-terrain-info";
 import USkyZoneInfo from "./un-sky-zone-info";
 import UNSun from "./un-nsun";
 import UNMoon from "./un-nmoon";
@@ -39,8 +40,8 @@ import UBlockingVolume from "./un-blocking-volume";
 import UMusicVolume from "./un-music-volume";
 import UConvexVolume from "./un-convex-volume";
 import UAntiPortalActor from "./un-anti-portal-actor";
-import UEmitter from "./un-emitter";
-import UMeshEmitter from "./emitters/un-mesh-emitter";
+import UEmitter from "@chronicle/assets/unreal/un-emitter";
+import UMeshEmitter from "@chronicle/assets/unreal/emitters/un-mesh-emitter";
 import UVertMesh from "./un-vert-mesh";
 import UVertMeshEmitter from "./emitters/un-vert-mesh-emitter";
 import USpriteEmitter from "./emitters/un-sprite-emitter";
@@ -58,7 +59,7 @@ import UTexture from "./un-texture";
 import UPlatte from "./un-palette";
 import FBox from "./un-box";
 import { FPlane } from "./un-plane";
-import * as UnMaterials from "./un-material";
+import * as UnMaterials from "@chronicle/assets/unreal/un-material";
 import UCubemap from "./un-cubemap";
 import FMatrix from "./un-matrix";
 import UTerrainLayer from "./un-terrain-layer";
@@ -80,27 +81,31 @@ import UStaticMesh from "./static-mesh/un-static-mesh";
 import ULevelSummary from "./un-level-summary";
 import USound from "./un-sound";
 import UFont from "./un-font";
-import UAmbientSoundObject from "./un-ambient-sound";
-import UMover from "./un-mover";
+import UAmbientSoundObject, { UKeypointAmbientSound } from "./un-ambient-sound";
+import UMover from "@chronicle/assets/unreal/un-mover";
 import * as NEnv from "./un-l2env";
-import * as PEmitter from "./emitters/un-particle-emitter"
+import * as PEmitter from "@chronicle/assets/unreal/emitters/un-particle-emitter"
 import UMovableStaticMeshActor, { FL2RotatorTime } from "./static-mesh/un-movable-static-mesh-actor";
 import UL2FogInfo, { UL2EnvironmentColorInfo } from "./un-fog-info";
 import UL2SeamlessInfo from "./un-l2-seamless-info";
-import { fetchAssetHandle, fetchPackageSource } from "./asset-handle";
+import { isConvertiblePackage } from "./package-metadata";
+import { fetchAssetBuffer, fetchPackageSource } from "./asset-handle";
 import UPawn from "./un-pawn";
 import UL2Float from "./un-l2-float";
 import USkeletalMesh from "./skeletal-mesh/un-skeletal-mesh";
 import USkeletalMeshInstance from "./un-skeletal-mesh-instance";
 import UMeshAnimation from "./skeletal-mesh/un-mesh-animation";
 import USkillVisualEffect, { USkillAction, FSkillActionInfo, USkillActionLocateEffect, USkillActionSwordTrail } from "./un-skill-visual-effect";
-import * as AnimNotify from "./skeletal-mesh/un-anim-notify";
+import * as AnimNotify from "@chronicle/assets/unreal/skeletal-mesh/un-anim-notify";
 import USceneManager, { UMatAction, UActionMoveCamera, UInterpolationPoint } from "./un-scene-manager";
+
+const getPrebuiltClass = createPrebuiltClasses(makePrebuiltLayout);
 
 export type NativeClientTypes_T =
     | NativeTypes_T
     | "Controller"
     | "PlayerController"
+    | "Keypoint"
     | "NavigationPoint"
     | "PathNode"
     | "Volume"
@@ -180,6 +185,13 @@ export class UPackage extends APackage {
     public keepRawSource = false;
     public requiresRawDependencies = false;
 
+    public getClassSignature(): string {
+        const { version, guid, nameCount, exportCount, importCount } = this.header;
+        const bytes = guid.value;
+
+        return JSON.stringify([version, Array.from(new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)), nameCount, exportCount, importCount]);
+    }
+
     public async decode(): Promise<this> {
         if (this.isDecoded()) return this;
         if (this.restoringResolver) return this.restoringResolver;
@@ -193,7 +205,7 @@ export class UPackage extends APackage {
 
     protected async decodePackage(): Promise<this> {
         const settings = (this.loader as any).packageCacheSettings;
-        if (!this.rawOnly && settings && globalThis.isSecureContext && /\.(usx|utx|uax)$/i.test(this.path)) {
+        if (!this.rawOnly && settings && globalThis.isSecureContext && isConvertiblePackage(this.path)) {
             const { restorePackageResolver } = await import("./package-resolver");
             const restored = await restorePackageResolver(this, settings);
             if (restored) {
@@ -236,10 +248,7 @@ export class UPackage extends APackage {
             return new ArrayBuffer(0);
         }
 
-        const response = await fetchAssetHandle(this.path);
-        const readable = await response.getReadable();
-
-        return readable.buffer;
+        return fetchAssetBuffer(this.path);
     }
 
     public toBuffer(): ArrayBuffer { throw new Error("Method not implemented."); }
@@ -489,7 +498,8 @@ export class UNativePackage extends ANativePackage {
         let Constructor: any;
 
         switch (constructorName) {
-            case "Actor": Constructor = UAActor; break;
+            case "Actor":
+            case "Keypoint": Constructor = UAActor; break;
             case "Info": Constructor = AInfo; break;
             case "Primitive": Constructor = UPrimitive; break;
             case "Mesh": Constructor = UMesh; break;
@@ -602,6 +612,7 @@ export class UNativePackage extends ANativePackage {
 
             case "MusicVolume": Constructor = UMusicVolume; break;
             case "AmbientSoundObject": Constructor = UAmbientSoundObject; break;
+            case "AmbientSound": Constructor = UKeypointAmbientSound; break;
             case "Sound": Constructor = USound; break;
 
             case "Mover": Constructor = UMover; break;
@@ -612,8 +623,7 @@ export class UNativePackage extends ANativePackage {
 
             // Classes we don't care about atm are marked as UObject for general puprose constructor
             case "MatObject":
-            case "MatSubAction":
-            case "AmbientSound": Constructor = UObject; break;
+            case "MatSubAction": Constructor = UObject; break;
 
             case "SceneManager": Constructor = USceneManager; break;
             case "MatAction":

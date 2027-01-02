@@ -1,8 +1,11 @@
-import DecodeEngine from "./decode-engine";
+import DecodeEngine from "@chronicle/assets/decode-worker/decode-engine";
+import { DECODE_CACHE_VERSION } from "../decode-version";
 import type { MainToWorkerMessage_T, WorkerToMainMessage_T } from "./decode-protocol";
-import { selectAssetFiles, setServedAssets } from "../asset-source";
+import { selectAssetFiles, selectHttpAssets, setServedAssets } from "../asset-source";
 import { withAssetSources, releaseAssetSources } from "../unreal/asset-handle";
 import { setLoadingStepHandler, type LoadingPackage_T, type LoadingStep_T } from "../../loading-profile";
+import { isStorageError } from "../storage-error";
+import type { LoadSettings_T } from "@l2js/engine/contracts/config";
 
 const ctx = self as any;
 
@@ -74,15 +77,41 @@ async function handleProfiledMessage(message: MainToWorkerMessage_T): Promise<vo
     }
 }
 
+async function decodeWithCache<T>(settings: LoadSettings_T, decode: (settings: LoadSettings_T) => Promise<T>): Promise<T> {
+    try {
+        return await decode(settings);
+    } catch (error) {
+        if (!isStorageError(error)) throw error;
+
+        console.warn("[decode-worker] a cached file is gone, decoding from the source:", error);
+        engine.forgetCachedFiles();
+        return decode({ ...settings, cache: false });
+    }
+}
+
+async function fillCache<T>(fill: () => Promise<T>, skipped: T = null): Promise<T> {
+    try {
+        return await fill();
+    } catch (error) {
+        if (!isStorageError(error)) throw error;
+
+        console.warn("[decode-worker] a cached file is gone, nothing is cached ahead:", error);
+        engine.forgetCachedFiles();
+        return skipped;
+    }
+}
+
 async function handleMessage(msg: MainToWorkerMessage_T) {
     switch (msg.type) {
         case "init": {
             try {
+                if (msg.decodeCacheVersion !== DECODE_CACHE_VERSION) throw new Error(`Decode worker version ${DECODE_CACHE_VERSION} does not match client ${msg.decodeCacheVersion}.`);
                 setServedAssets(msg.servedAssets);
                 if (msg.assetFiles) await selectAssetFiles(msg.assetFiles);
+                else await selectHttpAssets();
 
                 await engine.initialize();
-                post({ type: "ready" });
+                post({ type: "ready", decodeCacheVersion: DECODE_CACHE_VERSION });
             } catch (e) {
                 console.error("[decode-worker] initialization failed:", e);
                 post({ type: "initError", message: (e as Error)?.message ?? String(e) });
@@ -91,10 +120,9 @@ async function handleMessage(msg: MainToWorkerMessage_T) {
         }
         case "decode": {
             try {
-                const { buffer } = await engine.decodeSectorBinary(msg.sectorName, msg.settings, fromCache => post({ type: "sectorCache", requestId: msg.requestId, sectorName: msg.sectorName, fromCache }));
+                const { buffer } = await decodeWithCache(msg.settings, settings => engine.decodeSectorBinary(msg.sectorName, settings, fromCache => post({ type: "sectorCache", requestId: msg.requestId, sectorName: msg.sectorName, fromCache })));
 
                 if (msg.flushAssets) await engine.flushStoredAssets();
-
                 post({ type: "decoded", requestId: msg.requestId, buffer }, [buffer]);
             } catch (e) {
                 console.error(`[decode-worker] failed to decode sector '${msg.sectorName}':`, e);
@@ -104,7 +132,7 @@ async function handleMessage(msg: MainToWorkerMessage_T) {
         }
         case "precache": {
             try {
-                post({ type: "precached", requestId: msg.requestId, result: await engine.precacheSector(msg.sectorName, msg.settings) });
+                post({ type: "precached", requestId: msg.requestId, result: await fillCache(() => engine.precacheSector(msg.sectorName, msg.settings), { cached: false, bytes: 0 }) });
             } catch (e) {
                 console.error(`[decode-worker] failed to precache sector '${msg.sectorName}':`, e);
                 post({ type: "decodeError", requestId: msg.requestId, message: (e as Error)?.message ?? String(e), stack: (e as Error)?.stack });
@@ -116,7 +144,7 @@ async function handleMessage(msg: MainToWorkerMessage_T) {
                 post({
                     type: "sectorPackagesListed",
                     requestId: msg.requestId,
-                    packages: await engine.getSectorPackages(msg.sectorName, msg.settings, packages => ctx.postMessage({ type: "sectorPackagesReady", ready: { requestId: msg.requestId, packages } }))
+                    packages: await decodeWithCache(msg.settings, settings => engine.getSectorPackages(msg.sectorName, settings, packages => ctx.postMessage({ type: "sectorPackagesReady", ready: { requestId: msg.requestId, packages } })))
                 });
             } catch (error) {
                 post({ type: "decodeError", requestId: msg.requestId, message: (error as Error).message });
@@ -125,7 +153,7 @@ async function handleMessage(msg: MainToWorkerMessage_T) {
         }
         case "packageDependencies": {
             try {
-                const packages = await engine.getPackageDependencies(msg.path, msg.settings, packages => ctx.postMessage({ type: "sectorPackagesReady", ready: { requestId: msg.requestId, packages } }), msg.names);
+                const packages = await decodeWithCache(msg.settings, settings => engine.getPackageDependencies(msg.path, settings, packages => ctx.postMessage({ type: "sectorPackagesReady", ready: { requestId: msg.requestId, packages } }), msg.names));
                 post({ type: "sectorPackagesListed", requestId: msg.requestId, packages });
             } catch (error) {
                 post({ type: "decodeError", requestId: msg.requestId, message: (error as Error).message });
@@ -134,7 +162,7 @@ async function handleMessage(msg: MainToWorkerMessage_T) {
         }
         case "precachePackage": {
             try {
-                await engine.precachePackage(msg.path, msg.settings, false, msg.lockHeld);
+                await fillCache(() => engine.precachePackage(msg.path, msg.settings, false, msg.lockHeld));
                 post({ type: "packagePrecached", requestId: msg.requestId });
             } catch (error) {
                 post({ type: "decodeError", requestId: msg.requestId, message: (error as Error).message });
@@ -147,7 +175,7 @@ async function handleMessage(msg: MainToWorkerMessage_T) {
         }
         case "decodeEnv": {
             try {
-                const info = await engine.decodeEnvConfig(msg.settings);
+                const info = await decodeWithCache(msg.settings, settings => engine.decodeEnvConfig(settings));
                 const transfer = engine.collectTransferables(info);
 
                 post({ type: "envDecoded", requestId: msg.requestId, info }, transfer);
@@ -159,8 +187,10 @@ async function handleMessage(msg: MainToWorkerMessage_T) {
         }
         case "precacheCharacters": {
             try {
-                await engine.precacheCharacters(msg.settings, [{ index: msg.charIndex, name: msg.name }]);
-                await engine.flushStoredAssets();
+                await fillCache(async () => {
+                    await engine.precacheCharacters(msg.settings, [{ index: msg.charIndex, name: msg.name }]);
+                    await engine.flushStoredAssets();
+                });
                 post({ type: "charactersPrecached", requestId: msg.requestId });
             } catch (e) {
                 console.error("[decode-worker] failed to precache characters:", e);
@@ -170,8 +200,10 @@ async function handleMessage(msg: MainToWorkerMessage_T) {
         }
         case "precacheNpcBundle": {
             try {
-                await engine.precacheNpcBundle(msg.settings, msg.packageName);
-                await engine.flushStoredAssets();
+                await fillCache(async () => {
+                    await engine.precacheNpcBundle(msg.settings, msg.packageName);
+                    await engine.flushStoredAssets();
+                });
                 post({ type: "npcBundlePrecached", requestId: msg.requestId });
             } catch (e) {
                 console.error(`[decode-worker] failed to precache npc bundle '${msg.packageName}':`, e);
@@ -181,7 +213,7 @@ async function handleMessage(msg: MainToWorkerMessage_T) {
         }
         case "charGroups": {
             try {
-                post({ type: "charGroupsDecoded", requestId: msg.requestId, groups: await engine.decodeCharGroups(msg.settings, msg.names) });
+                post({ type: "charGroupsDecoded", requestId: msg.requestId, groups: await decodeWithCache(msg.settings, settings => engine.decodeCharGroups(settings, msg.names)) });
             } catch (e) {
                 console.error("[decode-worker] failed to decode character groups:", e);
                 post({ type: "decodeError", requestId: msg.requestId, message: (e as Error)?.message ?? String(e), stack: (e as Error)?.stack });
@@ -190,7 +222,7 @@ async function handleMessage(msg: MainToWorkerMessage_T) {
         }
         case "decodeCharacter": {
             try {
-                const buffer = await engine.decodeCharacterBinary(msg.settings, msg.charIndex, msg.faceVariant, msg.hairVariant, msg.hairColour, msg.armor, msg.includeAnimations, msg.equipment, msg.includeSoundsAndEffects);
+                const buffer = await decodeWithCache(msg.settings, settings => engine.decodeCharacterBinary(settings, msg.charIndex, msg.faceVariant, msg.hairVariant, msg.hairColour, msg.armor, msg.includeAnimations, msg.equipment, msg.includeSoundsAndEffects));
 
                 post({ type: "decoded", requestId: msg.requestId, buffer }, [buffer]);
             } catch (e) {
@@ -201,7 +233,7 @@ async function handleMessage(msg: MainToWorkerMessage_T) {
         }
         case "decodeCharacterSoundsAndEffects": {
             try {
-                const buffer = await engine.decodeCharacterSoundsAndEffectsBinary(msg.settings, msg.charIndex, msg.armor, msg.equipment);
+                const buffer = await decodeWithCache(msg.settings, settings => engine.decodeCharacterSoundsAndEffectsBinary(settings, msg.charIndex, msg.armor, msg.equipment));
                 post({ type: "decoded", requestId: msg.requestId, buffer }, [buffer]);
             } catch (e) {
                 post({ type: "decodeError", requestId: msg.requestId, message: (e as Error).message, stack: (e as Error).stack });
@@ -210,11 +242,22 @@ async function handleMessage(msg: MainToWorkerMessage_T) {
         }
         case "decodeCharacterEquipment": {
             try {
-                const buffer = await engine.decodeCharacterEquipmentBinary(msg.settings, msg.charIndex, msg.hairVariant, msg.equipment);
+                const buffer = await decodeWithCache(msg.settings, settings => engine.decodeCharacterEquipmentBinary(settings, msg.charIndex, msg.hairVariant, msg.equipment));
 
                 post({ type: "decoded", requestId: msg.requestId, buffer }, [buffer]);
             } catch (e) {
                 console.error("[decode-worker] failed to decode character equipment:", e);
+                post({ type: "decodeError", requestId: msg.requestId, message: (e as Error)?.message ?? String(e), stack: (e as Error)?.stack });
+            }
+            break;
+        }
+        case "decodeReducedModels": {
+            try {
+                const buffer = await decodeWithCache(msg.settings, settings => engine.decodeReducedModelsBinary(settings, msg.path));
+
+                post({ type: "decoded", requestId: msg.requestId, buffer }, [buffer]);
+            } catch (e) {
+                console.error(`[decode-worker] failed to decode the reduced models of '${msg.path}':`, e);
                 post({ type: "decodeError", requestId: msg.requestId, message: (e as Error)?.message ?? String(e), stack: (e as Error)?.stack });
             }
             break;
@@ -239,7 +282,7 @@ async function handleMessage(msg: MainToWorkerMessage_T) {
         }
         case "decodeUITextures": {
             try {
-                const textures = await engine.decodeUITextures(msg.settings, msg.paths, msg.useIntrinsicAlpha);
+                const textures = await decodeWithCache(msg.settings, settings => engine.decodeUITextures(settings, msg.paths, msg.useIntrinsicAlpha));
 
                 post({ type: "uiTexturesDecoded", requestId: msg.requestId, textures }, textures.flatMap(texture => texture.frames));
             } catch (e) {
@@ -280,7 +323,7 @@ async function handleMessage(msg: MainToWorkerMessage_T) {
         }
         case "decodeSkeletalMesh": {
             try {
-                const library = await engine.decodeSkeletalMeshTransfer(msg.settings, msg.packageName, msg.meshName, msg.scriptClassPath, msg.texturePaths, msg.npcId, msg.includeAnimations, msg.equipment);
+                const library = await decodeWithCache(msg.settings, settings => engine.decodeSkeletalMeshTransfer(settings, msg.packageName, msg.meshName, msg.scriptClassPath, msg.texturePaths, msg.npcId, msg.includeAnimations, msg.equipment));
 
                 post({ type: "decoded", requestId: msg.requestId, library });
             } catch (e) {
@@ -291,7 +334,7 @@ async function handleMessage(msg: MainToWorkerMessage_T) {
         }
         case "decodeVehicle": {
             try {
-                const buffer = await engine.decodeVehicleBinary(msg.settings);
+                const buffer = await decodeWithCache(msg.settings, settings => engine.decodeVehicleBinary(settings));
 
                 post({ type: "decoded", requestId: msg.requestId, buffer }, [buffer]);
             } catch (e) {
@@ -302,7 +345,7 @@ async function handleMessage(msg: MainToWorkerMessage_T) {
         }
         case "decodeEffectTemplates": {
             try {
-                const buffer = await engine.decodeEffectTemplatesBinary(msg.settings, msg.classPaths, msg.soundPaths, msg.scriptClassPaths, msg.requiredSounds, msg.staticMeshPaths);
+                const buffer = await decodeWithCache(msg.settings, settings => engine.decodeEffectTemplatesBinary(settings, msg.classPaths, msg.soundPaths, msg.scriptClassPaths, msg.requiredSounds, msg.staticMeshPaths));
 
                 post({ type: "decoded", requestId: msg.requestId, buffer }, [buffer]);
             } catch (e) {
@@ -313,7 +356,7 @@ async function handleMessage(msg: MainToWorkerMessage_T) {
         }
         case "decodeItem": {
             try {
-                const buffer = await engine.decodeItemBinary(msg.settings, msg.id);
+                const buffer = await decodeWithCache(msg.settings, settings => engine.decodeItemBinary(settings, msg.id));
 
                 post({ type: "decoded", requestId: msg.requestId, buffer }, [buffer]);
             } catch (e) {
@@ -324,7 +367,7 @@ async function handleMessage(msg: MainToWorkerMessage_T) {
         }
         case "decodeSkill": {
             try {
-                const library = await engine.decodeSkillTransfer(msg.settings, msg.id, msg.level, msg.urgent, msg.record);
+                const library = await decodeWithCache(msg.settings, settings => engine.decodeSkillTransfer(settings, msg.id, msg.level, msg.urgent, msg.record));
 
                 post({ type: "decoded", requestId: msg.requestId, library });
             } catch (e) {
@@ -457,6 +500,8 @@ async function maintainPackages(): Promise<void> {
         await engine.flushStoredAssets();
         engine.releaseDecodePackages(0);
         await releaseAssetSources();
+    } catch (error) {
+        console.warn("[decode-worker] failed to clean up:", error);
     } finally {
         isProcessingMessages = false;
         void processMessages();

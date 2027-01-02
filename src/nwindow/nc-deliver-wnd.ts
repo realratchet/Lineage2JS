@@ -1,4 +1,4 @@
-import NCShopWnd from "./nc-shop-wnd";
+import NCShopWnd from "@chronicle/nwindow/nc-shop-wnd";
 import type NDomLayer from "./ndom";
 import type { PackageSendableList_T } from "../network/game-packets";
 import SysString_T from "./sys-string";
@@ -27,7 +27,9 @@ export class NCDeliverWnd extends NCShopWnd {
         super.reset();
     }
     public async showPackage(list: PackageSendableList_T) {
-        const pending = this.show(false, list.adena, list.items.map(item => ({ ...item, price: 0 })));
+        const { itemInfos } = this.layer.getManager().strings;
+        const items = list.items.filter(item => !!itemInfos[item.itemId]);
+        const pending = this.show(false, list.adena, items.map(item => ({ ...item, price: 0 })));
 
         this.targetId = list.targetId;
         this.layer.activate(this.element);
@@ -35,7 +37,7 @@ export class NCDeliverWnd extends NCShopWnd {
         await pending;
     }
     protected getLabelIds() { return [SysString_T.Inventory, SysString_T.SendingList, SysString_T.SendingFee]; }
-    protected drawTotal() { this.drawAmount(this.total, String(this.items[1].length * 1000), 331); }
+    protected drawTotal() { this.drawAmount(this.total, String(this.items[1].length * 1000), this.getLayout().amountY[0]); }
 }
 
 export default NCDeliverWnd;

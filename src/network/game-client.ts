@@ -1,13 +1,14 @@
 import L2Socket from "./l2-socket";
-import { EWebSocketCloseCode_T, GameSocket, GameSocketCloseEvent } from "./game-socket";
-import PacketReader from "./packet-reader";
+import { EWebSocketCloseCode_T, GameSocket, GameSocketCloseEvent } from "@chronicle/network/game-socket";
+import PacketReader from "@chronicle/network/packet-reader";
 import PacketWriter from "./packet-writer";
-import GameCrypt from "./l2-crypt";
-import L2ReplayFile, { type ReplayCameraInstruction_T, type ReplayPacket_T } from "./l2-replay-file";
-import L2ReplayRecorder, { isReplayPacket } from "./l2-replay-recorder";
-import * as GamePackets from "./game-packets";
+import { checkPacketSize } from "./packet-frame";
+import GameCrypt from "@chronicle/network/l2-crypt";
+import L2ReplayFile, { type ReplayCameraInstruction_T, type ReplayPacket_T } from "@chronicle/network/l2-replay-file";
+import L2ReplayRecorder, { isReplayPacket } from "@chronicle/network/l2-replay-recorder";
+import * as GamePackets from "@chronicle/network/game-packets";
 import type { SessionKey_T } from "./login-client";
-import { CommandType_T, ActionType_T } from "./command-parser";
+import { CommandType_T, ActionType_T } from "@chronicle/network/command-parser";
 import SystemMessage_T from "../nwindow/system-message";
 import { EInputKey_T, EInputAction_T } from "@l2js/engine/contracts/input";
 
@@ -77,11 +78,20 @@ export class GameClient {
         if (opcode === GamePackets.GameServerPacket_T.KeyPacket && !this.crypt.isActive()) {
             if (packet.c() === 0) throw new Error(`Game server rejected protocol revision ${GamePackets.PROTOCOL_REVISION}.`);
 
-            this.crypt.setKey(packet.b(8));
+            this.readKey(packet);
         }
 
         if (this.replayRecorder) this.replayRecorder.addPacket(body, performance.now() / 1000);
         this.onPacket(opcode, packet);
+    }
+
+    protected readKey(packet: PacketReader) { // Engine 0x103fe04f..0x103fe08f, the second number turns the cipher on
+        const key = new DataView(new ArrayBuffer(8));
+        const low = packet.d();
+
+        key.setInt32(0, low, true);
+        key.setInt32(4, (low | 0) >> 31 | 0x87546ca1, true);
+        if (packet.d()) this.crypt.setKey(new Uint8Array(key.buffer));
     }
 
     protected send(writer: PacketWriter) {
@@ -89,7 +99,7 @@ export class GameClient {
         const body = writer.toBytes();
         if (this.socket.isRetrying() && body[0] !== GamePackets.GameClientPacket_T.Logout && body[0] !== GamePackets.GameClientPacket_T.RequestRestart) return;
 
-        L2Socket.checkPacketSize(body.length);
+        checkPacketSize(body.length);
         this.logPacket("outbound", body, body[0] === GamePackets.GameClientPacket_T.Extended);
         this.crypt.encrypt(body);
         this.socket.send(body);
@@ -289,7 +299,7 @@ export class GameClient {
     public sendL2ParamSetting(id: number, value: number) { this.send(this.write(GamePackets.GameClientPacket_T.SuperCmd).c(3).d(id).d(value)); }
     public requestRestart() { this.send(this.write(GamePackets.GameClientPacket_T.RequestRestart)); }
     public requestRestartPoint(type: GamePackets.RestartPointType_T) { this.send(this.write(GamePackets.GameClientPacket_T.RequestRestartPoint).d(type)); }
-    public requestTargetCanceld(notify = true) { if (notify) this.onTargetRequest?.(); this.send(this.write(GamePackets.GameClientPacket_T.RequestTargetCanceld).h(0)); }
+    public requestTargetCanceld(notify = true, isForced = false) { if (notify) this.onTargetRequest?.(); this.send(this.write(GamePackets.GameClientPacket_T.RequestTargetCanceld).h(isForced ? 1 : 0)); } // Esc 0, target window 1 (C4 0x1010d6f0)
     public changeMoveType(isRunning: boolean) { this.send(this.write(GamePackets.GameClientPacket_T.ChangeMoveType2).d(isRunning ? 1 : 0)); }
     public changeWaitType(isStanding: boolean) { this.send(this.write(GamePackets.GameClientPacket_T.ChangeWaitType2).d(isStanding ? 1 : 0)); }
     public requestSocialAction(actionId: number) { this.send(this.write(GamePackets.GameClientPacket_T.RequestSocialAction).d(actionId)); }
@@ -345,11 +355,11 @@ export class GameClient {
         this.send(this.write(GamePackets.GameClientPacket_T.CannotMoveAnymore).d(Math.round(position.x)).d(Math.round(position.y)).d(Math.round(position.z)).d(heading));
     }
 
-    public action(objectId: number, origin: GamePackets.Location_T, isShift: boolean, notify = true) {
+    protected sendTargetRequest(opcode: GamePackets.GameClientPacket_T, objectId: number, origin: GamePackets.Location_T, isShift: boolean, notify: boolean) {
         if (objectId <= 0) return;
         if (notify) this.onTargetRequest?.();
 
-        this.send(this.write(GamePackets.GameClientPacket_T.Action)
+        this.send(this.write(opcode)
             .d(objectId)
             .d(Math.trunc(Math.fround(origin.x)))
             .d(Math.trunc(Math.fround(origin.y)))
@@ -357,16 +367,12 @@ export class GameClient {
             .c(isShift ? 1 : 0));
     }
 
-    public attackRequest(objectId: number, origin: GamePackets.Location_T, isShift: boolean) {
-        if (objectId <= 0) return;
-        this.onTargetRequest?.();
+    public action(objectId: number, origin: GamePackets.Location_T, isShift: boolean, notify = true) {
+        this.sendTargetRequest(GamePackets.GameClientPacket_T.Action, objectId, origin, isShift, notify);
+    }
 
-        this.send(this.write(GamePackets.GameClientPacket_T.AttackRequest)
-            .d(objectId)
-            .d(Math.trunc(Math.fround(origin.x)))
-            .d(Math.trunc(Math.fround(origin.y)))
-            .d(Math.trunc(Math.fround(origin.z)))
-            .c(isShift ? 1 : 0));
+    public attackRequest(objectId: number, origin: GamePackets.Location_T, isShift: boolean) {
+        this.sendTargetRequest(GamePackets.GameClientPacket_T.AttackRequest, objectId, origin, isShift, true);
     }
 
     public say2(text: string, type: GamePackets.Say2_T, target: string = null) {
@@ -391,7 +397,7 @@ export class GameClient {
     public setMemberPledgePower(objectId: number, privs: Uint8Array) {
         if (privs.length !== 32) throw new Error(`Invalid pledge power size ${privs.length}.`);
 
-        this.send(this.write(GamePackets.GameClientPacket_T.RequestPledgePower).d(objectId).d(3).b(privs)); // Engine 0x103fb99c - 32b
+        this.send(this.write(GamePackets.GameClientPacket_T.RequestPledgePower).d(objectId).d(3).b(privs)); // Engine 0x103fb99c sends all 32 bytes.
     }
     public requestStartPledgeWar(pledgeName: string) { this.send(this.write(GamePackets.GameClientPacket_T.RequestStartPledgeWar).S(pledgeName)); }
     public requestReplyStartPledgeWar(name: string, isAccepted: boolean) { this.send(this.write(GamePackets.GameClientPacket_T.RequestReplyStartPledgeWar).S(name).d(isAccepted ? 1 : 0)); }

@@ -1,9 +1,9 @@
 import UConfigIni from "./un-conf-ini";
-import { consumeNextValue, skipToNextToken } from "./conf-parser";
-import { PartyLootType_T, type ClippingRangeConfig_T, type DisplayConfig_T, type GameConfig_T, type AudioVolumeConfig_T, type ALAudioConfig_T, type CharacterDisplayConfig_T, type UserConfig_T } from "../contracts/config";
+import { readConfigSection } from "./conf-parser";
+import { PartyLootType_T, type ClippingRangeConfig_T, type DisplayConfig_T, type GameConfig_T, type AudioVolumeConfig_T, type ALAudioConfig_T, type CharacterDisplayConfig_T, type UserConfig_T } from "@chronicle/assets/unreal/contracts/config";
 
-export { SHADER_OPTIONS, AMBIENT_OCCLUSION_OPTIONS, getAmbientOcclusionMode } from "../contracts/config";
-export type { ClippingRangeConfig_T, DisplayConfig_T, SkillEffectLighting_T, AmbientOcclusionMode_T, GameConfig_T, BackgroundAudio_T, AudioVolumeConfig_T, AudioConfig_T, ALAudioConfig_T, CharacterDisplayConfig_T, UserConfig_T } from "../contracts/config";
+export { SHADER_OPTIONS, AMBIENT_OCCLUSION_OPTIONS, getAmbientOcclusionMode } from "@chronicle/assets/unreal/contracts/config";
+export type { ClippingRangeConfig_T, DisplayConfig_T, SkillEffectLighting_T, AmbientOcclusionMode_T, GameConfig_T, BackgroundAudio_T, AudioVolumeConfig_T, AudioConfig_T, ALAudioConfig_T, CharacterDisplayConfig_T, UserConfig_T } from "@chronicle/assets/unreal/contracts/config";
 
 export class UConfigSystem extends UConfigIni {
     public clippingRange: ClippingRangeConfig_T = {
@@ -56,7 +56,7 @@ export class UConfigSystem extends UConfigIni {
     public async loadCamera(): Promise<this> {
         const fileContents = this.decodeConfig();
 
-        this.loadSection(fileContents, "Engine.LineagePlayerController", (key, value) => {
+        for (const [key, value] of readConfigSection(fileContents, "Engine.LineagePlayerController", false)) {
             const name = key.toLowerCase();
 
             if (name === "fixeddefaultviewnum") {
@@ -64,7 +64,7 @@ export class UConfigSystem extends UConfigIni {
 
                 if (!Number.isInteger(count) || count < 0 || count > 10) throw new Error(`Invalid fixed camera count '${value}'.`);
                 this.fixedDefaultCamera.FixedDefaultViewNum = count;
-                return;
+                continue;
             }
             const preset = /^(FixedDefaultCamera(?:Yaw|Pitch|Dist|ViewHeight|HidePlayer|DisableZoom))\[(\d+)\]$/i.exec(key);
 
@@ -76,7 +76,7 @@ export class UConfigSystem extends UConfigIni {
                 if (index >= 10 || !Number.isFinite(number)) throw new Error(`Invalid fixed camera '${key}=${value}'.`);
                 if (!this.fixedDefaultCamera[field]) this.fixedDefaultCamera[field] = [];
                 (this.fixedDefaultCamera[field] as number[])[index] = number;
-                return;
+                continue;
             }
 
             if (name === "minzoomingdist" || name === "maxzoomingdist") {
@@ -84,61 +84,36 @@ export class UConfigSystem extends UConfigIni {
 
                 this[field] = Math.fround(Number(value));
                 if (!Number.isFinite(this[field])) throw new Error(`Invalid camera zoom limit '${value}'.`);
-                return;
+                continue;
             }
-            if (key.toLowerCase() === "buseautotrackingpawn") {
+            if (name === "buseautotrackingpawn") {
                 this.useAutoTrackingPawn = value.toLowerCase() === "true";
-                return;
+                continue;
             }
-            if (key.toLowerCase() === "autotrackingpawnspeed") {
+            if (name === "autotrackingpawnspeed") {
                 this.autoTrackingPawnSpeed = Math.fround(Number(value));
                 if (!Number.isFinite(this.autoTrackingPawnSpeed)) throw new Error(`Invalid camera tracking speed '${value}'.`);
-                return;
+                continue;
             }
-            if (key.toLowerCase() !== "cameraviewheightadjust") return;
+            if (name !== "cameraviewheightadjust") continue;
             this.cameraViewHeightAdjust = Math.fround(Number(value));
             if (!Number.isFinite(this.cameraViewHeightAdjust)) throw new Error(`Invalid camera view height '${value}'.`);
-        });
+        }
 
         return this;
     }
 
-    protected loadConfig(fileContents: string, section: string, target: object): void {
-        this.loadSection(fileContents, section, (key, value) => {
-            Object.keys(target).forEach(k => {
-                if (k.toLowerCase() !== key.toLowerCase()) return;
+    protected loadConfig(fileContents: string, section: string, target: Record<string, number | boolean>): void {
+        const fields = new Map(Object.keys(target).map(key => [key.toLowerCase(), key]));
+        for (const [key, value] of readConfigSection(fileContents, section, false)) {
+            const field = fields.get(key.toLowerCase());
+            if (!field) continue;
 
-                if (typeof (target as any)[k] === "boolean") (target as any)[k] = value.toLowerCase() === "true";
-                else if (!isNaN(parseFloat(value))) (target as any)[k] = parseFloat(value);
-            });
-        });
-    }
-
-    protected loadSection(fileContents: string, section: string, onValue: (key: string, value: string) => void): void {
-        const sectionHeader = `[${section}]\r\n`;
-        const sectionOffset = fileContents.indexOf(sectionHeader);
-
-        if (sectionOffset === -1) return;
-
-        let readOffset = sectionOffset + sectionHeader.length;
-
-        while (true) {
-            let nextOffset = skipToNextToken(fileContents, readOffset);
-            if (nextOffset >= fileContents.length || fileContents[nextOffset] === "[") break;
-
-            readOffset = nextOffset;
-
-            let nameMax: string, nameVal: string, readContent: number;
-
-            try {
-                [nameMax, nameVal, readContent] = consumeNextValue(fileContents, readOffset);
-            } catch { break; }
-
-            readOffset += readContent;
-
-            const key = nameMax;//.toLowerCase();
-
-            onValue(key, nameVal);
+            if (typeof target[field] === "boolean") target[field] = value.toLowerCase() === "true";
+            else {
+                const number = parseFloat(value);
+                if (!isNaN(number)) target[field] = number;
+            }
         }
     }
 }

@@ -50,12 +50,7 @@ export abstract class FRangeVector extends UObject implements IDecodableStruct<R
         const [miny, maxy] = this.y.getDecodeInfo(library)
         const [minz, maxz] = this.z.getDecodeInfo(library)
 
-        /*
-         * Native component order. The scene uses ue coordinates as-is (see
-         * AActor.getWorldMatrixElements - "no axis reordering"); the old y/z swap
-         * here predated that and sent StartVelocityRange's +Z (up) sideways - and
-         * swapped G/B in ColorMultiplierRange.
-         */
+        // UE2 uses Z for up. Swapping Y and Z also swaps green and blue in ColorMultiplierRange.
         return {
             min: [minx, miny, minz],
             max: [maxx, maxy, maxz],

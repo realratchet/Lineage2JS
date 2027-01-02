@@ -3,25 +3,26 @@ import { ENetMode_T, EDrawType_T, EPhysics_T } from "@l2js/engine/contracts/acto
 import { AnimationAction, AnimationClip, Mesh, Object3D, Sphere, Vector3 } from "three";
 import RAPIER from "@dimforge/rapier3d";
 import type { PawnMeshType_T, INpcEnterEvent } from "@l2js/engine/contracts/pawn";
-import { getScriptActor, type ActorCollisionProfile_T, type CollisionPrimitive_T, type ICollidable } from "./objects/objects";
+import { getCollisionFlag, getScriptActor, type ActorCollisionProfile_T, type CollisionPrimitive_T, type ICollidable } from "./objects/objects";
 import type RenderManager from "./rendering/render-manager";
 import type { CheckResult_T } from "./physics/collision-world";
 import type Actor from "./objects/actor";
 import UnScriptVM, { unregisterLevelActor, updateLevelActor, ScriptNativeCall_T, ScriptValue_T } from "./ue-script/vm";
 import { GameObject, COMPONENT_EVENT_NOT_HANDLED } from "./game/components";
 import { ColliderComponent } from "./physics/components/physics-component";
-import PawnMovementComponent, { PawnMovementState_T } from "./physics/components/pawn-movement-component";
+import PawnMovementComponent, { PawnMovementState_T } from "@chronicle/physics/components/pawn-movement-component";
 import type NProjectileComponent from "./physics/components/projectile-component";
-import AnimationComponent, { MESH_SCALE_CHANGED_EVENT } from "./objects/components/animation-component";
-import TransformComponent from "./objects/components/transform-component";
+import AnimationComponent, { MESH_SCALE_CHANGED_EVENT } from "@chronicle/objects/components/animation-component";
+import TransformComponent from "@chronicle/objects/components/transform-component";
 import ActorOwnershipComponent from "./objects/components/actor-ownership-component";
-import NpcLifecycleComponent from "./objects/components/npc-lifecycle-component";
-import PawnAttackComponent, { type PawnAttackSelection_T, type PawnAttack_T } from "./objects/components/pawn-attack-component";
-import PawnRenderableComponent from "./rendering/components/pawn-renderable-component";
+import NpcLifecycleComponent from "@chronicle/objects/components/npc-lifecycle-component";
+import PawnAttackComponent, { type PawnAttackSelection_T, type PawnAttack_T } from "@chronicle/objects/components/pawn-attack-component";
+import PawnRenderableComponent from "@chronicle/rendering/components/pawn-renderable-component";
 import { ScriptComponent, ScriptObjectFactory_T } from "./game/script-component";
-import { findScriptPropertyKey, getScriptPropertyName } from "./ue-script/script-properties";
+import { findScriptPropertyKey, getScriptProperty, getScriptPropertyName } from "./ue-script/script-properties";
 import type { Vector3Arr } from "@l2js/engine";
 
+const GUILTY_NAME_BLINK_TIME = Math.fround(0.2);
 const tmpUp = new Vector3(0, 0, 1);
 const tmpScriptLocation = new Vector3();
 const arrVehicleClass: ScriptValue_T[] = ["Vehicle"];
@@ -43,6 +44,8 @@ export class BaseActor extends GameObject implements ICollidable {
     protected scriptComponent: ScriptComponent<BaseActor> = null;
     protected isPendingDelete = false;
     protected isDeleted = false;
+    protected guiltyNameBlinkTime = 0;
+    protected showGuiltyName = false;
     public scriptClassId: string = null;
     public scriptProperties: Map<string, ScriptValue_T> = null;
 
@@ -129,17 +132,7 @@ export class BaseActor extends GameObject implements ICollidable {
     }
 
     protected getStoredUnrealScriptProperty(id: string): ScriptValue_T {
-        const properties = this.scriptProperties;
-
-        if (!properties) return null;
-
-        const value = properties.get(id);
-
-        if (value !== undefined || properties.has(id)) return value;
-
-        const key = findScriptPropertyKey(properties, getScriptPropertyName(id));
-
-        return key === undefined ? null : properties.get(key);
+        return this.scriptProperties ? getScriptProperty(this.scriptProperties, id) : null;
     }
 
     public setUnrealScriptProperty(id: string, value: ScriptValue_T): void {
@@ -177,12 +170,10 @@ export class BaseActor extends GameObject implements ICollidable {
                 this.movementComponent.setCollideActors(!!value);
                 this.renderManager.getPhysicsManager().updatePawnCollision(this);
                 break;
-            case "bcollideworld": this.movementComponent.getCollisionProfile().collideWorld = !!value; break;
-            case "bblockactors": this.movementComponent.getCollisionProfile().blockActors = !!value; break;
-            case "bblockplayers": this.movementComponent.getCollisionProfile().blockPlayers = !!value; break;
-            case "bblockzeroextenttraces": this.movementComponent.getCollisionProfile().blockZeroExtent = !!value; break;
-            case "bblocknonzeroextenttraces": this.movementComponent.getCollisionProfile().blockNonZeroExtent = !!value; break;
-            case "bworldgeometry": this.movementComponent.getCollisionProfile().worldGeometry = !!value; break;
+            default: {
+                const flag = getCollisionFlag(name);
+                if (flag) this.movementComponent.getCollisionProfile()[flag] = !!value;
+            }
         }
     }
 
@@ -255,6 +246,16 @@ export class BaseActor extends GameObject implements ICollidable {
         this.updateComponents(currentTime, deltaTime);
     }
 
+    public getGuiltyNamePhase() { return this.showGuiltyName; }
+
+    public tickGuiltyName(deltaTime: number): void { // APawn::Tick C4 0x10596322.
+        this.guiltyNameBlinkTime = Math.fround(this.guiltyNameBlinkTime + deltaTime);
+        if (this.guiltyNameBlinkTime <= GUILTY_NAME_BLINK_TIME) return;
+
+        this.guiltyNameBlinkTime = 0;
+        this.showGuiltyName = !this.showGuiltyName;
+    }
+
     public update(_renderManager: RenderManager, currentTime: number, deltaTime: number) {
         this.updatePresentation(currentTime, deltaTime);
     }
@@ -286,7 +287,7 @@ export class BaseActor extends GameObject implements ICollidable {
 
     public getRenderSphere(): Sphere { return this.getComponent<PawnRenderableComponent>("pawnRenderable").getRenderSphere(); }
 
-    public setMeshes(meshes: Mesh[], preserveAnimation: boolean = false): void { this.getAnimationComponent().setMeshes(meshes, preserveAnimation); }
+    public setMeshes(meshes: Mesh[], preserveAnimation: boolean = false, replacesResource: boolean = false): void { this.getAnimationComponent().setMeshes(meshes, preserveAnimation, replacesResource); }
 
     public setAnimations(animations: Record<string, AnimationClip>): void { this.getAnimationComponent().setAnimations(animations); }
     public getAnimationNames(): string[] { return this.getAnimationComponent().getAnimationNames(); }
@@ -304,8 +305,10 @@ export class BaseActor extends GameObject implements ICollidable {
 
         this.isPendingDelete = true;
         this.renderManager.replaceRetainedSkillTargets(this, null);
-        for (const movement of this.renderManager.getPhysicsManager().getPhysicsComponents<PawnMovementComponent>("pawnMovement"))
+        for (const movement of this.renderManager.getPhysicsManager().getPhysicsComponents<PawnMovementComponent>("pawnMovement")) {
             movement.replaceTarget(this, null);
+            movement.getParent().findComponent<PawnAttackComponent>("pawnAttack")?.releaseTarget(this);
+        }
         for (const projectile of this.renderManager.getPhysicsManager().getPhysicsComponents<NProjectileComponent>("nProjectile"))
             projectile.removeTarget(this);
         this.renderManager.getPhysicsManager().setPawnLevel(this, null);
@@ -323,13 +326,13 @@ export class BaseActor extends GameObject implements ICollidable {
     public setFallingAnimation(animationName: string): void { this.getAnimationComponent().setBasicAnimation("falling", animationName); }
     public setSwimmingAnimation(animationName: string): void { this.getAnimationComponent().setBasicAnimation("swimming", animationName); }
     public setSwimmingIdleAnimation(animationName: string): void { this.getAnimationComponent().setBasicAnimation("swimmingIdle", animationName); }
-    public playMovementAnimation(state: PawnMovementState_T): void {
-        this.getAnimationComponent().playMovement(state);
+    public playMovementAnimation(state: PawnMovementState_T, tweenTime?: number): void {
+        this.getAnimationComponent().playMovement(state, tweenTime);
 
         if (!this.ridePawn) return;
 
         const field = state === "dying" ? "RiderDeathAnimName" : state === "idle" || state === "turning" || state === "swimmingIdle" ? "RiderWaitAnimName" : "RiderRunAnimName";
-        const animation = (this.ridePawn.getUnrealScriptProperty(field) as string[])[this.rideType];
+        const animation = (this.ridePawn.getUnrealScriptProperty(field) as string[])[this.ridePawn.getUnrealScriptProperty("CurRideType") as number];
         const rate = state === "walking" || state === "running" ? this.ridePawn.getComponent<AnimationComponent>("animation").getMovementRate(state, null) : state === "idle" || state === "turning" || state === "swimmingIdle" ? this.ridePawn.getUnrealScriptProperty("NonAttackSpeedRate") as number : 1;
 
         if (animation.toLowerCase() !== "none") this.ridePawn.playAnimation(animation, 0.1, rate);
@@ -353,7 +356,7 @@ export class BaseActor extends GameObject implements ICollidable {
     public isPlayingOneShotAnimation(animationName: string): boolean { return this.getAnimationComponent().isPlayingOneShot(animationName); }
     public playAnimation(animationName: string, tweenTime: number = 0.1, rate: number = 1, loop: boolean = true, restart: boolean = false): void { this.getAnimationComponent().play(animationName, tweenTime, rate, loop, restart); }
 
-    public goTo(position: Vector3): void { this.movementComponent.goTo(position); }
+    public goTo(position: Vector3, offset: number = 0): void { this.movementComponent.goTo(position, offset); }
     public flyTo(position: Vector3): void { this.movementComponent.flyTo(position); }
     public addFlyTo(origin: Vector3, position: Vector3): void { this.movementComponent.addFlyTo(origin, position); }
     public validateLocation(position: Vector3): void { this.movementComponent.validateLocation(position); }
@@ -361,6 +364,7 @@ export class BaseActor extends GameObject implements ICollidable {
     public copyMovement(actor: BaseActor): void { this.movementComponent.copyMovement(actor.movementComponent); }
     public moveInDirection(direction: Vector3, faceMovement: boolean = true): void { this.movementComponent.moveInDirection(direction, faceMovement); }
     public faceActor(actor: Object3D | null): void { this.movementComponent.faceActor(actor); }
+    public turnToActor(actor: Object3D): void { this.movementComponent.turnToActor(actor); }
     public stopMove(): void { this.movementComponent.stopMove(); }
     public stopPlayerMove(): void { this.movementComponent.stopPlayerMove(); }
     public stopMoving(position?: THREE.Vector3Like): void { this.movementComponent.stopMoving(position); }

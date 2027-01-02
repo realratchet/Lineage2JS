@@ -1,6 +1,6 @@
 import StaticMeshLod from "../../objects/static-mesh-lod";
 import { Group, Object3D, Mesh, Uint16BufferAttribute, BufferGeometry, Sphere, Box3, MeshBasicMaterial, Color, LineBasicMaterial, LineSegments, Uint8BufferAttribute, Uint32BufferAttribute, BufferAttribute, Box3Helper, Vector2, Bone, KeyframeTrack, VectorKeyframeTrack, QuaternionKeyframeTrack, AnimationClip } from "three";
-import decodeMaterial, { canonicalizeStaticMeshMaterials, decodeStaticMeshMaterial, fetchTexture } from "./material-decoder";
+import decodeMaterial, { canonicalizeStaticMeshMaterials, decodeStaticMeshMaterial, fetchTexture } from "@chronicle/assets/decoders/material-decoder";
 import ZoneObject, { SectorObject, FogInfoObject } from "../../objects/zone-object";
 import decodeTexture from "./texture-decoder";
 import computePointNormals from "./point-normals";
@@ -10,14 +10,14 @@ import AgitStaticMeshActor from "../../objects/agit-static-mesh-actor";
 import LitActorMesh from "../../objects/lit-actor";
 import SpriteEmitter from "../../objects/emitters/sprite-emitter";
 import MeshEmitter from "../../objects/emitters/mesh-emitter";
-import VertMeshEmitter from "../../objects/emitters/vert-mesh-emitter";
-import BeamEmitter from "../../objects/emitters/beam-emitter";
+import VertMeshEmitter from "@chronicle/objects/emitters/vert-mesh-emitter";
+import BeamEmitter from "@chronicle/objects/emitters/beam-emitter";
 import RibbonEmitter from "../../objects/emitters/ribbon-emitter";
 import type { BaseEmitter } from "../../objects/emitters/base-emitter";
-import EmitterActor from "../../objects/emitter-actor";
+import EmitterActor from "@chronicle/objects/emitter-actor";
 import DynamicLight, { ColorHSV } from "../../objects/dynamic-light";
 import { batchTerrainSectors, createStaticMeshBatchJob, decodeStaticMeshInstance, makeSwayAttribute, stepStaticMeshBatchJob, StaticMeshBatchJob_T } from "./object-batching";
-import MovableObject from "../../objects/movable-object";
+import MovableObject, { type MoverMesh_T } from "../../objects/movable-object";
 import RotatingObject from "../../objects/rotating-object";
 import SwayingObject from "../../objects/swaying-object";
 import TerrainDecoration from "../../objects/terrain-decoration";
@@ -30,7 +30,7 @@ import type { DecodeLibrary, IGeometryDecodeInfo, IndexTypedArray, IndexTypedArr
 import type { IAnimationNotifyDecodeInfo, ISkinNotifyDecodeInfo } from "@l2js/engine/contracts/anim-notify";
 import type { IEmitterActorDecodeInfo, IEmitterDecodeInfo, IMeshEmitterDecodeInfo, ISpriteEmitterDecodeInfo, EmitterConfig_T } from "@l2js/engine/contracts/emitter";
 import type { ILightDecodeInfo, ISunLightDecodeInfo } from "@l2js/engine/contracts/light";
-import type { IBaseMaterialDecodeInfo, IMaterialGroupDecodeInfo, IShaderDecodeInfo, IParticleMaterialDecodeInfo } from "@l2js/engine/contracts/material";
+import type { IBaseMaterialDecodeInfo, IBaseMaterialModifierDecodeInfo, ILightmappedDecodeInfo, IMaterialGroupDecodeInfo, IShaderDecodeInfo, IParticleMaterialDecodeInfo } from "@l2js/engine/contracts/material";
 import type { IEdgesObjectDecodeInfo, IStaticMeshObjectDecodeInfo, IStaticMeshActorDecodeInfo } from "@l2js/engine/contracts/mesh";
 import type { IBoneDecodeInfo, IKeyframeDecodeInfo_T, IAnimationSequenceDecodeInfo, ISkinnedMeshObjectDecodeInfo } from "@l2js/engine/contracts/skeletal-mesh";
 import type { ITerrainSegmentDecodeInfo, ITerrainDecorationDecodeInfo } from "@l2js/engine/contracts/terrain";
@@ -55,7 +55,7 @@ function getAttributeForTypedArray(IndexArrayConstructor: IndexTypedArray): Inde
     }
 }
 
-function fetchGeometry(info: IGeometryDecodeInfo) {
+export function fetchGeometry(info: IGeometryDecodeInfo) {
     const name = (info as any).assetName as string;
 
     const cached = name ? cacheGeometriesByName.get(name)?.deref() : null;
@@ -175,13 +175,7 @@ function decodeEmitterObject(library: DecodeLibrary, info: IEmitterActorDecodeIn
     object.scriptProperties.set("FirstSpawnParticle", false);
     object.speedRate = info.speedRate;
 
-    if (info.spawnSound) {
-        const sound = library.soundBlobCache.get(info.spawnSound.soundName);
-
-        if (!sound?.uri) throw new Error(`Emitter '${info.name}' spawn sound '${info.spawnSound.soundName}' has no audio URI.`);
-
-        object.spawnSound = { ...info.spawnSound, dataUri: sound.uri };
-    }
+    if (info.spawnSound) object.setSpawnSound(info.spawnSound, library);
 
     if (info.rotating) object.setRotating(info.rotating);
 
@@ -246,7 +240,10 @@ function decodeStaticMeshData(library: DecodeLibrary, info: IStaticMeshObjectDec
 export function decodeSpawnableStaticMesh(library: DecodeLibrary, info: IStaticMeshObjectDecodeInfo) {
     const { geometry, materials } = decodeStaticMeshData(library, info);
     const data = library.geometries[info.geometry];
-    return new CollidingMesh({ geometry, materials, lightInfo: null, scaledGlow: 1, isSunAffected: false, colliderIndices: data.colliderIndices, staticMeshCollision: data.staticMeshCollision, collisionIndex: (data as any).collisionIndex, collision: { collideActors: true, collideWorld: true, blockActors: true, blockPlayers: true, blockZeroExtent: true, blockNonZeroExtent: true, worldGeometry: true, useCylinderCollision: false, collisionRadius: 0, collisionHeight: 0 } });
+    const mesh = new CollidingMesh({ geometry, materials, lightInfo: null, scaledGlow: 1, isSunAffected: false, colliderIndices: data.colliderIndices, staticMeshCollision: data.staticMeshCollision, collisionIndex: (data as any).collisionIndex, collision: { collideActors: true, collideWorld: true, blockActors: true, blockPlayers: true, blockZeroExtent: true, blockNonZeroExtent: true, worldGeometry: true, useCylinderCollision: false, collisionRadius: 0, collisionHeight: 0 } });
+
+    mesh.bImmediatelyStop = true; // SpawnableStaticMeshActor default, Engine.u C4
+    return mesh;
 }
 
 function decodeStaticMeshWrapped(library: DecodeLibrary, info: IStaticMeshObjectDecodeInfo): THREE.Object3D {
@@ -304,8 +301,35 @@ function decodeStaticMeshActor(library: DecodeLibrary, info: IStaticMeshActorDec
                 : new CollidingMesh(props);
 
     object.actorUuid = info.uuid;
+    object.hasStaticMeshLod = !!instanceInfo.mesh.hasStaticMeshLod;
     if (instanceInfo.mesh.lods) object.lod = new StaticMeshLod(geometry, info, 0, library.geometries[instanceInfo.mesh.geometry].attributes.positions);
     object.material = canonicalizeStaticMeshMaterials(object.material);
+
+    if (info.mover?.meshGrade) {
+        const cacheMeshGrades = new Map<string, MoverMesh_T>();
+        const meshGrades = info.mover.meshGrade.map(mesh => {
+            if (!mesh) return null;
+            if (mesh === instanceInfo.mesh || mesh.geometry === instanceInfo.mesh.geometry && mesh.materials === instanceInfo.mesh.materials) return true as const;
+
+            const key = `${mesh.geometry}:${mesh.materials}`, cached = cacheMeshGrades.get(key);
+            if (cached) return cached;
+
+            const instance: IStaticMeshActorDecodeInfo["instance"] = { ...instanceInfo, mesh, attributes: {}, lights: null };
+            const decoded = decodeStaticMeshInstance(library, instance, fetchGeometry);
+            const lighting = new LitActorMesh({
+                ...props, geometry: decoded.geometry, materials: decoded.materials, lightInfo: null,
+                ambient: ambient && { ...ambient, hardwareLighting: true }
+            });
+            const lod = mesh.lods ? new StaticMeshLod(decoded.geometry, { ...info, instance }, 0, library.geometries[mesh.geometry].attributes.positions) : undefined;
+
+            const result = { geometry: decoded.geometry, materials: lighting.material, colliderIndices: decoded.collider, staticMeshCollision: decoded.staticMeshCollision, collisionIndex: decoded.collisionIndex, lod, lighting };
+
+            cacheMeshGrades.set(key, result);
+            return result;
+        });
+
+        (object as MovableObject).setMeshGrades(meshGrades);
+    }
 
     // if (info.name === "StaticMeshActor140")
     //     debugger;
@@ -385,6 +409,8 @@ function decodeBSPSection(library: DecodeLibrary, sectionInfo: IBSPSectionDecode
     // if (sectionInfo.sectionName.startsWith("Texture_Cm_o_wall010_")) debugger;
 
     const materials = decodeMaterial(library, materialInfo);
+    const surfaceInfo = materialInfo.materialType === "lightmapped" ? library.materials[(materialInfo as ILightmappedDecodeInfo).material] : materialInfo;
+    const isColorModifier = (surfaceInfo as IBaseMaterialModifierDecodeInfo).modifierType === "colorModifier";
 
     if (sectionInfo.isUnlit) {
         if (Array.isArray(materials)) {
@@ -404,9 +430,9 @@ function decodeBSPSection(library: DecodeLibrary, sectionInfo: IBSPSectionDecode
             material.needsUpdate = true;
         }
         // L2.water.trace 8015890: D3DTOP_MODULATE2X against the baked lightmap, D3DRS_LIGHTING=0.
-        if (sectionInfo.isWaterSheet && material.defines?.USE_LIGHTMAP !== undefined) {
-            material.uniforms.lightMapIntensity.value = 2;
-        } else if (!sectionInfo.isUnlit && sectionInfo.isOutdoor && material.uniforms?.ambient?.value?.color && material.defines) {
+        // FBspDrawList::Render 0x106633db..0x10663499: MODULATE2X unless a ColorModifier, ModulateStaticLighting2X only affects vertex light.
+        if (material.defines?.USE_LIGHTMAP !== undefined) material.uniforms.lightMapIntensity.value = isColorModifier ? 1 : 2;
+        if (!sectionInfo.isWaterSheet && !sectionInfo.isUnlit && sectionInfo.isOutdoor && material.uniforms?.ambient?.value?.color && material.defines) {
             if (material.defines.USE_LIGHTMAP !== undefined) {
                 if (!sectionInfo.isUnlit && material.defines.USE_BSP_AMBIENT === undefined) {
                     material.defines.USE_BSP_AMBIENT = "";
@@ -947,6 +973,7 @@ function decodeAnimation(_library: DecodeLibrary, name: string, info: IKeyframeD
 
     (clip as any).attackEffectFrame = sequence.attackEffectFrame;
     (clip as any).attackEndEffectFrame = sequence.attackEndEffectFrame;
+    (clip as any).isFaceRotation = sequence.isFaceRotation;
     (clip as any).framerate = sequence.framerate;
     (clip as any).groupNames = sequence.groupNames;
     (clip as any).animationNotifies = notifications;
@@ -1027,6 +1054,7 @@ export function decodeSkinnedMesh(library: DecodeLibrary, info: ISkinnedMeshObje
 
     prepareSkinnedMaterials(materials, extendedBoneInfluences);
 
+    mesh.reducedModels = info.reducedModels ?? null;
     mesh.meshOrigin.fromArray(info.meshOrigin);
     mesh.tagAliases = info.tagAliases;
     mesh.tagNames = info.tagNames;

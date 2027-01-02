@@ -1,7 +1,8 @@
 import { type default as NDomLayer, NDOM_SCROLL_TEXTURES, type NDomScrollPane_T } from "./ndom";
-import NCTooltip from "./nc-tooltip";
-import { ItemType2_T, type QuestState_T, type InventoryItem_T } from "../network/game-packets";
-import type { GameStrings_T, QuestInfo_T } from "../assets/decode-worker/decode-protocol";
+import { FontType_T } from "@chronicle/nwindow/nwindow-canvas";
+import NCTooltip from "@chronicle/nwindow/nc-tooltip";
+import { ItemType2_T, type QuestState_T, type InventoryItem_T } from "@chronicle/network/game-packets";
+import type { GameStrings_T, QuestInfo_T } from "@chronicle/assets/decode-worker/decode-protocol";
 import { SKIN_SLOTS } from "./skin-textures";
 import SysString_T from "./sys-string";
 import NWindowStyle from "./nwindow-style";
@@ -15,8 +16,16 @@ const TEX_OUTLINE = "L2UI_CH3.Etc.menu_outline";
 
 enum QuestNodeKind_T { Group = 1, Quest = 2, Description = 3 }
 
-type QuestNode_T = { kind: QuestNodeKind_T, info: QuestInfo_T, completed: boolean, expanded: boolean, selected: boolean, children: QuestNode_T[], available: number[] };
+export type QuestNode_T = { kind: QuestNodeKind_T, info: QuestInfo_T, completed: boolean, expanded: boolean, selected: boolean, children: QuestNode_T[], available: number[] };
 export type QuestLocation_T = { id: number, name: string, x: number, y: number, z: number, isHuntingTarget: boolean };
+
+export function getQuestProgress(state: QuestState_T) {
+    const mask = state.condition & 0x80000000 ? state.condition : state.condition > 0 ? (2 ** Math.min(state.condition, 30) - 1) | 0 : 0;
+    const progress: number[] = [];
+
+    for (let bit = 0; bit < 30; bit++) if (mask & (1 << bit)) progress.push(bit + 1);
+    return progress;
+}
 
 export function createQuestHelp(layer: NDomLayer, parent: HTMLElement, anchor: HTMLElement, count: number) {
     const canvas = layer.getManager().canvas;
@@ -32,11 +41,7 @@ export function createQuestHelp(layer: NDomLayer, parent: HTMLElement, anchor: H
     help.setAttribute("role", "tooltip");
     help.style.zIndex = "2147483647";
     help.style.pointerEvents = "none";
-    new NCTooltip().getTextures().forEach((texture, index) => {
-        const col = index % 3, row = Math.trunc(index / 3);
-
-        layer.tile(help, [0, 8, width - 8][col], [0, 8, height - 8][row], [8, width - 16, 8][col], [8, height - 16, 8][row], 0, 0, 8, 8, texture);
-    });
+    NCTooltip.createDOMFrame(layer, help, width, height);
     for (let index = 0; index < count; index++) {
         const texture = `${TEX_PATH}QuestWndInfoIcon_${index + 1}`, image = canvas.getTexture(texture);
         const y = 5 + index * (canvas.getLineHeight() + 6);
@@ -47,16 +52,17 @@ export function createQuestHelp(layer: NDomLayer, parent: HTMLElement, anchor: H
     return help;
 }
 
+export type QuestText_T = [x: number, y: number, part: string];
+
 export class NCQuestWnd {
-    public static getTextures() { return ["QuestWndBack", "QuestWndToolTipBtn", "QuestWndPlusBtn", "QuestWndMinusBtn", "QuestWndDownBtn", "QuestWndUpBtn", "QUESTWNDPANEL1", "QUESTWNDPANEL2", "QUESTWNDPANEL3", ...Array.from({ length: 5 }, (_, i) => `QuestWndInfoIcon_${i + 1}`)].map(name => `${TEX_PATH}${name}`).concat([TEX_CHECK, TEX_CHECKED, TEX_SELECT, TEX_SELECT_END, TEX_OUTLINE, "L2UI_CH3.BUTTON.Btn1_normal", "L2UI_CH3.BUTTON.Btn1_normalOn", ...NDOM_SCROLL_TEXTURES, ...new NCTooltip().getTextures()]); }
+    public static getTextures() { return ["QuestWndBack", "QuestWndToolTipBtn", "QuestWndPlusBtn", "QuestWndMinusBtn", "QuestWndDownBtn", "QuestWndUpBtn", "QUESTWNDPANEL1", "QUESTWNDPANEL2", "QUESTWNDPANEL3", ...Array.from({ length: 5 }, (_, i) => `QuestWndInfoIcon_${i + 1}`)].map(name => `${TEX_PATH}${name}`).concat([TEX_CHECK, TEX_CHECKED, TEX_SELECT, TEX_SELECT_END, TEX_OUTLINE, "L2UI_CH3.BUTTON.Btn1_normal", "L2UI_CH3.BUTTON.Btn1_normalOn", ...NDOM_SCROLL_TEXTURES, ...NCTooltip.getTextures()]); }
     public readonly element: HTMLDivElement;
     public onShow: () => void = null;
-    public onHide: () => void = null;
     public onAbort: (id: number) => void = null;
     public onLocationChange: (location: QuestLocation_T) => void = null;
     protected readonly list: NDomScrollPane_T;
     protected readonly count: HTMLDivElement;
-    protected readonly checkbox: HTMLDivElement;
+    protected readonly keepParentOnMissingProgress: boolean = false;
     protected strings: GameStrings_T;
     protected states: QuestState_T[] = [];
     protected inventory: InventoryItem_T[] = [];
@@ -65,6 +71,7 @@ export class NCQuestWnd {
     protected cachedQuestId = 0;
     protected location: QuestLocation_T = null;
     protected isLocationChecked = true;
+    protected readonly metrics = { levelX: 19, levelGap: 21, barWidth: 177, itemPitch: 37, itemGap: 10, countGap: 10 };
     protected help: HTMLDivElement = null;
 
     public constructor(protected readonly layer: NDomLayer, parent: HTMLElement) {
@@ -75,22 +82,13 @@ export class NCQuestWnd {
         layer.tile(this.element, 0, 0, 256, 335, 0, 0, 256, 335, `${TEX_PATH}QuestWndBack`);
         layer.text(this.element, this.strings.sysStrings[SysString_T.AcceptedQuest], NWindowStyle.DEFAULT_COLOR, undefined, 11, 12);
         this.count = layer.text(this.element, "(0/15)", NWindowStyle.VALUE_COLOR, undefined, 190, 12);
-        this.list = layer.scrollPane(this.element, 7, 27, 242, 274, 16, false, 17);
+        this.list = this.createList();
         this.list.content.classList.add("ndom-selectable");
         this.list.content.style.width = "226px";
         this.list.content.style.overflow = "hidden";
         this.list.setAttribute("role", "tree");
         this.list.tabIndex = -1;
-        layer.button(this.element, 91, 306, 77, 23, "L2UI_CH3.BUTTON.Btn1_normal", "L2UI_CH3.BUTTON.Btn1_normalOn", "L2UI_CH3.BUTTON.Btn1_normal", this.strings.sysStrings[SysString_T.Abort], () => {
-            const selected = this.nodes.find(node => node.selected);
-
-            if (this.onAbort) this.onAbort(selected ? selected.info.id : -1);
-        });
-
-        this.checkbox = layer.checkbox(this.element, 10, 310, 100, 12, this.strings.sysStrings[SysString_T.QuestLocation], checked => {
-            this.isLocationChecked = checked;
-            this.updateLocation();
-        }, true);
+        this.createQuestControls();
 
         const help = layer.createWindow(232, 10, 15, 15, this.element);
 
@@ -98,6 +96,20 @@ export class NCQuestWnd {
         layer.tile(help, 0, 0, 15, 15, 0, 0, 15, 15, `${TEX_PATH}QuestWndToolTipBtn`);
         help.addEventListener("mouseenter", () => this.showHelp(help));
         help.addEventListener("mouseleave", () => this.hideHelp());
+    }
+
+    protected createList() { return this.layer.scrollPane(this.element, 7, 27, 242, 274, 16, false, 17); }
+    protected getAbortQuestId() { return this.nodes.find(node => node.selected)?.info.id ?? -1; }
+
+    protected createQuestControls() {
+        this.layer.button(this.element, 91, 306, 77, 23, "L2UI_CH3.BUTTON.Btn1_normal", "L2UI_CH3.BUTTON.Btn1_normalOn", "L2UI_CH3.BUTTON.Btn1_normal", this.strings.sysStrings[SysString_T.Abort], () => {
+            if (this.onAbort) this.onAbort(this.getAbortQuestId());
+        });
+
+        this.layer.checkbox(this.element, 10, 310, 100, 12, this.strings.sysStrings[SysString_T.QuestLocation], checked => {
+            this.isLocationChecked = checked;
+            this.updateLocation();
+        }, true);
     }
 
     public setVisible(isVisible: boolean) {
@@ -108,7 +120,6 @@ export class NCQuestWnd {
         } else {
             this.element.hidden = true;
             this.hideHelp();
-            if (this.onHide) this.onHide();
         }
     }
 
@@ -120,6 +131,7 @@ export class NCQuestWnd {
         this.paint(false);
     }
 
+    public selectQuest(id: number) { this.cachedQuestId = id; } // C4 +0x13c
     public setStrings(strings: GameStrings_T) { this.strings = strings; }
     public getLocation() { return this.location; }
     public getLocationChecked() { return this.isLocationChecked; }
@@ -137,11 +149,7 @@ export class NCQuestWnd {
         const textures: string[] = [];
 
         for (const state of states) {
-            const mask = state.condition & 0x80000000 ? state.condition : state.condition > 0 ? (2 ** Math.min(state.condition, 30) - 1) | 0 : 0;
-            const progress: number[] = [];
-
-            for (let bit = 0; bit < 30; bit++) if (mask & (1 << bit)) progress.push(bit + 1);
-
+            const progress = getQuestProgress(state);
             let parent: QuestNode_T = null;
 
             progress.forEach((progressId, index) => {
@@ -149,7 +157,7 @@ export class NCQuestWnd {
 
                 if (!info) {
                     if (progressId === 1) throw new Error(`Quest ${state.id} has no initial quest data.`);
-                    parent = null;
+                    if (!this.keepParentOnMissingProgress) parent = null; // C4 0x100ec0b5 carries the previous insert result.
                     return;
                 }
                 if (progressId === 1) {
@@ -166,12 +174,7 @@ export class NCQuestWnd {
                 info.itemIds.forEach(id => textures.push(this.strings.itemIcons[id]));
             });
         }
-        for (const node of nodes) if (node.info.id === this.cachedQuestId) {
-            node.expanded = node.selected = true;
-            const progress = node.children[node.children.length - 1];
-
-            progress.expanded = progress.selected = true;
-        }
+        this.expandNodes(nodes);
         await this.layer.loadTextures([...new Set(textures)]);
         if (this.states !== states) return;
 
@@ -181,9 +184,38 @@ export class NCQuestWnd {
         this.paint();
     }
 
+    protected expandNodes(nodes: QuestNode_T[]) { for (const node of nodes) if (node.info.id === this.cachedQuestId) this.expandQuest(node); }
+
+    protected expandQuest(node: QuestNode_T) {
+        node.expanded = node.selected = true;
+        this.expandLastProgress(node);
+    }
+
+    protected expandLastProgress(node: QuestNode_T) {
+        const progress = node.children[node.children.length - 1];
+
+        progress.expanded = progress.selected = true;
+    }
+
     public setInventory(inventory: InventoryItem_T[]) {
         this.inventory = inventory;
         this.paint();
+    }
+
+    protected getItemCounts(ids: number[]) {
+        return ids.map(id => {
+            let count = 0;
+
+            for (const item of this.inventory) if (!item.isEquipped && item.type2 !== ItemType2_T.TYPE2_MONEY && item.itemId === id) count = count + item.count | 0;
+
+            return count;
+        });
+    }
+
+    protected updateItemCounts() {
+        const description = this.current.children[this.current.children.length - 1];
+
+        if (description && description.kind === QuestNodeKind_T.Description) description.available = this.getItemCounts(description.info.itemIds);
     }
 
     protected paint(isUpdatingLocation = true) {
@@ -196,15 +228,7 @@ export class NCQuestWnd {
         if (isVisible) for (const node of this.nodes) if (node.expanded) for (const progress of node.children) this.current = progress;
         if (isVisible && this.current) {
             this.cachedQuestId = this.current.expanded ? this.current.info.id : 0;
-            const description = this.current.children[this.current.children.length - 1];
-
-            if (description && description.kind === QuestNodeKind_T.Description) description.available = description.info.itemIds.map(id => {
-                let count = 0;
-
-                for (const item of this.inventory) if (!item.isEquipped && item.type2 !== ItemType2_T.TYPE2_MONEY && item.itemId === id) count = count + item.count | 0;
-
-                return count;
-            });
+            this.updateItemCounts();
         }
         let y = 5;
 
@@ -212,6 +236,11 @@ export class NCQuestWnd {
 
         this.list.setContentHeight(y);
         if (isVisible && isUpdatingLocation) this.updateLocation();
+    }
+
+    protected drawNodeButton(button: HTMLElement, texture: string, title: string) {
+        button.setAttribute("aria-label", title);
+        return this.layer.tile(button, 0, 0, 14, 14, 0, 0, 14, 14, texture);
     }
 
     protected paintNode(node: QuestNode_T, siblings: QuestNode_T[], x: number, y: number): number {
@@ -242,7 +271,6 @@ export class NCQuestWnd {
 
         button.style.zIndex = "1";
         button.setAttribute("role", "treeitem");
-        button.setAttribute("aria-label", title);
         button.setAttribute("aria-expanded", String(node.expanded));
         button.setAttribute("aria-selected", String(node.selected));
         button.dataset.questId = String(info.id);
@@ -261,9 +289,7 @@ export class NCQuestWnd {
                 siblings.forEach(sibling => {
                     if (sibling !== node) sibling.expanded = false;
                 });
-                const progress = node.children[node.children.length - 1];
-
-                progress.expanded = progress.selected = true;
+                this.expandLastProgress(node);
             }
             this.current = node;
             this.paint();
@@ -271,22 +297,22 @@ export class NCQuestWnd {
         });
         const texture = node.kind === QuestNodeKind_T.Group ? node.expanded ? "QuestWndMinusBtn" : "QuestWndPlusBtn" : node.expanded ? "QuestWndUpBtn" : "QuestWndDownBtn";
 
-        layer.tile(button, 0, 0, 14, 14, 0, 0, 14, 14, `${TEX_PATH}${texture}`);
+        this.drawNodeButton(button, `${TEX_PATH}${texture}`, title);
         if (node.kind === QuestNodeKind_T.Group) {
             if (node.expanded) {
-                layer.tile(this.list.content, x + 14, y + 1, 177, 13, 0, 0, 16, 13, TEX_SELECT);
-                layer.tile(this.list.content, x + 191, y + 1, 32, 13, 0, 0, 32, 13, TEX_SELECT_END);
+                layer.tile(this.list.content, x + 14, y + 1, this.metrics.barWidth, 13, 0, 0, 16, 13, TEX_SELECT);
+                layer.tile(this.list.content, x + 14 + this.metrics.barWidth, y + 1, 32, 13, 0, 0, 32, 13, TEX_SELECT_END);
             }
             layer.text(this.list.content, title, NWindowStyle.DEFAULT_COLOR, undefined, x + 19, y + 2);
             const level = info.minLevel > 0 ? info.maxLevel > 0 ? `${info.minLevel}~${info.maxLevel}` : `${info.minLevel} ${this.strings.sysStrings[SysString_T.Abnormal]}` : this.strings.sysStrings[SysString_T.NoLimitExists];
 
-            layer.text(this.list.content, `(${this.strings.sysStrings[SysString_T.QuestLevel]}:${level})`, NWindowStyle.VALUE_COLOR, undefined, x + 19, y + lineHeight + 2);
+            layer.text(this.list.content, `(${this.strings.sysStrings[SysString_T.QuestLevel]}:${level})`, NWindowStyle.VALUE_COLOR, undefined, x + this.metrics.levelX, y + lineHeight + 2);
             if (info.classification >= 0 && info.classification <= 3) {
                 const icons = info.classification < 2 ? [4, info.classification + 1] : [3, info.classification - 1];
 
                 icons.forEach((icon, index) => layer.tile(this.list.content, x + 24 + width + index * 11, y, 11, 11, 0, 0, 11, 11, `${TEX_PATH}QuestWndInfoIcon_${icon}`));
             }
-            height = lineHeight + 21;
+            height = lineHeight + this.metrics.levelGap;
         } else {
             layer.text(this.list.content, title, NWindowStyle.DEFAULT_COLOR, undefined, x + 19, y);
             if (info.entityName) layer.tile(this.list.content, x + 24 + width, y, 11, 11, 0, 0, 11, 11, `${TEX_PATH}QuestWndInfoIcon_5`);
@@ -298,17 +324,27 @@ export class NCQuestWnd {
         return height;
     }
 
+    protected layoutDescription(x: number, y: number, text: string, width: number): QuestText_T[] {
+        const arrText: QuestText_T[] = [];
+
+        this.layer.getManager().canvas.layoutWrappedText(x, y, text, width, 0, FontType_T.SMALL, (penX, penY, part) => arrText.push([penX, penY, part])); // C4 NWindow 0x100ead3a.
+        return arrText;
+    }
+
     protected paintDescription(node: QuestNode_T, x: number, y: number) {
         const layer = this.layer, canvas = layer.getManager().canvas, info = node.info;
-        const lines = canvas.wrapText(info.description.replace(/\\n/g, "\n"), 226 - x - 5);
-        const textHeight = lines.length * canvas.getLineHeight(), height = textHeight + info.itemIds.length * 37 + 10;
+        const text = info.description.replace(/\\n/g, "\n").replace(/[\x00-\x09\x0b-\x1f]/g, "");
+        const width = 226 - x - 5, lineHeight = canvas.getLineHeight();
+        const arrText = this.layoutDescription(x, y, text, width);
+        const textHeight = (arrText.length ? arrText[arrText.length - 1][1] - y : 0) + lineHeight;
+        const height = textHeight + info.itemIds.length * this.metrics.itemPitch + this.metrics.itemGap;
 
         layer.tile(this.list.content, x - 5, y - 2, 211, 8, 0, 0, 211, 8, `${TEX_PATH}QUESTWNDPANEL1`);
         layer.tile(this.list.content, x - 5, y + 6, 211, height - 16, 0, 0, 211, 8, `${TEX_PATH}QUESTWNDPANEL2`);
         layer.tile(this.list.content, x - 5, y + height - 10, 211, 8, 0, 0, 211, 8, `${TEX_PATH}QUESTWNDPANEL3`);
-        lines.forEach((line, index) => layer.text(this.list.content, line, NWindowStyle.QUEST_DESCRIPTION_COLOR, undefined, x, y + index * canvas.getLineHeight()));
+        arrText.forEach(([penX, penY, part]) => layer.text(this.list.content, part, NWindowStyle.QUEST_DESCRIPTION_COLOR, FontType_T.SMALL, Math.trunc(penX), Math.trunc(penY)));
         info.itemIds.forEach((id, index) => {
-            const itemY = y + textHeight + index * 37;
+            const itemY = y + textHeight + index * this.metrics.itemPitch;
             const required = info.itemCounts[index] | 0;
             const available = node.completed && info.showsItemsComplete ? this.strings.sysStrings[SysString_T.Complete] : String(node.available[index]);
             const target = required > 0 ? String(required) : required === 0 ? this.strings.sysStrings[SysString_T.Unlimited] : `${-required | 0}${this.strings.sysStrings[SysString_T.Abnormal]}`;
@@ -316,7 +352,7 @@ export class NCQuestWnd {
             layer.tile(this.list.content, x, itemY + 5, 32, 32, 0, 0, 32, 32, this.strings.itemIcons[id]);
             layer.tile(this.list.content, x - 1, itemY + 4, 34, 34, 0, 0, 34, 34, TEX_OUTLINE);
             layer.text(this.list.content, this.strings.itemNames[id], NWindowStyle.VALUE_COLOR, undefined, x + 37, itemY + 5);
-            layer.text(this.list.content, `(${available}/${target})`, NWindowStyle.DEFAULT_COLOR, undefined, x + 37, itemY + canvas.getLineHeight() + 10);
+            layer.text(this.list.content, `(${available}/${target})`, NWindowStyle.DEFAULT_COLOR, undefined, x + 37, itemY + canvas.getLineHeight() + this.metrics.countGap);
         });
 
         return height;

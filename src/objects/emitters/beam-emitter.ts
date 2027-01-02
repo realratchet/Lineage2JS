@@ -1,6 +1,6 @@
 import ParticleMaterial, { AnimatedParticleMaterial, type ParticleMaterialInitSettings_T } from "../../materials/particle-material/particle-material";
 import { BufferAttribute, BufferGeometry, Mesh, Quaternion, StreamDrawUsage, Vector3 } from "three";
-import BaseEmitter from "./base-emitter";
+import BaseEmitter from "@chronicle/objects/emitters/base-emitter";
 import type { EmitterConfig_T } from "@l2js/engine/contracts/emitter";
 
 // BeamEmitter: every particle is a beam made of HighFrequencyPoints points along a

@@ -1,33 +1,32 @@
-import { PartyLootType_T } from "../network/game-packets";
+import { PartyLootType_T } from "@chronicle/network/game-packets";
+import { PARTY_LOOT_OPTIONS } from "@chronicle/nwindow/party-loot-options";
 import { type default as NDomLayer, NDOM_SCROLL_TEXTURES, type NDomButton_T, type NDomCheckBox_T, type NDomScrollPane_T } from "./ndom";
 import NCFrameCtrl from "./nc-frame-ctrl";
-import NCComboBox from "./nc-combo-box";
-import { FontType_T } from "./nwindow-canvas";
-import { AMBIENT_OCCLUSION_OPTIONS, type AudioConfig_T, type AudioVolumeConfig_T, type BackgroundAudio_T, type GameConfig_T, type SkillEffectLighting_T } from "@l2js/engine/contracts/config";
-import type { GameOptions_T, ModifierKey_T } from "../game/game-options";
+import NCComboBox from "@chronicle/nwindow/nc-combo-box";
+import { FontType_T, UI_SCALES } from "./nwindow-canvas";
+import { AMBIENT_OCCLUSION_OPTIONS, type AudioConfig_T, type AudioVolumeConfig_T, type BackgroundAudio_T, type GameConfig_T, type SkillEffectLighting_T } from "@chronicle/assets/unreal/contracts/config";
+import type { GameOptions_T, ModifierKey_T, WaterEffect_T } from "../game/game-options";
 import { SKIN_SLOTS } from "./skin-textures";
 import { GAMMA_STEPS } from "../rendering/display-gamma";
 import SysString_T from "./sys-string";
-import { WINDOW_ACTIONS, getDefaultWindowKeyBindings, getWindowKeyChord, isWindowKeyChord, formatWindowKeyChord, type WindowAction_T, type WindowKeyBindings_T } from "../game/window-key-bindings";
+import { GM_WINDOW_ACTIONS, WINDOW_ACTIONS, getDefaultWindowKeyBindings, getWindowKeyChord, isWindowKeyChord, formatWindowKeyChord, type WindowAction_T, type WindowKeyBindings_T } from "../game/window-key-bindings";
 import NWindowStyle from "./nwindow-style";
+import { OPTION_STYLE } from "@chronicle/nwindow/window-style";
 
-const TEX_BACK = "L2UI_ch3.OptionWnd.option3_back";
-const TEX_TAB_BACK = "L2UI_ch3.SSQWnd.ssq_back";
-const TEX_TAB = "L2UI_ch3.TabButton.normal_tab_on";
-const TEX_TAB_SELECTED = "L2UI_ch3.TabButton.normal_tab";
+const { back: TEX_BACK, strip: arrStrip, tab: TEX_TAB, tabSelected: TEX_TAB_SELECTED, tabCrop, initialize: TEX_INITIALIZE, initializeDown: TEX_INITIALIZE_DOWN, checkBoxes: arrCheckBoxes } = OPTION_STYLE;
 const TEX_BUTTON = SKIN_SLOTS.button;
 const TEX_BUTTON_DOWN = SKIN_SLOTS.buttonDown;
-const TEX_INITIALIZE = "L2UI_ch3.button.smallbutton2";
-const TEX_INITIALIZE_DOWN = "L2UI_ch3.button.smallbutton2_down";
 const WIDTH = 340;
+const BINDING_ROW_HEIGHT = 26;
+const BINDING_LIST_HEIGHT = 208;
+const COMBO_SIZE: [number, number] = [125, 17];
 const AMBIENT_OCCLUSION_MODES = Object.values(AMBIENT_OCCLUSION_OPTIONS);
 
-export const UI_SCALES = [0.75, 0.8, 0.85, 0.9, 0.95, 1, 1.25, 1.5, 1.75, 2];
 export const PAWN_RANGES = [3, 2.5, 2, 1.5, 1];
 export const PAWN_LIMITS = [50, 100, 200, 300, 400, 10000];
 
 export class NCOptionWnd {
-    public static getTextures() { return [TEX_BACK, TEX_TAB_BACK, TEX_TAB, TEX_TAB_SELECTED, TEX_BUTTON, TEX_BUTTON_DOWN, TEX_INITIALIZE, TEX_INITIALIZE_DOWN, "L2UI.Control.CheckBox", "L2UI.ActionWnd.CheckBox_checked", ...NDOM_SCROLL_TEXTURES, ...NCComboBox.getTextures(), ...NCFrameCtrl.getTextures()]; }
+    public static getTextures() { return [TEX_BACK, TEX_TAB, TEX_TAB_SELECTED, TEX_BUTTON, TEX_BUTTON_DOWN, ...arrStrip, TEX_INITIALIZE, TEX_INITIALIZE_DOWN, ...arrCheckBoxes, ...NDOM_SCROLL_TEXTURES, ...NCComboBox.getTextures(), ...NCFrameCtrl.getTextures()]; }
     public readonly element: HTMLDivElement;
     public getOptions: () => GameOptions_T = null;
     public onApply: (options: GameOptions_T) => void = null;
@@ -38,11 +37,14 @@ export class NCOptionWnd {
     public getFogPreset: () => number = null;
     public onApplyFogPreset: (preset: number) => void = null;
     public getPawnRange: () => number = null;
+    public getMinimumFrameRate: () => boolean = null;
+    public onApplyMinimumFrameRate: (enabled: boolean) => void = null;
     public onApplyPawnRange: (range: number) => void = null;
     public onInitialize: () => void = null;
     public canChangePartyLoot: () => boolean = null;
     public canUseGMControls: () => boolean = null;
     public getAntiAliasingLevels: () => number[] = null;
+    public hasWaterReflection: () => boolean = null;
     public getUIScale: () => number = null;
     public getUIScales: () => number[] = null;
     public onApplyUIScale: (scale: number) => void = null;
@@ -64,9 +66,13 @@ export class NCOptionWnd {
     protected readonly shader: NCComboBox;
     protected antiAliasingLevels: number[] = [];
     protected readonly textureDetail: NCComboBox;
+    protected readonly modelDetail: NCComboBox;
+    protected readonly skipAnim: NCComboBox;
     protected readonly terrainRange: NCComboBox;
     protected readonly pawnLimit: NCComboBox;
+    protected readonly waterReflection: NCComboBox;
     protected readonly pawnRange: NCComboBox;
+    protected readonly lowerDetail: NDomCheckBox_T;
     protected readonly skillEffectLighting: NCComboBox;
     protected readonly skillEffectLightingModes: SkillEffectLighting_T[] = ["all", "pawnOnly", "none"];
     protected readonly staticMeshLod: NDomCheckBox_T;
@@ -84,9 +90,10 @@ export class NCOptionWnd {
     protected readonly backgroundAudio: NCComboBox;
     protected readonly enhancedAudio: NDomCheckBox_T;
     protected readonly backgroundAudioModes: BackgroundAudio_T[] = ["all", "notices", "combat", "none"];
-    protected readonly audioKeys: (keyof AudioVolumeConfig_T)[] = ["soundVolume", "musicVolume", "wavVoiceVolume", "oggVoiceVolume"];
+    protected readonly audioKeys: (keyof AudioVolumeConfig_T)[] = [];
     protected readonly audioGains = [1, 0.8, 0.6, 0.4, 0.2, 0];
     protected selectedTab = 2;
+    protected readonly backRows = { body: 400, edge: 428, panel: [6, 7, 34] };
     protected readonly nameKeys: (keyof GameConfig_T)[] = ["myName", "npcName", "groupName", "pledgeMemberName", "partyMemberName", "otherPCName"];
     protected readonly nameChecks: NDomCheckBox_T[] = [];
     protected readonly autoTrackingPawn: NDomCheckBox_T;
@@ -105,6 +112,8 @@ export class NCOptionWnd {
     protected readonly titleStatusHp: NDomCheckBox_T;
     protected readonly titleStatusMp: NDomCheckBox_T;
     protected readonly invertMouseWheel: NDomCheckBox_T;
+    protected readonly useJoystick: NDomCheckBox_T;
+    public hasJoystick: () => boolean = null;
     protected readonly forceAttackKey: NCComboBox;
     protected readonly fixedAttackKey: NCComboBox;
     protected readonly corpseSelectKey: NCComboBox;
@@ -115,16 +124,17 @@ export class NCOptionWnd {
     public constructor(protected readonly layer: NDomLayer) {
         const manager = layer.getManager();
 
-        this.element = layer.createWindow(0, 0, WIDTH, 480);
+        this.element = layer.createWindow(0, 0, WIDTH, 0);
         this.element.classList.add("ndom-options");
         this.element.hidden = true;
         this.background = document.createElement("canvas");
         this.background.className = "ndom-tile ndom-options-background";
         this.element.appendChild(this.background);
-        layer.tile(this.element, 0, 20, WIDTH, 28, 0, 0, 256, 28, TEX_TAB_BACK);
+        for (const texture of arrStrip) layer.tile(this.element, 0, 20, WIDTH, 28, 0, 0, 256, 28, texture);
         NCFrameCtrl.createDOM(layer, this.element, WIDTH, manager.getSysString(SysString_T.Options), false, () => this.setVisible(false));
         [manager.getSysString(SysString_T.Video), manager.getSysString(SysString_T.Audio), manager.getSysString(SysString_T.Game), "Controls"].forEach((label, index) => {
-            const tab = layer.tab(this.element, 12 + index * 79, 25, 78, 23, TEX_TAB, TEX_TAB_SELECTED, label, null, () => this.selectTab(index), 74);
+            const x = 12 + index * 79, y = 25;
+            const tab = layer.tab(this.element, x, y, tabCrop[0], tabCrop[1], TEX_TAB, TEX_TAB_SELECTED, label, null, () => this.selectTab(index), tabCrop[2]);
 
             tab.setAttribute("aria-selected", String(index === 2));
             tab.tabIndex = 0;
@@ -144,7 +154,7 @@ export class NCOptionWnd {
         const gammaLabel = manager.getSysString(SysString_T.Gamma);
 
         const gammaText = layer.text(this.video, gammaLabel, NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 98 - layer.measureText(gammaLabel), 52);
-        this.gamma = new NCComboBox(layer, this.video, 107, 49, 125, 17);
+        this.gamma = new NCComboBox(layer, this.video, 107, 49, ...COMBO_SIZE);
         this.gamma.setItems([SysString_T.VeryHigh, SysString_T.High, SysString_T.Average, SysString_T.Low, SysString_T.VeryLow, SysString_T.Off].map(id => manager.getSysString(id)));
         this.gamma.element.tabIndex = 0;
         this.gamma.element.setAttribute("role", "combobox");
@@ -159,7 +169,7 @@ export class NCOptionWnd {
         const textureLabel = manager.getSysString(SysString_T.Texture);
 
         const textureText = layer.text(this.video, textureLabel, NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 98 - layer.measureText(textureLabel), 71);
-        this.textureDetail = new NCComboBox(layer, this.video, 107, 68, 125, 17);
+        this.textureDetail = new NCComboBox(layer, this.video, 107, 68, ...COMBO_SIZE);
         this.textureDetail.setItems([SysString_T.TextureHigh, SysString_T.TextureAverage, SysString_T.TextureLow].map(id => manager.getSysString(id)));
         this.textureDetail.element.tabIndex = 0;
         this.textureDetail.element.setAttribute("role", "combobox");
@@ -171,10 +181,16 @@ export class NCOptionWnd {
             this.textureDetail.setSelected(Math.max(0, Math.min(2, this.textureDetail.getSelected() + (event.key === "ArrowDown" ? 1 : -1))));
             this.textureDetail.setOpen(false);
         });
+        const [modelLabel, motionLabel] = [SysString_T.ModelingDetail, SysString_T.MotionDetail].map(id => manager.getSysString(id));
+        const detailItems = [SysString_T.TextureHigh, SysString_T.TextureLow];
+        const modelText = layer.text(this.video, modelLabel), motionText = layer.text(this.video, motionLabel);
+
+        this.modelDetail = this.createVideoCombo(modelLabel, detailItems); // NWindow 0x100c9242..0x100c927b
+        this.skipAnim = this.createVideoCombo(motionLabel, detailItems);
         const antiAliasingLabel = manager.getSysString(SysString_T.AntiAliasing);
 
         const antiAliasingText = layer.text(this.video, antiAliasingLabel, NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 98 - layer.measureText(antiAliasingLabel), 251);
-        this.antiAliasing = new NCComboBox(layer, this.video, 107, 248, 125, 17);
+        this.antiAliasing = new NCComboBox(layer, this.video, 107, 248, ...COMBO_SIZE);
         this.antiAliasing.element.tabIndex = 0;
         this.antiAliasing.element.setAttribute("role", "combobox");
         this.antiAliasing.element.setAttribute("aria-label", antiAliasingLabel);
@@ -189,7 +205,7 @@ export class NCOptionWnd {
         const shaderText = layer.text(this.video, shaderLabel, NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 25, 270);
         const shaderItems = [SysString_T.NoAntiAliasing, SysString_T.GlowEffectA, SysString_T.GlowEffectB, SysString_T.HDRRenderingA, SysString_T.HDRRenderingB, SysString_T.HDRRenderingC];
 
-        this.shader = new NCComboBox(layer, this.video, 107, 267, 125, 17);
+        this.shader = new NCComboBox(layer, this.video, 107, 267, ...COMBO_SIZE);
         this.shader.setItems(shaderItems.map(id => manager.getSysString(id)));
         this.shader.element.tabIndex = 0;
         this.shader.element.setAttribute("role", "combobox");
@@ -204,7 +220,7 @@ export class NCOptionWnd {
         const shadowDistanceText = layer.text(this.video, "Shadow distance", NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 25, 307);
 
         const detailModes = ["Off", "Standard", "Extended"];
-        this.shadowDistance = new NCComboBox(layer, this.video, 107, 304, 125, 17);
+        this.shadowDistance = new NCComboBox(layer, this.video, 107, 304, ...COMBO_SIZE);
         this.shadowDistance.setItems(detailModes);
         this.shadowDistance.element.tabIndex = 0;
         this.shadowDistance.element.setAttribute("role", "combobox");
@@ -219,7 +235,7 @@ export class NCOptionWnd {
         const groundDetailLabel = manager.getSysString(SysString_T.GroundDetail);
         const groundDetailText = layer.text(this.video, groundDetailLabel, NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 25, 270);
 
-        this.groundDetail = new NCComboBox(layer, this.video, 107, 267, 125, 17);
+        this.groundDetail = new NCComboBox(layer, this.video, 107, 267, ...COMBO_SIZE);
         this.groundDetail.setItems(detailModes);
         this.groundDetail.element.tabIndex = 0;
         this.groundDetail.element.setAttribute("role", "combobox");
@@ -231,12 +247,12 @@ export class NCOptionWnd {
             this.groundDetail.setSelected(Math.max(0, Math.min(detailModes.length - 1, this.groundDetail.getSelected() + (event.key === "ArrowDown" ? 1 : -1))));
             this.groundDetail.setOpen(false);
         });
-        this.useTrilinear = layer.checkbox(this.video, 135, 287, 100, 17, manager.getSysString(SysString_T.TextureFilter));
+        this.useTrilinear = layer.checkbox(this.video, 135, 287, 100, 12, manager.getSysString(SysString_T.TextureFilter));
         this.sortTransparent = layer.checkbox(this.video, 25, 287, 109, 17, "Sort transparent");
         this.staticMeshLod = layer.checkbox(this.video, 25, 304, 130, 17, "Static mesh LOD");
         const ambientOcclusionText = layer.text(this.video, "Ambient occlusion", NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 25, 324);
 
-        this.ambientOcclusion = new NCComboBox(layer, this.video, 107, 321, 125, 17);
+        this.ambientOcclusion = new NCComboBox(layer, this.video, 107, 321, ...COMBO_SIZE);
         this.ambientOcclusion.setItems(Object.keys(AMBIENT_OCCLUSION_OPTIONS));
         this.ambientOcclusion.element.tabIndex = 0;
         this.ambientOcclusion.element.setAttribute("role", "combobox");
@@ -252,7 +268,7 @@ export class NCOptionWnd {
         this.enhancedFog = layer.checkbox(this.video, 25, 338, 110, 17, "Enhanced fog");
         const skillEffectLightingText = layer.text(this.video, "Skill effect lighting", NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 25, 307);
 
-        this.skillEffectLighting = new NCComboBox(layer, this.video, 107, 304, 125, 17);
+        this.skillEffectLighting = new NCComboBox(layer, this.video, 107, 304, ...COMBO_SIZE);
         this.skillEffectLighting.setItems(["All", "Pawn only", "None"]);
         this.skillEffectLighting.element.tabIndex = 0;
         this.skillEffectLighting.element.setAttribute("role", "combobox");
@@ -276,7 +292,7 @@ export class NCOptionWnd {
         const rangeLabel = manager.getSysString(SysString_T.PCNPCRange);
 
         const rangeText = layer.text(this.video, rangeLabel, NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 98 - layer.measureText(rangeLabel), 161);
-        this.pawnRange = new NCComboBox(layer, this.video, 107, 158, 125, 17);
+        this.pawnRange = new NCComboBox(layer, this.video, 107, 158, ...COMBO_SIZE);
         this.pawnRange.setItems([SysString_T.VeryWide, SysString_T.Wide, SysString_T.RangeAverage, SysString_T.Narrow, SysString_T.VeryNarrow].map(id => manager.getSysString(id)));
         this.pawnRange.element.tabIndex = 0;
         this.pawnRange.element.setAttribute("role", "combobox");
@@ -284,26 +300,32 @@ export class NCOptionWnd {
         const terrainLabel = manager.getSysString(SysString_T.TerrainRange), limitLabel = manager.getSysString(SysString_T.PCNPCLimit);
 
         const terrainText = layer.text(this.video, terrainLabel, NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 98 - layer.measureText(terrainLabel), 142);
-        this.terrainRange = new NCComboBox(layer, this.video, 107, 139, 125, 17);
+        this.terrainRange = new NCComboBox(layer, this.video, 107, 139, ...COMBO_SIZE);
         this.terrainRange.setItems([SysString_T.VeryWide, SysString_T.Wide, SysString_T.RangeAverage, SysString_T.Narrow, SysString_T.VeryNarrow].map(id => manager.getSysString(id)));
         this.terrainRange.element.setAttribute("aria-label", terrainLabel);
         const limitText = layer.text(this.video, limitLabel, NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 98 - layer.measureText(limitLabel), 180);
-        this.pawnLimit = new NCComboBox(layer, this.video, 107, 177, 125, 17);
+        this.pawnLimit = new NCComboBox(layer, this.video, 107, 177, ...COMBO_SIZE);
         this.pawnLimit.setItems([SysString_T.None, SysString_T.VeryHigh, SysString_T.High, SysString_T.Average, SysString_T.Low, SysString_T.VeryLow].map(id => manager.getSysString(id)));
         this.pawnLimit.element.setAttribute("aria-label", limitLabel);
-        [this.pawnRange, this.terrainRange, this.pawnLimit].forEach((combo, index) => {
+        const reflectionLabel = manager.getSysString(SysString_T.Reflections), reflectionItems = [SysString_T.None, SysString_T.ReflectionAll, SysString_T.ReflectionSky];
+        const reflectionText = layer.text(this.video, reflectionLabel);
+
+        this.waterReflection = new NCComboBox(layer, this.video, 107, 196, ...COMBO_SIZE);
+        this.waterReflection.setItems(reflectionItems.map(id => manager.getSysString(id)));
+        this.waterReflection.element.setAttribute("aria-label", reflectionLabel);
+        [this.pawnRange, this.terrainRange, this.pawnLimit, this.waterReflection].forEach((combo, index) => {
             combo.element.tabIndex = 0;
             combo.element.setAttribute("role", "combobox");
             combo.element.addEventListener("keydown", event => {
-                if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+                if (combo.element.inert || event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
 
                 event.preventDefault();
-                combo.setSelected(Math.max(0, Math.min([4, 4, 5][index], combo.getSelected() + (event.key === "ArrowDown" ? 1 : -1))));
+                combo.setSelected(Math.max(0, Math.min([4, 4, 5, reflectionItems.length - 1][index], combo.getSelected() + (event.key === "ArrowDown" ? 1 : -1))));
                 combo.setOpen(false);
             });
         });
         const scaleText = layer.text(this.video, "UI Scale", NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 98 - layer.measureText("UI Scale"), 377);
-        this.uiScale = new NCComboBox(layer, this.video, 107, 374, 125, 17);
+        this.uiScale = new NCComboBox(layer, this.video, 107, 374, ...COMBO_SIZE);
         this.uiScale.element.tabIndex = 0;
         this.uiScale.element.setAttribute("role", "combobox");
         this.uiScale.element.setAttribute("aria-label", "UI Scale");
@@ -329,10 +351,13 @@ export class NCOptionWnd {
         });
         const displayText = layer.text(game, manager.getSysString(SysString_T.Display), NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 76 - layer.measureText(manager.getSysString(SysString_T.Display)), 82);
         const audioRows: HTMLElement[][] = [];
+        const volumes: [keyof AudioVolumeConfig_T, SysString_T][] = [["soundVolume", SysString_T.SFXVol], ["musicVolume", SysString_T.MusicVol]];
 
-        [SysString_T.SFXVol, SysString_T.MusicVol, SysString_T.SystemVoice, SysString_T.TutorialVoice].forEach((id, index) => {
+        if (manager.hasSystemVoice()) volumes.push(["wavVoiceVolume", SysString_T.SystemVoice]);
+        if (manager.hasTutorialVoice()) volumes.push(["oggVoiceVolume", SysString_T.TutorialVoice]);
+        volumes.forEach(([key, id], index) => {
             const label = manager.getSysString(id);
-            const combo = new NCComboBox(layer, this.audio, 107, 11 + index * 19, 125, 17);
+            const combo = new NCComboBox(layer, this.audio, 107, 11 + index * 19, ...COMBO_SIZE);
 
             const text = layer.text(this.audio, label, NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 98 - layer.measureText(label), 14 + index * 19);
             combo.setItems([SysString_T.VeryHigh, SysString_T.High, SysString_T.Average, SysString_T.Low, SysString_T.VeryLow, SysString_T.Off].map(id => manager.getSysString(id)));
@@ -346,11 +371,12 @@ export class NCOptionWnd {
                 combo.setSelected(Math.max(0, Math.min(5, combo.getSelected() + (event.key === "ArrowDown" ? 1 : -1))));
                 combo.setOpen(false);
             });
+            this.audioKeys.push(key);
             this.audioCombos.push(combo);
             audioRows.push([text, combo.element]);
         });
 
-        this.backgroundAudio = new NCComboBox(layer, this.audio, 107, 87, 125, 17);
+        this.backgroundAudio = new NCComboBox(layer, this.audio, 107, 87, ...COMBO_SIZE);
         this.backgroundAudio.setItems(["All", "No Music", "Combat", "None"]);
         this.backgroundAudio.element.tabIndex = 0;
         this.backgroundAudio.element.setAttribute("role", "combobox");
@@ -388,6 +414,7 @@ export class NCOptionWnd {
         this.titleStatusHp = layer.checkbox(game, 84, 378, 40, 12, "HP");
         this.titleStatusMp = layer.checkbox(game, 132, 378, 40, 12, "MP");
         this.invertMouseWheel = layer.checkbox(this.controls, 25, 0, 150, 12, "Invert mouse scroll");
+        this.useJoystick = layer.checkbox(game, 135, 217, 100, 12, manager.getSysString(SysString_T.UseJoystick)); // C4 0x100caa9e, only with a pad
         [this.enhancedAudio, ...this.nameChecks, this.autoTrackingPawn, this.useColorCursor, this.arrowMode, this.showZoneTitle, this.enterChatting, this.oldChatting, this.transparencyMode, this.systemMsgWnd, this.systemMsgWndDamage, this.systemMsgWndExpendableItem, this.titleStatus, this.titleStatusCp, this.titleStatusHp, this.titleStatusMp, this.invertMouseWheel].forEach(checkbox => {
             checkbox.tabIndex = 0;
             checkbox.addEventListener("keydown", event => {
@@ -404,7 +431,7 @@ export class NCOptionWnd {
 
         const lootText = layer.text(game, lootLabel, NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 79 - layer.measureText(lootLabel), 377);
         this.partyLooting = new NCComboBox(layer, game, 87, 374, 140, 17);
-        this.partyLooting.setItems([SysString_T.FindersKeepers, SysString_T.Random, SysString_T.RandomIncludingSpoil, SysString_T.ByTurn, SysString_T.ByTurnIncludingSpoil].map(id => manager.getSysString(id)));
+        this.partyLooting.setItems(PARTY_LOOT_OPTIONS.map(id => manager.getSysString(id)));
         this.partyLooting.onChange = index => { this.lootType = index as PartyLootType_T; };
         this.partyLooting.element.tabIndex = 0;
         this.partyLooting.element.setAttribute("role", "combobox");
@@ -413,13 +440,13 @@ export class NCOptionWnd {
             if (!this.lootEnabled || event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
 
             event.preventDefault();
-            this.lootType = Math.max(PartyLootType_T.ITEM_LOOTER, Math.min(PartyLootType_T.ITEM_ORDER_SPOIL, this.lootType + (event.key === "ArrowDown" ? 1 : -1))) as PartyLootType_T;
+            this.lootType = Math.max(PartyLootType_T.ITEM_LOOTER, Math.min(PARTY_LOOT_OPTIONS.length - 1, this.lootType + (event.key === "ArrowDown" ? 1 : -1))) as PartyLootType_T;
             this.partyLooting.setSelected(this.lootType);
             this.partyLooting.setOpen(false);
         });
-        this.forceAttackKey = new NCComboBox(layer, this.controls, 0, 0, 125, 17);
-        this.fixedAttackKey = new NCComboBox(layer, this.controls, 0, 0, 125, 17);
-        this.corpseSelectKey = new NCComboBox(layer, this.controls, 0, 0, 125, 17);
+        this.forceAttackKey = new NCComboBox(layer, this.controls, 0, 0, ...COMBO_SIZE);
+        this.fixedAttackKey = new NCComboBox(layer, this.controls, 0, 0, ...COMBO_SIZE);
+        this.corpseSelectKey = new NCComboBox(layer, this.controls, 0, 0, ...COMBO_SIZE);
         const modifierRows = [this.forceAttackKey, this.fixedAttackKey, this.corpseSelectKey].map((combo, index) => {
             const label = ["Forced attack", "Fixed attack", "Corpse select"][index];
 
@@ -436,11 +463,13 @@ export class NCOptionWnd {
             });
             return [layer.text(this.controls, label, NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 0, 0), combo.element];
         });
+        this.lowerDetail = layer.checkbox(this.video, 25, 199, 100, 12, manager.getSysString(SysString_T.LowerDetail), () => this.updateLowerDetailControls()); // NWindow 0x100c9fd9, xdat FrameBox
+        this.bindCheckBoxKey(this.lowerDetail, () => this.updateLowerDetailControls());
         layoutSections(this.video, [
-            [[gammaText, this.gamma.element], [textureText, this.textureDetail.element]],
-            [[terrainText, this.terrainRange.element], [rangeText, this.pawnRange.element], [limitText, this.pawnLimit.element]],
-            [[antiAliasingText, this.antiAliasing.element], [shaderText, this.shader.element], [skillEffectLightingText, this.skillEffectLighting.element], [ambientOcclusionText, this.ambientOcclusion.element], [shadowDistanceText, this.shadowDistance.element], [groundDetailText, this.groundDetail.element], [this.sortTransparent, this.useTrilinear], [this.staticMeshLod, this.lightShafts], [this.enhancedFog]],
-            [[scaleText, this.uiScale.element]]
+            [[gammaText, this.gamma.element], [textureText, this.textureDetail.element], [modelText, this.modelDetail.element], [motionText, this.skipAnim.element]],
+            [[terrainText, this.terrainRange.element], [rangeText, this.pawnRange.element], [limitText, this.pawnLimit.element], [this.lowerDetail, this.useTrilinear]],
+            [[reflectionText, this.waterReflection.element], [antiAliasingText, this.antiAliasing.element], [shadowDistanceText, this.shadowDistance.element], [groundDetailText, this.groundDetail.element], [shaderText, this.shader.element]],
+            [[scaleText, this.uiScale.element], [skillEffectLightingText, this.skillEffectLighting.element], [ambientOcclusionText, this.ambientOcclusion.element], [this.sortTransparent, this.staticMeshLod], [this.lightShafts, this.enhancedFog]]
         ]);
         layoutSections(this.audio, [audioRows]);
         const names = document.createElement("div");
@@ -455,10 +484,10 @@ export class NCOptionWnd {
         layoutSections(game, [
             [[interfaceText, initialize, this.transparencyMode]],
             [[displayText, names]],
-            [[this.enterChatting, this.oldChatting], [this.autoTrackingPawn, this.useColorCursor], [this.arrowMode, this.showZoneTitle]],
+            [[this.enterChatting, this.oldChatting], [this.useJoystick], [this.autoTrackingPawn, this.useColorCursor], [this.arrowMode, this.showZoneTitle]],
             [[this.systemMsgWnd], [this.systemMsgWndDamage, this.systemMsgWndExpendableItem]],
-            [[this.titleStatus], [this.titleStatusCp, this.titleStatusHp, this.titleStatusMp]],
-            [[lootText, this.partyLooting.element]]
+            [[lootText, this.partyLooting.element]],
+            [[this.titleStatus], [this.titleStatusCp, this.titleStatusHp, this.titleStatusMp]]
         ]);
         names.parentElement.classList.add("ndom-options-tree");
         const bindings = document.createElement("div");
@@ -467,8 +496,8 @@ export class NCOptionWnd {
         bindings.className = "ndom-control-bindings";
         headings.className = "ndom-control-heading";
         ["Window", "Key", "Clear"].forEach(label => layer.text(headings, label, NWindowStyle.VALUE_COLOR));
-        this.bindingList = layer.scrollPane(bindings, 0, 0, WIDTH - 38, 208, 26);
-        this.bindingList.setContentHeight(WINDOW_ACTIONS.length * 26);
+        this.bindingList = layer.scrollPane(bindings, 0, 0, WIDTH - 38, BINDING_LIST_HEIGHT, BINDING_ROW_HEIGHT);
+        this.bindingList.setContentHeight(WINDOW_ACTIONS.length * BINDING_ROW_HEIGHT);
         WINDOW_ACTIONS.forEach(({ id, label }, index) => {
             const row = document.createElement("div");
 
@@ -480,16 +509,16 @@ export class NCOptionWnd {
                 this.windowKeyBindings[id] = "";
                 this.updateKeyBindings();
             };
-            const clear = layer.button(row, 0, 0, 15, 15, SKIN_SLOTS.frameClose, SKIN_SLOTS.frameCloseDown, null, null, clearBinding);
+            const clear = NCFrameCtrl.createClose(layer, row, 0, 0, clearBinding);
 
             button.setAttribute("aria-label", `Rebind ${label}`);
             clear.setAttribute("aria-label", `Clear ${label} binding`);
             clear.title = `Clear ${label} binding`;
             [button, clear].forEach(element => element.addEventListener("focus", () => {
-                const top = index * 26, scroll = this.bindingList.getScroll();
+                const top = index * BINDING_ROW_HEIGHT, scroll = this.bindingList.getScroll();
 
                 if (top < scroll) this.bindingList.setScroll(top);
-                else if (top + 26 > scroll + 208) this.bindingList.setScroll(top + 26 - 208);
+                else if (top + BINDING_ROW_HEIGHT > scroll + BINDING_LIST_HEIGHT) this.bindingList.setScroll(top + BINDING_ROW_HEIGHT - BINDING_LIST_HEIGHT);
             }));
             this.bindKeyButton(button, () => this.startKeyCapture(id));
             this.bindKeyButton(clear, clearBinding);
@@ -534,7 +563,57 @@ export class NCOptionWnd {
         new ResizeObserver(() => this.updateBackground()).observe(this.element);
     }
 
-    public placeOnScreen(width: number, height: number) { this.layer.place(this.element, Math.trunc((width - WIDTH) * 0.5), Math.max(0, Math.trunc((height - (this.element.offsetHeight || 480)) * 0.5))); }
+    protected createVideoCombo(label: string, items: SysString_T[]) {
+        const manager = this.layer.getManager(), combo = new NCComboBox(this.layer, this.video, 107, 0, ...COMBO_SIZE);
+
+        combo.setItems(items.map(id => manager.getSysString(id)));
+        combo.element.tabIndex = 0;
+        combo.element.setAttribute("role", "combobox");
+        combo.element.setAttribute("aria-label", label);
+        combo.element.addEventListener("keydown", event => {
+            if (combo.element.inert || event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+
+            event.preventDefault();
+            combo.setSelected(Math.max(0, Math.min(items.length - 1, combo.getSelected() + (event.key === "ArrowDown" ? 1 : -1))));
+            combo.setOpen(false);
+        });
+
+        return combo;
+    }
+
+    protected setVideoControlEnabled(control: HTMLElement, enabled: boolean) {
+        control.inert = !enabled;
+        control.setAttribute("aria-disabled", String(!enabled));
+        control.style.opacity = enabled ? "" : "0.5";
+        control.tabIndex = enabled ? 0 : -1;
+    }
+
+    public setLowerDetail(enabled: boolean) {
+        this.lowerDetail.setChecked(enabled);
+        this.updateLowerDetailControls();
+    }
+
+    protected updateLowerDetailControls() {
+        const enabled = !this.lowerDetail.getChecked();
+
+        this.waterReflection.setOpen(false);
+        this.setVideoControlEnabled(this.waterReflection.element, enabled && this.hasWaterReflection());
+        for (const combo of [this.textureDetail, this.modelDetail, this.skipAnim, this.terrainRange, this.pawnRange, this.shader, this.shadowDistance, this.groundDetail]) { // NWindow 0x100c6d60, OptionWnd.MinFrameRateOn
+            combo.setOpen(false);
+            this.setVideoControlEnabled(combo.element, enabled);
+        }
+    }
+
+    public placeOnScreen(width: number, height: number) {
+        const element = this.element;
+
+        if (element.hidden) element.style.display = "block";
+        const h = element.offsetHeight;
+
+        if (element.hidden) element.style.display = "";
+        this.layer.place(element, Math.trunc((width - WIDTH) * 0.5), Math.max(0, Math.trunc((height - h) * 0.5)), WIDTH, h);
+    }
+
     public isVisible() { return !this.element.hidden; }
 
     public setVisible(isVisible: boolean) {
@@ -543,7 +622,10 @@ export class NCOptionWnd {
         this.pawnRange.setOpen(false);
         this.terrainRange.setOpen(false);
         this.pawnLimit.setOpen(false);
+        this.waterReflection.setOpen(false);
         this.textureDetail.setOpen(false);
+        this.modelDetail.setOpen(false);
+        this.skipAnim.setOpen(false);
         this.antiAliasing.setOpen(false);
         this.skillEffectLighting.setOpen(false);
         this.shadowDistance.setOpen(false);
@@ -573,6 +655,7 @@ export class NCOptionWnd {
 
             const options = this.getOptions();
 
+            this.waterReflection.setSelected(options.waterReflection);
             this.shader.setSelected(options.postProcessType);
             this.shadowDistance.setSelected(!options.pawnShadow ? 0 : options.extendedShadows ? 2 : 1);
             this.staticMeshLod.setChecked(options.staticMeshLod);
@@ -584,12 +667,17 @@ export class NCOptionWnd {
             this.groundDetail.setSelected(!options.renderDeco ? 0 : options.extendedGroundDetail ? 2 : 1);
             this.useTrilinear.setChecked(options.useTrilinear);
             this.textureDetail.setSelected(options.textureDetail);
+            this.modelDetail.setSelected(options.modelDetail);
+            this.skipAnim.setSelected(options.skipAnim);
             this.antiAliasingLevels = this.getAntiAliasingLevels();
             this.antiAliasing.setItems(this.antiAliasingLevels.map(level => this.layer.getManager().getSysString(SysString_T.NoAntiAliasing + level)));
             this.antiAliasing.setSelected(Math.max(0, this.antiAliasingLevels.indexOf(options.antiAliasing)));
+            this.setLowerDetail(this.getMinimumFrameRate());
 
             this.nameChecks.forEach((checkbox, index) => checkbox.setChecked(options[this.nameKeys[index]] as boolean));
             this.updateNameControls();
+            this.useJoystick.setChecked(options.useJoystick);
+            this.setJoystickVisible(this.hasJoystick());
             this.autoTrackingPawn.setChecked(options.autoTrackingPawn);
             this.useColorCursor.setChecked(options.useColorCursor);
             this.arrowMode.setChecked(options.arrowMode);
@@ -687,6 +775,17 @@ export class NCOptionWnd {
         this.layer.renderText(this.bindingStatus, "Press a key combination. Esc cancels.", NWindowStyle.DEFAULT_COLOR);
     }
 
+    protected bindCheckBoxKey(checkbox: NDomCheckBox_T, onChange: () => void = null) {
+        checkbox.tabIndex = 0;
+        checkbox.addEventListener("keydown", event => {
+            if (event.repeat || event.key !== " " && event.key !== "Enter") return;
+
+            event.preventDefault();
+            checkbox.setChecked(!checkbox.getChecked());
+            if (onChange) onChange();
+        });
+    }
+
     protected bindKeyButton(button: NDomButton_T, press: () => void) {
         button.tabIndex = 0;
         button.setAttribute("role", "button");
@@ -708,8 +807,8 @@ export class NCOptionWnd {
         for (const { id } of WINDOW_ACTIONS) {
             const button = this.bindingButtons.get(id)!;
 
-            button.setLabel(formatWindowKeyChord(this.windowKeyBindings[id]));
             button.title = formatWindowKeyChord(this.windowKeyBindings[id]);
+            button.setLabel(button.title);
         }
     }
 
@@ -719,9 +818,11 @@ export class NCOptionWnd {
         if (visible === this.gmControlsVisible) return;
 
         this.gmControlsVisible = visible;
-        this.bindingRows.get("gm")!.hidden = this.bindingRows.get("gmPetitions")!.hidden = !visible;
-        if (!visible && (this.captureAction === "gm" || this.captureAction === "gmPetitions")) this.cancelKeyCapture();
-        this.bindingList.setContentHeight((WINDOW_ACTIONS.length - (visible ? 0 : 2)) * 26);
+        for (const { id } of GM_WINDOW_ACTIONS) {
+            this.bindingRows.get(id)!.hidden = !visible;
+            if (!visible && this.captureAction === id) this.cancelKeyCapture();
+        }
+        this.bindingList.setContentHeight((WINDOW_ACTIONS.length - (visible ? 0 : GM_WINDOW_ACTIONS.length)) * BINDING_ROW_HEIGHT);
     }
 
     public updatePartyLootControl() {
@@ -744,7 +845,10 @@ export class NCOptionWnd {
         this.pawnRange.setOpen(false);
         this.terrainRange.setOpen(false);
         this.pawnLimit.setOpen(false);
+        this.waterReflection.setOpen(false);
         this.textureDetail.setOpen(false);
+        this.modelDetail.setOpen(false);
+        this.skipAnim.setOpen(false);
         this.antiAliasing.setOpen(false);
         this.selectedTab = index;
         this.game.hidden = index !== 2;
@@ -775,8 +879,8 @@ export class NCOptionWnd {
         canvas.width = width;
         canvas.height = height;
         context.imageSmoothingEnabled = false;
-        context.drawImage(image, 0, 400, 256, 1, 0, 0, width, height - 4);
-        context.drawImage(image, 0, 428, 256, 4, 0, height - 4, width, 4);
+        context.drawImage(image, 0, this.backRows.body, 256, 1, 0, 0, width, height - 4);
+        context.drawImage(image, 0, this.backRows.edge, 256, 4, 0, height - 4, width, 4);
 
         const panel = [this.video, this.audio, this.game, this.controls][this.selectedTab];
 
@@ -787,41 +891,29 @@ export class NCOptionWnd {
             context.clearRect(x, y, w, h);
             for (let row = 0; row < 3; row++)
                 for (let col = 0; col < 3; col++)
-                    context.drawImage(image, [11, 12, 244][col], [6, 7, 34][row], [1, 232, 1][col], [1, 27, 1][row], x + [0, 1, w - 1][col], y + [0, 1, h - 1][row], [1, w - 2, 1][col], [1, h - 2, 1][row]);
+                    context.drawImage(image, [11, 12, 244][col], this.backRows.panel[row], [1, 232, 1][col], [1, 27, 1][row], x + [0, 1, w - 1][col], y + [0, 1, h - 1][row], [1, w - 2, 1][col], [1, h - 2, 1][row]);
         }
     }
 
-    protected updateNameControls() {
-        const enabled = this.nameChecks[2].getChecked();
-
-        this.nameChecks.slice(3).forEach(checkbox => {
+    protected setChecksEnabled(checkboxes: NDomCheckBox_T[], enabled: boolean, pointerEvents = "auto") {
+        checkboxes.forEach(checkbox => {
             checkbox.setAttribute("aria-disabled", String(!enabled));
-            checkbox.style.pointerEvents = enabled ? "" : "none";
+            checkbox.style.pointerEvents = enabled ? pointerEvents : "none";
             checkbox.style.opacity = enabled ? "" : "0.5";
             checkbox.tabIndex = enabled ? 0 : -1;
         });
+    }
+
+    protected updateNameControls() {
+        this.setChecksEnabled(this.nameChecks.slice(3), this.nameChecks[2].getChecked());
     }
 
     protected updateSystemMessageControls() {
-        const enabled = this.systemMsgWnd.getChecked();
-
-        [this.systemMsgWndDamage, this.systemMsgWndExpendableItem].forEach(checkbox => {
-            checkbox.setAttribute("aria-disabled", String(!enabled));
-            checkbox.style.pointerEvents = enabled ? "" : "none";
-            checkbox.style.opacity = enabled ? "" : "0.5";
-            checkbox.tabIndex = enabled ? 0 : -1;
-        });
+        this.setChecksEnabled([this.systemMsgWndDamage, this.systemMsgWndExpendableItem], this.systemMsgWnd.getChecked(), "");
     }
 
     protected updateTitleStatusControls() {
-        const enabled = this.titleStatus.getChecked();
-
-        [this.titleStatusCp, this.titleStatusHp, this.titleStatusMp].forEach(checkbox => {
-            checkbox.setAttribute("aria-disabled", String(!enabled));
-            checkbox.style.pointerEvents = enabled ? "" : "none";
-            checkbox.style.opacity = enabled ? "" : "0.5";
-            checkbox.tabIndex = enabled ? 0 : -1;
-        });
+        this.setChecksEnabled([this.titleStatusCp, this.titleStatusHp, this.titleStatusMp], this.titleStatus.getChecked());
     }
 
     protected apply() {
@@ -836,9 +928,24 @@ export class NCOptionWnd {
             this.lootType = this.getOptions().partyLooting;
             this.partyLooting.setSelected(this.lootType);
         }
-        this.onApplyAudio({ ...Object.fromEntries(this.audioKeys.map((key, index) => [key, this.audioGains[this.audioCombos[index].getSelected()]])), backgroundAudio: this.backgroundAudioModes[this.backgroundAudio.getSelected()], enhancedAudio: this.enhancedAudio.getChecked() } as AudioConfig_T);
-        this.onApply({ renderActorLimitOpt: 6 - this.pawnLimit.getSelected(), antiAliasing: this.antiAliasingLevels[this.antiAliasing.getSelected()], postProcessType: this.shader.getSelected(), textureDetail: this.textureDetail.getSelected(), useTrilinear: this.useTrilinear.getChecked(), renderDeco: this.groundDetail.getSelected() > 0, extendedGroundDetail: this.groundDetail.getSelected() === 2, pawnShadow: this.shadowDistance.getSelected() > 0, extendedShadows: this.shadowDistance.getSelected() === 2, sortTransparent: this.sortTransparent.getChecked(), staticMeshLod: this.staticMeshLod.getChecked(), ambientOcclusion: AMBIENT_OCCLUSION_MODES[this.ambientOcclusion.getSelected()], lightShafts: this.lightShafts.getChecked(), enhancedFog: this.enhancedFog.getChecked(), skillEffectLighting: this.skillEffectLightingModes[this.skillEffectLighting.getSelected()], ...Object.fromEntries(this.nameKeys.map((key, index) => [key, this.nameChecks[index].getChecked()])), autoTrackingPawn: this.autoTrackingPawn.getChecked(), useColorCursor: this.useColorCursor.getChecked(), arrowMode: this.arrowMode.getChecked(), showZoneTitle: this.showZoneTitle.getChecked(), enterChatting: this.enterChatting.getChecked(), oldChatting: this.oldChatting.getChecked(), transparencyMode: this.transparencyMode.getChecked(), systemMsgWnd: this.systemMsgWnd.getChecked(), systemMsgWndDamage: this.systemMsgWndDamage.getChecked(), systemMsgWndExpendableItem: this.systemMsgWndExpendableItem.getChecked(), partyLooting: this.lootType, invertMouseWheel: this.invertMouseWheel.getChecked(), forceAttackKey: this.modifierKeys[this.forceAttackKey.getSelected()], fixedAttackKey: this.modifierKeys[this.fixedAttackKey.getSelected()], corpseSelectKey: this.modifierKeys[this.corpseSelectKey.getSelected()], windowKeyBindings: { ...this.windowKeyBindings }, titleStatus: this.titleStatus.getChecked(), titleStatusCp: this.titleStatusCp.getChecked(), titleStatusHp: this.titleStatusHp.getChecked(), titleStatusMp: this.titleStatusMp.getChecked() } as GameOptions_T);
+        this.onApplyAudio(this.getSelectedAudio());
+        this.onApply(this.getSelectedOptions());
+        this.onApplyMinimumFrameRate(this.lowerDetail.getChecked());
     }
+
+    protected setJoystickVisible(isVisible: boolean) { this.useJoystick.parentElement.style.display = isVisible ? "" : "none"; }
+    protected getSelectedAudio() {
+        const audio = { ...this.getAudioOptions() };
+
+        this.audioKeys.forEach((key, index) => audio[key] = this.audioGains[this.audioCombos[index].getSelected()]);
+        audio.backgroundAudio = this.backgroundAudioModes[this.backgroundAudio.getSelected()];
+        audio.enhancedAudio = this.enhancedAudio.getChecked();
+        return audio;
+    }
+
+    protected getSelectedWaterReflection(): WaterEffect_T { return this.waterReflection.getSelected(); }
+
+    protected getSelectedOptions() { return { renderActorLimitOpt: 6 - this.pawnLimit.getSelected(), waterReflection: this.getSelectedWaterReflection(), antiAliasing: this.antiAliasingLevels[this.antiAliasing.getSelected()], modelDetail: this.modelDetail.getSelected(), skipAnim: this.skipAnim.getSelected(), postProcessType: this.shader.getSelected(), textureDetail: this.textureDetail.getSelected(), useTrilinear: this.useTrilinear.getChecked(), renderDeco: this.groundDetail.getSelected() > 0, extendedGroundDetail: this.groundDetail.getSelected() === 2, pawnShadow: this.shadowDistance.getSelected() > 0, extendedShadows: this.shadowDistance.getSelected() === 2, sortTransparent: this.sortTransparent.getChecked(), staticMeshLod: this.staticMeshLod.getChecked(), ambientOcclusion: AMBIENT_OCCLUSION_MODES[this.ambientOcclusion.getSelected()], lightShafts: this.lightShafts.getChecked(), enhancedFog: this.enhancedFog.getChecked(), skillEffectLighting: this.skillEffectLightingModes[this.skillEffectLighting.getSelected()], ...Object.fromEntries(this.nameKeys.map((key, index) => [key, this.nameChecks[index].getChecked()])), autoTrackingPawn: this.autoTrackingPawn.getChecked(), useColorCursor: this.useColorCursor.getChecked(), arrowMode: this.arrowMode.getChecked(), showZoneTitle: this.showZoneTitle.getChecked(), enterChatting: this.enterChatting.getChecked(), oldChatting: this.oldChatting.getChecked(), transparencyMode: this.transparencyMode.getChecked(), systemMsgWnd: this.systemMsgWnd.getChecked(), systemMsgWndDamage: this.systemMsgWndDamage.getChecked(), systemMsgWndExpendableItem: this.systemMsgWndExpendableItem.getChecked(), partyLooting: this.lootType, invertMouseWheel: this.invertMouseWheel.getChecked(), useJoystick: this.useJoystick.getChecked(), forceAttackKey: this.modifierKeys[this.forceAttackKey.getSelected()], fixedAttackKey: this.modifierKeys[this.fixedAttackKey.getSelected()], corpseSelectKey: this.modifierKeys[this.corpseSelectKey.getSelected()], windowKeyBindings: { ...this.windowKeyBindings }, titleStatus: this.titleStatus.getChecked(), titleStatusCp: this.titleStatusCp.getChecked(), titleStatusHp: this.titleStatusHp.getChecked(), titleStatusMp: this.titleStatusMp.getChecked() } as GameOptions_T; }
 }
 
 function layoutSections(parent: HTMLElement, sections: HTMLElement[][][]) {

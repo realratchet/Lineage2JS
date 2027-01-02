@@ -1,7 +1,7 @@
-import PacketReader from "./packet-reader";
-import { PartyLootType_T } from "@l2js/engine/contracts/config";
+import PacketReader from "@chronicle/network/packet-reader";
+import { PartyLootType_T } from "@chronicle/assets/unreal/contracts/config";
 
-export { PartyLootType_T } from "@l2js/engine/contracts/config";
+export { PartyLootType_T } from "@chronicle/assets/unreal/contracts/config";
 
 export const PROTOCOL_REVISION = 660;
 export const NPC_ID_OFFSET = 1000000;
@@ -14,6 +14,7 @@ export type QuestState_T = { id: number, condition: number };
 export type HennaSymbol_T = { symbolId: number, itemId: number };
 export type HennaStatus_T = { stats: number[], slots: number, symbols: HennaSymbol_T[] };
 export const MAX_MACRO_COMMANDS = 12;
+export const MAX_MACRO_TEXT_LENGTH = 255; // Lisvus and Mobius RequestMakeMacro sum the transmitted command strings.
 export enum MacroCommandType_T { SKILL = 1, ACTION = 2, CHAT = 3, SHORTCUT = 4, ITEM = 5, DELAY = 6 }
 export enum InventoryChange_T { ADD = 1, MODIFY = 2, REMOVE = 3 }
 export enum TradeChange_T { ADD = 1, REMOVE = 2, MODIFY = 3 }
@@ -44,8 +45,8 @@ export type ClanMember_T = { name: string, level: number, classId: number, objec
 export type AquireSkillEntry_T = { id: number, nextLevel: number, maxLevel: number, spCost: number, requirements: number };
 export type AquireSkillRequirement_T = { type: number, itemId: number, count: number, unknown: number };
 export type AquireSkillInfo_T = { id: number, level: number, spCost: number, mode: AquireSkillMode_T, requirements: AquireSkillRequirement_T[] };
-export type TradeItem_T = { tradeType: number, type1: number, objectId: number, itemId: number, count: number, initialCount: number, type2: number, bodyPart: number, enchantLevel: number, customType2: number };
-export type ShopItem_T = { type1: number, objectId: number, itemId: number, count: number, type2: number, bodyPart: number, enchantLevel: number, customType2?: number, price: number };
+export type TradeItem_T = { tradeType: number, type1: number, objectId: number, itemId: number, count: number, initialCount: number, type2: number, bodyPart: number, enchantLevel: number, customType1: number, customType2: number };
+export type ShopItem_T = { type1: number, objectId: number, itemId: number, count: number, type2: number, bodyPart: number, enchantLevel: number, customType1?: number, customType2?: number, price: number };
 export type StorageMaxCount_T = { inventory: number, warehouse: number, freight: number, privateSell: number, privateBuy: number, recipeDwarf: number, recipe: number };
 
 export enum AttackFlags_T {
@@ -610,6 +611,7 @@ export enum Say2_T {
     TRADE = 8,
     ALLIANCE = 9,
     ANNOUNCEMENT = 10,
+    BOAT = 11,
     PARTYROOM_ALL = 14,
     PARTYROOM_COMMANDER = 15,
     CHANNEL_ALL = 16,
@@ -648,7 +650,7 @@ export enum StatusUpdate_T {
     MAX_CP = 0x22
 }
 
-export enum SystemMessageParam_T { TYPE_TEXT, TYPE_NUMBER, TYPE_NPC_NAME, TYPE_ITEM_NAME, TYPE_SKILL_NAME } // SystemMessage.TYPE_*
+export enum SystemMessageParam_T { TYPE_TEXT, TYPE_NUMBER, TYPE_NPC_NAME, TYPE_ITEM_NAME, TYPE_SKILL_NAME, TYPE_CASTLE_NAME } // SystemMessage.TYPE_*, Engine C4 0x10404dbe
 export enum WaitType_T { WT_SITTING, WT_STANDING, WT_START_FAKEDEATH, WT_STOP_FAKEDEATH }
 export enum PrivateStoreType_T { STORE_PRIVATE_NONE = 0, STORE_PRIVATE_SELL = 1, STORE_PRIVATE_SELL_MANAGE = 2, STORE_PRIVATE_BUY = 3, STORE_PRIVATE_BUY_MANAGE = 4, STORE_PRIVATE_MANUFACTURE = 5, STORE_PRIVATE_MANUFACTURE_MANAGE = 6, STORE_PRIVATE_PACKAGE_SELL = 8 }
 export enum PlaySoundType_T { SOUND, MUSIC, VOICE }
@@ -666,9 +668,9 @@ export function readInventoryItem(packet: PacketReader): InventoryItem_T {
     return { type1: packet.h(), objectId: packet.d(), itemId: packet.d(), count: packet.d(), type2: packet.h(), customType1: packet.h(), isEquipped: packet.h() !== 0, bodyPart: packet.d(), enchantLevel: packet.h(), customType2: packet.h() };
 }
 
-export type Speeds_T = { runSpd: number, walkSpd: number, swimRunSpd: number, swimWalkSpd: number, airRunSpd?: number, airWalkSpd?: number, castSpd?: number, moveMultiplier: number, attackSpeedMultiplier: number, collisionRadius: number, collisionHeight: number, originalCollisionRadius?: number, originalCollisionHeight?: number };
+export type Speeds_T = { runSpd: number, walkSpd: number, swimRunSpd: number, swimWalkSpd: number, airRunSpd?: number, airWalkSpd?: number, castSpd?: number, atkSpd?: number, moveMultiplier: number, attackSpeedMultiplier: number, collisionRadius: number, collisionHeight: number, originalCollisionRadius?: number, originalCollisionHeight?: number };
 
-export type Appearance_T = { race: Race_T, sex: number, classId: number, hairStyle: number, hairColor: number, face: number, paperdoll: number[], enchantLevel: number };
+export type Appearance_T = { race: Race_T, sex: number, classId: number, baseClassId?: number, hairStyle: number, hairColor: number, face: number, paperdoll: number[], enchantLevel: number };
 
 export type CharSelectEntry_T = Appearance_T & {
     slot: number;
@@ -694,11 +696,13 @@ export type CharSelected_T = Location_T & { name: string, charId: number, title:
 
 export type CreatureInfo_T = Location_T & Speeds_T & { objectId: number, heading: number, name: string, title: string, isRunning: boolean, isInCombat: boolean, isAlikeDead: boolean, karma: number, pvpFlag: PvpFlag_T, recommendations: number, nameColor: number, abnormalState: number };
 
-export type UserInfo_T = CreatureInfo_T & Appearance_T & { level: number, exp: number, str: number, dex: number, con: number, int: number, wit: number, men: number, sp: number, curLoad: number, maxLoad: number, pAtk: number, atkSpd: number, pDef: number, evasion: number, accuracy: number, critical: number, mAtk: number, castSpd: number, mDef: number, maxHp: number, curHp: number, maxMp: number, curMp: number, maxCp: number, curCp: number, clanId: number, clanCrestId: number, allyId: number, allyCrestId: number, largeCrestId: number, clanRelation: ClanRelation_T, pledgePrivileges: Uint8Array, mountType: number, mountNpcId: number, privateStoreType: PrivateStoreType_T, hasDwarvenCraft: boolean, pkKills: number, pvpKills: number, recommendationsLeft: number, isNoble: boolean, isHero: boolean, gmLevel: number, isGM: boolean, paperdollObjects: number[], cubics: number[], team: number };
+type CharacterStats_T = { level: number, exp: number, str: number, dex: number, con: number, int: number, wit: number, men: number, maxHp: number, curHp: number, maxMp: number, curMp: number, sp: number, curLoad: number, maxLoad: number, paperdollObjects: number[], pAtk: number, atkSpd: number, pDef: number, evasion: number, accuracy: number, critical: number, mAtk: number, castSpd: number, mDef: number, maxCp: number, curCp: number };
 
-export type CharInfo_T = CreatureInfo_T & Appearance_T & { isHero: boolean, clanId: number, clanCrestId: number, allyId: number, allyCrestId: number, clanRelation: ClanRelation_T, largeCrestId: number, isSitting: boolean, isInvisible: boolean, mountType: number, mountNpcId: number, privateStoreType: PrivateStoreType_T, cubics: number[], team: number };
+export type UserInfo_T = CreatureInfo_T & Appearance_T & CharacterStats_T & { isLookingForParty?: boolean, environment?: number, clanId: number, clanCrestId: number, allyId: number, allyCrestId: number, largeCrestId: number, clanRelation: ClanRelation_T, pledgePrivileges: Uint8Array, mountType: number, mountNpcId: number, privateStoreType: PrivateStoreType_T, hasDwarvenCraft: boolean, pkKills: number, pvpKills: number, recommendationsLeft: number, inventoryLimit: number, isNoble: boolean, isHero: boolean, gmLevel: number, isGM: boolean, cubics: number[], team: number };
 
-export type NpcInfo_T = CreatureInfo_T & { npcId: number, isAttackable: boolean, rightHand: number, chest: number, leftHand: number, spawnType: number, isSummon: boolean };
+export type CharInfo_T = CreatureInfo_T & Appearance_T & { isLookingForParty?: boolean, isHero: boolean, clanId: number, clanCrestId: number, allyId: number, allyCrestId: number, clanRelation: ClanRelation_T, largeCrestId: number, isSitting: boolean, isInvisible: boolean, mountType: number, mountNpcId: number, privateStoreType: PrivateStoreType_T, cubics: number[], team: number };
+
+export type NpcInfo_T = CreatureInfo_T & { npcId: number, isAttackable: boolean, rightHand: number, chest: number, leftHand: number, enchantLevel?: number, spawnType: number, isSummon: boolean };
 export type ServerObjectInfo_T = NpcInfo_T & { curHp: number, maxHp: number, objectType: number, state: number };
 
 export type CharTemplate_T = { race: Race_T, classId: number, STR: number, DEX: number, CON: number, INT: number, WIT: number, MEN: number };
@@ -792,9 +796,20 @@ export function readCharSelected(packet: PacketReader): CharSelected_T {
     return { name, charId, title, sex, race, classId, x, y, z, curHp, curMp, level, gameTime };
 }
 
-export function readUserInfo(packet: PacketReader): UserInfo_T {
-    const info = { x: packet.d(), y: packet.d(), z: packet.d(), heading: packet.d() & 0xffff, objectId: packet.d(), name: packet.S(), race: packet.d() as Race_T, sex: packet.d(), classId: packet.d(), level: packet.d(), exp: packet.d() } as UserInfo_T;
+function readPlayerColor(packet: PacketReader): number { // C4 0x10422956 ignores the alpha byte
+    const red = packet.c(), green = packet.c(), blue = packet.c();
 
+    packet.skip(1);
+    return (0xff000000 | red << 16 | green << 8 | blue) >>> 0;
+}
+
+function readCharacterIdentity(packet: PacketReader) {
+    return { x: packet.d(), y: packet.d(), z: packet.d(), heading: packet.d() & 0xffff, objectId: packet.d(), name: packet.S(), race: packet.d() as Race_T, sex: packet.d(), classId: packet.d() };
+}
+
+function readCharacterStats(packet: PacketReader, info: CharacterStats_T) {
+    info.level = packet.d();
+    info.exp = packet.d();
     info.str = packet.d();
     info.dex = packet.d();
     info.con = packet.d();
@@ -810,8 +825,9 @@ export function readUserInfo(packet: PacketReader): UserInfo_T {
     info.sp = packet.d();
     info.curLoad = packet.d();
     info.maxLoad = packet.d();
-    packet.d();
+}
 
+function readCharacterEquipment(packet: PacketReader, info: UserInfo_T | GMViewCharacterInfo_T) {
     info.paperdollObjects = readPaperdollItems(packet);
     info.paperdoll = readPaperdollItems(packet);
 
@@ -828,7 +844,14 @@ export function readUserInfo(packet: PacketReader): UserInfo_T {
 
     info.pvpFlag = packet.d() as PvpFlag_T;
     info.karma = packet.d();
+}
 
+export function readUserInfo(packet: PacketReader): UserInfo_T {
+    const info = readCharacterIdentity(packet) as UserInfo_T;
+
+    readCharacterStats(packet, info);
+    packet.d();
+    readCharacterEquipment(packet, info);
     readSpeeds(packet, info);
 
     info.hairStyle = packet.d();
@@ -849,7 +872,7 @@ export function readUserInfo(packet: PacketReader): UserInfo_T {
     info.pkKills = packet.d();
     info.pvpKills = packet.d();
     info.cubics = readCubics(packet);
-    packet.skip(1);
+    info.isLookingForParty = packet.c() === 1;
     info.abnormalState = packet.d();
     packet.skip(1);
     info.pledgePrivileges = packet.b(32);
@@ -858,7 +881,8 @@ export function readUserInfo(packet: PacketReader): UserInfo_T {
     info.recommendations = packet.h();
 
     info.mountNpcId = packet.d() - NPC_ID_OFFSET;
-    packet.skip(2);
+    info.inventoryLimit = packet.h();
+    info.baseClassId = info.classId; // User::GetMeshType uses the first class in UserInfo (User+0x54).
     info.classId = packet.d();
     packet.d();
 
@@ -871,13 +895,13 @@ export function readUserInfo(packet: PacketReader): UserInfo_T {
     info.isNoble = packet.c() !== 0;
     info.isHero = packet.c() !== 0;
     packet.skip(1 + 3 * 4);
-    info.nameColor = packet.d() >>> 0;
+    info.nameColor = readPlayerColor(packet);
 
     return info;
 }
 
 export function readCharInfo(packet: PacketReader): CharInfo_T {
-    const info = { x: packet.d(), y: packet.d(), z: packet.d(), heading: packet.d() & 0xffff, objectId: packet.d(), name: packet.S(), race: packet.d() as Race_T, sex: packet.d(), classId: packet.d() } as CharInfo_T;
+    const info = readCharacterIdentity(packet) as CharInfo_T;
 
     packet.d();
 
@@ -914,7 +938,7 @@ export function readCharInfo(packet: PacketReader): CharInfo_T {
     info.mountType = packet.c();
     info.privateStoreType = packet.c();
     info.cubics = readCubics(packet);
-    packet.skip(1);
+    info.isLookingForParty = packet.c() === 1;
     info.abnormalState = packet.d();
     packet.skip(1);
 
@@ -929,7 +953,7 @@ export function readCharInfo(packet: PacketReader): CharInfo_T {
     info.isHero = packet.c() !== 0;
     packet.skip(1 + 3 * 4);
 
-    info.nameColor = packet.d() >>> 0;
+    info.nameColor = readPlayerColor(packet);
 
     return info;
 }
@@ -939,7 +963,7 @@ export function readNpcInfo(packet: PacketReader): NpcInfo_T {
 
     packet.skip(4);
     info.castSpd = packet.d();
-    packet.skip(4);
+    info.atkSpd = packet.d();
     readSpeeds(packet, info);
 
     info.rightHand = packet.d();
@@ -1075,7 +1099,11 @@ export function readPledgeWar(packet: PacketReader, isCharFirst: boolean): Pledg
 export function readCrest(packet: PacketReader): Crest_T { // PledgeCrest/AllyCrest: d crestId, d size, b data.
     const crestId = packet.d(), size = packet.d();
 
-    if (crestId <= 0 || size < 0 || size !== packet.getRemaining()) throw new Error(`Invalid crest payload (crest ${crestId}, size ${size}).`);
+    if (crestId <= 0) { // Engine 0x10402c60
+        packet.skip(packet.getRemaining());
+        return null;
+    }
+    if (size < 0 || size !== packet.getRemaining()) throw new Error(`Invalid crest payload (crest ${crestId}, size ${size}).`);
 
     return { crestId, data: packet.b(size) };
 }
@@ -1083,7 +1111,7 @@ export function readCrest(packet: PacketReader): Crest_T { // PledgeCrest/AllyCr
 export function readPledgeCrestLarge(packet: PacketReader): PledgeCrestLarge_T { // d size 0 when the server has no data for crestId.
     const clanId = packet.d(), crestId = packet.d(), size = packet.d();
 
-    if (clanId <= 0 || crestId < 0 || size < 0 || size !== packet.getRemaining()) throw new Error(`Invalid ExPledgeCrestLarge payload (clan ${clanId}, crest ${crestId}, size ${size}).`);
+    if (clanId < 0 || crestId < 0 || size < 0 || size !== packet.getRemaining()) throw new Error(`Invalid ExPledgeCrestLarge payload (clan ${clanId}, crest ${crestId}, size ${size}).`);
 
     return { clanId, crestId, data: packet.b(size) };
 }
@@ -1092,10 +1120,10 @@ export type StorageItem_T = { type1: number, objectId: number, itemId: number, c
 export type WarehouseList_T = { type: WarehouseType_T, adena: number, items: StorageItem_T[] };
 export type PackageSendableList_T = { targetId: number, adena: number, items: StorageItem_T[] };
 export type PackageTarget_T = { objectId: number, name: string };
-export type PrivateStoreSellItem_T = { type2: number, objectId: number, itemId: number, count: number, enchantLevel: number, customType2: number, bodyPart: number, price: number, referencePrice: number };
+export type PrivateStoreSellItem_T = { type2: number, objectId: number, itemId: number, count: number, enchantLevel: number, customType1: number, customType2: number, bodyPart: number, price: number, referencePrice: number };
 export type PrivateStoreManageSell_T = { playerId: number, isPackage: boolean, adena: number, items: PrivateStoreSellItem_T[], listed: PrivateStoreSellItem_T[] };
 export type PrivateStoreSellList_T = { storePlayerId: number, isPackage: boolean, adena: number, items: PrivateStoreSellItem_T[] };
-export type PrivateStoreBuyItem_T = { objectId: number, itemId: number, enchantLevel: number, count: number, referencePrice: number, bodyPart: number, type2: number, price: number, maxCount: number };
+export type PrivateStoreBuyItem_T = { objectId: number, itemId: number, enchantLevel: number, count: number, referencePrice: number, bodyPart: number, type2: number, customType2: number, price: number, maxCount: number };
 export type PrivateStoreManageBuy_T = { playerId: number, adena: number, items: PrivateStoreBuyItem_T[], listed: PrivateStoreBuyItem_T[] };
 export type PrivateStoreBuyList_T = { storePlayerId: number, adena: number, items: PrivateStoreBuyItem_T[] };
 export type MultiSellProduct_T = { itemId: number, bodyPart: number, type2: number, count: number, enchantLevel: number };
@@ -1106,7 +1134,7 @@ export type MultiSellEntry_T = { entryId: number, mode: MultiSellMode_T, product
 export type MultiSellList_T = { listId: number, page: number, isFinished: boolean, pageSize: number, entries: MultiSellEntry_T[] };
 export type ShopPreviewItem_T = { itemId: number, type2: number, bodyPart: number, price: number };
 export type ShopPreviewList_T = { unknown: number, adena: number, listId: number, items: ShopPreviewItem_T[] };
-export type ManorItem_T = { type1: number, objectId: number, itemId: number, count: number, type2: number, price: number };
+export type ManorItem_T = { type1: number, objectId: number, itemId: number, count: number, type2: number, bodyPart?: number, enchantLevel?: number, customType2?: number, price: number };
 export type BuyListSeed_T = { adena: number, manorId: number, items: ManorItem_T[] };
 export type SellListProcure_T = { adena: number, listId: number, items: ManorItem_T[] };
 export type ItemCount_T = { objectId: number, count: number };
@@ -1173,15 +1201,12 @@ export function readPackageToList(packet: PacketReader): PackageTarget_T[] {
 }
 
 function readPrivateStoreSellItem(packet: PacketReader, hasReferencePrice: boolean): PrivateStoreSellItem_T {
-    const type2 = packet.d(), objectId = packet.d(), itemId = packet.d(), count = packet.d();
-
-    packet.h();
-
+    const type2 = packet.d(), objectId = packet.d(), itemId = packet.d(), count = packet.d(), customType1 = packet.h();
     const enchantLevel = packet.h(), customType2 = packet.h(), bodyPart = packet.d(), price = packet.d(), referencePrice = hasReferencePrice ? packet.d() : 0;
 
     if (objectId <= 0 || itemId <= 0 || count < 0 || price < 0) throw new Error(`Invalid private store item '${itemId}'.`);
 
-    return { type2, objectId, itemId, count, enchantLevel, customType2, bodyPart, price, referencePrice };
+    return { type2, objectId, itemId, count, enchantLevel, customType1, customType2, bodyPart, price, referencePrice };
 }
 
 function readPrivateStoreSellItems(packet: PacketReader, hasReferencePrice: boolean): PrivateStoreSellItem_T[] {
@@ -1195,25 +1220,25 @@ function readPrivateStoreSellItems(packet: PacketReader, hasReferencePrice: bool
 export function readPrivateStoreManageListSell(packet: PacketReader): PrivateStoreManageSell_T {
     const playerId = packet.d(), isPackage = packet.d(), adena = packet.d();
 
-    if (isPackage !== 0 && isPackage !== 1 || adena < 0) throw new Error("Invalid PrivateStoreManageListSell header.");
+    if (adena < 0) throw new Error("Invalid PrivateStoreManageListSell header.");
 
     const items = readPrivateStoreSellItems(packet, false), listed = readPrivateStoreSellItems(packet, true);
 
     if (packet.getRemaining()) throw new Error("Invalid PrivateStoreManageListSell trailing data.");
 
-    return { playerId, isPackage: isPackage === 1, adena, items, listed };
+    return { playerId, isPackage: isPackage !== 0, adena, items, listed };
 }
 
 export function readPrivateStoreListSell(packet: PacketReader): PrivateStoreSellList_T {
     const storePlayerId = packet.d(), isPackage = packet.d(), adena = packet.d();
 
-    if (storePlayerId <= 0 || isPackage !== 0 && isPackage !== 1 || adena < 0) throw new Error("Invalid PrivateStoreListSell header.");
+    if (storePlayerId <= 0 || adena < 0) throw new Error("Invalid PrivateStoreListSell header.");
 
     const items = readPrivateStoreSellItems(packet, true);
 
     if (packet.getRemaining()) throw new Error("Invalid PrivateStoreListSell trailing data.");
 
-    return { storePlayerId, isPackage: isPackage === 1, adena, items };
+    return { storePlayerId, isPackage: isPackage !== 0, adena, items };
 }
 
 function readPrivateStoreBuyItem(packet: PacketReader, isStoreList: boolean, hasPrice: boolean): PrivateStoreBuyItem_T {
@@ -1222,9 +1247,10 @@ function readPrivateStoreBuyItem(packet: PacketReader, isStoreList: boolean, has
     const type2 = isStoreList ? type1 : category,
         price = isStoreList ? finalPrice : hasPrice ? firstPrice : 0,
         referencePrice = !isStoreList && hasPrice ? finalPrice : firstPrice;
-    if (isStoreList && objectId <= 0 || itemId <= 0 || count < 0 || price < 0) throw new Error(`Invalid private store buy item '${itemId}'.`);
+    // Lisvus and Mobius include requests for items the visitor lacks as disabled rows.
+    if (isStoreList && objectId < (count === 0 ? 0 : 1) || itemId <= 0 || count < 0 || price < 0) throw new Error(`Invalid private store buy item '${itemId}'.`);
 
-    return { objectId, itemId, enchantLevel, count, referencePrice, bodyPart, type2, price, maxCount };
+    return { objectId, itemId, enchantLevel, count, referencePrice, bodyPart, type2, customType2: isStoreList ? category : 0, price, maxCount };
 }
 
 function readPrivateStoreBuyItems(packet: PacketReader, isStoreList: boolean, hasPrice: boolean): PrivateStoreBuyItem_T[] {
@@ -1298,8 +1324,8 @@ export function readShopPreviewList(packet: PacketReader): ShopPreviewList_T {
 
 const arrShopPreviewSlots = [Paperdoll_T.PAPERDOLL_REAR, Paperdoll_T.PAPERDOLL_LEAR, Paperdoll_T.PAPERDOLL_NECK, Paperdoll_T.PAPERDOLL_RFINGER, Paperdoll_T.PAPERDOLL_LFINGER, Paperdoll_T.PAPERDOLL_HEAD, Paperdoll_T.PAPERDOLL_RHAND, Paperdoll_T.PAPERDOLL_LHAND, Paperdoll_T.PAPERDOLL_GLOVES, Paperdoll_T.PAPERDOLL_CHEST, Paperdoll_T.PAPERDOLL_LEGS, Paperdoll_T.PAPERDOLL_FEET, Paperdoll_T.PAPERDOLL_BACK, Paperdoll_T.PAPERDOLL_LRHAND, Paperdoll_T.PAPERDOLL_HAIR];
 
-export function readShopPreviewInfo(packet: PacketReader): number[] { // indexed by Paperdoll_T
-    packet.d(); // C4 0x10409e20 ignores the slot count; 0x1047f240 13th slot - cloack
+export function readShopPreviewInfo(packet: PacketReader): number[] { // Item ids indexed by Paperdoll_T.
+    packet.d(); // C4 0x10409e20 ignores the slot count, 0x1047f240 puts the 13th item in the cloak slot.
 
     const items = new Array<number>(Paperdoll_T.PAPERDOLL_HAIR + 1).fill(0);
 
@@ -1316,15 +1342,20 @@ function readManorItems(packet: PacketReader, name: string): ManorItem_T[] {
     if (length > packet.getRemaining() / 22) throw new Error(`Invalid ${name} count '${length}'.`);
 
     return Array.from({ length }, () => {
-        const type1 = packet.h(), objectId = packet.d(), itemId = packet.d(), count = packet.d(), type2 = packet.h();
+        const item: ManorItem_T = { type1: packet.h(), objectId: packet.d(), itemId: packet.d(), count: packet.d(), type2: packet.h(), price: 0 };
 
         packet.h();
+        if (item.type1 <= 3) { // C4 0x103ff4f9
+            item.bodyPart = packet.d();
+            item.enchantLevel = packet.h();
+            packet.h();
+            item.customType2 = packet.h();
+        }
+        item.price = packet.d();
 
-        const price = packet.d();
+        if (item.objectId < 0 || item.itemId <= 0 || item.count < 0 || item.price < 0) throw new Error(`Invalid ${name} item '${item.itemId}'.`);
 
-        if (objectId < 0 || itemId <= 0 || count < 0 || price < 0) throw new Error(`Invalid ${name} item '${itemId}'.`);
-
-        return { type1, objectId, itemId, count, type2, price };
+        return item;
     });
 }
 
@@ -1350,9 +1381,9 @@ export type VehicleRider_T = Location_T & { objectId: number, vehicleId: number 
 export type VehicleRiderStop_T = VehicleRider_T & { heading: number };
 export type VehicleRiderMove_T = { objectId: number, vehicleId: number, destination: Location_T, origin: Location_T };
 export type Ride_T = { objectId: number, isMounted: boolean, mountType: MountType_T, npcId: number };
-export type FlyToLocation_T = { objectId: number, destination: Location_T, origin: Location_T, flyType: FlyType_T };
+export type FlyToLocation_T = { objectId: number, destination: Location_T, origin: Location_T };
 export type SpecialCamera_T = { objectId: number, distance: number, yaw: number, pitch: number, time: number, duration: number, turn: number, rise: number, wideScreen: number, isRelative: boolean };
-export type ObservationMode_T = Location_T & { modeBytes: number[] };
+export type ObservationMode_T = Location_T & { modeBytes?: number[], heading?: number };
 export type RadarControl_T = Location_T & { action: number, type: number };
 export type TownMap_T = { texture: string, x: number, y: number };
 export type MonRaceRunner_T = { objectId: number, npcId: number, origin: Location_T, destination: Location_T, collisionHeight: number, collisionRadius: number, unknown: number, speeds: number[], trailer: number };
@@ -1376,7 +1407,7 @@ export type SiegeClanList_T = { castleId: number, unknown: number[], totalCount:
 
 export function readPoint(packet: PacketReader): Location_T { return { x: packet.d(), y: packet.d(), z: packet.d() }; }
 
-export function readVehicleLocation(packet: PacketReader): VehicleLocation_T { // VehicleInfo and OnVehicleCheckLocation share d id, d x, d y, d z, d heading.
+export function readVehicleLocation(packet: PacketReader): VehicleLocation_T {
     return { objectId: packet.d(), x: packet.d(), y: packet.d(), z: packet.d(), heading: packet.d() & 0xffff };
 }
 
@@ -1405,11 +1436,9 @@ export function readRide(packet: PacketReader): Ride_T {
 }
 
 export function readFlyToLocation(packet: PacketReader): FlyToLocation_T {
-    const objectId = packet.d(), destination = readPoint(packet), origin = readPoint(packet), flyType = packet.d() as FlyType_T;
+    const objectId = packet.d(), destination = readPoint(packet), origin = readPoint(packet);
 
-    if (flyType < FlyType_T.THROW_UP || flyType > FlyType_T.CHARGE) throw new Error(`Invalid FlyToLocation type '${flyType}'.`);
-
-    return { objectId, destination, origin, flyType };
+    return { objectId, destination, origin }; // Engine 0x1041901a reads no fly type.
 }
 
 export function readSpecialCamera(packet: PacketReader): SpecialCamera_T { // Engine 0x10419450..0x1041955a: signed degree conversion and positive-only flags.
@@ -1420,7 +1449,14 @@ export function readSpecialCamera(packet: PacketReader): SpecialCamera_T { // En
 }
 
 export function readObservationMode(packet: PacketReader): ObservationMode_T {
-    return { x: packet.d(), y: packet.d(), z: packet.d(), modeBytes: [packet.c(), packet.c(), packet.c()] };
+    const position = readPoint(packet);
+
+    if (packet.getRemaining() !== 8) return { ...position, modeBytes: [packet.c(), packet.c(), packet.c()] }; // L2J and Mobius dddccc
+
+    const heading = packet.d() & 0xffff; // Engine 0x10408610 reads ddddd.
+
+    packet.d();
+    return { ...position, heading };
 }
 
 export function readRadarControl(packet: PacketReader): RadarControl_T {
@@ -1523,8 +1559,14 @@ export function readSSQStatus(packet: PacketReader): SSQStatus_T {
     }
 }
 
+const MAX_CLAN_HALL_STATUS = 32; // UGameEngine::OnAgitInfo 0x10470990
+
 export function readClanHallDecoration(packet: PacketReader): ClanHallDecoration_T {
-    const clanHallId = packet.d(), status = packet.b(20), fields = new PacketReader(status);
+    const clanHallId = packet.d(), status = packet.b(Math.min(packet.getRemaining(), MAX_CLAN_HALL_STATUS)), bytes = new Uint8Array(MAX_CLAN_HALL_STATUS); // L2J C4 sends 20 bytes.
+
+    bytes.set(status);
+    const fields = new PacketReader(bytes);
+
     return {
         clanHallId,
         status,
@@ -1606,7 +1648,7 @@ export type GMViewItemList_T = { charName: string, inventoryLimit: number, showW
 export type GMWarehouseItem_T = { type1: number, objectId: number, itemId: number, count: number, type2: number, customType1: number, isEquipable: boolean, bodyPart: number, enchantLevel: number };
 export type GMViewWarehouseWithdrawList_T = { charName: string, adena: number, items: GMWarehouseItem_T[] };
 
-export type GMViewCharacterInfo_T = Location_T & Speeds_T & { flyRunSpd: number, flyWalkSpd: number, heading: number, objectId: number, name: string, race: Race_T, sex: number, classId: number, level: number, exp: number, str: number, dex: number, con: number, int: number, wit: number, men: number, maxHp: number, curHp: number, maxMp: number, curMp: number, sp: number, curLoad: number, maxLoad: number, hasWeapon: boolean, paperdollObjects: number[], paperdoll: number[], pAtk: number, atkSpd: number, pDef: number, evasion: number, accuracy: number, critical: number, mAtk: number, castSpd: number, mDef: number, pvpFlag: PvpFlag_T, karma: number, hairStyle: number, hairColor: number, face: number, isGM: boolean, title: string, clanId: number, clanCrestId: number, allyId: number, mountType: number, privateStoreType: number, hasDwarvenCraft: boolean, pkKills: number, pvpKills: number, recommendationsLeft: number, recommendations: number, maxCp: number, curCp: number };
+export type GMViewCharacterInfo_T = Location_T & Speeds_T & CharacterStats_T & { flyRunSpd: number, flyWalkSpd: number, heading: number, objectId: number, name: string, race: Race_T, sex: number, classId: number, hasWeapon: boolean, paperdoll: number[], pvpFlag: PvpFlag_T, karma: number, hairStyle: number, hairColor: number, face: number, isGM: boolean, title: string, clanId: number, clanCrestId: number, allyId: number, mountType: number, privateStoreType: number, hasDwarvenCraft: boolean, pkKills: number, pvpKills: number, recommendationsLeft: number, recommendations: number };
 
 function readCraftType(packet: PacketReader): boolean {
     const type = packet.d();
@@ -1691,9 +1733,7 @@ export function readHennaEquipList(packet: PacketReader): HennaEquipList_T {
     for (let i = 0; i < count; i++) {
         const symbolId = packet.d(), dyeItemId = packet.d(), dyeCount = packet.d(), price = packet.d(), isAvailable = packet.d();
 
-        if (isAvailable !== 0 && isAvailable !== 1) throw new Error(`Invalid HennaEquipList availability '${isAvailable}'.`);
-
-        hennas.push({ symbolId, dyeItemId, dyeCount, price, isAvailable: isAvailable === 1 });
+        hennas.push({ symbolId, dyeItemId, dyeCount, price, isAvailable: isAvailable !== 0 });
     }
 
     return { adena, slots, hennas };
@@ -1708,13 +1748,13 @@ export function readHennaItemInfo(packet: PacketReader): HennaItemInfo_T {
         equippedStats.push(packet.c());
     }
 
-    if (isAvailable !== 0 && isAvailable !== 1 || packet.getRemaining()) throw new Error("Invalid HennaItemInfo payload.");
+    if (packet.getRemaining()) throw new Error("Invalid HennaItemInfo payload.");
 
-    return { symbolId, dyeItemId, dyeCount, price, isAvailable: isAvailable === 1, adena, stats, equippedStats };
+    return { symbolId, dyeItemId, dyeCount, price, isAvailable: isAvailable !== 0, adena, stats, equippedStats };
 }
 
 export function readPartyMatchList(packet: PacketReader): PartyMatchList_T {
-    const page = packet.d(), count = packet.d();
+    const page = packet.d(), count = packet.getRemaining() ? packet.d() : 0;
 
     if (count < 0 || count > packet.getRemaining() / 28) throw new Error(`Invalid PartyMatchList count '${count}'.`);
 
@@ -1753,41 +1793,16 @@ export function readSnoop(packet: PacketReader): Snoop_T {
 }
 
 export function readGMViewCharacterInfo(packet: PacketReader): GMViewCharacterInfo_T {
-    const info = { x: packet.d(), y: packet.d(), z: packet.d(), heading: packet.d() & 0xffff, objectId: packet.d(), name: packet.S(), race: packet.d() as Race_T, sex: packet.d(), classId: packet.d(), level: packet.d(), exp: packet.d() } as GMViewCharacterInfo_T;
+    const info = readCharacterIdentity(packet) as GMViewCharacterInfo_T;
 
-    info.str = packet.d();
-    info.dex = packet.d();
-    info.con = packet.d();
-    info.int = packet.d();
-    info.wit = packet.d();
-    info.men = packet.d();
-    info.maxHp = packet.d();
-    info.curHp = packet.d();
-    info.maxMp = packet.d();
-    info.curMp = packet.d();
-    info.sp = packet.d();
-    info.curLoad = packet.d();
-    info.maxLoad = packet.d();
-
+    readCharacterStats(packet, info);
     const weaponState = packet.d();
 
     if (weaponState !== 20 && weaponState !== 40) throw new Error(`Invalid GMViewCharacterInfo weapon state '${weaponState}'.`);
 
     info.hasWeapon = weaponState === 40;
-    info.paperdollObjects = readPaperdollItems(packet); // Slot PAPERDOLL_LRHAND carries PAPERDOLL_RHAND again (GMViewCharacterInfo.java).
-    info.paperdoll = readPaperdollItems(packet);
-    info.pAtk = packet.d();
-    info.atkSpd = packet.d();
-    info.pDef = packet.d();
-    info.evasion = packet.d();
-    info.accuracy = packet.d();
-    info.critical = packet.d();
-    info.mAtk = packet.d();
-    info.castSpd = packet.d();
-    packet.d();
-    info.mDef = packet.d();
-    info.pvpFlag = packet.d() as PvpFlag_T;
-    info.karma = packet.d();
+    readCharacterEquipment(packet, info); // Slot PAPERDOLL_LRHAND carries PAPERDOLL_RHAND again (GMViewCharacterInfo.java).
+
     info.runSpd = packet.d();
     info.walkSpd = packet.d();
     info.swimRunSpd = packet.d();
@@ -1823,43 +1838,50 @@ export function readGMViewCharacterInfo(packet: PacketReader): GMViewCharacterIn
     return info;
 }
 
-export function readGMViewPledgeInfo(packet: PacketReader): GMViewPledgeInfo_T {
-    const charName = packet.S(), clanId = packet.d(), name = packet.S(), leaderName = packet.S();
-    let crestId = 0, level = 0, hasCastle = 0, hasHideout = 0, memberLevel = 0, dissolving = -1, allyId = 0, allyName = "", allyCrestId = 0, isAtWar = false;
+export function readClanDetails(packet: PacketReader) {
+    const crestId = packet.d(), level = packet.d(), hasCastle = packet.d(), hasHideout = packet.d();
 
-    if (clanId !== 0 && name) {
-        crestId = packet.d();
-        level = packet.d();
-        hasCastle = packet.d();
-        hasHideout = packet.d();
-        packet.d();
-        memberLevel = packet.d();
-        dissolving = packet.d();
-        packet.d();
-        allyId = packet.d();
-        allyName = packet.S();
-        allyCrestId = packet.d();
-        isAtWar = packet.d() !== 0;
-    }
-    const count = packet.d();
+    packet.d();
+
+    const memberLevel = packet.d(), dissolving = packet.d();
+
+    packet.d();
+
+    const allyId = packet.d(), allyName = packet.S(), allyCrestId = packet.d(), isAtWar = packet.d();
+
+    return { crestId, level, hasCastle, hasHideout, memberLevel, dissolving, allyId, allyName, allyCrestId, isAtWar };
+}
+
+export function readClanInfo(packet: PacketReader): ClanInfo_T {
+    const clanId = packet.d(), name = packet.S(), leaderName = packet.S();
+    const details = clanId !== 0 && name ? readClanDetails(packet) : { crestId: 0, level: 0, hasCastle: 0, hasHideout: 0, memberLevel: 0, dissolving: -1, allyId: 0, allyName: "", allyCrestId: 0, isAtWar: 0 };
+
+    return { leaderId: 0, clanId, name, leaderName, ...details, isAtWar: details.isAtWar !== 0 };
+}
+
+export function readClanMember(packet: PacketReader, gmView = false): ClanMember_T {
+    const name = packet.S(), level = packet.d(), classId = packet.d();
+
+    packet.d();
+    packet.d();
+
+    const objectId = packet.d();
+
+    return { name, level, classId, objectId, isOnline: gmView ? objectId !== 0 : objectId > 0 };
+}
+
+export function readGMViewPledgeInfo(packet: PacketReader): GMViewPledgeInfo_T {
+    const charName = packet.S(), clan = readClanInfo(packet), count = packet.d();
 
     if (count < 0 || count > packet.getRemaining() / 22) throw new Error(`Invalid GMViewPledgeInfo count '${count}'.`);
 
     const members: ClanMember_T[] = [];
 
-    for (let i = 0; i < count; i++) {
-        const member = { name: packet.S(), level: packet.d(), classId: packet.d(), objectId: 0, isOnline: false };
-
-        packet.d();
-        packet.d();
-        member.objectId = packet.d();
-        member.isOnline = member.objectId !== 0;
-        members.push(member);
-    }
+    for (let i = 0; i < count; i++) members.push(readClanMember(packet, true));
 
     if (packet.getRemaining()) throw new Error("Invalid GMViewPledgeInfo trailing data.");
 
-    return { charName, clan: { leaderId: 0, clanId, name, leaderName, crestId, level, hasCastle, hasHideout, memberLevel, dissolving, allyId, allyName, allyCrestId, isAtWar }, members };
+    return { charName, clan, members };
 }
 
 export function readGMViewSkillInfo(packet: PacketReader): GMViewSkillInfo_T {
@@ -1952,21 +1974,26 @@ export function readGMViewWarehouseWithdrawList(packet: PacketReader): GMViewWar
     return { charName, adena, items };
 }
 
-export function readGMViewHennaInfo(packet: PacketReader): HennaStatus_T {
+export function readHennaInfo(packet: PacketReader, gmView = false): HennaStatus_T {
     const stats: number[] = [];
 
-    for (let i = 0; i < 6; i++) stats.push(packet.c());
+    for (let i = 0; i < 6; i++) stats.push(packet.c() << 24 >> 24);
 
     const slots = packet.d(), count = packet.d();
 
-    if (slots < 0 || count < 0 || count !== packet.getRemaining() / 8) throw new Error(`Invalid GMViewHennaInfo count '${count}'.`);
+    if (gmView) {
+        if (slots < 0 || count < 0 || count !== packet.getRemaining() / 8) throw new Error(`Invalid GMViewHennaInfo count '${count}'.`);
+    } else if (slots < 0 || count < 0 || count > Math.trunc(packet.getRemaining() / 8)) throw new Error(`Invalid HennaInfo count ${count}.`);
 
     return { stats, slots, symbols: Array.from({ length: count }, () => ({ symbolId: packet.d(), itemId: packet.d() })) };
 }
 
+export function readGMViewHennaInfo(packet: PacketReader) { return readHennaInfo(packet, true); }
+
 export type EnchantSkill_T = { id: number, nextLevel: number, sp: number, exp: number };
 export type EnchantSkillInfo_T = { id: number, level: number, spCost: number, expCost: number, rate: number, requirements: AquireSkillRequirement_T[] };
 export type HeroEntry_T = { name: string, classId: number, clanName: string, clanCrestId: number, allyName: string, allyCrestId: number, count: number };
+export type CommandChannelInvite_T = { name: string };
 export type CommandChannelParty_T = { leaderName: string, memberCount: number };
 export type CommandChannelInfo_T = { leaderName: string, memberCount: number, partyCount?: number, parties: CommandChannelParty_T[] };
 export type OlympiadUserInfo_T = { side: OlympiadSide_T, objectId: number, name: string, classId: number, curHp: number, maxHp: number, curCp: number, maxCp: number };
@@ -1979,7 +2006,7 @@ export enum FishingAnimation_T { None = 0, Pumping = 1, Reeling = 2, Bite = 3, C
 
 export type FishingState_T = { fishType: number, x: number, y: number, z: number, isFighting: boolean, time: number, maxTime: number, fishHp: number, maxFishHp: number, mode: FishingMode_T, lureType: FishingLureType_T, isGoodUse: boolean, animation: FishingAnimation_T, penalty: number };
 export type ManorEntry_T = { id: number, name: string };
-export type ManorRewards_T = { reward1Type: number, reward1ItemId: number, reward2Type: number, reward2ItemId: number };
+export type ManorRewards_T = { reward1ItemIds: number[], reward2ItemIds: number[] };
 export type ManorSeed_T = ManorRewards_T & { seedId: number, remaining: number, startAmount: number, price: number, level: number };
 export type ManorCrop_T = ManorRewards_T & { cropId: number, remaining: number, startAmount: number, price: number, rewardType: number, level: number };
 export type ManorDefaultCrop_T = ManorRewards_T & { cropId: number, level: number, seedPrice: number, cropPrice: number };
@@ -2006,11 +2033,17 @@ function readListCount(packet: PacketReader, size: number, name: string): number
     return count;
 }
 
+function readManorRewardItems(packet: PacketReader): number[] {
+    const length = packet.c();
+
+    if (length > packet.getRemaining() / 4) throw new Error(`Invalid manor reward count '${length}'.`);
+
+    return Array.from({ length }, () => packet.d());
+}
+
 function readManorRewards(packet: PacketReader, target: ManorRewards_T) {
-    target.reward1Type = packet.c();
-    target.reward1ItemId = packet.d();
-    target.reward2Type = packet.c();
-    target.reward2ItemId = packet.d();
+    target.reward1ItemIds = readManorRewardItems(packet); // C4 0x1040c820
+    target.reward2ItemIds = readManorRewardItems(packet);
 }
 
 export function readEnchantSkillList(packet: PacketReader): EnchantSkill_T[] {
@@ -2040,6 +2073,8 @@ export function readHeroList(packet: PacketReader): HeroEntry_T[] {
 
     return heroes;
 }
+
+export function readCommandChannelInvite(packet: PacketReader): CommandChannelInvite_T { return { name: packet.S() }; }
 
 export function readCommandChannelInfo(packet: PacketReader): CommandChannelInfo_T {
     const leaderName = packet.S(), memberCount = packet.d();
@@ -2105,7 +2140,7 @@ export function readShowSeedInfo(packet: PacketReader): ManorSeedInfo_T {
 
     packet.d();
 
-    const count = readListCount(packet, 30, "ExShowSeedInfo");
+    const count = readListCount(packet, 22, "ExShowSeedInfo");
     const seeds: ManorSeed_T[] = [];
 
     for (let i = 0; i < count; i++) {
@@ -2127,7 +2162,7 @@ export function readShowCropInfo(packet: PacketReader): ManorCropInfo_T {
 
     packet.d();
 
-    const count = readListCount(packet, 31, "ExShowCropInfo");
+    const count = readListCount(packet, 23, "ExShowCropInfo");
     const crops: ManorCrop_T[] = [];
 
     for (let i = 0; i < count; i++) {
@@ -2145,7 +2180,7 @@ export function readShowCropInfo(packet: PacketReader): ManorCropInfo_T {
 export function readShowManorDefaultInfo(packet: PacketReader): ManorDefaultInfo_T {
     const isButtonHidden = packet.c() === 1; // NWindow 0x10135daa
 
-    const count = readListCount(packet, 26, "ExShowManorDefaultInfo");
+    const count = readListCount(packet, 18, "ExShowManorDefaultInfo");
     const crops: ManorDefaultCrop_T[] = [];
 
     for (let i = 0; i < count; i++) {
@@ -2162,7 +2197,7 @@ export function readShowManorDefaultInfo(packet: PacketReader): ManorDefaultInfo
 
 export function readShowSeedSetting(packet: PacketReader): ManorSeedSettings_T {
     const manorId = packet.d();
-    const count = readListCount(packet, 50, "ExShowSeedSetting");
+    const count = readListCount(packet, 42, "ExShowSeedSetting");
     const seeds: ManorSeedSetting_T[] = [];
 
     for (let i = 0; i < count; i++) {
@@ -2189,7 +2224,7 @@ export function readShowSeedSetting(packet: PacketReader): ManorSeedSettings_T {
 
 export function readShowCropSetting(packet: PacketReader): ManorCropSettings_T {
     const manorId = packet.d();
-    const count = readListCount(packet, 52, "ExShowCropSetting");
+    const count = readListCount(packet, 44, "ExShowCropSetting");
     const crops: ManorCropSetting_T[] = [];
 
     for (let i = 0; i < count; i++) {
@@ -2218,7 +2253,7 @@ export function readShowCropSetting(packet: PacketReader): ManorCropSettings_T {
 
 export function readShowSellCropList(packet: PacketReader): ManorSellCropList_T {
     const manorId = packet.d();
-    const count = readListCount(packet, 39, "ExShowSellCropList");
+    const count = readListCount(packet, 31, "ExShowSellCropList");
     const crops: ManorSellCrop_T[] = [];
 
     for (let i = 0; i < count; i++) {

@@ -1,6 +1,6 @@
-import { AbnormalEffect_T } from "../../network/game-packets";
+import { AbnormalEffect_T } from "@chronicle/network/game-packets";
 import type { DecodeLibrary, Vector3Arr } from "@l2js/engine";
-import type { Material, Mesh } from "three";
+import { Vector3, type Material, type Mesh } from "three";
 import { COMPONENT_EVENT_NOT_HANDLED, ComponentEventResult_T, GameObject, ObjectComponent } from "../../game/components";
 import type BaseActor from "../../base-actor";
 import type RenderManager from "../../rendering/render-manager";
@@ -9,16 +9,23 @@ import type LitSkinnedMesh from "../lit-skinned-mesh";
 import type EmitterActor from "../emitter-actor";
 import type PawnRenderableComponent from "../../rendering/components/pawn-renderable-component";
 import type NpcLifecycleComponent from "./npc-lifecycle-component";
+import type SoundComponent from "../../audio/components/sound-component";
+import NPawnLightComponent from "@chronicle/rendering/components/pawn-light-component";
 
 const maxBodyScale = Math.fround(1.2);
 const basePawnSize = Math.sqrt(207);
+const poisonLightColor = [64 / 255, 0, 96 / 255];
+const damageLightColor = [96 / 255, 0, 0];
+const pulseLightDirection = new Vector3(-1, 0, -1);
+const tmpPulseLightOffset = new Vector3();
 
 enum SizePhase_T { Normal, Growing, Shrinking, Enlarged }
 
 type AbnormalSize_T = { phase: SizePhase_T, radius: number, height: number, weaponScale: number };
 type AbnormalStat_T = { state: number, effect: GameObject, time: number, scale: number, size: AbnormalSize_T | null };
 
-const ABNORMAL_EFFECTS: Record<number, string> = { [AbnormalEffect_T.ABNORMAL_EFFECT_BLEEDING]: "LineageEffect.a_u001_a", [AbnormalEffect_T.ABNORMAL_EFFECT_POISON]: "LineageEffect.a_u000_a", [AbnormalEffect_T.ABNORMAL_EFFECT_UNKNOWN_3]: "LineageEffect.a_u001_a", [AbnormalEffect_T.ABNORMAL_EFFECT_UNKNOWN_4]: "LineageEffect.a_u001_a", [AbnormalEffect_T.ABNORMAL_EFFECT_UNKNOWN_5]: "LineageEffect.a_u001_a", [AbnormalEffect_T.ABNORMAL_EFFECT_UNKNOWN_6]: "LineageEffect.a_u008_a", [AbnormalEffect_T.ABNORMAL_EFFECT_STUN]: "LineageEffect.a_u002_a", [AbnormalEffect_T.ABNORMAL_EFFECT_SLEEP]: "LineageEffect.a_u004_a", [AbnormalEffect_T.ABNORMAL_EFFECT_MUTED]: "LineageEffect.a_u005_a", [AbnormalEffect_T.ABNORMAL_EFFECT_ROOT]: "LineageEffect.a_u006_a", [AbnormalEffect_T.ABNORMAL_EFFECT_FLAME]: "LineageEffect.a_u007_a" }; // FNAbnormalStat::Init 0x763b40 / Update 0x764970
+const effectClasses: Record<number, string> = { [AbnormalEffect_T.ABNORMAL_EFFECT_BLEEDING]: "LineageEffect.a_u001_a", [AbnormalEffect_T.ABNORMAL_EFFECT_POISON]: "LineageEffect.a_u000_a", [AbnormalEffect_T.ABNORMAL_EFFECT_UNKNOWN_3]: "LineageEffect.a_u001_a", [AbnormalEffect_T.ABNORMAL_EFFECT_UNKNOWN_4]: "LineageEffect.a_u001_a", [AbnormalEffect_T.ABNORMAL_EFFECT_UNKNOWN_5]: "LineageEffect.a_u001_a", [AbnormalEffect_T.ABNORMAL_EFFECT_UNKNOWN_6]: "LineageEffect.a_u008_a", [AbnormalEffect_T.ABNORMAL_EFFECT_STUN]: "LineageEffect.a_u002_a", [AbnormalEffect_T.ABNORMAL_EFFECT_SLEEP]: "LineageEffect.a_u004_a", [AbnormalEffect_T.ABNORMAL_EFFECT_MUTED]: "LineageEffect.a_u005_a", [AbnormalEffect_T.ABNORMAL_EFFECT_ROOT]: "LineageEffect.a_u006_a", [AbnormalEffect_T.ABNORMAL_EFFECT_FLAME]: "LineageEffect.a_u007_a" }; // FNAbnormalStat::Init 0x763b40 / Update 0x764970
+export const ABNORMAL_EFFECTS = Array.from(new Set(Object.values(effectClasses))).sort();
 const PULSE_STATES = AbnormalEffect_T.ABNORMAL_EFFECT_BLEEDING | AbnormalEffect_T.ABNORMAL_EFFECT_POISON | AbnormalEffect_T.ABNORMAL_EFFECT_UNKNOWN_3 | AbnormalEffect_T.ABNORMAL_EFFECT_UNKNOWN_4 | AbnormalEffect_T.ABNORMAL_EFFECT_UNKNOWN_5 | AbnormalEffect_T.ABNORMAL_EFFECT_UNKNOWN_6 | AbnormalEffect_T.ABNORMAL_EFFECT_FLAME;
 const HOLD_STATES = AbnormalEffect_T.ABNORMAL_EFFECT_HOLD_1 | AbnormalEffect_T.ABNORMAL_EFFECT_HOLD_2;
 const E_BONE_STATES = AbnormalEffect_T.ABNORMAL_EFFECT_POISON | AbnormalEffect_T.ABNORMAL_EFFECT_STUN | AbnormalEffect_T.ABNORMAL_EFFECT_SLEEP | AbnormalEffect_T.ABNORMAL_EFFECT_MUTED | AbnormalEffect_T.ABNORMAL_EFFECT_FLAME;
@@ -45,7 +52,7 @@ export class PawnAbnormalComponent extends ObjectComponent<BaseActor> {
     }
 
     public onEvent(type: string): ComponentEventResult_T<void> {
-        if (type !== MESHES_CHANGED_EVENT || !this.npcSkins.length) return COMPONENT_EVENT_NOT_HANDLED;
+        if (type !== MESHES_CHANGED_EVENT || !(this.abnormalState & AbnormalEffect_T.ABNORMAL_EFFECT_TEXTURE_CHANGE)) return COMPONENT_EVENT_NOT_HANDLED;
 
         this.restoreNpcSkins();
         void this.setAbnormalState(this.abnormalState);
@@ -69,9 +76,10 @@ export class PawnAbnormalComponent extends ObjectComponent<BaseActor> {
 
         if (!(abnormalState & AbnormalEffect_T.ABNORMAL_EFFECT_TEXTURE_CHANGE)) this.restoreNpcSkins();
         else if (!this.npcSkins.length && this.getParent().getUnrealScriptProperty("bNpc")) {
-            const npc = await asset.resolveNpc(this.getParent().getUnrealScriptProperty("NpcClassID") as number);
+            const npcId = this.getParent().getUnrealScriptProperty("NpcClassID") as number;
+            const npc = await asset.resolveNpc(npcId);
 
-            if (!this.isAttached() || !(this.abnormalState & AbnormalEffect_T.ABNORMAL_EFFECT_TEXTURE_CHANGE)) return;
+            if (!this.isAttached() || this.getParent().getUnrealScriptProperty("NpcClassID") !== npcId || !(this.abnormalState & AbnormalEffect_T.ABNORMAL_EFFECT_TEXTURE_CHANGE)) return;
 
             if (npc.alternateTextures.length && !this.npcSkins.length) {
                 const count = npc.textures.length - npc.alternateTextures.length;
@@ -128,7 +136,7 @@ export class PawnAbnormalComponent extends ObjectComponent<BaseActor> {
         for (let state = 1; state < 0x20000; state <<= 1) {
             if (!(added & state)) continue;
 
-            if (!this.library && ABNORMAL_EFFECTS[state]) continue;
+            if (!this.library && effectClasses[state]) continue;
 
             const stat: AbnormalStat_T = { state, effect: null, time: 0, scale: 1, size: null };
 
@@ -166,6 +174,7 @@ export class PawnAbnormalComponent extends ObjectComponent<BaseActor> {
 
             if (stat.time === 0 || stat.time > 3) {
                 this.spawnEffect(stat);
+                if (stat.effect && stat.effect.parent) this.playPulse(stat.state);
                 if (stat.time > 3) stat.time -= 3;
             }
 
@@ -266,7 +275,7 @@ export class PawnAbnormalComponent extends ObjectComponent<BaseActor> {
         if (stat.effect && stat.effect.parent) this.renderManager.removeTransientEffect(stat.effect);
 
         const asset = this.renderManager.getParent().getComponent("asset");
-        const effect = asset.createScriptObject(this.renderManager, this.library, ABNORMAL_EFFECTS[stat.state]) as EmitterActor;
+        const effect = asset.createScriptObject(this.renderManager, this.library, effectClasses[stat.state]) as EmitterActor;
 
         stat.effect = effect;
         effect.position.copy(parent.position);
@@ -295,6 +304,39 @@ export class PawnAbnormalComponent extends ObjectComponent<BaseActor> {
             case AbnormalEffect_T.ABNORMAL_EFFECT_ROOT: case AbnormalEffect_T.ABNORMAL_EFFECT_FLAME: setSizeScale(effect, radius / 9); break;
             default: throw new Error(`Abnormal state 0x${stat.state.toString(16)} has no effect.`);
         }
+    }
+
+    protected getPulseSound(state: number): string | null {
+        switch (state) {
+            case AbnormalEffect_T.ABNORMAL_EFFECT_POISON: return "skillsound.curse_poison_shot"; // 0x10494dc6
+            case AbnormalEffect_T.ABNORMAL_EFFECT_UNKNOWN_6: return "skillsound3.soil_shot"; // 0x10495597
+            default: return null;
+        }
+    }
+
+    protected playPulse(state: number): void { // FNAbnormalStat::Update 0x10494c22..0x10494e6d
+        const parent = this.getParent(), radius = parent.getCollisionRadius(), height = parent.getCollisionHeight();
+        const lights = parent.findComponent<NPawnLightComponent>("nPawnLight") || parent.addComponent(new NPawnLightComponent());
+        const color = state === AbnormalEffect_T.ABNORMAL_EFFECT_POISON ? poisonLightColor : damageLightColor;
+        const light = lights.add(parent, color, 2 * radius + height, 0.7);
+
+        lights.setOwnerPlacement(light, tmpPulseLightOffset.set(2 * radius, 0, 3 * height), pulseLightDirection); // the parent stands at the feet, Location at the center
+        lights.setPulse(light, 25, 192);
+        parent.getComponent<SoundComponent>("sound").playDamageSound();
+
+        const sound = this.getPulseSound(state);
+
+        if (sound) void this.playPulseSound(sound);
+    }
+
+    protected async playPulseSound(path: string): Promise<void> {
+        const manGame = this.renderManager.getParent(), uri = await manGame.getComponent("asset").loadSound(path);
+
+        if (!this.isAttached()) return;
+
+        const parent = this.getParent(), radius = 5; // C4 0x10494e16
+
+        void manGame.getComponent("audio").playOneShotSound(uri, [parent.position.x, parent.position.y, parent.position.z + parent.getCollisionHeight()], 1, 1, radius, radius * 100, true, undefined, false, parent, path);
     }
 
     protected setHeadScale(scale: number): void {

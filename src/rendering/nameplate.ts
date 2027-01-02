@@ -1,5 +1,6 @@
 import { CanvasTexture, DepthTexture, DoubleSide, NearestFilter, NoColorSpace, Sprite, SpriteMaterial, Uniform, Vector2 } from "three";
 import { FontType_T, NAMEPLATE_FONT, type default as NWindowCanvas } from "../nwindow/nwindow-canvas";
+import NWindowStyle from "../nwindow/nwindow-style";
 
 export class Nameplate extends Sprite {
     protected readonly canvas = document.createElement("canvas");
@@ -14,6 +15,7 @@ export class Nameplate extends Sprite {
     protected crest: HTMLCanvasElement = null;
     protected allyCrest: HTMLCanvasElement = null;
     protected marks: string[] = null;
+    protected notice = "";
     public width = 0;
     public height = 0;
 
@@ -66,8 +68,8 @@ if (opaqueDepthEnabled) {
         return texture;
     }
 
-    public update(canvas: NWindowCanvas, name: string, title: string, nameColor: number, titleColor: number, bracket: string, crest: HTMLCanvasElement = null, allyCrest: HTMLCanvasElement = null, marks: string[] = null) {
-        if (name === this.nameText && title === this.titleText && nameColor === this.nameColor && titleColor === this.titleColor && bracket === this.bracket && crest === this.crest && allyCrest === this.allyCrest && marks === this.marks)
+    public update(canvas: NWindowCanvas, name: string, title: string, nameColor: number, titleColor: number, bracket: string, crest: HTMLCanvasElement = null, allyCrest: HTMLCanvasElement = null, marks: string[] = null, notice = "") {
+        if (name === this.nameText && title === this.titleText && nameColor === this.nameColor && titleColor === this.titleColor && bracket === this.bracket && crest === this.crest && allyCrest === this.allyCrest && marks === this.marks && notice === this.notice)
             return;
 
         this.nameText = name;
@@ -78,15 +80,17 @@ if (opaqueDepthEnabled) {
         this.crest = crest;
         this.allyCrest = allyCrest;
         this.marks = marks;
+        this.notice = notice;
 
         const padding = NAMEPLATE_FONT === FontType_T.BITMAP_LARGE ? 0 : 1;
         const nameWidth = Math.ceil(canvas.measureText(name, NAMEPLATE_FONT)), lineHeight = canvas.getLineHeight(NAMEPLATE_FONT);
         const crestWidth = (crest ? 16 : 0) + (allyCrest ? 8 : 0);
         const titleWidth = title ? canvas.measureText(title, NAMEPLATE_FONT) : 0, markWidth = marks ? 16 : 0;
-        const top = Math.min(title ? -lineHeight * 2 : -16, marks ? -13 - lineHeight : 0);
+        const noticeWidth = notice ? canvas.measureText(notice, NAMEPLATE_FONT) : 0, noticeRow = title || marks ? 3 : 2;
+        const top = Math.min(title ? -lineHeight * 2 : -16, marks ? -13 - lineHeight : 0, notice ? -lineHeight * noticeRow : 0);
         const bottom = Math.max(0, lineHeight - 15);
 
-        this.width = Math.ceil(Math.max(nameWidth + crestWidth + (bracket ? 38 + (crest ? 4 : 0) : 0), titleWidth + markWidth)) + padding * 2;
+        this.width = Math.ceil(Math.max(nameWidth + crestWidth + (bracket ? 38 + (crest ? 4 : 0) : 0), titleWidth + markWidth, noticeWidth)) + padding * 2;
         this.height = bottom - top + padding * 2;
         const isResized = this.canvas.width !== this.width || this.canvas.height !== this.height;
 
@@ -104,6 +108,7 @@ if (opaqueDepthEnabled) {
 
         if (marks) for (const mark of marks) context.drawImage(canvas.getTexture(mark), 0, 0, 16, 12, titleX, -13 - lineHeight - top + padding, 16, 12);
         if (title) canvas.renderText(context, titleX + markWidth, -lineHeight * 2 - top + padding, titleColor, title, NAMEPLATE_FONT, true);
+        if (notice) canvas.renderText(context, Math.trunc(this.width / 2) - Math.trunc(noticeWidth / 2), -lineHeight * noticeRow - top + padding, NWindowStyle.YELLOW_COLOR, notice, NAMEPLATE_FONT, true);
         if (bracket) {
             const texture = canvas.getTexture(bracket);
 

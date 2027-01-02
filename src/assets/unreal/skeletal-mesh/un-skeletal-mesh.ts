@@ -13,7 +13,7 @@ import type { IGeometryDecodeInfo, IBaseObjectDecodeInfo } from "../decode-libra
 import type { ArrGeometryGroup, Vector3Arr, QuaternionArr } from "../library-types";
 import type { IDynamicHairConfigDecodeInfo } from "../conf-files/un-conf-hair";
 
-export type IAnimationSequenceDecodeInfo = { attackEffectFrame: number; attackEndEffectFrame: number; framerate: number; groupNames: string[]; };
+export type IAnimationSequenceDecodeInfo = { attackEffectFrame: number; attackEndEffectFrame: number; isFaceRotation: boolean; framerate: number; groupNames: string[]; };
 export type IDynamicHairDecodeInfo = { type: number; config: IDynamicHairConfigDecodeInfo; };
 export type ISkinnedMeshObjectDecodeInfo = IBaseObjectDecodeInfo & {
     type: "SkinnedMesh";
@@ -35,6 +35,7 @@ export type ISkinnedMeshObjectDecodeInfo = IBaseObjectDecodeInfo & {
     meshRotOriginQuaternion: QuaternionArr;
     boneSimulationType: number;
     sk_unkArr11: number[];
+    reducedModels?: ReducedModels_T;
     weaponLength?: number;
     dynamicHair?: IDynamicHairDecodeInfo;
     scaledGlow?: number;
@@ -43,6 +44,8 @@ export type ISkinnedMeshObjectDecodeInfo = IBaseObjectDecodeInfo & {
         isUnlit: boolean
     };
 };
+
+export type ReducedModels_T = { path: string, detail: number, displayFactors: number[], hysteresis: number[] };
 
 export type IBoneDecodeInfo = IBaseObjectDecodeInfo & {
     type: "Bone",
@@ -440,6 +443,45 @@ export abstract class USkeletalMesh extends ULodMesh {
         console.assert(this.readHead === this.readTail, "Should be zero");
     }
 
+    protected createGeometryInfo(model: SkinnedModel_T, suffix: string): IGeometryDecodeInfo {
+        const geometryInfo: IGeometryDecodeInfo = {
+            attributes: {
+                positions: model.positions,
+                normals: model.normals,
+                skinIndex: model.bones,
+                skinWeight: model.weights,
+                uvs: model.uvs
+            },
+            groups: model.groups,
+            indices: model.indices,
+            bounds: this.decodeBoundsInfo()
+        };
+
+        (geometryInfo as any).assetName = `${this.name}:${suffix}`;
+
+        if (model.bones2) geometryInfo.attributes.skinIndex2 = model.bones2;
+        if (model.weights2) geometryInfo.attributes.skinWeight2 = model.weights2;
+
+        return geometryInfo;
+    }
+
+    protected getReducedModels(): ReducedModels_T { // The authentication key marks the player character parts, only they get a lower model (C4 Engine 0x1069a838).
+        if (!this.authenticationKey || this.lodModels.length < 2) return undefined;
+
+        return {
+            path: `${this.pkg.path.split("/").pop().replace(/\.[^.]*$/, "")}.${this.objectName}`,
+            detail: this.meshScaleMax / (this.lodModels.getElem(0).numSoftWedges * 0.003 + 0.25), // 0x1069a68a
+            displayFactors: Array.from(this.lodModels, lod => lod.displayFactor),
+            hysteresis: Array.from(this.lodModels, lod => lod.lodHysteresis)
+        };
+    }
+
+    public getReducedGeometries(builder: DecodeLibraryBuilder): IGeometryDecodeInfo[] {
+        const maxBoneInfluences = builder.isLoadingExtendedBoneInfluences() ? MAX_EXTENDED_INFLUENCES : MAX_BONES;
+
+        return Array.from(this.lodModels).slice(1).map((lod, i) => this.createGeometryInfo(convertLodModel(lod, this.lodMeshMaterials.length, this.refSkeleton, maxBoneInfluences), `${maxBoneInfluences}:${i + 1}`));
+    }
+
     public getDecodeInfo(builder: DecodeLibraryBuilder, decodeAnimations: boolean = true, decodeMaterials: boolean = true, decodeAnimationNotifies: boolean = decodeAnimations, useBaseMesh: boolean = false): SkeletalMeshDecodeResult_T {
         const section = this;
 
@@ -457,23 +499,7 @@ export abstract class USkeletalMesh extends ULodMesh {
         const materials = decodeMaterials ? this.lodMeshMaterials.map((mat: UStaticMeshMaterial) => builder.pullMaterial(mat)) : [];
 
         const materialInfo = { name: this.uuid, materialType: "group", materials } as IMaterialGroupDecodeInfo;
-        const geometryInfo: IGeometryDecodeInfo = {
-            attributes: {
-                positions,
-                normals: skin ? skin.normals : computePointNormals(positions, indices),
-                skinIndex: bones,
-                skinWeight: weights,
-                uvs
-            },
-            groups,
-            indices,
-            bounds: this.decodeBoundsInfo()
-        };
-
-        (geometryInfo as any).assetName = `${this.name}:${maxBoneInfluences}${useBaseMesh ? ":base" : ""}`;
-
-        if (bones2) geometryInfo.attributes.skinIndex2 = bones2;
-        if (weights2) geometryInfo.attributes.skinWeight2 = weights2;
+        const geometryInfo = this.createGeometryInfo({ positions, normals: skin ? skin.normals : computePointNormals(positions, indices), uvs, bones, weights, bones2, weights2, indices, groups }, `${maxBoneInfluences}${useBaseMesh ? ":base" : ""}`);
 
         if (numInfs > maxBoneInfluences)
             console.warn(`Too many bone influences ${numInfs} > ${maxBoneInfluences} for ${this.name}`);
@@ -509,10 +535,13 @@ export abstract class USkeletalMesh extends ULodMesh {
                 const sequence = this.animation.sequences.getElem(k);
                 const animName = sequence.name;
 
+                if (animationSequences[animName]) continue; // GetAnimSeq 0x10365480 returns the first sequence of a name
+
                 animationSequences[animName] = {
                     groupNames: sequence.groupNames,
                     attackEffectFrame: sequence.frameCount > 0 ? sequence.unkVar0 / sequence.frameCount : 0,
                     attackEndEffectFrame: sequence.frameCount > 0 ? sequence.unkVar1 / sequence.frameCount : 0,
+                    isFaceRotation: (sequence.unkVar4 ?? 1) !== 0,
                     framerate: sequence.framerate
                 };
 
@@ -612,6 +641,7 @@ export abstract class USkeletalMesh extends ULodMesh {
                 meshRotOrigin: this.meshRotOrigin.toArray(),
                 meshRotOriginQuaternion: this.meshRotOrigin.getQuaternionElements(),
                 boneSimulationType: this.boneSimulationType || 0,
+                reducedModels: this.getReducedModels(),
                 sk_unkArr11: Array.from(this.sk_unkArr11.iter()),
                 weaponLength: this.sk_unkArr11.getElemCount() ? this.sk_unkArr11.getElem(0) : 30 // SpawnNTransientEffect 0x7993dc: USkeletalMesh+0x150, default 30.
             } as ISkinnedMeshObjectDecodeInfo,
@@ -798,6 +828,8 @@ function findRigidBone(section: FSkelMeshSection, refSkeleton: FMeshBone[]) {
 
     return 0;
 }
+
+type SkinnedModel_T = Pick<ReturnType<typeof convertLodModel>, "positions" | "normals" | "uvs" | "bones" | "weights" | "bones2" | "weights2" | "indices" | "groups">;
 
 function convertLodModel(lod: FStaticModelLOD, materialCount: number, refSkeleton: FMeshBone[], maxBoneInfluences: number) {
     const rigidStream = lod.skinVertexStream.vertices;

@@ -1,7 +1,7 @@
 import type NetworkManager from "./network-manager";
 import type PawnMovementComponent from "../physics/components/pawn-movement-component";
 import { Vector3 } from "three";
-import * as GamePackets from "./game-packets";
+import * as GamePackets from "@chronicle/network/game-packets";
 import { setVector } from "./network-location";
 
 const MIN_RACE_DELTA = Math.fround(0.0005);

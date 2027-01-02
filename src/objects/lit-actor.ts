@@ -1,16 +1,17 @@
 import type StaticMeshLod from "./static-mesh-lod";
 
-import DynamicLight from "./dynamic-light";
-import { SectorObject } from "./zone-object";
+import type DynamicLight from "./dynamic-light";
+import type { SectorObject } from "./zone-object";
 import { Box3, BufferAttribute, Color, DynamicDrawUsage, Matrix4, Vector2, Vector3, WebGLRenderer, type InterleavedBufferAttribute } from "three";
 import { cancelStaticLighting, computeStaticLighting } from "../rendering/static-lighting";
 import SortedIndexBuffer from "../rendering/sorted-index-buffer";
-import VertexLighting, { getAffectedVertices } from "../rendering/vertex-lighting";
+import VertexLighting from "../rendering/vertex-lighting";
+import { getAffectedVertices } from "../assets/decoders/static-lighting";
 import type { L2Environment } from "../rendering/l2-env";
 import { ColorByte } from "../utils/color-byte";
 import MeshStaticMaterial, { NUM_ACTOR_LIGHTS } from "../materials/mesh-static-material/mesh-static-material";
 import { GameMesh } from "../game/components";
-import type { BatchHardwareLighting_T } from "@l2js/engine/contracts/mesh";
+import type { BatchActorAmbient_T, BatchLightEntry_T, BatchLights_T, StaticMeshBatchInfo_T } from "@l2js/engine/contracts/mesh";
 
 const tmpVertex = new Vector3();
 const tmpNormal = new Vector3();
@@ -24,7 +25,7 @@ const arrBakedHardwareLights = Array.from({ length: NUM_ACTOR_LIGHTS }, () => ({
 const arrPermeatingLights: string[] = [];
 const tmpHardwareBox = new Box3();
 
-type AugmentedLight_T = { light: string, flags: Uint8Array, vertexRangeStart?: number, vertexRangeEnd?: number, flagsOffset?: number, instance?: DynamicLight };
+type AugmentedLight_T = BatchLightEntry_T & { instance?: DynamicLight };
 type LightSets_T = { all: AugmentedLight_T[], staticScene: AugmentedLight_T[], staticEnv: AugmentedLight_T[], dynamicScene: AugmentedLight_T[], dynamicEnv: AugmentedLight_T[] };
 
 export type BatchRenderGroup_T = { start: number, count: number, materialIndex: number, bounds: Box3, boundsStart: number, boundsCount: number, position: BufferAttribute | InterleavedBufferAttribute, index: BufferAttribute, positionVersion: number, indexVersion: number };
@@ -53,10 +54,11 @@ export class LitActorMesh extends GameMesh {
     protected readonly arrHardwareMaterials: MeshStaticMaterial[] = [];
 
     public lod?: StaticMeshLod;
+    public hasStaticMeshLod = false;
     public batchLods?: StaticMeshLod[];
     public isBatch?: boolean;
     public batchActorUuids?: string[];
-    public perActorAmbient?: any[];
+    public perActorAmbient?: BatchActorAmbient_T[];
     public batchElements?: any[];
     public allGroups?: { start: number, count: number, materialIndex: number }[];
     public batchIndices?: Uint8Array | Uint16Array | Uint32Array | null;
@@ -126,7 +128,36 @@ export class LitActorMesh extends GameMesh {
         }
     }
 
-    public setPerActorAmbient(perActorAmbient: any[]) {
+    protected fillAmbient(ambient: LitActorMesh["ambient"], isSunAffected: boolean, start: number, end: number) {
+        const cache = this.staticLightingCache;
+
+        // EnableLighting(1,1,0) + SetAmbientLight(255) (UnRenderStaticMesh.cpp line 470) gives unlit 1x, or 127 in the Modulate2X domain.
+        if (ambient?.isUnlit) {
+            cache.fill(127, start, end);
+            return;
+        }
+
+        // Sun-affected actors only get the environment SetAmbientLight (0x90d482). The actor color is the non-sun branch (0x90d4a3).
+        if (!ambient || isSunAffected) {
+            cache.fill(0, start, end);
+            return;
+        }
+
+        // Zone ambient is halved by FColor(FGetHSV(...) * 0.5f) (UnRenderLight.cpp line 967), ambient >> 1 (0x90d372).
+        const { vector, glow } = ambient;
+        tmpColorByte.set(vector[0], vector[1], vector[2]);
+        const r = (tmpColorByte.r + glow) >> 1;
+        const g = (tmpColorByte.g + glow) >> 1;
+        const b = (tmpColorByte.b + glow) >> 1;
+
+        for (let i = start; i < end; i += 3) {
+            cache[i] = r;
+            cache[i + 1] = g;
+            cache[i + 2] = b;
+        }
+    }
+
+    public setPerActorAmbient(perActorAmbient: BatchActorAmbient_T[]) {
         this.perActorAmbient = perActorAmbient;
 
         const attrSunAffected = this.geometry.getAttribute("sunAffected");
@@ -143,9 +174,9 @@ export class LitActorMesh extends GameMesh {
     }
 
     protected perVertexGlow?: Float32Array;
-    protected perVertexGlowSource?: unknown;
+    protected perVertexGlowSource?: BatchActorAmbient_T[];
 
-    protected getPerVertexGlow(perActorAmbient: { startVertex: number, count: number, scaledGlow: number }[], vertexCount: number): Float32Array {
+    protected getPerVertexGlow(perActorAmbient: BatchActorAmbient_T[], vertexCount: number): Float32Array {
         if (this.perVertexGlowSource !== perActorAmbient || this.perVertexGlow?.length !== vertexCount) {
             const arr = new Float32Array(vertexCount);
 
@@ -169,7 +200,7 @@ export class LitActorMesh extends GameMesh {
         return this.perVertexGlow;
     }
 
-    protected getVertexToElement(perActorAmbient: { startVertex: number, count: number }[], vertexCount: number): Uint32Array {
+    protected getVertexToElement(perActorAmbient: BatchActorAmbient_T[], vertexCount: number): Uint32Array {
         if (!this.vertexToElement || this.vertexToElement.length !== vertexCount) {
             const arr = new Uint32Array(vertexCount);
 
@@ -194,14 +225,15 @@ export class LitActorMesh extends GameMesh {
         const localToWorld = this.lightInfo!.matrix;
 
         const vertexArrayLen = attrPositions.count;
-        const perActorAmbient: { startVertex: number, count: number, scaledGlow: number }[] | undefined = this.perActorAmbient;
+        const perActorAmbient = this.perActorAmbient;
         const glowPerVertex = perActorAmbient ? this.getPerVertexGlow(perActorAmbient, vertexArrayLen) : null;
         const uniformGlow = this.scaledGlow;
 
-        for (const { instance: light, flags, vertexRangeStart, vertexRangeEnd, flagsOffset } of lights) {
+        for (const entry of lights) {
+            const light = entry.instance;
             if (!light) continue;
 
-            const indices = getAffectedVertices(flags, vertexArrayLen, vertexRangeStart, vertexRangeEnd, flagsOffset);
+            const indices = getAffectedVertices(entry, vertexArrayLen);
             const col = color || light.bakedColor;
 
             for (let k = 0, len = indices.length; k < len; k++) {
@@ -230,7 +262,7 @@ export class LitActorMesh extends GameMesh {
 
     protected computeHardwareLighting(sector: SectorObject, target: Uint8ClampedArray) {
         const attrPositions = this.geometry.getAttribute("position");
-        const perActorAmbient = this.perActorAmbient as { startVertex: number, count: number, isSunAffected: boolean, ambient: LitActorMesh["ambient"], hardware: BatchHardwareLighting_T | null }[] | undefined;
+        const perActorAmbient = this.perActorAmbient;
 
         if (perActorAmbient) {
             const attrHardwareSun = this.geometry.getAttribute("hardwareSun");
@@ -473,8 +505,8 @@ export class LitActorMesh extends GameMesh {
 
         if (!staticCacheDirty && !anyDynamicLightNeedsUpdate && !this.needsRelightPass) return;
 
-        const perActorAmbientForFilter = this.perActorAmbient as { startVertex: number, count: number }[] | undefined;
-        const canFilterByVisibility = !!this.elemVisibility && !!perActorAmbientForFilter;
+        const perActorAmbient = this.perActorAmbient;
+        const canFilterByVisibility = !!this.elemVisibility && !!perActorAmbient;
         const relight = canFilterByVisibility && !staticCacheDirty && !anyDynamicLightNeedsUpdate ? this.elemRelight : undefined;
         const filterVisibility = relight ?? (canFilterByVisibility ? this.elemVisibility : undefined);
 
@@ -482,61 +514,10 @@ export class LitActorMesh extends GameMesh {
             if (!this.staticLightingCache || this.staticLightingCache.length !== colorArray.length)
                 this.staticLightingCache = new Uint8ClampedArray(colorArray.length);
 
-            if (this.perActorAmbient) {
-                const perActorAmbient = this.perActorAmbient as { startVertex: number, count: number, isSunAffected: boolean, ambient: LitActorMesh["ambient"] }[];
-                for (const actor of perActorAmbient) {
-                    if (actor.ambient && actor.ambient.isUnlit) {
-                        // unlit renders at 1x: EnableLighting(1,1,0) + SetAmbientLight(255) (UnRenderStaticMesh.cpp line 470), 127 = 1.0 in the Modulate2X domain
-                        for (let i = actor.startVertex * 3, end = (actor.startVertex + actor.count) * 3; i < end; i += 3) {
-                            this.staticLightingCache[i] = 127;
-                            this.staticLightingCache[i + 1] = 127;
-                            this.staticLightingCache[i + 2] = 127;
-                        }
-                    } else if (actor.ambient && !actor.isSunAffected) { // sun-affected actors only get the env SetAmbientLight (0x90d482), the actor color is the non-sun branch (0x90d4a3)
-                        // zone ambient enters the vertex domain halved: FColor(FGetHSV(...) * 0.5f) (UnRenderLight.cpp line 967), ambient >> 1 (0x90d372)
-                        tmpColorByte.set(actor.ambient.vector[0], actor.ambient.vector[1], actor.ambient.vector[2]);
-                        const r = (tmpColorByte.r + actor.ambient.glow) >> 1;
-                        const g = (tmpColorByte.g + actor.ambient.glow) >> 1;
-                        const b = (tmpColorByte.b + actor.ambient.glow) >> 1;
-
-                        for (let i = actor.startVertex * 3, end = (actor.startVertex + actor.count) * 3; i < end; i += 3) {
-                            this.staticLightingCache[i] = r;
-                            this.staticLightingCache[i + 1] = g;
-                            this.staticLightingCache[i + 2] = b;
-                        }
-                    } else {
-                        for (let i = actor.startVertex * 3, end = (actor.startVertex + actor.count) * 3; i < end; i += 3) {
-                            this.staticLightingCache[i] = 0;
-                            this.staticLightingCache[i + 1] = 0;
-                            this.staticLightingCache[i + 2] = 0;
-                        }
-                    }
-                }
-            } else if (this.ambient) {
-                const { isUnlit, vector, glow } = this.ambient;
-
-                if (isUnlit) {
-                    for (let i = 0; i < this.staticLightingCache.length; i += 3) {
-                        this.staticLightingCache[i] = 127;
-                        this.staticLightingCache[i + 1] = 127;
-                        this.staticLightingCache[i + 2] = 127;
-                    }
-                } else if (this.isSunAffected) this.staticLightingCache.fill(0);
-                else {
-                    tmpColorByte.set(vector[0], vector[1], vector[2]);
-                    const r = (tmpColorByte.r + glow) >> 1;
-                    const g = (tmpColorByte.g + glow) >> 1;
-                    const b = (tmpColorByte.b + glow) >> 1;
-
-                    for (let i = 0; i < this.staticLightingCache.length; i += 3) {
-                        this.staticLightingCache[i] = r;
-                        this.staticLightingCache[i + 1] = g;
-                        this.staticLightingCache[i + 2] = b;
-                    }
-                }
-            } else {
-                this.staticLightingCache.fill(0);
-            }
+            if (perActorAmbient) {
+                for (const actor of perActorAmbient)
+                    this.fillAmbient(actor.ambient, actor.isSunAffected, actor.startVertex * 3, (actor.startVertex + actor.count) * 3);
+            } else this.fillAmbient(this.ambient, this.isSunAffected, 0, this.staticLightingCache.length);
 
             if (this.lightInfo) {
                 const prepared = this.lightInfo.staticLighting;
@@ -596,12 +577,12 @@ export class LitActorMesh extends GameMesh {
             for (let ei = 0; ei < relight.length; ei++) {
                 if (!relight[ei]) continue;
 
-                const { startVertex, count } = perActorAmbientForFilter![ei];
+                const { startVertex, count } = perActorAmbient![ei];
                 colorArray.set(this.staticLightingCache!.subarray(startVertex * 3, (startVertex + count) * 3), startVertex * 3);
             }
         } else colorArray.set(this.staticLightingCache!);
 
-        const vertexToElement = canFilterByVisibility ? this.getVertexToElement(perActorAmbientForFilter!, colorArray.length / 3) : undefined;
+        const vertexToElement = canFilterByVisibility ? this.getVertexToElement(perActorAmbient!, colorArray.length / 3) : undefined;
 
         if (dynamicScene.length > 0) this.computeLighting(sector, dynamicScene, colorArray, 1.0, filterVisibility, vertexToElement);
         if (dynamicEnv.length > 0) env.getBaseColorPlaneStaticMeshSunLight(tmpEnvColor);
@@ -622,7 +603,7 @@ export class LitActorMesh extends GameMesh {
             for (let ei = 0; ei < relight.length; ei++) {
                 if (!relight[ei]) continue;
 
-                const { startVertex, count } = perActorAmbientForFilter![ei];
+                const { startVertex, count } = perActorAmbient![ei];
                 if (startVertex < minVertex) minVertex = startVertex;
                 if (startVertex + count > maxVertex) maxVertex = startVertex + count;
             }
@@ -646,11 +627,9 @@ export class LitActorMesh extends GameMesh {
     }
 }
 
-export type MeshLight_T = {
+export type MeshLight_T = BatchLights_T & {
     matrix: Matrix4,
-    staticLighting?: { offsets: Uint32Array, indices: Uint16Array | Uint32Array, lights: string[], glow: Float32Array },
-    scene: { light: string, flags: Uint8Array, vertexRangeStart?: number, vertexRangeEnd?: number, flagsOffset?: number }[],
-    environment: { light: string, flags: Uint8Array, vertexRangeStart?: number, vertexRangeEnd?: number, flagsOffset?: number }[]
-}
+    staticLighting?: StaticMeshBatchInfo_T["staticLighting"]
+};
 
 export default LitActorMesh;

@@ -1,6 +1,6 @@
 import { EInputKey_T, EInputAction_T } from "@l2js/engine/contracts/input";
-import L2ReplayFile from "./l2-replay-file";
-import PacketReader from "./packet-reader";
+import L2ReplayFile from "@chronicle/network/l2-replay-file";
+import PacketReader from "@chronicle/network/packet-reader";
 import { isReplayCameraInput } from "./l2-replay-input";
 
 const CAMERA_ROTATION_INPUT_SCALE = Math.fround(0.01);

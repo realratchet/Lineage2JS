@@ -188,11 +188,9 @@ export abstract class UStaticMeshActor extends UAActor {
         };
     }
 
-    protected getActorDecodeInfo(): Partial<IStaticMeshActorDecodeInfo> { return {}; }
+    protected getActorDecodeInfo(_builder: DecodeLibraryBuilder): Partial<IStaticMeshActorDecodeInfo> { return {}; }
 
     public getDecodeInfo(builder: DecodeLibraryBuilder): StaticMeshActorDecodeResult_T {
-        const library = builder.library;
-
         if (!this.mesh) {
             console.warn(`StaticMeshActor '${this.objectName}' has no static mesh, skipping`);
             return null;
@@ -207,7 +205,7 @@ export abstract class UStaticMeshActor extends UAActor {
 
         const predictedBox = builder.getStaticMeshBounds(mesh).transformBy(localToWorld);
 
-        this.instance?.loadSelf().setActor(this);
+        this.instance?.loadSelf();
 
         const isStatic = this.physics === EPhysics_T.PHYS_None;
 
@@ -220,21 +218,20 @@ export abstract class UStaticMeshActor extends UAActor {
             // UnRenderStaticMesh hardware lights: 0x90d4d3-0x90d50f, no baked instance stream.
             const ambient = { glow: ambActor.ambientGlow, vector: FColor.fromFloating(...ambActor.getZone().ambientVector.getElements()).toArray() as Vector3Arr, isUnlit: (ambActor as UStaticMeshActor).isUnlit, hardwareLighting: true };
 
-            return this.getActorDecodeResult(builder, meshInfo, null, predictedBox, ambient);
+            return this.getActorDecodeResult(builder, meshInfo, predictedBox, ambient);
         }
 
         if (this.isHiddenInEditor) {
             // Still export actor even if hidden, is this really needed?
-            return this.getActorDecodeResult(builder, meshInfo, null, predictedBox, null);
+            return this.getActorDecodeResult(builder, meshInfo, predictedBox, null);
         }
 
         const leaves: FLeaf[] = baseModel ? baseModel.boxLeaves(predictedBox, this.forcedRegionTag, this.forcedRegion) : [];
-        const instance = this.instance ? this.instance.getDecodeInfo(library) : null
+        const lights = this.instance.getLightInfo(localToWorld.getElements4x4());
 
         // if (attributes.positions.length / 3 === 1587)
         //     debugger;
 
-        const instanceColors = (builder.getStaticMeshMetadata(mesh).useVertexColor && instance?.color) || null;
         const ambActor = this.getAmbientLightingActor();
         const xmodel = this.levelInfo.getLevel().getModel();
 
@@ -264,12 +261,10 @@ export abstract class UStaticMeshActor extends UAActor {
             isUnlit: this.isUnlit,
         };
 
-        return this.getActorDecodeResult(builder, meshInfo, instanceColors, predictedBox, ambientProps, instance?.lights);
+        return this.getActorDecodeResult(builder, meshInfo, predictedBox, ambientProps, lights);
     }
 
-    protected getActorDecodeResult(builder: DecodeLibraryBuilder, meshInfo: IStaticMeshObjectDecodeInfo, instanceColors: Float32Array | Uint8Array | null, predictedBox: FBox, ambient: IStaticMeshActorDecodeInfo["ambient"], lights?: ILightInstanceDecodeInfo): StaticMeshActorDecodeResult_T {
-        this.instance?.loadSelf().setActor(this);
-
+    protected getActorDecodeResult(builder: DecodeLibraryBuilder, meshInfo: IStaticMeshObjectDecodeInfo, predictedBox: FBox, ambient: IStaticMeshActorDecodeInfo["ambient"], lights?: ILightInstanceDecodeInfo): StaticMeshActorDecodeResult_T {
         const library = builder.library;
         const geometryInfo = library.geometries[meshInfo.geometry];
         if (!geometryInfo) {
@@ -335,7 +330,7 @@ export abstract class UStaticMeshActor extends UAActor {
                 uuid: this.instance?.uuid || null,
                 name: this.instance?.objectName || null,
                 swayPhase: getSwayPhase(this.uuid),
-                attributes: { colors: instanceColors },
+                attributes: { colors: null },
                 lights
             } as IStaticMeshInstanceDecodeInfo,
             bounds: {
@@ -344,7 +339,7 @@ export abstract class UStaticMeshActor extends UAActor {
             },
             collisionBounds: builder.getStaticMeshBounds(this.mesh as UStaticMesh, this, true).getDecodeInfo(),
             collision: this.getCollisionDecodeInfo(),
-            ...this.getActorDecodeInfo()
+            ...this.getActorDecodeInfo(builder)
         } as IStaticMeshActorDecodeInfo;
 
         const extent = predictedBox.getExtents();

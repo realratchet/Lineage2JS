@@ -1,3 +1,5 @@
+import { reportStorageError } from "./storage-error";
+
 let cacheDatabase: Promise<IDBDatabase> = null;
 
 function getCacheDatabase(): Promise<IDBDatabase> {
@@ -53,16 +55,20 @@ export async function getCachedFileAccess(path: string): Promise<number | undefi
 }
 
 export async function touchCachedFile(path: string, touched: number = Date.now()): Promise<void> {
-    const transaction = await openCacheTransaction("readwrite");
+    try {
+        const transaction = await openCacheTransaction("readwrite");
 
-    await new Promise<void>((resolve, reject) => {
-        const store = transaction.objectStore("files");
+        await new Promise<void>((resolve, reject) => {
+            const store = transaction.objectStore("files");
 
-        if (touched === null) store.delete(path);
-        else store.put(touched, path);
-        transaction.oncomplete = () => resolve();
-        transaction.onabort = () => reject(transaction.error);
-    });
+            if (touched === null) store.delete(path);
+            else store.put(touched, path);
+            transaction.oncomplete = () => resolve();
+            transaction.onabort = () => reject(transaction.error);
+        });
+    } catch (error) {
+        reportStorageError(`[asset-cache] failed to record the use of '${path}'`, error);
+    }
 }
 
 export async function getCacheAccess(prefix: string = ""): Promise<Map<string, number>> {

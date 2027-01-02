@@ -10,7 +10,7 @@ type ClipRange_T = { start: number, count: number, references: number, framerate
 export const POSE_TRANSFORM = 0;
 export const POSE_LOCAL_MATRIX = 1;
 export const POSE_SKIN_MATRIX = 2;
-export const POSE_CLIP = 3; // position.w and scale.w hold track addresses, texel 3 the header bone, whose z and w are frame and last frame; z of any other bone is its mesh space roll
+export const POSE_CLIP = 3; // position.w and scale.w hold track addresses, texel 3 the header bone, whose z and w are frame and last frame; z and w of any other bone are its mesh space roll and yaw
 
 export function writePoseMatrix(matrix: Matrix4, target: Float32Array, offset: number, mode: number): void {
     const elements = matrix.elements;
@@ -99,6 +99,15 @@ export class BoneAtlas {
                     }
                     return a * s + b * (t * direction);
                 }
+                mat4 rotateAroundPivot(vec3 pivot, vec2 angles) { // Engine.dll PoseFrame 0x10687459..0x10687511
+                    float s = sin(angles.x), c = cos(angles.x);
+                    if (angles.y == 0.0)
+                        return mat4(1.0, 0.0, 0.0, 0.0, 0.0, c, s, 0.0, 0.0, -s, c, 0.0, 0.0, pivot.y - c * pivot.y + s * pivot.z, pivot.z - s * pivot.y - c * pivot.z, 1.0);
+
+                    float ys = sin(angles.y), yc = cos(angles.y);
+                    mat3 rotation = mat3(yc, c * ys, s * ys, -ys, c * yc, s * yc, 0.0, -s, c);
+                    return mat4(vec4(rotation[0], 0.0), vec4(rotation[1], 0.0), vec4(rotation[2], 0.0), vec4(pivot - rotation * pivot, 1.0));
+                }
                 void main() {
                     ivec2 texel = ivec2(gl_FragCoord.xy);
                     int column = texel.x & 3;
@@ -108,8 +117,8 @@ export class BoneAtlas {
                         result = fromRows(texelFetch(poseMap, bone, 0), texelFetch(poseMap, bone + ivec2(1, 0), 0), texelFetch(poseMap, bone + ivec2(2, 0), 0));
                     } else {
                         result = fromRows(texelFetch(bindMap, bone, 0), texelFetch(bindMap, bone + ivec2(1, 0), 0), texelFetch(bindMap, bone + ivec2(2, 0), 0));
-                        float roll = 0.0;
-                        vec3 pivot;
+                        vec2 inner = vec2(0.0), outer = vec2(0.0);
+                        vec3 innerPivot, outerPivot;
                         while (true) {
                             vec4 a = texelFetch(poseMap, bone, 0), b = texelFetch(poseMap, bone + ivec2(1, 0), 0), c = texelFetch(poseMap, bone + ivec2(2, 0), 0), d = texelFetch(poseMap, bone + ivec2(3, 0), 0);
                             if (d.x == ${POSE_CLIP}.0) {
@@ -122,20 +131,27 @@ export class BoneAtlas {
                             }
                             mat4 local = d.x == ${POSE_LOCAL_MATRIX}.0 ? fromRows(a, b, c) : compose(a.xyz, b, c.xyz);
                             result = local * result;
-                            if (roll != 0.0) pivot = (local * vec4(pivot, 1.0)).xyz;
+                            if (inner != vec2(0.0)) innerPivot = (local * vec4(innerPivot, 1.0)).xyz;
+                            if (outer != vec2(0.0)) outerPivot = (local * vec4(outerPivot, 1.0)).xyz;
                             int parent = int(texelFetch(bindMap, bone + ivec2(3, 0), 0).x);
-                            if (d.z != 0.0 && parent >= 0) {
-                                roll = d.z;
-                                pivot = local[3].xyz;
+                            if (d.zw != vec2(0.0) && parent >= 0) {
+                                if (inner == vec2(0.0)) {
+                                    inner = d.zw;
+                                    innerPivot = local[3].xyz;
+                                } else {
+                                    outer = d.zw;
+                                    outerPivot = local[3].xyz;
+                                }
                             }
                             if (parent < 0) break;
                             bone = ivec2((parent % ${BONES_PER_ROW}) * 4, parent / ${BONES_PER_ROW});
                         }
-                        if (roll != 0.0) { // Engine.dll PoseFrame 0x10687459..0x10687511
-                            float s = sin(roll), c = cos(roll);
-                            mat4 direction = mat4(1.0, 0.0, 0.0, 0.0, 0.0, c, s, 0.0, 0.0, -s, c, 0.0, 0.0, pivot.y - c * pivot.y + s * pivot.z, pivot.z - s * pivot.y - c * pivot.z, 1.0);
+                        if (outer != vec2(0.0)) {
+                            mat4 direction = rotateAroundPivot(outerPivot, outer);
                             result = direction * result;
+                            innerPivot = (direction * vec4(innerPivot, 1.0)).xyz;
                         }
+                        if (inner != vec2(0.0)) result = rotateAroundPivot(innerPivot, inner) * result;
                     }
                     boneColumn = result[column];
                 }

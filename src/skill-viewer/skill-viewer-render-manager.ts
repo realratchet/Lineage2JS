@@ -1,9 +1,9 @@
 import { AnimationClip, Object3D, Vector3, WebGLCoordinateSystem } from "three";
-import RenderManager, { type HTMLViewportElement_T } from "../rendering/render-manager";
+import RenderManager, { type HTMLViewportElement_T } from "@chronicle/rendering/render-manager";
 import { setReversedDepth } from "../rendering/components/sector-warmup-component";
 import GLOBAL_UNIFORMS from "../materials/global-uniforms";
 import { ColorByte } from "../utils/color-byte";
-import type { NPawnLightComponent } from "../rendering/components/pawn-light-component";
+import type { NPawnLightComponent } from "@chronicle/rendering/components/pawn-light-component";
 import type BaseActor from "../base-actor";
 import type LitSkinnedMesh from "../objects/lit-skinned-mesh";
 import type PawnRenderableComponent from "../rendering/components/pawn-renderable-component";
@@ -29,6 +29,9 @@ export class SkillViewerRenderManager extends RenderManager {
         GLOBAL_UNIFORMS.fogFar.value = 2e7;
         (GLOBAL_UNIFORMS.staticMeshSunAmbient.value as Vector3).set(0.5, 0.5, 0.5);
     }
+
+    // The viewer never runs the sector queue, which would retain actors across pages.
+    public queueShaderCompile(_root: Object3D): void {}
 
     protected updatePawnPresentation(currentTime: number, deltaTime: number): void {
         for (const component of this.pawnRenderables) {

@@ -1,9 +1,11 @@
 import type { ILazyAssetHandle, IReadyAssetHandle } from "@l2js/core";
-import fetchAsset, { getAssetFiles, getAssetFile, openAssetFile, openAssetReader, getRawAssetSourceId, isServedAsset } from "../asset-source";
+import fetchAsset, { getAssetFiles, getServedAssets, getAssetFile, openAssetFile, openAssetReader, getRawAssetSourceId, hasAssetPath, isServedAsset, shouldCacheAssetSource } from "../asset-source";
+import { isConvertiblePackage, validatePackageResolver } from "./package-metadata";
 import type { LoadSettings_T } from "@l2js/engine/contracts/config";
 import { getCacheAccess, getCachedFileAccess, touchCachedFile } from "../cache-access";
 import requestWebLock from "../web-lock";
 import { isFirefox } from "../../browser";
+import { isStorageFull, reportStorageError } from "../storage-error";
 
 type FileSystemSyncAccessHandle_T = {
     read(buffer: BufferSource, options?: { at: number }): number;
@@ -19,21 +21,35 @@ let sourceId = 0;
 const retainedAssets = new Set<string>();
 const convertedAssets = new Map<string, { settings: LoadSettings_T, identity: string }>();
 
+function getAssetCachePath(path: string): string {
+    return `asset-cache/${getRawAssetSourceId()}/${path.toLowerCase()}`;
+}
+
 export function queueConvertedAssetRelease(path: string, settings: LoadSettings_T, identity: string): void {
-    if (!/\.(usx|utx|uax)$/i.test(path)) throw new Error(`Cannot release unconverted package '${path}'.`);
+    if (!isConvertiblePackage(path)) throw new Error(`Cannot release unconverted package '${path}'.`);
     if (!retainedAssets.has(path)) convertedAssets.set(path, { settings, identity });
 }
 
 export async function retainAssetSource(path: string): Promise<void> {
     convertedAssets.delete(path);
     if (retainedAssets.has(path)) return;
-    await touchCachedFile(`native:asset-cache/${getRawAssetSourceId()}/${path.toLowerCase()}`);
+    await touchCachedFile(`native:${getAssetCachePath(path)}`);
     retainedAssets.add(path);
 }
 
-export async function isAssetSourceRetained(path: string): Promise<boolean> {
-    if (retainedAssets.has(path)) return true;
-    return await getCachedFileAccess(`native:asset-cache/${getRawAssetSourceId()}/${path.toLowerCase()}`) !== undefined;
+export async function canReleasePackageSource(data: any): Promise<boolean> {
+    if (!data.complete || data.resolver?.rawSafe !== true) return false;
+
+    const path = data.path;
+    if (isServedAsset(path) ? !getServedAssets().version : !getAssetFiles()) return false;
+    if (retainedAssets.has(path)) return false;
+
+    try {
+        return (await getCachedFileAccess(`native:${getAssetCachePath(path)}`)) === undefined;
+    } catch (error) {
+        reportStorageError(`[asset-cache] failed to check '${path}'`, error);
+        return false;
+    }
 }
 
 async function releaseConvertedAssets(): Promise<void> {
@@ -45,9 +61,8 @@ async function releaseConvertedAssets(): Promise<void> {
 
 async function releaseConvertedFiles(): Promise<void> {
     const { loadCachedPackage } = await import("../decode-worker/cache-storage");
-    const { validatePackageResolver, canReleasePackageSource } = await import("./package-resolver");
     for (const [path, converted] of convertedAssets) {
-        const cachePath = `asset-cache/${getRawAssetSourceId()}/${path.toLowerCase()}`;
+        const cachePath = getAssetCachePath(path);
         await requestWebLock(`asset-reader:${cachePath}`, async lock => {
             if (!lock) return;
             const cached = await loadCachedPackage(path, converted.settings);
@@ -73,12 +88,20 @@ async function releaseConvertedFiles(): Promise<void> {
     }
 }
 
-function fetchCached(path: string, create: boolean = true): Promise<LazyFileSystemHandle> {
-    return new Promise((resolve, reject) => { void holdCachedFile(path, create, resolve, reject); });
+async function fetchCached(path: string): Promise<LazyFileSystemHandle | null> {
+    if (!getAssetFiles() && !await hasAssetPath(path)) throw new Error(`${path}: Not Found`);
+
+    path = path.replace(/^(?:\.\/|\/)/, "");
+    try {
+        return await new Promise((resolve, reject) => { void holdCachedFile(path, !isStorageFull(), resolve, reject); });
+    } catch (error) {
+        reportStorageError(`[asset-cache] failed to keep '${path}'`, error);
+        return null;
+    }
 }
 
 async function holdCachedFile(path: string, create: boolean, resolve: (handle: LazyFileSystemHandle) => void, reject: (error: any) => void): Promise<void> {
-    const cachePath = `asset-cache/${getRawAssetSourceId()}/${path.toLowerCase()}`;
+    const cachePath = getAssetCachePath(path);
 
     try {
         await requestWebLock(`asset-reader:${cachePath}`, async () => {
@@ -234,10 +257,20 @@ export async function fetchAssetHandle(path: string): Promise<ILazyAssetHandle> 
 
     if (file) return new ReadFileHandle(file);
 
-    if (globalThis.isSecureContext && navigator.storage?.getDirectory && navigator.locks && (!getAssetFiles() || /\.int$/i.test(path)))
-        return fetchCached(path);
+    if (globalThis.isSecureContext && navigator.storage?.getDirectory && navigator.locks && (!getAssetFiles() || /\.int$/i.test(path))) {
+        const cached = await fetchCached(path);
+
+        if (cached) return cached;
+    }
 
     return uncachedFetch(path) as unknown as ILazyAssetHandle;
+}
+
+export async function fetchAssetBuffer(path: string): Promise<ArrayBuffer> {
+    const handle = await fetchAssetHandle(path);
+    const readable = await handle.getReadable();
+
+    return readable.buffer;
 }
 
 export async function fetchPackageSource(path: string): Promise<FileAssetSource> {
@@ -249,8 +282,15 @@ export async function fetchPackageSource(path: string): Promise<FileAssetSource>
 
     if (file) return new FileAssetSource(file);
 
-    if (globalThis.isSecureContext && navigator.storage?.getDirectory && navigator.locks)
-        return (await fetchCached(path)).getSource();
+    if (globalThis.isSecureContext && navigator.storage?.getDirectory && navigator.locks && shouldCacheAssetSource(path)) {
+        const cached = await fetchCached(path);
+
+        try {
+            if (cached) return await cached.getSource();
+        } catch (error) {
+            reportStorageError(`[asset-cache] failed to open '${path}'`, error);
+        }
+    }
 
     const reader = await openAssetReader(path);
 
@@ -400,6 +440,9 @@ class LazyFileSystemHandle implements ILazyAssetHandle {
     public async getReadable(): Promise<IReadyAssetHandle> {
         try {
             return await this.readFile();
+        } catch (error) {
+            reportStorageError(`[asset-cache] failed to read '${this.path}'`, error);
+            return uncachedFetch(this.path);
         } finally {
             this.release();
         }

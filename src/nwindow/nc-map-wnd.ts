@@ -1,7 +1,7 @@
 import type NDomLayer from "./ndom";
 import NCFrameCtrl from "./nc-frame-ctrl";
 import NCMinimizedWnd from "./nc-minimized-wnd";
-import NCTooltip from "./nc-tooltip";
+import NCTooltip from "@chronicle/nwindow/nc-tooltip";
 import { FontType_T } from "./nwindow-canvas";
 import type { QuestLocation_T } from "./nc-quest-wnd";
 import { SKIN_SLOTS } from "./skin-textures";
@@ -15,9 +15,9 @@ type MapPartyMarker_T = { element: HTMLDivElement, x: number, y: number, memberI
 
 type MapTargetMarker_T = { element: HTMLDivElement, x: number, y: number, worldX: number, worldY: number };
 
-type MapGrid_T = { line: HTMLDivElement, label: HTMLDivElement, text: string };
+export type MapGrid_T = { line: HTMLDivElement, label: HTMLDivElement, text: string };
 
-type MapInfo_T = { scaleX: number, scaleY: number, originX: number, originY: number, width: number, height: number, x: number, y: number, texture: string };
+export type MapInfo_T = { scaleX: number, scaleY: number, originX: number, originY: number, width: number, height: number, x: number, y: number, texture: string };
 
 const arrMapInfo: MapInfo_T[] = [
     { scaleX: 41 / 8192, scaleY: 41 / 8192, originX: 4096 * 32, originY: 8192 * 32, width: 1804, height: 2624, x: 0, y: 0, texture: "" },
@@ -58,9 +58,10 @@ const TEX_BUTTON_DOWN = SKIN_SLOTS.buttonDown;
 const arrMaps = Array.from({ length: 6 }, (_, i) => `L2Font-e.Minimap.ch4_worldmap${i + 1}`);
 
 export class NCMapWnd {
-    public static getTextures() { return [TEX_BACK, TEX_MARKER, TEX_TARGET, TEX_PARTY, TEX_SHADOW, TEX_SUN, TEX_MOON, TEX_QUEST, TEX_BUTTON, TEX_BUTTON_DOWN, TEX_ZOOM_IN, TEX_ZOOM_IN_DOWN, TEX_ZOOM_OUT, TEX_ZOOM_OUT_DOWN, ...NCFrameCtrl.getTextures(), ...NCMinimizedWnd.getTextures(TEX_FOLDED), ...new NCTooltip().getTextures()]; }
+    public static getTextures() { return [TEX_BACK, TEX_MARKER, TEX_TARGET, TEX_PARTY, TEX_SHADOW, TEX_SUN, TEX_MOON, TEX_QUEST, TEX_BUTTON, TEX_BUTTON_DOWN, TEX_ZOOM_IN, TEX_ZOOM_IN_DOWN, TEX_ZOOM_OUT, TEX_ZOOM_OUT_DOWN, ...NCFrameCtrl.getTextures(), ...NCMinimizedWnd.getTextures(TEX_FOLDED), ...NCTooltip.getTextures()]; }
     public readonly element: HTMLDivElement;
     public onShow: () => void = null;
+    public onHide: () => void = null;
     protected readonly layer: NDomLayer;
     protected readonly minimized: NCMinimizedWnd;
     protected readonly viewport: HTMLDivElement;
@@ -73,6 +74,7 @@ export class NCMapWnd {
     protected readonly townMap: HTMLDivElement;
     protected readonly returnButton: HTMLDivElement;
     protected readonly zoneCaption: HTMLDivElement;
+    protected readonly ssqCaption: HTMLDivElement;
     protected zoneName: string = null;
     protected readonly clock: HTMLDivElement;
     protected readonly clockIcon: HTMLDivElement;
@@ -95,21 +97,31 @@ export class NCMapWnd {
     protected readonly questMarker: HTMLDivElement;
     protected questLocation: QuestLocation_T = null;
     protected questCaption: HTMLDivElement = null;
+    protected playerCaption: HTMLDivElement = null;
+    protected playerName = "";
     protected questX = 0;
     protected questY = 0;
     protected mouseX = -1;
     protected mouseY = -1;
     protected positionX = 0;
     protected positionY = 0;
+    protected viewWidth = 328;
+    protected viewHeight = 328;
+    protected readonly mapInfos: MapInfo_T[];
+    protected readonly back: HTMLDivElement;
+    protected readonly frame: HTMLElement;
+    protected readonly shadow: HTMLDivElement;
+    protected readonly controls: HTMLElement[];
 
     public constructor(layer: NDomLayer) {
         this.layer = layer;
+        this.mapInfos = this.getMapInfos();
         this.element = layer.createWindow(0, 0, 334, 383);
         this.element.hidden = true;
         this.element.tabIndex = -1;
-        this.minimized = new NCMinimizedWnd(layer, this.element, () => this.setVisible(true), TEX_FOLDED, SysString_T.MapAltM, false);
-        layer.tile(this.element, 0, 20, 334, 363, 0, 0, 334, 363, TEX_BACK);
-        NCFrameCtrl.createDOM(layer, this.element, 334, layer.getManager().getSysString(SysString_T.Map), true, () => this.setVisible(false), null, () => this.minimize()); // NWindow 0x10062182: minimap window title
+        this.minimized = new NCMinimizedWnd(layer, this.element, () => this.onRestored(), TEX_FOLDED, SysString_T.MapAltM, false);
+        this.back = layer.tile(this.element, 0, 20, 334, 363, 0, 0, 334, 363, TEX_BACK);
+        this.frame = NCFrameCtrl.createDOM(layer, this.element, 334, layer.getManager().getSysString(SysString_T.Map), true, () => this.setVisible(false), null, () => this.minimize()).parentElement; // NWindow 0x10062182: minimap window title
         this.viewport = layer.createWindow(3, 21, 328, 328, this.element);
         this.viewport.style.overflow = "hidden";
         this.viewport.tabIndex = 0;
@@ -133,26 +145,21 @@ export class NCMapWnd {
         this.grid = layer.createWindow(0, 0, 328, 328, map);
         this.grid.style.overflow = "hidden";
         this.grid.style.pointerEvents = "none";
+        this.grid.classList.add("ndom-outlined"); // NWindow 656 0x100bc13a
         for (const arr of [this.arrGridColumns, this.arrGridRows]) for (let i = 0; i < 6; i++) {
             const line = layer.createWindow(0, 0, 1, 1, this.grid), label = layer.text(this.grid, "", NWindowStyle.DEFAULT_COLOR, undefined, 0, 0);
 
             line.style.background = NWindowStyle.cssColor(NWindowStyle.MAP_GRID_COLOR);
             arr.push({ line, label, text: "" });
         }
-        for (let i = 1; i < arrMapInfo.length; i++) {
-            const info = arrMapInfo[i];
+        for (let i = 1; i < this.mapInfos.length; i++) {
+            const info = this.mapInfos[i];
             const button = layer.button(map, info.x, info.y, 26, 26, TEX_ZOOM_IN, TEX_ZOOM_IN_DOWN, null, null, () => this.enterMap(i));
 
-            button.setAttribute("aria-label", `Open ${info.texture.split("map_")[1].replaceAll("_", " ")} map`);
+            button.setAttribute("aria-label", `Open ${this.getMapName(info)} map`);
             button.setAttribute("role", "button");
             button.tabIndex = 0;
-            button.addEventListener("keydown", event => {
-                if (event.repeat || event.key !== "Enter" && event.key !== " ") return;
-
-                event.preventDefault();
-                layer.getManager().playButtonSound(true);
-                this.enterMap(i);
-            });
+            layer.bindButtonKeys(button, () => this.enterMap(i));
             button.addEventListener("mousedown", event => event.stopPropagation());
             this.arrMapButtons.push(button);
         }
@@ -161,13 +168,7 @@ export class NCMapWnd {
         this.returnButton.setAttribute("aria-label", "Return to world map");
         this.returnButton.setAttribute("role", "button");
         this.returnButton.tabIndex = 0;
-        this.returnButton.addEventListener("keydown", event => {
-            if (event.repeat || event.key !== "Enter" && event.key !== " ") return;
-
-            event.preventDefault();
-            layer.getManager().playButtonSound(true);
-            this.returnToWorld();
-        });
+        layer.bindButtonKeys(this.returnButton, () => this.returnToWorld());
         this.returnButton.addEventListener("mousedown", event => event.stopPropagation());
         this.marker = layer.tile(map, 0, 0, 32, 32, 0, 0, 32, 32, TEX_MARKER);
         this.questMarker = layer.tile(map, 0, 0, 32, 32, 0, 0, 32, 32, TEX_QUEST);
@@ -181,15 +182,18 @@ export class NCMapWnd {
         }
         this.questMarker.hidden = true;
         this.questMarker.style.pointerEvents = "none";
-        this.marker.title = "You are here";
         this.marker.setAttribute("aria-label", "Your position");
-        const shadow = layer.tile(this.element, 3, 331, 329, 23, 0, 0, 329, 23, TEX_SHADOW);
+        const shadow = this.shadow = layer.tile(this.element, 3, 331, 329, 23, 0, 0, 329, 23, TEX_SHADOW);
 
         shadow.style.pointerEvents = "none";
         shadow.style.overflow = "hidden";
         this.zoneCaption = layer.text(shadow, "", NWindowStyle.DEFAULT_COLOR, undefined, 22, 3);
+        this.ssqCaption = layer.text(this.element, "", NWindowStyle.DEFAULT_COLOR, undefined, 25, 318);
+        this.ssqCaption.hidden = true;
+        this.ssqCaption.style.pointerEvents = "none";
         this.clockIcon = layer.tile(this.element, 7, 27, 25, 25, 0, 0, 25, 25, TEX_MOON);
         this.clock = layer.text(this.element, "", NWindowStyle.DEFAULT_COLOR, FontType_T.LARGE, 32, 40);
+        this.clock.classList.add("ndom-outlined"); // NWindow 656 0x100bcabc
         this.clockIcon.style.pointerEvents = this.clock.style.pointerEvents = "none";
 
         const label = layer.getManager().getSysString(SysString_T.CurrentLocation);
@@ -202,36 +206,19 @@ export class NCMapWnd {
         party.tabIndex = 0;
         party.setAttribute("role", "button");
         party.setAttribute("aria-label", partyLabel);
-        party.addEventListener("keydown", event => {
-            if (event.repeat || event.key !== "Enter" && event.key !== " ") return;
-
-            event.preventDefault();
-            layer.getManager().playButtonSound(true);
-            this.cyclePartyMember();
-        });
+        layer.bindButtonKeys(party, () => this.cyclePartyMember());
         const targetLabel = layer.getManager().getSysString(SysString_T.TargetLocation);
         const target = layer.button(this.element, 169, 355, 76, 23, TEX_BUTTON, TEX_BUTTON_DOWN, null, targetLabel, () => this.centerQuestLocation());
 
         target.tabIndex = 0;
         target.setAttribute("role", "button");
         target.setAttribute("aria-label", targetLabel);
-        target.addEventListener("keydown", event => {
-            if (event.repeat || event.key !== "Enter" && event.key !== " ") return;
-
-            event.preventDefault();
-            layer.getManager().playButtonSound(true);
-            this.centerQuestLocation();
-        });
+        layer.bindButtonKeys(target, () => this.centerQuestLocation());
         current.tabIndex = 0;
         current.setAttribute("role", "button");
         current.setAttribute("aria-label", label);
-        current.addEventListener("keydown", event => {
-            if (event.repeat || event.key !== "Enter" && event.key !== " ") return;
-
-            event.preventDefault();
-            layer.getManager().playButtonSound(true);
-            center();
-        });
+        layer.bindButtonKeys(current, center);
+        this.controls = [current, party, target];
         this.viewport.addEventListener("mousedown", event => {
             if (event.button !== 0) return;
 
@@ -266,11 +253,12 @@ export class NCMapWnd {
             this.mouseX = layer.toUI(event.clientX - rect.left);
             this.mouseY = layer.toUI(event.clientY - rect.top);
             this.paintQuestCaption();
+            this.paintPlayerCaption();
             this.paintPartyCaptions();
         });
-        this.viewport.addEventListener("mouseleave", () => { this.mouseX = this.mouseY = -1; this.hideQuestCaption(); this.hidePartyCaptions(); });
+        this.viewport.addEventListener("mouseleave", () => { this.mouseX = this.mouseY = -1; this.hideQuestCaption(); this.hidePlayerCaption(); this.hidePartyCaptions(); });
         this.viewport.addEventListener("scroll", () => {
-            this.layer.place(this.returnButton, 301 + this.viewport.scrollLeft, 301 + this.viewport.scrollTop);
+            this.placeReturnButton();
             this.paintGrid();
             this.paintPlayerMarker();
             this.paintTargetMarkers();
@@ -279,7 +267,8 @@ export class NCMapWnd {
         });
     }
 
-    public placeOnScreen(width: number, height: number) { this.minimized.place(Math.max(0, width - 354), Math.max(0, height * 0.5 - 252)); }
+    public placeOnScreen(_width: number, height: number) { this.minimized.place(0, Math.max(0, Math.trunc(height * 0.5 - 252))); } // C4 0x100621f0
+    protected onRestored() { this.setVisible(true); }
     protected minimize() { this.setVisible(false); this.minimized.minimize(); }
     public isVisible() { return !this.element.hidden; }
     public setVisible(visible: boolean) {
@@ -295,10 +284,12 @@ export class NCMapWnd {
         }
 
         this.hideQuestCaption();
+        this.hidePlayerCaption();
         this.hidePartyCaptions();
         window.clearTimeout(this.partyTimer);
         this.partyTimer = 0;
         this.partyTooltipIndex = -1;
+        if (this.onHide) this.onHide();
     }
 
     public setPartyMembers(members: readonly MapPartyMember_T[]) {
@@ -336,7 +327,7 @@ export class NCMapWnd {
             const [x, y] = this.project(member.x, member.y, true);
             const screenX = x - this.viewport.scrollLeft, screenY = y - this.viewport.scrollTop;
 
-            if (screenX < 12 || screenX > 316 || screenY < 12 || screenY >= 316) continue;
+            if (screenX < 12 || screenX > this.viewWidth - 12 || screenY < 12 || screenY >= this.viewHeight - 12) continue;
 
             const marker = this.arrPartyMarkers[count++];
 
@@ -431,14 +422,15 @@ export class NCMapWnd {
     protected paintPlayerMarker() {
         const x = this.positionX - this.viewport.scrollLeft, y = this.positionY - this.viewport.scrollTop;
 
-        this.marker.hidden = x < 12 || x > 316 || y < 12 || y >= 316;
+        this.marker.hidden = x < 12 || x > this.viewWidth - 12 || y < 12 || y >= this.viewHeight - 12;
+        this.paintPlayerCaption();
     }
 
     protected paintTargetMarkers() {
         for (const marker of this.arrTargetMarkers) {
             const x = marker.x - this.viewport.scrollLeft, y = marker.y - this.viewport.scrollTop;
 
-            marker.element.hidden = x < 12 || x > 316 || y < 12 || y >= 316;
+            marker.element.hidden = x < 12 || x > this.viewWidth - 12 || y < 12 || y >= this.viewHeight - 12;
         }
     }
 
@@ -462,34 +454,58 @@ export class NCMapWnd {
 
         const x = this.questX - this.viewport.scrollLeft, y = this.questY - this.viewport.scrollTop;
 
-        if (x < 5 || x > 323 || y < 5 || y >= 323 || this.mouseX < x || this.mouseX > x + 20 || this.mouseY < y - 20 || this.mouseY > y) return this.hideQuestCaption();
+        if (x < 5 || x > this.viewWidth - 5 || y < 5 || y >= this.viewHeight - 5 || this.mouseX < x || this.mouseX > x + 20 || this.mouseY < y - 20 || this.mouseY > y) return this.hideQuestCaption();
 
         const strings = this.layer.getManager().strings, info = strings.quests.find(info => info.tag && info.id === this.questLocation.id);
-        const name = this.questLocation.name, title = info ? info.title : "", lineHeight = this.layer.getManager().canvas.getLineHeight();
-        const label = `${name}\n${title}`;
 
-        if (this.questCaption && this.questCaption.getAttribute("aria-label") !== label) this.hideQuestCaption();
+        this.questCaption = this.placeCaption(this.questCaption, [this.questLocation.name, info ? info.title : ""], Math.max(5, x - 5), Math.max(5, y + 5));
+    }
 
-        const width = this.questCaption ? parseFloat(this.questCaption.style.width) : Math.max(this.layer.measureText(name), this.layer.measureText(title)) + 16, height = lineHeight * 2 + 18;
-        let left = Math.max(5, x - 5), top = Math.max(5, y + 5);
+    protected placeCaption(caption: HTMLDivElement, lines: string[], left: number, top: number) {
+        const label = lines.join("\n"), lineHeight = this.layer.getManager().canvas.getLineHeight();
 
-        if (left + width > 323) left = 323 - width;
-        if (top + height > 323) top = 323 - height;
-        if (this.questCaption) return this.layer.place(this.questCaption, 3 + left, 21 + top);
+        if (caption && caption.getAttribute("aria-label") !== label) { caption.remove(); caption = null; }
 
-        this.questCaption = this.layer.createWindow(3 + left, 21 + top, width, height, this.element);
-        this.questCaption.classList.add("ndom-tooltip", "ndom-opaque");
-        this.questCaption.style.pointerEvents = "none";
-        this.questCaption.setAttribute("role", "tooltip");
-        this.questCaption.setAttribute("aria-label", label);
+        const width = caption ? parseFloat(caption.style.width) : Math.max(...lines.map(line => this.layer.measureText(line))) + 16, height = lineHeight * lines.length + 14 + lines.length * 2;
+
+        left = this.viewport.offsetLeft + Math.min(left, this.viewWidth - 5 - width);
+        top = this.viewport.offsetTop + Math.min(top, this.viewHeight - 5 - height);
+        if (caption) { this.layer.place(caption, left, top); return caption; }
+
+        caption = this.layer.createWindow(left, top, width, height, this.element);
+        caption.classList.add("ndom-tooltip", "ndom-opaque");
+        caption.style.pointerEvents = "none";
+        caption.setAttribute("role", "tooltip");
+        caption.setAttribute("aria-label", label);
         const widths = [8, width - 16, 8], heights = [8, height - 16, 8], xs = [0, 8, width - 8], ys = [0, 8, height - 8];
 
-        for (let i = 0; i < 9; i++) this.layer.tile(this.questCaption, xs[i % 3], ys[Math.trunc(i / 3)], widths[i % 3], heights[Math.trunc(i / 3)], 0, 0, 8, 8, `L2UI_ch3.Tooltip.Tooltip${i + 1}`);
-        this.layer.text(this.questCaption, name, NWindowStyle.DEFAULT_COLOR, undefined, 8, 8);
-        this.layer.text(this.questCaption, title, NWindowStyle.DEFAULT_COLOR, undefined, 8, lineHeight + 10);
+        for (let i = 0; i < 9; i++) this.layer.tile(caption, xs[i % 3], ys[Math.trunc(i / 3)], widths[i % 3], heights[Math.trunc(i / 3)], 0, 0, 8, 8, `L2UI_ch3.Tooltip.Tooltip${i + 1}`);
+        lines.forEach((line, index) => this.layer.text(caption, line, NWindowStyle.DEFAULT_COLOR, undefined, 8, 8 + index * (lineHeight + 2)));
+        return caption;
+    }
+
+    public setPlayerName(name: string) { this.playerName = name; }
+    protected hidePlayerCaption() { if (this.playerCaption) { this.playerCaption.remove(); this.playerCaption = null; } }
+
+    protected paintPlayerCaption() { // C4 0x100ba804
+        const x = this.positionX - this.viewport.scrollLeft, y = this.positionY - this.viewport.scrollTop;
+
+        if (!this.playerName || !this.isVisible() || this.marker.hidden || Math.abs(this.mouseX - x) > 10 || Math.abs(this.mouseY - y) > 10) return this.hidePlayerCaption();
+
+        this.playerCaption = this.placeCaption(this.playerCaption, [this.playerName], x, y + 10);
     }
 
     public setFacing(yaw: number) { this.marker.style.transform = `rotate(${yaw + markerHeadingOffset}rad)`; }
+
+    public setSSQStatus(status: number) { // NCMinimapWnd 0x100bc846..0x100bc958.
+        this.ssqCaption.hidden = status < 0 || status > 3;
+        if (this.ssqCaption.hidden) return;
+
+        const manager = this.layer.getManager();
+        const text = `${manager.getSysString(SysString_T.QuestStatus)} : ${manager.getSysString(SysString_T.QuestEventPreparing + status)}`;
+
+        this.layer.renderText(this.ssqCaption, text, NWindowStyle.DEFAULT_COLOR);
+    }
 
     public setTime(time: number) {
         let hour = Math.trunc(time), minute = Math.trunc((time - hour) * 60);
@@ -519,24 +535,29 @@ export class NCMapWnd {
         y = Math.trunc(y);
         if (special && x >= 40459 && x <= 50172 && y >= 241581 && y <= 251111) return [100, 1334];
 
-        const info = arrMapInfo[this.mapId], sign = this.mapId ? -1 : 1;
+        const info = this.mapInfos[this.mapId], sign = this.mapId ? -1 : 1;
 
         return [Math.trunc((x + sign * info.originX) * info.scaleX), Math.trunc((y + sign * info.originY) * info.scaleY)];
     }
 
+    protected getMapInfos(): MapInfo_T[] { return arrMapInfo; }
+    protected getMapName(info: MapInfo_T) { return info.texture.split("map_")[1].replaceAll("_", " "); }
+    protected projectPosition(x: number, y: number, height: number) { return this.project(x, y, height >= -6874 && height <= -4874); }
     protected getMapId(x: number, y: number, z: number) { return cacheMapIds.get(this.layer.getManager().getZoneNameInfo(x, y, z)?.id) || 0; }
+
+    protected isWorldMap() { return this.mapId === 0; }
 
     protected setMapId(id: number) {
         this.mapId = id;
-        const info = arrMapInfo[id];
+        const info = this.mapInfos[id];
 
         this.layer.place(this.map, 0, 0, info.width, info.height);
         for (const tile of this.arrMapTiles) tile.hidden = id !== 0;
         for (const button of this.arrMapButtons) button.hidden = id !== 0;
         this.townMap.hidden = true;
         this.paintGrid();
-        this.returnButton.hidden = id === 0;
-        this.viewport.setAttribute("aria-label", `${id ? "Town" : "World"} map. Use arrow keys or drag to pan.`);
+        this.returnButton.hidden = this.isWorldMap();
+        this.viewport.setAttribute("aria-label", `${this.isWorldMap() ? "World" : "Town"} map. Use arrow keys or drag to pan.`);
         if (id)
             this.layer.place(this.townMap, 0, 0, info.width, info.height);
         this.loadMapTextures(id);
@@ -551,7 +572,7 @@ export class NCMapWnd {
     }
 
     protected async loadMapTextures(id: number) {
-        const info = arrMapInfo[id], paths = id ? [info.texture] : arrMaps;
+        const info = this.mapInfos[id], paths = id ? [info.texture] : arrMaps;
 
         if (paths.some(path => !this.layer.hasTexture(path))) await this.layer.loadTextures(paths);
         if (this.mapId !== id) return;
@@ -566,10 +587,10 @@ export class NCMapWnd {
         this.worldScrollX = this.viewport.scrollLeft;
         this.worldScrollY = this.viewport.scrollTop;
         this.setMapId(id);
-        const info = arrMapInfo[id], [x, y] = this.project(this.worldX, this.worldY);
+        const info = this.mapInfos[id], [x, y] = this.project(this.worldX, this.worldY);
         const inside = x >= 0 && x <= info.width && y >= 0 && y <= info.height;
 
-        this.scrollTo(inside ? x - 164 : 0, inside ? y - 164 : 0);
+        this.scrollTo(inside ? x - this.viewWidth / 2 : 0, inside ? y - this.viewHeight / 2 : 0);
     }
 
     protected returnToWorld() {
@@ -580,12 +601,14 @@ export class NCMapWnd {
         this.centerPosition();
     }
 
-    protected scrollTo(x: number, y: number) {
-        const info = arrMapInfo[this.mapId];
+    protected placeReturnButton() { this.layer.place(this.returnButton, 301 + this.viewport.scrollLeft, 301 + this.viewport.scrollTop); }
 
-        this.viewport.scrollLeft = Math.max(0, Math.min(info.width - 328, x));
-        this.viewport.scrollTop = Math.max(0, Math.min(info.height - 328, y));
-        this.layer.place(this.returnButton, 301 + this.viewport.scrollLeft, 301 + this.viewport.scrollTop);
+    protected scrollTo(x: number, y: number) {
+        const info = this.mapInfos[this.mapId];
+
+        this.viewport.scrollLeft = Math.max(0, Math.min(info.width - this.viewWidth, x));
+        this.viewport.scrollTop = Math.max(0, Math.min(info.height - this.viewHeight, y));
+        this.placeReturnButton();
         this.paintGrid();
         this.paintPlayerMarker();
         this.paintTargetMarkers();
@@ -608,7 +631,7 @@ export class NCMapWnd {
             this.zoneCaption.setAttribute("aria-label", text);
         }
 
-        const [positionX, positionY] = this.project(x, y, height >= -6874 && height <= -4874);
+        const [positionX, positionY] = this.projectPosition(x, y, height);
 
         if (positionX !== this.positionX || positionY !== this.positionY) {
             this.positionX = positionX;
@@ -625,12 +648,18 @@ export class NCMapWnd {
         this.centerPosition();
     }
 
+    public showGuidePosition(x: number, y: number, z: number) {
+        if (!this.isVisible()) this.setVisible(true);
+        this.setTargetLocations([{ x, y, z }]);
+        this.centerLocation(x, y, z);
+    }
+
     protected centerLocation(x: number, y: number, z: number) {
         if (this.mapId !== this.getMapId(x, y, z)) this.setMapId(0);
         const isSpecial = x >= 40459 && x <= 50172 && y >= 241581 && y <= 251111 && z >= -6874 && z <= -4874;
         const [mapX, mapY] = this.project(x, y);
 
-        this.scrollTo(isSpecial ? 0 : mapX - 164, isSpecial ? 1334 : mapY - 164);
+        this.scrollTo(isSpecial ? 0 : mapX - this.viewWidth / 2, isSpecial ? 1334 : mapY - this.viewHeight / 2);
     }
 
     protected centerQuestLocation() {

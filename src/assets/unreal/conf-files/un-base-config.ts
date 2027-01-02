@@ -1,22 +1,25 @@
-import fetchAssetHandle from "../asset-handle";
+import { fetchAssetBuffer } from "../asset-handle";
 import { UEncodedFile } from "@l2js/core";
 
 let decoder: TextDecoder = null;
+
+const ENCODED_TRAILER_SIZE = 20;
 
 function getInstance() { return decoder = decoder ?? new TextDecoder("euc-kr"); }
 
 export abstract class BaseConfigFile extends UEncodedFile {
     protected decoder = getInstance();
-    protected async readArrayBuffer() {
-        const response = await fetchAssetHandle(this.path);
-        const readable = await response.getReadable();
-
-        return readable.buffer;
+    protected readArrayBuffer() {
+        return fetchAssetBuffer(this.path);
     }
 
     public toBuffer(): ArrayBuffer { throw new Error("Method not implemented."); }
 
-    protected decodeConfig() { return this.decoder.decode(new Uint8Array(this.buffer, this.contentOffset)); }
+    protected decodeConfig() {
+        const trailer = this.version?.startsWith("1") ? ENCODED_TRAILER_SIZE : 0;
+
+        return this.decoder.decode(new Uint8Array(this.buffer, this.contentOffset, this.buffer.byteLength - this.contentOffset - trailer));
+    }
 
     public async decode(): Promise<this> {
         if (this.buffer) return this;

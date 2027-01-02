@@ -1,7 +1,8 @@
+import { MAX_PLAYER_LEVEL } from "../game/experience";
 import NDomLayer, { NDOM_EDIT_TEXTURES, type NDomEdit_T } from "./ndom";
-import NCComboBox from "./nc-combo-box";
+import NCComboBox from "@chronicle/nwindow/nc-combo-box";
 import { FontType_T } from "./nwindow-canvas";
-import { PartyLootType_T, type PartyMatchDetail_T } from "../network/game-packets";
+import { PartyLootType_T, type PartyMatchDetail_T } from "@chronicle/network/game-packets";
 import { SKIN_SLOTS } from "./skin-textures";
 import SystemMessage_T from "./system-message";
 import SysString_T from "./sys-string";
@@ -22,6 +23,7 @@ export class NCPartyRoomMakingWnd {
     public readonly members: NCComboBox;
     public onSubmit: (settings: PartyRoomSettings_T) => void = null;
     public getLootType: () => PartyLootType_T = null;
+    protected focusedEdit: NDomEdit_T;
     protected roomId = 0;
     protected maxMembers = 10;
     protected lootType = PartyLootType_T.ITEM_LOOTER;
@@ -36,6 +38,8 @@ export class NCPartyRoomMakingWnd {
         this.title = layer.edit(this.element, 103, 17, 236, 17);
         this.minimum = layer.edit(this.element, 131, 57, 26, 17, false, 0, true);
         this.maximum = layer.edit(this.element, 201, 57, 26, 17, false, 0, true);
+        this.focusedEdit = this.title;
+        [this.title, this.minimum, this.maximum].forEach(edit => edit.addEventListener("focusin", () => { this.focusedEdit = edit; }));
         this.members = new NCComboBox(layer, this.element, 103, 37, 40, 17);
         this.members.setItems(Array.from({ length: 19 }, (_, index) => String(index + 2)));
         this.members.onChange = index => { this.maxMembers = index + 2; };
@@ -59,7 +63,7 @@ export class NCPartyRoomMakingWnd {
     }
 
     public showCreate(playerLevel: number, clientLootType: PartyLootType_T) {
-        this.show({ roomId: 0, maxMembers: 10, minLevel: Math.max(1, playerLevel - 5), maxLevel: Math.min(78, playerLevel + 5), lootType: clientLootType, title: this.layer.getManager().getSystemMessage(SystemMessage_T.RecruitingPartyMembers) });
+        this.show({ roomId: 0, maxMembers: 10, minLevel: Math.max(1, playerLevel - 5), maxLevel: Math.min(MAX_PLAYER_LEVEL, playerLevel + 5), lootType: clientLootType, title: this.layer.getManager().getSystemMessage(SystemMessage_T.RecruitingPartyMembers) });
     }
 
     public showEdit(detail: PartyMatchDetail_T, clientLootType: PartyLootType_T) { this.show({ ...detail, lootType: clientLootType }); }
@@ -74,12 +78,20 @@ export class NCPartyRoomMakingWnd {
         this.members.setSelected(settings.maxMembers - 2);
         this.setVisible(true);
         this.layer.activate(this.element);
-        this.element.focus();
+        this.focusedEdit.focus(); // NCWnd::SetFocus C4 0x10035b10 forwards focus to the front edit box.
+    }
+
+    protected getLevels(): [number, number] {
+        const limit = MAX_PLAYER_LEVEL;
+        const minLevel = Math.max(1, Math.min(limit, parseInt(this.minimum.getValue().replace(/,/g, ""), 10) || 0));
+        const maximum = this.maximum.getValue(); // C4 0x100b2f30 keeps the highest level for a blank field.
+        const maxLevel = Math.max(minLevel, maximum ? Math.max(1, Math.min(limit, parseInt(maximum.replace(/,/g, ""), 10) || 0)) : limit);
+
+        return [minLevel, maxLevel];
     }
 
     public submit() {
-        const minLevel = Math.max(1, Math.min(78, parseInt(this.minimum.getValue().replace(/,/g, ""), 10) || 0));
-        const maxLevel = Math.max(minLevel, Math.max(1, Math.min(78, parseInt(this.maximum.getValue().replace(/,/g, ""), 10) || 0)));
+        const [minLevel, maxLevel] = this.getLevels();
         const value = this.title.getValue();
         const title = value ? this.layer.getManager().filterText(value) : this.layer.getManager().getSystemMessage(SystemMessage_T.RecruitingPartyMembers);
 

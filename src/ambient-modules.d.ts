@@ -9,7 +9,10 @@ declare module "!!raw-loader!*" {
 }
 
 declare module "@generated/classes" {
-    export default function getPrebuiltClass(struct: any, pkg: any): any;
+    import type { ANativePackage, UStruct } from "@l2js/core";
+    import type { makePrebuiltLayout } from "@l2js/core/unreal/un-struct";
+
+    export default function createPrebuiltClasses(makeLayout: typeof makePrebuiltLayout): (struct: UStruct, pkg: ANativePackage) => any;
 }
 
 declare module "pako/lib/zlib/constants.js";

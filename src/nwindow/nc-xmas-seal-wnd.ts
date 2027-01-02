@@ -23,7 +23,7 @@ export class NCXMasSealWnd { // NCXMasSealWnd: NConsole 0x10063654 (W*0.5-178, H
         this.illustration = layer.createWindow(3, 21, 328, 329, this.element);
     }
 
-    public placeOnScreen(width: number, height: number) { this.layer.place(this.element, Math.trunc(width * 0.5 - 178), Math.trunc(height * 0.5 - 167)); }
+    public placeOnScreen(width: number, height: number) { this.layer.place(this.element, Math.trunc(width * 0.5 - 167), Math.trunc(height * 0.5 - 178)); } // C4 0x100636a9
     public isVisible() { return !this.element.hidden; }
     public setVisible(visible: boolean) { this.element.hidden = !visible; }
 

@@ -104,6 +104,7 @@ type GeometryGroup_T = THREE.BufferGeometry["groups"][number];
 type TerrainProjection_T = { revision: number, positionVersion: number, indexVersion: number, geometry: BufferGeometry, sourceTriangles: number[] };
 type BspProjection_T = { revision: number, geometry: BufferGeometry };
 type StaticMaterials_T = { version: number, blends: Map<EProjectorBlending_T, ShaderMaterial>, dispose: () => void };
+type BatchReceiver_T = { mesh: Mesh, sector: SectorObject, source: MeshStaticMaterial };
 type SectorReceivers_T = { terrain: Mesh[], bsp: Mesh[] };
 
 const BLEND_DEFINES = { PB_Modulate: EProjectorBlending_T.PB_Modulate, PB_AlphaBlend: EProjectorBlending_T.PB_AlphaBlend };
@@ -125,7 +126,16 @@ export class ProjectorRenderer {
     protected readonly staticMeshes = new WeakSet<CollidingMesh>();
     protected readonly staticMaterials = new Map<MeshStaticMaterial, StaticMaterials_T>();
 
-    public constructor(protected readonly shadows: ShadowProjector) {}
+    protected readonly arrBatchReceivers: BatchReceiver_T[] = [];
+
+    public constructor(protected readonly shadows: ShadowProjector) {
+        const batch = shadows.batchItem.object, after = batch.onAfterRender;
+
+        batch.onAfterRender = (renderer, scene, camera, geometry, material, group) => {
+            after.call(batch, renderer, scene, camera, geometry, material, group);
+            this.drawBatch(renderer, scene as Scene, camera);
+        };
+    }
 
     public attach(sector: SectorObject, world: Scene): void {
         if (!sector.projectors.length || this.receivers.has(sector)) return;
@@ -154,8 +164,11 @@ export class ProjectorRenderer {
             const after = mesh.onAfterRender;
             mesh.onAfterRender = (renderer, scene, camera, geometry, source, group) => {
                 after.call(mesh, renderer, scene, camera, geometry, source, group);
-                if (scene === world && (source as MeshStaticMaterial).isStaticMeshMaterial && source.colorWrite && source.depthWrite && sector.hasFinishedLoading)
-                    this.drawBsp(renderer, scene, camera, mesh, sector, source as MeshStaticMaterial);
+                const material = source as MeshStaticMaterial;
+                if (scene !== world || !material.isStaticMeshMaterial || !material.colorWrite || !material.depthWrite || !sector.hasFinishedLoading) return;
+
+                if (material.transparent) this.drawBsp(renderer, scene, camera, mesh, sector, material);
+                else if (this.cacheBsp.has(mesh.geometry)) this.arrBatchReceivers.push({ mesh, sector, source: material });
             };
             receivers.bsp.push(mesh);
         }
@@ -192,6 +205,7 @@ export class ProjectorRenderer {
     public finish(): void {
         this.uploadGroup.removeFromParent();
         this.uploadGroup.clear();
+        this.arrBatchReceivers.length = 0;
     }
 
     public resetUploads(): void { this.uploaded = new WeakSet(); }
@@ -228,6 +242,11 @@ export class ProjectorRenderer {
             this.uploadGroup.add(upload);
             this.uploaded.add(receiver);
         }
+    }
+
+    protected drawBatch(renderer: WebGLRenderer, scene: Scene, camera: Camera): void { // C4 0x10651b29
+        for (const { mesh, sector, source } of this.arrBatchReceivers) this.drawBsp(renderer, scene, camera, mesh, sector, source);
+        this.arrBatchReceivers.length = 0;
     }
 
     protected drawBsp(renderer: WebGLRenderer, scene: Scene, camera: Camera, mesh: Mesh, sector: SectorObject, source: MeshStaticMaterial): void {
@@ -389,7 +408,7 @@ export class ProjectorRenderer {
                 } : {})
             }),
             side: FrontSide, vertexColors: !bsp, ...projectorBlending(blend),
-            depthFunc: bsp ? EqualDepth : LessEqualDepth
+            depthFunc: LessEqualDepth, polygonOffset: bsp, polygonOffsetFactor: bsp ? -4 : 0 // FProjectorRenderBatch::Render C4 0x1062ff68
         });
         cache.set(blend, material);
         return material;

@@ -1,14 +1,14 @@
 import UPrimitive from "../un-primitive";
 import FVert from "./un-vert";
 import FBSPNode, { BspNodeFlags_T, type BSPBrushPolygonDecodeInfo_T, type IBSPNodeCollisionInfo_T, type IBSPNodeDecodeInfo_T, type IBSPNodeSurfaceDecodeInfo_T } from "../bsp/un-bsp-node";
-import FBSPSurf from "../bsp/un-bsp-surf";
+import FBSPSurf from "@chronicle/assets/unreal/bsp/un-bsp-surf";
 import { PolyFlags_T, type UPolys } from "../un-polys";
 import { BufferValue, type APackage, type Constructable_T, type UExport, FArray, FObjectArray, FPrimitiveArray } from "@l2js/core";
 import FZoneProperties, { type IBSPZoneDecodeInfo_T } from "../un-zone-properties";
 import FLeaf, { type IBSPLeafDecodeInfo_T } from "../un-leaf";
 import FBSPSection from "../bsp/un-bsp-section";
 import FLightmapIndex from "./un-lightmap-index";
-import FMultiLightmapTexture, { FStaticLightmapTexture } from "./un-multilightmap-texture";
+import FMultiLightmapTexture, { FLightmapTexture } from "./un-multilightmap-texture";
 import { generateUUID } from "three/src/math/MathUtils";
 import getTypedArrayConstructor from "../utils/typed-arrray-constructor";
 import FVector from "../un-vector";
@@ -21,7 +21,7 @@ import type { FPlane } from "../un-plane";
 import type { FMatrix } from "../un-matrix";
 import type { DecodeLibrary, IBaseObjectOrInstanceDecodeInfo, IGeometryDecodeInfo } from "../decode-library";
 import type { DecodeLibraryBuilder } from "../decode-library-builder";
-import type { IBaseMaterialDecodeInfo, SupportedBlendingTypes_T } from "../un-material";
+import type { IBaseMaterialDecodeInfo, SupportedBlendingTypes_T, UMaterial } from "../un-material";
 import type { Vector4Arr } from "../library-types";
 
 export type IBSPSectionDecodeInfo_T = {
@@ -136,7 +136,7 @@ export abstract class UModel extends UPrimitive {
     declare protected bspSurfs: FArray<FBSPSurf>;
     declare protected bspSection: FArray<FBSPSection>;
     declare protected lightmaps: FArray<FLightmapIndex>;
-    declare protected multiLightmaps: FArray<FMultiLightmapTexture>;
+    declare protected lightmapTextures: FLightmapTexture[][];
     declare protected numSharedSides: number;
     declare protected polysId: number;
     declare protected zones: FZoneProperties[];
@@ -147,7 +147,6 @@ export abstract class UModel extends UPrimitive {
     declare protected isLinked: boolean;
 
     declare protected lights: FObjectArray;
-    declare protected isSky: boolean;
 
     public setLevelInfo(levelInfo: ULevelInfo) { this.levelInfo = levelInfo; return this; }
     public getLevelInfo() { return this.levelInfo; }
@@ -175,7 +174,6 @@ export abstract class UModel extends UPrimitive {
         this.bspSurfs = new FArray(FBSPSurf);
         this.bspSection = new FArray(FBSPSection);
         this.lightmaps = new FArray(FLightmapIndex);
-        this.multiLightmaps = new FArray(FMultiLightmapTexture);
         this.zones = [];
         this.bounds = new FBoxArray();
         this.leafHulls = new FPrimitiveArray(BufferValue.int32);
@@ -246,7 +244,15 @@ export abstract class UModel extends UPrimitive {
         this.readHead = pkg.tell();
 
         this.lightmaps.load(pkg);
-        this.multiLightmaps.load(pkg);
+
+        if (pkg.header.getLicenseeVersion() >= 9)
+            this.lightmapTextures = Array.from(new FArray(FMultiLightmapTexture).load(pkg), lightmap => lightmap.textures);
+        else // Entry and Ship_Position still use single lightmaps in C4.
+            this.lightmapTextures = Array.from(new FArray(FLightmapTexture).load(pkg), texture => {
+                const lightmap = texture.staticLightmap;
+
+                return lightmap.data.getElemCount() || lightmap.dataHalfRes.getElemCount() ? [texture] : [];
+            });
 
         this.readHead = pkg.tell();
 
@@ -256,8 +262,6 @@ export abstract class UModel extends UPrimitive {
         //     debugger;
 
         // debugger;
-
-        this.isSky = pkg.path.toLowerCase().replace(/\\/g, '/').endsWith('assets/maps/skylevel.unr');
 
         return this;
     }
@@ -392,7 +396,7 @@ export abstract class UModel extends UPrimitive {
             bspRootOutside: this.isRootOutside, bspNodes: [], bspAntiPortals: {}, bspPortalPolygons: {}, bspColliders: [], leafActors: [], nodeToSection: [], nodeZoneMasks: [], bspRenderBounds: [], bspSections: [], bspSectionIndexMap: new Map(), geometries: [], materials: []
         });
 
-        this.multiLightmaps.forEach((lm: FMultiLightmapTexture) => lm.textures.forEach(texture => builder.pullStaticLightmap(texture.staticLightmap)));
+        this.lightmapTextures.forEach(textures => textures.forEach(texture => builder.pullStaticLightmap(texture.staticLightmap)));
 
         result.leafActors.length = result.bspLeaves.length;
         result.nodeToSection.length = this.bspNodes.length;
@@ -411,6 +415,7 @@ export abstract class UModel extends UPrimitive {
             result.bspRenderBounds[i] = this.bounds.getElem(i, _box).getDecodeInfo() ?? { isValid: false, min: [0, 0, 0], max: [0, 0, 0] };
 
         const sectionMap = new Map<PriorityGroups_T, Map<string, ObjectsForSection_T>>();
+        let defaultMaterial: UMaterial = null;
         const brushPolygons = new Map<number, BSPBrushPolygonDecodeInfo_T | null>();
         const hasAntiPortals = this.bspSurfs.some(surf => !!(surf.flags & PolyFlags_T.PF_AntiPortal));
         const portalPosition = FVector.make();
@@ -484,7 +489,6 @@ export abstract class UModel extends UPrimitive {
 
             if (surf.flags & (
                 PolyFlags_T.PF_Invisible |
-                PolyFlags_T.PF_Portal |
                 // PF_AntiPortal (0x8000000) renders in retail - ToI 23_18 Baium floor slab carries it with live texture+lightmap
                 PolyFlags_T.PF_FakeBackdrop | // no skybox
                 PolyFlags_T.PF_Unused2        // don't know what this flag is but seems invisible
@@ -508,12 +512,20 @@ export abstract class UModel extends UPrimitive {
             }
 
             const lightmapIndex: FLightmapIndex = node.iLightmapIndex === undefined ? null : this.lightmaps[node.iLightmapIndex];
-            const lightmap = lightmapIndex ? this.multiLightmaps[lightmapIndex.iLightmapTexture].textures[0].staticLightmap as FStaticLightmapTexture : null;
+            const lightmap = lightmapIndex ? this.lightmapTextures[lightmapIndex.iLightmapTexture]?.[0]?.staticLightmap : null;
             const priority: PriorityGroups_T = /*false &&*/ surf.flags & PolyFlags_T.PF_AddLast ? "transparent" : "opaque";
 
 
-            const materialUuid = builder.pullMaterial(surf.material);
-            const lightmapTextureIndex = lightmapIndex ? lightmapIndex.iLightmapTexture : -1;
+            if (!surf.material && !defaultMaterial) { // C2 UModel::BuildRenderData 0x1054c84a, 0x1054c8ae.
+                const materialClass = this.pkg.loader.getEnginePackage().fetchObjectByType("Class", "Material").loadSelf();
+
+                (materialClass as any).loadDefaults();
+                defaultMaterial = materialClass.propertyDict.get("DefaultMaterial") as UMaterial;
+                if (!defaultMaterial) throw new Error(`Engine.Material has no DefaultMaterial.`);
+            }
+
+            const materialUuid = builder.pullMaterial(surf.material ?? defaultMaterial);
+            const lightmapTextureIndex = lightmap ? lightmapIndex.iLightmapTexture : -1;
 
             // const matInfo = library.materials[library.materials[materialUuid].material];
 
@@ -528,7 +540,9 @@ export abstract class UModel extends UPrimitive {
 
             const isOutdoor = zoneIndex === 0 || (zoneActor && (zoneActor as any).isSunAffected); // zone 0 is LevelInfo (Outdoor)
 
-            const composedKey = `${sectionKey}/${isOutdoor}${skyZone ? `/${skyZone}` : ""}`;
+            // C2 Engine 0x105d8831..0x105d885b groups water by section, zone and FPlane.
+            const sheet = sectionPolyFlags & PF_WaterSheet ? `/${zoneIndex}/${nodeInfo.plane.join("/")}` : "";
+            const composedKey = `${sectionKey}/${isOutdoor}${skyZone ? `/${skyZone}` : ""}${sheet}`;
 
             if (!sectionMap.has(priority)) sectionMap.set(priority, new Map());
             const prioritySections = sectionMap.get(priority);
@@ -589,7 +603,7 @@ export abstract class UModel extends UPrimitive {
                 const textureY: FVector = this.vectors.getElem(surf.vTextureV, _textureY);
                 const tangentZ: FVector = this.vectors.getElem(surf.vNormal, _tangentZ);
 
-                const texSize = builder.getMaterialTextureSize(surf.material);
+                const texSize = builder.getMaterialTextureSize(surf.material ?? defaultMaterial);
                 const texWidth = texSize?.width ?? TEXEL_SCALE;
                 const texHeight = texSize?.height ?? TEXEL_SCALE;
 
@@ -652,7 +666,7 @@ export abstract class UModel extends UPrimitive {
                     materialType: "lightmapped",
                     material: material,
                     lightmap: lightmap,
-                    lightmaps: this.multiLightmaps[sectionData.lightmapTextureIndex].textures.map(texture => texture.staticLightmap.uuid),
+                    lightmaps: this.lightmapTextures[sectionData.lightmapTextureIndex].map(texture => texture.staticLightmap.uuid),
                 } as IBaseMaterialDecodeInfo]);
             } else {
                 finalMaterialUuid = material;
@@ -681,12 +695,12 @@ export abstract class UModel extends UPrimitive {
                 skyZone: sectionData.skyZone,
                 isUnlit: !!(sectionData.polyFlags & PF_Unlit),
                 isWaterSheet: sectionData.isWaterSheet,
-                sectionName: library.isSkyLevel ? `${nodes[0].surf.material.name}/${sectionData.polyFlags}/${sectionData.lightmapTextureIndex}` : sectionKey,
-                depthWrite: this.isSky ? false : undefined,
-                depthTest: this.isSky ? false : undefined,
-                fog: this.isSky ? true : undefined,
-                side: (this.isSky || (sectionData.polyFlags & PolyFlags_T.PF_TwoSided) || sectionData.isWaterSheet) ? DoubleSide : undefined,
-                blendingMode: this.isSky ? (!(sectionData.polyFlags & PolyFlags_T.PF_TwoSided) ? "brighten" : "normal") :
+                sectionName: library.isSkyLevel ? `${(nodes[0].surf.material ?? defaultMaterial).name}/${sectionData.polyFlags}/${sectionData.lightmapTextureIndex}` : sectionKey,
+                depthWrite: library.isSkyLevel ? false : undefined,
+                depthTest: library.isSkyLevel ? false : undefined,
+                fog: library.isSkyLevel ? true : undefined,
+                side: (library.isSkyLevel || (sectionData.polyFlags & PolyFlags_T.PF_TwoSided) || sectionData.isWaterSheet) ? DoubleSide : undefined,
+                blendingMode: library.isSkyLevel ? (!(sectionData.polyFlags & PolyFlags_T.PF_TwoSided) ? "brighten" : "normal") :
                     ((sectionData.polyFlags & PolyFlags_T.PF_Additive) ? "brighten" : undefined),
             };
 
@@ -697,7 +711,6 @@ export abstract class UModel extends UPrimitive {
             return sectionIndex;
         };
 
-        // Process all sections
         for (const [priority, prioritySections] of sectionMap.entries()) {
             for (const [sectionKey, sectionData] of prioritySections.entries()) {
                 createSection(priority, sectionKey, sectionData);

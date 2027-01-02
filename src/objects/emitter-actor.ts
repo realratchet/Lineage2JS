@@ -1,6 +1,7 @@
 import { Quaternion, Vector3 } from "three";
 import { COMPONENT_EVENT_NOT_HANDLED, GameObject } from "../game/components";
 import { SCRIPT_NATIVE_EVENT } from "../game/script-component";
+import { NativeFunctionIndex_T } from "../ue-script/native-function-index";
 import { findScriptPropertyKey, getScriptPropertyName } from "../ue-script/script-properties";
 import type { ScriptNativeCall_T, ScriptValue_T } from "../ue-script/vm";
 import ActorOwnershipComponent from "./components/actor-ownership-component";
@@ -9,6 +10,7 @@ import type PhysicsManager from "../physics/physics-manager";
 import type { BaseEmitter } from "./emitters/base-emitter";
 import Rotator from "../utils/rotator";
 import { ENetRole_T } from "@l2js/engine/contracts/actor";
+import type { DecodeLibrary, Vector3Arr } from "@l2js/engine";
 import type { IEmitterSpawnSoundDecodeInfo } from "@l2js/engine/contracts/emitter";
 import type { IRotatingDecodeInfo } from "@l2js/engine/contracts/mesh";
 
@@ -68,7 +70,15 @@ export class EmitterActor extends GameObject {
     }
 
     public callUnrealNative(call: ScriptNativeCall_T): ScriptValue_T {
-        if (call.context === this && call.name.toLowerCase() === "kill") { this.kill(); return undefined; }
+        if (call.context === this) {
+            const name = call.name.toLowerCase();
+
+            if (name === "kill") { this.kill(); return undefined; }
+            if (call.index === NativeFunctionIndex_T.SetLocation) { // LineageEffect.e_u034_p ShotNotify
+                this.position.fromArray(call.args[0] as Vector3Arr);
+                return true;
+            }
+        }
         const result = this.dispatchComponentEvent<ScriptValue_T>(SCRIPT_NATIVE_EVENT, call);
 
         if (result !== COMPONENT_EVENT_NOT_HANDLED) return result;
@@ -76,6 +86,14 @@ export class EmitterActor extends GameObject {
         if (call.self !== this && call.self.callUnrealNative) return call.self.callUnrealNative(call);
 
         throw new Error(`UnrealScript native '${call.name}' (${call.index}) is not implemented for '${call.context.scriptClassId}'.`);
+    }
+
+    public setSpawnSound(info: IEmitterSpawnSoundDecodeInfo, library: DecodeLibrary): void {
+        const sound = library.soundBlobCache.get(info.soundName);
+
+        if (!sound?.uri) throw new Error(`Emitter '${this.name}' spawn sound '${info.soundName}' has no audio URI.`);
+
+        this.spawnSound = { ...info, dataUri: sound.uri };
     }
 
     public kill(): void {

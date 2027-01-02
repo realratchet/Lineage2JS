@@ -3,6 +3,10 @@ import fetchAsset from "../assets/asset-source";
 import { isSkinImageUrl, type SkinTextures } from "./skin-textures";
 import NWindowStyle from "./nwindow-style";
 
+const TEX_DEFAULT_ICON = "NWindow.BlackTexture"; // item windows take this one for an icon that did not load, C4 0x100981d9
+
+export const UI_SCALES = [0.75, 0.8, 0.85, 0.9, 0.95, 1, 1.25, 1.5, 1.75, 2];
+
 type UIImage_T = { frames: ImageBitmap[], frameTime: number };
 type Glyph_T = { u: number, v: number, w: number, h: number };
 type Font_T = { css: string, lineHeight: number, baseline: number, texture?: string, glyphs?: Map<number, Glyph_T> };
@@ -17,7 +21,9 @@ export enum DigitFont_T { SMALL, NORMAL, LARGE } // NWindow 0x10013570 canvas di
 export const DIGIT_FONTS: [string, number, number][] = [["SEK.cbui13", 5, 5], ["L2UI.NWindow.Number", 8, 8], ["L2UI_CH3.Etc.XLargeNumber", 11, 14]];
 export const DIGIT_CELLS = "0123456789HMP/%.C:";
 
-function parseGlyphs(buffer: ArrayBuffer): Map<number, Glyph_T> { // NL2Font::Load 0x10088a50 legacy layout; GetGlyph 0x10088400 takes the first range holding a non-empty rect.
+function isIcon(path: string): boolean { return /^icon\./i.test(path); }
+
+export function parseGlyphs(buffer: ArrayBuffer): Map<number, Glyph_T> { // NL2Font::Load 0x10088a50 legacy layout; GetGlyph 0x10088400 takes the first range holding a non-empty rect.
     const view = new DataView(buffer);
     const glyphs = new Map<number, Glyph_T>();
     const rangeCount = view.getUint32(8, true);
@@ -47,6 +53,7 @@ export class NWindowCanvas { // Mirrors the two NWindow paint primitives: 0x1001
     protected readonly skin: SkinTextures;
     protected readonly textures = new Map<string, UIImage_T>();
     protected readonly pending = new Map<string, Promise<void>>();
+    protected readonly skinImageFallbacks = new Set<string>();
     protected readonly fonts = new Map<FontType_T, Font_T>();
     protected readonly textContext = document.createElement("canvas").getContext("2d");
     protected readonly tinted = new Map<string, HTMLCanvasElement>();
@@ -68,8 +75,8 @@ export class NWindowCanvas { // Mirrors the two NWindow paint primitives: 0x1001
     public resize(width: number, height: number) {
         const ratio = window.devicePixelRatio || 1;
 
-        this.scale = ratio * this.uiScale;
-        this.cssScale = this.uiScale;
+        this.cssScale = UI_SCALES.filter(scale => scale <= this.uiScale && this.fitsScreen(scale)).pop();
+        this.scale = ratio * this.cssScale;
         this.width = Math.floor(width / this.cssScale);
         this.height = Math.floor(height / this.cssScale);
         this.element.width = Math.round(this.width * this.scale);
@@ -78,7 +85,7 @@ export class NWindowCanvas { // Mirrors the two NWindow paint primitives: 0x1001
         this.element.style.height = `${this.height * this.cssScale}px`;
     }
 
-    public getScreenSize(uiScale: number) { return [Math.floor(window.innerWidth / uiScale), Math.floor(window.innerHeight / uiScale)]; }
+    public fitsScreen(scale: number) { return scale <= 1 || Math.floor(window.innerWidth / scale) >= 800 && Math.floor(window.innerHeight / scale) >= 600; }
     public toUI(client: number) { return Math.floor(client / this.cssScale); }
 
     public getTextureKey(path: string, useIntrinsicAlpha = true) {
@@ -93,6 +100,10 @@ export class NWindowCanvas { // Mirrors the two NWindow paint primitives: 0x1001
 
             return !this.textures.has(key) && !this.pending.has(key);
         });
+
+        const defaultIcon = this.getTextureKey(TEX_DEFAULT_ICON, useIntrinsicAlpha);
+
+        if (missing.some(isIcon) && !this.textures.has(defaultIcon) && !missing.some(path => this.getTextureKey(path, useIntrinsicAlpha) === defaultIcon)) missing.push(TEX_DEFAULT_ICON);
 
         const pending = paths.map(path => this.pending.get(this.getTextureKey(path, useIntrinsicAlpha))).filter(Boolean);
 
@@ -111,6 +122,7 @@ export class NWindowCanvas { // Mirrors the two NWindow paint primitives: 0x1001
         const byPackage = new Map<string, string[]>();
         const keysBySource = new Map<string, string[]>();
         const images: [string, string][] = [];
+        const imageFallbacks = new Set<string>();
 
         function addTexture(path: string, key: string, source: string) {
             const name = source.split(".")[0].toLowerCase();
@@ -119,7 +131,7 @@ export class NWindowCanvas { // Mirrors the two NWindow paint primitives: 0x1001
             if (!byPackage.has(name)) byPackage.set(name, []);
 
             keysBySource.get(source.toLowerCase()).push(key);
-            byPackage.get(name).push(path.startsWith("?") ? `?${source}` : source);
+            byPackage.get(name).push(path.startsWith("?") || isIcon(path) ? `?${source}` : source);
         }
 
         try {
@@ -147,6 +159,7 @@ export class NWindowCanvas { // Mirrors the two NWindow paint primitives: 0x1001
 
                     this.onSkinImageError(`Skin image for '${path.replace(/^\?/, "")}' failed to load (${detail}). Using the original texture.`);
                     addTexture(path, key, path.replace(/^\?/, ""));
+                    imageFallbacks.add(key);
                 }
             }));
 
@@ -155,19 +168,23 @@ export class NWindowCanvas { // Mirrors the two NWindow paint primitives: 0x1001
             for (const texture of decoded) {
                 const image = { frames: await Promise.all(texture.frames.map(frame => createImageBitmap(new ImageData(new Uint8ClampedArray(frame), texture.width, texture.height)))), frameTime: texture.frameTime };
 
-                for (const key of keysBySource.get(texture.path.toLowerCase())) this.textures.set(key, image);
+                for (const key of keysBySource.get(texture.path.toLowerCase())) {
+                    this.textures.set(key, image);
+                    if (imageFallbacks.has(key)) this.skinImageFallbacks.add(key);
+                }
             }
 
-            for (const path of missing) {
-                const key = this.getTextureKey(path, useIntrinsicAlpha);
+            const absent = missing.filter(path => !this.textures.has(this.getTextureKey(path, useIntrinsicAlpha)));
 
-                if (!this.textures.has(key)) this.textures.set(key, null);
-            }
+            for (const path of absent) this.textures.set(this.getTextureKey(path, useIntrinsicAlpha), isIcon(path) ? this.textures.get(this.getTextureKey(TEX_DEFAULT_ICON, useIntrinsicAlpha)) : null);
         } finally {
             for (const path of missing) this.pending.delete(this.getTextureKey(path, useIntrinsicAlpha));
         }
     }
 
+    public getTextureSource(path: string, useIntrinsicAlpha = true) {
+        return this.skinImageFallbacks.has(this.getTextureKey(path, useIntrinsicAlpha)) ? path.replace(/^\?/, "") : this.skin.resolve(path);
+    }
     public hasTexture(path: string, useIntrinsicAlpha = true): boolean { return !!this.textures.get(this.getTextureKey(path, useIntrinsicAlpha)); }
     public getTextureAnimation(path: string, useIntrinsicAlpha = true): UIImage_T { return this.textures.get(this.getTextureKey(path, useIntrinsicAlpha)); }
 
@@ -272,8 +289,15 @@ export class NWindowCanvas { // Mirrors the two NWindow paint primitives: 0x1001
     public getLineHeight(type: FontType_T = FontType_T.SMALL): number { return this.fonts.get(type).lineHeight; }
     public getFont(type: FontType_T = FontType_T.SMALL) { return this.fonts.get(type); }
 
-    public hasGlyphs(text: string, _type: FontType_T = FontType_T.SMALL): boolean {
+    public hasGlyphs(text: string): boolean {
         return !!text && !/[\x00-\x1f\x7f-\x9f\uD800-\uDFFF]/u.test(text);
+    }
+
+    public hasCharacterNameGlyphs(name: string) { // C4 NWindow 0x1006a570.
+        for (let i = 0; i < name.length; i++)
+            if (!this.smallGlyphs.has(name.charCodeAt(i))) return false;
+
+        return true;
     }
 
     public measureText(text: string, type: FontType_T = FontType_T.SMALL): number {
@@ -305,9 +329,13 @@ export class NWindowCanvas { // Mirrors the two NWindow paint primitives: 0x1001
         return width;
     }
 
+    protected splitTokens(text: string) { return text.match(/[^ \n]+| +|\n/g); }
+    protected canBreakBefore(token: string, line: string) { return token[0] !== " " && line.trim().length > 0; }
+    protected trimLine(line: string) { return line.trimEnd(); }
+
     public wrapText(text: string, width: number, continuationWidth = width, arrSeparators?: string[], isGlyphWidth = false): string[] {
         const lines: string[] = [];
-        const tokens = text.replace(/[\x00-\x09\x0b-\x1f]/g, "").match(/[^ \n]+| +|\n/g) || [];
+        const tokens = this.splitTokens(text.replace(/[\x00-\x09\x0b-\x1f]/g, "")) || [];
         let line = "", lineWidth = 0;
 
         for (const token of tokens) {
@@ -321,8 +349,8 @@ export class NWindowCanvas { // Mirrors the two NWindow paint primitives: 0x1001
 
             const advance = isGlyphWidth ? this.measureGlyphs(token) : this.measureText(token);
 
-            if (token[0] !== " " && line.trim().length && lineWidth + advance > (lines.length ? continuationWidth : width)) {
-                const trimmed = line.trimEnd();
+            if (this.canBreakBefore(token, line) && lineWidth + advance > (lines.length ? continuationWidth : width)) {
+                const trimmed = this.trimLine(line);
 
                 lines.push(trimmed);
                 if (arrSeparators) arrSeparators.push(line.slice(trimmed.length));

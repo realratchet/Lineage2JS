@@ -19,6 +19,7 @@ export type SkillActor_T = {
     scriptProperties: Map<string, any>;
     scriptOwner: SkillActor_T;
     scriptBase?: SkillActor_T;
+    ridePawn?: SkillActor_T; // RiderEnter C4 0x105efbf9 sets it on the mount
     getUnrealScriptProperty(name: string): any;
 };
 
@@ -56,6 +57,8 @@ export type SkillEffectHost_T = {
     attachTrailer(actor: SkillActor_T, assets: import("../decode-library").DecodeLibrary, shotTime: number, numPoints: number, lifeSpanOffset: number, rightHand: boolean): void;
     setSoulShotVelocity(actor: SkillActor_T, velocity: number): void;
     setParticleDelay(actor: SkillActor_T, time: number): void;
+    setOpacity(actor: SkillActor_T, opacity: number): void;
+    getPartyMemberCount(): number;
     createDamageEffect(actor: SkillActor_T): SkillActor_T | null;
     isRendered(actor: SkillActor_T): boolean;
     isLowDetail(): boolean;
@@ -63,10 +66,12 @@ export type SkillEffectHost_T = {
     playSkillSound(actor: SkillActor_T, sound: NpcSkillSound_T, target?: SkillActor_T, assets?: import("../decode-library").DecodeLibrary, onStarted?: (duration: number) => void): void;
     addViewShakeState(duration: number, rotationScale: number, rotationFrequency: number, positionFrequency: number, amplitude: Vector3Arr, velocity: Vector3Arr, position: Vector3Arr, origin: Vector3Arr, strength: number, range: number, type?: "damage" | "upDown"): void;
     triggerL2Event(name: string, position: Vector3Arr, radius: number): void;
-    addPawnLight(actor: SkillActor_T, owner: SkillActor_T | null, color: readonly number[], radius: number, lifeTime: number, position: Vector3Arr, direction: Vector3Arr, target: Vector3Arr): unknown;
+    addPawnLight(actor: SkillActor_T, owner: SkillActor_T | null, color: readonly number[], radius: number, lifeTime: number, position: Vector3Arr, direction: Vector3Arr, target: Vector3Arr, offset?: Vector3Arr, blink?: { period: number, phase: number }): unknown;
     hasPawnLight(actor: SkillActor_T, light: unknown): boolean;
     removePawnLight(actor: SkillActor_T, light: unknown): void;
     getProjectile(actor: SkillActor_T): SkillProjectile_T | null;
     initProjectile(actor: SkillActor_T, caster: SkillActor_T, target: SkillActor_T, onHit: (actor: SkillActor_T, hit: boolean, impact: SkillActor_T) => void, path?: Vector3Arr[], speed?: number, acceleration?: number): SkillProjectile_T;
+    getCubics(caster: SkillActor_T, id: number): readonly SkillActor_T[];
+    moveCubicSkill(cubic: SkillActor_T, target: SkillActor_T, currentTime: number, deltaTime: number): void;
     executeProgram(caster: SkillActor_T, context: SkillScriptHost_T, program: IScriptFunctionDecodeInfo): boolean;
 };

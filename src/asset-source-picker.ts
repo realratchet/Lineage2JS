@@ -1,11 +1,15 @@
 import { clientDownloadUrl } from "./build-settings";
-import fetchAsset, { findCabinetHeader, findInstallCore, getAssetFiles, selectAssetFiles, setServedAssets, type AssetFiles_T } from "./assets/asset-source";
+import { getClientStorageKey } from "./game-version";
+import fetchAsset, { findCabinetHeader, findInstallCore, getAssetFiles, selectAssetFiles, selectHttpAssets, setServedAssets, type AssetFiles_T } from "./assets/asset-source";
 import DecodeWorkerClient from "./assets/decode-worker/decode-worker-client";
 import decodeIcon from "./assets/decoders/icon-decoder";
 import type { HTMLViewportElement_T } from "./rendering/render-manager";
 
 type SystemImport_T = { handle: FileSystemDirectoryHandle; files: AssetFiles_T; path: string; core: File; paths: Set<string>; };
 type SystemCache_T = { path: string; coreSize: number; coreModified: number; files: AssetFiles_T; };
+
+const directoryKey = getClientStorageKey("directory");
+const systemKey = getClientStorageKey("system");
 
 export function canRefreshSystem() {
     const files = getAssetFiles();
@@ -48,9 +52,9 @@ async function saveDirectory(handle: FileSystemDirectoryHandle, system?: SystemC
     await new Promise<void>((resolve, reject) => {
         store.transaction.oncomplete = () => resolve();
         store.transaction.onabort = () => reject(store.transaction.error);
-        store.put(handle, "directory");
-        if (system) store.put(system, "system");
-        else store.delete("system");
+        store.put(handle, directoryKey);
+        if (system) store.put(system, systemKey);
+        else store.delete(systemKey);
     });
 }
 
@@ -92,11 +96,19 @@ async function selectDirectory(handle: FileSystemDirectoryHandle, cached?: Syste
     return null;
 }
 
+async function matchesCore(core: File, marker: File) {
+    if (!marker || marker.size !== core.size || marker.lastModified !== core.lastModified) return false;
+
+    const [a, b] = await Promise.all([core.arrayBuffer(), marker.arrayBuffer()]);
+    const bytes = new Uint8Array(b);
+    return new Uint8Array(a).every((value, i) => value === bytes[i]);
+}
+
 async function importSystem({ handle, files, path, core, paths }: SystemImport_T, selected: FileList) {
     const entries = Array.from(selected);
     const marker = entries.find(file => file.webkitRelativePath.toLowerCase() === "system/core.u");
 
-    if (!marker || marker.size !== core.size || marker.lastModified !== core.lastModified)
+    if (!await matchesCore(core, marker))
         throw new Error(`Choose the '${path}' folder from the same installation.`);
 
     const system: AssetFiles_T = [];
@@ -135,14 +147,20 @@ export async function pickAssetSource(): Promise<void> {
     else if (servedResponse.status !== 404) throw new Error(`served-assets.json: ${servedResponse.statusText}`);
 
     const url = new URL(location.href);
-    if (!url.searchParams.has("diskAssets") && (await fetch("asset-list.json", { method: "HEAD" })).ok) {
-        await updateAssetIcon();
-        return;
+    if (!url.searchParams.has("diskAssets")) {
+        const response = await fetch("asset-list.json", { method: "HEAD" });
+        await response.arrayBuffer();
+
+        if (response.ok) {
+            await selectHttpAssets();
+            await updateAssetIcon();
+            return;
+        }
     }
 
     const hasDirectoryPicker = "showDirectoryPicker" in window;
     const store = hasDirectoryPicker ? await openHandleStore("readonly") : null;
-    const [stored, systemCache] = store ? await Promise.all([awaitRequest(store.get("directory")), awaitRequest(store.get("system"))]) : [];
+    const [stored, systemCache] = store ? await Promise.all([awaitRequest(store.get(directoryKey)), awaitRequest(store.get(systemKey))]) : [];
     const refresh = url.searchParams.has("refreshSystem");
 
     if (refresh) {
@@ -222,7 +240,7 @@ export async function pickAssetSource(): Promise<void> {
             return await selectDirectory(stored, systemCache, refresh);
         });
 
-        if (hasDirectoryPicker) choose.onclick = () => select(async () => selectDirectory(await (window as any).showDirectoryPicker({ id: "lineage2", mode: "read" }), null, refresh));
+        if (hasDirectoryPicker) choose.onclick = () => select(async () => selectDirectory(await (window as any).showDirectoryPicker({ id: getClientStorageKey("lineage2"), mode: "read" }), null, refresh));
         if (pending) showSystemPicker();
 
         input.onchange = () => select(() => pending ? importSystem(pending, input.files) : validateAssetFiles(Array.from(input.files, file => [file.webkitRelativePath, file])));

@@ -5,6 +5,7 @@ import NWindowStyle from "./nwindow-style";
 const TEX_FRAME = "L2UI_CH3.FrameCtrl.smallbar";
 const MIN_WIDTH = 172;
 const MAX_WIDTH = 374;
+const defaultLayout = { minWidth: MIN_WIDTH, maxWidth: MAX_WIDTH, hasFrame: true };
 
 export function fitName(layer: NDomLayer, text: string, width: number) { // 0x1002cb6d: drop trailing characters until the text fits, then append "..".
     if (layer.measureText(text) <= width) return text;
@@ -23,17 +24,18 @@ export abstract class NCStatusWnd {
     protected readonly grip: HTMLDivElement;
     protected readonly name: HTMLDivElement;
     protected sizeCtrl: HTMLDivElement = null;
-    protected width = MIN_WIDTH;
+    protected width: number;
     protected height: number;
     protected sizeDelta = 0;
 
-    public constructor(protected readonly layer: NDomLayer, protected readonly windowName: string, x: number, y: number, height: number, gripY = 0) {
+    public constructor(protected readonly layer: NDomLayer, protected readonly windowName: string, x: number, y: number, height: number, gripY = 0, protected readonly layout = defaultLayout) {
         this.height = height;
-        this.element = layer.createWindow(x, y, MIN_WIDTH, height);
+        this.width = layout.minWidth;
+        this.element = layer.createWindow(x, y, this.width, height);
         this.element.hidden = true;
         this.element.classList.add("ndom-opaque");
-        this.arrFrame = [1, 2, 3].map(index => layer.tile(this.element, 0, 0, 12, 8, 0, 0, 12, 8, `${TEX_FRAME}${index}`));
-        this.arrBack = [0, 1, 2].map(() => layer.tile(this.element, 0, 0, 0, 0, 0, 0, 1, 1, `${TEX_FRAME}1`));
+        this.arrFrame = layout.hasFrame ? [1, 2, 3].map(index => layer.tile(this.element, 0, 0, 12, 8, 0, 0, 12, 8, `${TEX_FRAME}${index}`)) : [];
+        this.arrBack = [0, 1, 2].map(() => layout.hasFrame ? layer.tile(this.element, 0, 0, 0, 0, 0, 0, 1, 1, `${TEX_FRAME}1`) : layer.createWindow(0, 0, 0, 0, this.element));
         this.grip = NCFrameCtrl.createGrip(layer, this.element, 0, gripY, 12, height - gripY);
         this.name = layer.text(this.element, "", NWindowStyle.DEFAULT_COLOR, undefined, 0, 0);
         this.name.style.pointerEvents = "none";
@@ -59,18 +61,20 @@ export abstract class NCStatusWnd {
     public isVisible() { return !this.element.hidden; }
     public setVisible(isVisible: boolean) { this.element.hidden = !isVisible; }
 
+    protected getWidthKey(owner: string) { return `wnd:${owner}:${this.windowName}:width`; }
+
     protected restoreWidth() {
         const owner = this.layer.getManager().getWindowOwner();
-        const saved = owner === null ? null : localStorage.getItem(`wnd:${owner}:${this.windowName}:width`);
-        const width = saved === null ? MIN_WIDTH : JSON.parse(saved);
+        const saved = owner === null ? null : localStorage.getItem(this.getWidthKey(owner));
+        const width = saved === null ? this.layout.minWidth : JSON.parse(saved);
 
-        if (!Number.isInteger(width) || width < MIN_WIDTH || width > MAX_WIDTH) throw new Error(`Invalid status width.`);
+        if (!Number.isInteger(width) || width < this.layout.minWidth || width > this.layout.maxWidth) throw new Error(`Invalid status width.`);
 
         this.resize(width - this.width, false);
     }
 
     public resize(delta: number, save = true) {
-        const size = Math.max(0, Math.min(MAX_WIDTH - MIN_WIDTH, this.sizeDelta + delta)), change = size - this.sizeDelta;
+        const size = Math.max(0, Math.min(this.layout.maxWidth - this.layout.minWidth, this.sizeDelta + delta)), change = size - this.sizeDelta;
 
         this.sizeDelta = size;
         this.width += change;
@@ -79,7 +83,7 @@ export abstract class NCStatusWnd {
         const owner = this.layer.getManager().getWindowOwner();
 
         if (save && change !== 0 && owner !== null) {
-            localStorage.setItem(`wnd:${owner}:${this.windowName}:width`, JSON.stringify(this.width));
+            localStorage.setItem(this.getWidthKey(owner), JSON.stringify(this.width));
             this.layer.saveWindowPosition(this.element);
         }
     }

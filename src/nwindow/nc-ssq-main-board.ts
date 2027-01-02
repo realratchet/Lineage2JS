@@ -1,7 +1,7 @@
 import NCFrameCtrl from "./nc-frame-ctrl";
 import NDomLayer, { NDOM_SCROLL_TEXTURES, type NDomButton_T, type NDomScrollPane_T } from "./ndom";
 import { FontType_T } from "./nwindow-canvas";
-import { SSQPeriod_T, SSQPage_T, type SSQStatus_T, type SSQRecord_T, type SSQFestival_T, type SSQSealStatus_T, type SSQSealPrediction_T } from "../network/game-packets";
+import { SSQPeriod_T, SSQPage_T, type SSQStatus_T, type SSQRecord_T, type SSQFestival_T, type SSQSealStatus_T, type SSQSealPrediction_T } from "@chronicle/network/game-packets";
 import { SKIN_SLOTS } from "./skin-textures";
 import SystemMessage_T from "./system-message";
 import SysString_T from "./sys-string";
@@ -70,7 +70,7 @@ export class NCSSQMainBoard {
         this.element.hidden = true;
         this.element.tabIndex = -1;
         layer.tile(this.element, 0, 20, 256, 28, 0, 0, 256, 28, TEX_BACK);
-        NCFrameCtrl.createDOM(layer, this.element, 256, manager.strings.itemNames[5707], false, () => this.setVisible(false));
+        NCFrameCtrl.createDOM(layer, this.element, 256, this.getTitle(), false, () => this.setVisible(false));
         for (let index = 0; index < 3; index++) {
             const label = manager.getSysString(SysString_T.GeneralRecord + index);
             const tab = layer.tab(this.element, 12 + index * 75, 25, 74, 23, TEX_TAB, TEX_TAB_SELECTED, label, null, () => this.select(index));
@@ -106,6 +106,7 @@ export class NCSSQMainBoard {
         });
     }
 
+    protected getTitle() { return this.layer.getManager().strings.itemNames[5707]; }
     public placeOnScreen(_width: number, height: number) { this.layer.place(this.element, 0, Math.trunc(height * 0.5 - 252)); }
     public isVisible() { return !this.element.hidden; }
     public setVisible(visible: boolean) {
@@ -453,12 +454,7 @@ export class NCSSQMainBoard {
             onPress(this.layer.toUI(event.clientX - rect.left) !== 0 || this.layer.toUI(event.clientY - rect.top) !== 0);
             (parent.parentElement as HTMLElement).focus();
         });
-        button.addEventListener("keydown", event => {
-            if (event.repeat || event.key !== "Enter" && event.key !== " ") return;
-
-            event.preventDefault();
-            onPress();
-        });
+        this.layer.bindButtonKeys(button, () => onPress(), false);
     }
 
     protected button(parent: HTMLElement, x: number, y: number, label: string, onPress: () => void) {
@@ -467,13 +463,7 @@ export class NCSSQMainBoard {
         button.tabIndex = 0;
         button.setAttribute("role", "button");
         button.setAttribute("aria-label", label);
-        button.addEventListener("keydown", event => {
-            if (event.repeat || event.key !== "Enter" && event.key !== " ") return;
-
-            event.preventDefault();
-            this.layer.getManager().playButtonSound(true);
-            onPress();
-        });
+        this.layer.bindButtonKeys(button, onPress);
         return button;
     }
 }

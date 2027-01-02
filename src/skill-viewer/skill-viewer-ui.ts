@@ -399,16 +399,21 @@ export class SkillViewerUI {
         }
     }
 
-    protected async cast(skill: SkillViewerSkill_T = this.skill): Promise<void> {
-        if (!skill) return;
+    protected async cast(skill: SkillViewerSkill_T = this.skill): Promise<string[] | undefined> {
+        if (!skill) return undefined;
 
         try {
             const skipped = await this.stage.cast(skill);
 
-            for (const name of skipped) this.log(skill.isNpcOnly ? `${name}: has no attacks` : `${name}: skill ${skill.id} is passive or has no animation, not castable`, true);
+            for (const name of skipped) {
+                if (this.stage.isPlayerViewer) this.log(`${name}: ${skill.id} ${skill.name} has no standalone cast animation`);
+                else this.log(skill.isNpcOnly ? `${name}: has no attacks` : `${name}: skill ${skill.id} is passive or has no animation, not castable`, true);
+            }
+            return skipped;
         } catch (error) {
             this.stage.stop();
             this.log(`${skill.id} ${skill.name}: ${(error as Error).message}`, true);
+            return undefined;
         }
     }
 

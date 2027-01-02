@@ -1,8 +1,8 @@
 import NCFrameCtrl from "./nc-frame-ctrl";
 import NDomLayer, { NDOM_SCROLL_TEXTURES, type NDomScrollPane_T } from "./ndom";
-import { FontType_T } from "./nwindow-canvas";
-import type { InventoryEntry_T } from "./nc-inventory-wnd";
-import { SKIN_SLOTS } from "./skin-textures";
+import { FontType_T } from "@chronicle/nwindow/nwindow-canvas";
+import type { InventoryEntry_T } from "@chronicle/nwindow/nc-inventory-wnd";
+import { SKIN_SLOTS } from "@chronicle/nwindow/skin-textures";
 import SysString_T from "./sys-string";
 import NWindowStyle from "./nwindow-style";
 
@@ -66,6 +66,7 @@ export class NCItemEnchantWnd {
         if (this.onHideTooltip) this.onHideTooltip();
     }
 
+    protected getTitle(name: string, label: string) { return `${name}(${label})`; }
     public async show(itemId: number, items: InventoryEntry_T[]) {
         this.setVisible(false);
         this.items = items;
@@ -73,7 +74,7 @@ export class NCItemEnchantWnd {
         if (this.items !== items) return;
 
         const manager = this.layer.getManager();
-        const title = `${manager.strings.itemNames[itemId]}(${manager.getSysString(SysString_T.ItemEnchant)})`;
+        const title = this.getTitle(manager.strings.itemNames[itemId], manager.getSysString(SysString_T.ItemEnchant));
 
         this.layer.renderText(this.caption, title, NWindowStyle.WINDOW_TITLE_COLOR);
         this.element.setAttribute("aria-label", title);
@@ -99,12 +100,7 @@ export class NCItemEnchantWnd {
 
                 this.select(index);
             });
-            button.addEventListener("keydown", event => {
-                if (event.repeat || event.key !== "Enter" && event.key !== " ") return;
-
-                event.preventDefault();
-                this.select(index);
-            });
+            this.layer.bindButtonKeys(button, () => this.select(index), false);
             button.addEventListener("mouseenter", () => { if (this.onTooltip) this.onTooltip(item, button, this.selected === index); });
             button.addEventListener("mouseleave", () => { if (this.onHideTooltip) this.onHideTooltip(); });
             this.list.content.appendChild(button);

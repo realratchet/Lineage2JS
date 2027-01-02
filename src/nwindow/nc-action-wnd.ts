@@ -1,17 +1,17 @@
-import NCTooltip from "./nc-tooltip";
+import NCTooltip from "@chronicle/nwindow/nc-tooltip";
+import { ACTION_LAYOUT, PAGE_LAYOUT } from "@chronicle/nwindow/window-layout";
 import type NDomLayer from "./ndom";
 import { FontType_T } from "./nwindow-canvas";
-import { ActionCategory_T, type GameStrings_T } from "../assets/decode-worker/decode-protocol";
+import { ActionCategory_T, type GameStrings_T } from "@chronicle/assets/decode-worker/decode-protocol";
 import SysString_T from "./sys-string";
-import { ActionType_T } from "../network/command-parser";
+import { ActionType_T } from "@chronicle/network/command-parser";
 import NWindowStyle from "./nwindow-style";
+import { ACTION_STYLE } from "@chronicle/nwindow/window-style";
 
-const TEX_BACK = "L2UI_CH3.ActionWnd.Action_Back";
-const TEX_OUTLINE = "L2UI_CH3.InventoryWnd.Inventory_OutLine";
-const TEX_PRESSED = "L2UI_CH3.InventoryWnd.Inventory_OutLine_down";
+const { back: TEX_BACK, outline: TEX_OUTLINE, pressed: TEX_PRESSED } = ACTION_STYLE;
 
 export class NCActionWnd { // C4 NWindow RVA 0x506a0 (groups), 0x4d2a0 (labels).
-    public static getTextures() { return [TEX_BACK, TEX_OUTLINE, TEX_PRESSED, ...new NCTooltip().getTextures()]; }
+    public static getTextures() { return [TEX_BACK, TEX_OUTLINE, TEX_PRESSED, ...NCTooltip.getTextures()]; }
     public readonly element: HTMLDivElement;
     public onUse: (id: number, ctrl: boolean, shift: boolean) => void = null;
     public actionsReady = false;
@@ -21,11 +21,13 @@ export class NCActionWnd { // C4 NWindow RVA 0x506a0 (groups), 0x4d2a0 (labels).
     protected readonly lists: HTMLDivElement[] = [];
 
     public constructor(protected readonly layer: NDomLayer, parent: HTMLElement) {
-        this.element = layer.createWindow(0, 66, 256, 335, parent);
-        layer.tile(this.element, 0, 0, 256, 335, 0, 0, 256, 335, TEX_BACK);
-        [[SysString_T.BasicActions, 11, 25, 104], [SysString_T.PartyActions, 141, 155, 34], [SysString_T.SocialActions, 201, 215, 104]].forEach(([id, labelY, y, height]) => {
-            layer.text(this.element, layer.getManager().getSysString(id), NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 22, labelY);
-            const list = layer.createWindow(18, y, 219, height, this.element);
+        this.element = layer.createWindow(0, ACTION_LAYOUT.y, PAGE_LAYOUT.width, ACTION_LAYOUT.height, parent);
+        layer.tile(this.element, 0, ACTION_LAYOUT.backY, PAGE_LAYOUT.width, ACTION_LAYOUT.backHeight, 0, 0, PAGE_LAYOUT.width, ACTION_LAYOUT.backHeight, TEX_BACK);
+        [SysString_T.BasicActions, SysString_T.PartyActions, SysString_T.SocialActions].forEach((id, index) => {
+            const labelY = ACTION_LAYOUT.labels[index], [y, height] = ACTION_LAYOUT.lists[index];
+
+            if (labelY !== null) layer.text(this.element, layer.getManager().getSysString(id), NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, ACTION_LAYOUT.labelX, labelY);
+            const list = layer.createWindow(ACTION_LAYOUT.listX, y, ACTION_LAYOUT.listWidth, height, this.element);
 
             list.style.overflow = "hidden";
             this.lists.push(list);
@@ -77,7 +79,7 @@ export class NCActionWnd { // C4 NWindow RVA 0x506a0 (groups), 0x4d2a0 (labels).
             button.dataset.icon = action.icon;
             button.setAttribute("aria-label", action.command);
             layer.tooltip(this.element, button, NCTooltip.action(this.layer.getManager().strings, Number(id)));
-            layer.place(button, index % 6 * 37, Math.trunc(index / 6) * 35, index % 6 === 5 ? 38 : 37, 35);
+            layer.place(button, index % 6 * PAGE_LAYOUT.cellPitch, Math.trunc(index / 6) * 35, index % 6 === 5 ? 38 : PAGE_LAYOUT.cellPitch, 35);
             layer.tile(button, 1, 1, 32, 32, 0, 0, 32, 32, action.icon);
             layer.tile(button, 0, 0, 34, 34, 0, 0, 34, 34, TEX_OUTLINE);
             const frame = layer.tile(button, 0, 0, 34, 34, 0, 0, 34, 34, TEX_PRESSED);

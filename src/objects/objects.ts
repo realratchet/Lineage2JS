@@ -3,9 +3,8 @@ import type * as THREE from "three";
 import type { ScriptHost_T } from "../ue-script/vm";
 import type Terrain from "./terrain";
 import type BSPCollider from "./bsp-collider";
-import type { IBSPNodeSurfaceDecodeInfo_T, CollisionTriangleIndex_T } from "@l2js/engine/contracts/mesh";
-
-export type { CollisionTriangleIndex_T } from "@l2js/engine/contracts/mesh";
+import type { CollisionTriangleIndex_T } from "@l2js/engine/contracts/mesh";
+import type { CollisionModel_T } from "../physics/collision-model";
 
 export function getScriptActor(actor: ICollidable | null): ScriptHost_T | null {
     if (!actor) return null;
@@ -25,9 +24,16 @@ export function getScriptActor(actor: ICollidable | null): ScriptHost_T | null {
     return actor as unknown as ScriptHost_T;
 }
 
+export function getTraceProperty(actor: ScriptHost_T, name: string): any {
+    if (actor.getUnrealScriptProperty) return actor.getUnrealScriptProperty(name);
+    const properties = actor.scriptProperties;
+    return properties instanceof Map ? properties.get(name) : properties?.[name];
+}
+
 export type ICollidable = THREE.Object3D & {
     readonly isCollidable: boolean;
     scriptClassId?: string;
+    bImmediatelyStop?: boolean;
 
     createCollider(physicsWorld: RAPIER.World): RAPIER.Collider;
     releaseCollider?(): void;
@@ -42,23 +48,6 @@ export type ICollidable = THREE.Object3D & {
     getBasedActors?(): ReadonlySet<ICollidable>;
     addBasedActor?(actor: ICollidable): void;
     removeBasedActor?(actor: ICollidable): void;
-};
-
-export type CollisionHull_T = {
-    planes: [number, number, number, number, number][];
-    boxPlanes: [number, number, number, number, number][];
-    bounds: THREE.Box3;
-};
-
-export type CollisionModel_T = {
-    planes: Float32Array;
-    children: Int32Array;
-    isCsg: Uint8Array;
-    hullIndices: Int32Array;
-    hulls: CollisionHull_T[];
-    rootOutside: boolean;
-    bounds: THREE.Box3;
-    surfaces?: IBSPNodeSurfaceDecodeInfo_T[];
 };
 
 type CollisionPrimitiveUnion_T = {
@@ -108,6 +97,19 @@ type CollisionPrimitiveUnion_T = {
 export type CollisionPrimitiveKind = CollisionPrimitiveUnion_T["kind"];
 
 export type CollisionPrimitive_T<T extends CollisionPrimitiveKind = CollisionPrimitiveKind> = Extract<CollisionPrimitiveUnion_T, { kind: T }>;
+
+export function getCollisionFlag(name: string) {
+    switch (name) {
+        case "bcollideactors": return "collideActors";
+        case "bcollideworld": return "collideWorld";
+        case "bblockactors": return "blockActors";
+        case "bblockplayers": return "blockPlayers";
+        case "bblockzeroextenttraces": return "blockZeroExtent";
+        case "bblocknonzeroextenttraces": return "blockNonZeroExtent";
+        case "bworldgeometry": return "worldGeometry";
+        default: return null;
+    }
+}
 
 export type ActorCollisionProfile_T = {
     collideActors: boolean;

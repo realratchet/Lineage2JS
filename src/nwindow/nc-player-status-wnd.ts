@@ -1,5 +1,5 @@
-import { PLAYER_EXPERIENCE_TABLE as EXPERIENCE_TABLE } from "../game/experience";
-import NCStatusWnd from "./nc-status-wnd";
+import { PLAYER_EXPERIENCE_TABLE as EXPERIENCE_TABLE } from "@chronicle/game/experience";
+import NCStatusWnd from "@chronicle/nwindow/nc-status-wnd";
 import type NDomLayer from "./ndom";
 import NWindowStyle from "./nwindow-style";
 
@@ -52,11 +52,13 @@ export class NCPlayerStatusWnd extends NCStatusWnd { // NCPlayerStatusWnd: NCCon
         this.values = layer.createWindow(0, 0, 0, HEIGHT, this.element);
         this.values.style.pointerEvents = "none";
         this.createSizeCtrl(0, 4);
-        this.element.addEventListener("click", event => {
-            if (event.button !== 0 || this.grip.contains(event.target as Node) || this.sizeCtrl.contains(event.target as Node)) return;
-            if (this.onClick) this.onClick(event.shiftKey);
-        });
+        this.element.addEventListener("mousedown", event => this.onPress(event));
         this.update();
+    }
+
+    protected onPress(event: MouseEvent) { // NCPlayerStatusWnd::OnLButtonDown, C4 0x1010d7d0
+        if (event.button !== 0 || event.detail > 1 || this.grip.contains(event.target as Node) || this.sizeCtrl.contains(event.target as Node)) return;
+        if (this.onClick) this.onClick(event.shiftKey);
     }
 
     public placeOnScreen() { this.restoreWidth(); }
@@ -90,6 +92,18 @@ export class NCPlayerStatusWnd extends NCStatusWnd { // NCPlayerStatusWnd: NCCon
         this.regenStamp = now;
     }
 
+    protected getBarWidth() { return this.width - 22; }
+
+    protected drawLevel(level: string) {
+        const layer = this.layer;
+
+        if (level.length === 1) layer.digits(this.values, level, LEVEL_COLOR, undefined, 27 - Math.trunc(layer.getManager().canvas.measureDigits(level) / 2), 12);
+        else {
+            layer.digits(this.values, level[0], LEVEL_COLOR, undefined, 20, 12);
+            layer.digits(this.values, level[1], LEVEL_COLOR, undefined, 27, 12);
+        }
+    }
+
     protected drawValueRow(y: number, barW: number, label: string, current: number, maximum: number) {
         const layer = this.layer, half = Math.trunc(barW / 2), text = String(current);
 
@@ -100,7 +114,7 @@ export class NCPlayerStatusWnd extends NCStatusWnd { // NCPlayerStatusWnd: NCCon
     }
 
     protected update() {
-        const layer = this.layer, W = this.width, barW = W - 22, status = this.status;
+        const layer = this.layer, W = this.width, barW = this.getBarWidth(), status = this.status;
 
         this.layoutFrame(HEIGHT, [TEX_BACK1, TEX_BACK2, TEX_SIZECONTROL1], 76, 4, 4);
         layer.place(this.sizeControl2, W - 5, 4);
@@ -115,7 +129,7 @@ export class NCPlayerStatusWnd extends NCStatusWnd { // NCPlayerStatusWnd: NCCon
 
         const levelStart = EXPERIENCE_TABLE[status.level], levelEnd = EXPERIENCE_TABLE[status.level + 1];
         const expW = levelEnd ? Math.min(Math.trunc((status.exp - levelStart) * barW / (levelEnd - levelStart)), barW) : 0;
-        const hpW = barWidth(status.curHp, status.maxHp, barW), isWarning = status.curHp < Math.trunc(status.maxHp / 10) * 3; // NCStatusBarCtrl 0x10112be0: warning below 30% of max (truncated)
+        const hpW = barWidth(status.curHp, status.maxHp, barW), isWarning = status.curHp < Math.trunc(status.maxHp / 10) * 3; // NCStatusBarCtrl 0x10112be0: warning below 30% of max, max/10 truncated first.
         const [cpBack, mpBack, expBack, cp, mp, exp, hpBack, hp, hpFill, hpWarn] = this.arrBars;
         const fillW = this.regenAmount !== 0 ? Math.min(Math.trunc(barW * this.regenAmount / status.maxHp), barW - hpW) : 0; // overlay clipped by the gauge SetClip
 
@@ -133,17 +147,10 @@ export class NCPlayerStatusWnd extends NCStatusWnd { // NCPlayerStatusWnd: NCCon
         if (levelEnd) {
             const percent = `${((status.exp - levelStart) * 100 / (levelEnd - levelStart)).toFixed(2)}%`;
 
-            layer.digits(this.values, percent, TEXT_COLOR, undefined, Math.trunc(barW / 2) - Math.trunc(layer.measureText(percent) / 2) + 12, 71);
+            layer.digits(this.values, percent, TEXT_COLOR, undefined, Math.trunc(barW / 2) - Math.trunc(layer.measureText(percent) / 2) + this.width - barW - 10, 71);
         }
 
-        const level = String(status.level);
-
-        if (status.level <= 9) layer.digits(this.values, level, LEVEL_COLOR, undefined, 27 - Math.trunc(layer.getManager().canvas.measureDigits(level) / 2), 12);
-        else {
-            layer.digits(this.values, level[0], LEVEL_COLOR, undefined, 20, 12);
-            layer.digits(this.values, level[1], LEVEL_COLOR, undefined, 27, 12);
-        }
-
+        this.drawLevel(String(status.level));
         this.drawValueRow(29, barW, "CP", status.curCp, status.maxCp);
         this.drawValueRow(43, barW, "HP", status.curHp, status.maxHp);
         this.drawValueRow(57, barW, "MP", status.curMp, status.maxMp);

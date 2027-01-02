@@ -493,6 +493,8 @@ export abstract class BaseEmitter extends Object3D {
         this.initialSettings.velocity.min.x = this.initialSettings.velocity.max.x = velocity;
     }
 
+    public multiplyOpacity(opacity: number): void { this.opacity *= opacity; }
+
     public getLightTexture(): Texture | null {
         const mesh = (this.instancedMesh || this.particlePool[0]) as { material?: THREE.Material | THREE.Material[] };
         const material = mesh ? (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material) as any : null;
@@ -693,7 +695,7 @@ export abstract class BaseEmitter extends Object3D {
 
         this.maxParticles = this.maxParticles ?? this.generalSettings.maxParticles;
 
-        const poolSize = this.forcedMaxParticles ? this.maxParticles : this.maxParticles * 2;
+        const poolSize = this.getPoolSize();
 
         this.particles = new Array(poolSize).fill(1).map(() => new Particle_T())
         this.realMeshNormal = new Vector3().copy(this.meshNormal).normalize();
@@ -702,6 +704,8 @@ export abstract class BaseEmitter extends Object3D {
 
         // debugger;
     }
+
+    protected getPoolSize(): number { return this.forcedMaxParticles ? this.maxParticles : this.maxParticles * 2; }
 
     protected finishConstruction(config: EmitterConfig_T): void {
         this.initSettings(config);
@@ -712,7 +716,7 @@ export abstract class BaseEmitter extends Object3D {
             this.add(this.particleSpace);
         }
 
-        const poolSize = this.forcedMaxParticles ? this.maxParticles : this.maxParticles * 2;
+        const poolSize = this.getPoolSize();
 
         this.particlePool = [];
 

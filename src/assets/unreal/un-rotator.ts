@@ -1,6 +1,6 @@
-import GMath from "./un-gmath";
+import FVector from "./un-vector";
 import UObject from "./un-object";
-import { getRotatorQuaternionElements } from "./utils/rotator";
+import { cosAngle, getRotatorQuaternionElements, sinAngle } from "./utils/rotator";
 import type { EulerArr, QuaternionArr } from "./library-types";
 
 
@@ -40,7 +40,11 @@ export abstract class FRotator extends UObject {
         });
     }
 
-    public toVector() { return GMath().unitCoords.div(this).xAxis; }
+    public toVector() {
+        const pitchCos = cosAngle(this.pitch);
+        // The FCoords dot products turn negative zero into positive zero.
+        return FVector.make(pitchCos * cosAngle(this.yaw) + 0, pitchCos * sinAngle(this.yaw) + 0, sinAngle(this.pitch));
+    }
     public toArray() { return [this.pitch, this.yaw, this.roll]; }
 
     public getEulerElements(): EulerArr {

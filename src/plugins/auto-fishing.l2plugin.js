@@ -71,7 +71,7 @@ export default function main() {
     }
 
     return {
-        id: "auto-fishing", name: "Auto Fishing", version: 1,
+        id: "auto-fishing", name: "Auto Fishing", version: 1, minimumChronicle: "c4",
         shortcut: Fishing, skills: [Fishing, Pumping, Reeling], items: FishingShots,
         events: ["fishing", "fishingEnd", "inventory"],
         stopOn: ["playerMove", "playerAttacked", "playerDamaged", "playerTeleported"],

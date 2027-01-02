@@ -1,11 +1,13 @@
+import { DEFAULT_COLOR, HTML_LINK_COLOR, LABEL_COLOR, WINDOW_TITLE_COLOR } from "@chronicle/nwindow/nwindow-colors";
+
 export class NWindowStyle {
-    public static readonly DEFAULT_COLOR: number = 0xffdcdcdc;
-    public static readonly LABEL_COLOR: number = 0xffe6dcbe;
+    public static readonly DEFAULT_COLOR: number = DEFAULT_COLOR;
+    public static readonly LABEL_COLOR: number = LABEL_COLOR;
     public static readonly CP_COLOR: number = 0xffcaa344;
     public static readonly VALUE_COLOR: number = 0xffb09b79;
     public static readonly MUTED_LABEL_COLOR: number = 0xffa3a3a3;
     public static readonly DISABLED_LABEL_COLOR: number = 0xffa0a0a0;
-    public static readonly WINDOW_TITLE_COLOR: number = 0xffc8d2dc;
+    public static readonly WINDOW_TITLE_COLOR: number = WINDOW_TITLE_COLOR;
     public static readonly DESCRIPTION_COLOR: number = 0xffb2becf;
     public static readonly GRAY_COLOR: number = 0xff808080;
     public static readonly LIGHT_GRAY_COLOR: number = 0xffb4b4b4;
@@ -34,7 +36,7 @@ export class NWindowStyle {
     public static readonly MESSENGER_SPEAKER_COLOR: number = 0xff929292;
     public static readonly MESSENGER_ERROR_COLOR: number = 0xffe37171;
 
-    public static readonly HTML_LINK_COLOR: number = 0xff6699ff;
+    public static readonly HTML_LINK_COLOR: number = HTML_LINK_COLOR;
     public static readonly HTML_LEVEL_COLOR: number = 0xffffcc00;
     public static readonly ZONE_TITLE_COLOR: number = 0xfff0f0dc;
     public static readonly MAP_GRID_COLOR: number = 0x40000000;

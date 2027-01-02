@@ -1,37 +1,39 @@
 import PawnSimulation from "./pawn-simulation";
-import NetworkSession, { GMTransferPhase_T } from "./network-session";
-import NetworkActors, { type NetObject_T } from "./network-actors";
-import NetworkMovement from "./network-movement";
+import NetworkSession, { GMTransferPhase_T } from "@chronicle/network/network-session";
+import NetworkActors, { type NetObject_T } from "@chronicle/network/network-actors";
+import NetworkMovement from "@chronicle/network/network-movement";
 import NetworkMonRace from "./network-mon-race";
-import NetworkEventMatch from "./network-event-match";
-import NetworkCombat from "./network-combat";
-import NetworkItems from "./network-items";
-import NetworkCommunity from "./network-community";
+import NetworkEventMatch from "@chronicle/network/network-event-match";
+import NetworkCombat from "@chronicle/network/network-combat";
+import NetworkItems from "@chronicle/network/network-items";
+import NetworkCommunity from "@chronicle/network/network-community";
 import { Raycaster, Vector3, type Object3D } from "three";
 import BaseActor from "../base-actor";
 import type { CharacterCreate_T } from "./game-client";
-import type { GameGUI_T, Nameplate_T } from "../nwindow/nconsole-wnd";
-import getCommandTokens, { CommandType_T, ActionType_T, getSkillCommandId } from "./command-parser";
+import type { GameGUI_T, Nameplate_T } from "@chronicle/nwindow/nconsole-wnd";
+import getCommandTokens, { CommandType_T, ActionType_T, getSkillCommandId } from "@chronicle/network/command-parser";
 import MacroExecutor from "./macro-executor";
 import PluginHost from "../plugins/plugin-host";
 import Vehicle from "../objects/vehicle";
 import GroundPickup from "../objects/ground-pickup";
-import * as GamePackets from "./game-packets";
+import * as GamePackets from "@chronicle/network/game-packets";
 import PawnFishingComponent from "../objects/components/pawn-fishing-component";
-import PawnCubicComponent from "../objects/components/pawn-cubic-component";
+import PawnCubicComponent from "@chronicle/objects/components/pawn-cubic-component";
 import PawnAbnormalComponent from "../objects/components/pawn-abnormal-component";
+import type TransformComponent from "../objects/components/transform-component";
 import type NpcLifecycleComponent from "../objects/components/npc-lifecycle-component";
 import { getProperty } from "../ue-script/vm";
-import PacketReader from "./packet-reader";
+import PacketReader from "@chronicle/network/packet-reader";
 import type { PawnCreateSelection_T } from "../nwindow/nc-pawn-create-wnd";
 import type { IEngineComponent } from "../game/components";
 import type GameManager from "../game/game-manager";
 import type MovableObject from "../objects/movable-object";
 import type { ICollidable } from "../objects/objects";
-import { getDistance } from "./network-location";
+import { getDistance } from "../utils/vector";
 import SystemMessage_T from "../nwindow/system-message";
 import { ActionCategory_T } from "../assets/decode-worker/decode-protocol";
 import { EInputKey_T, EInputAction_T } from "@l2js/engine/contracts/input";
+import { minChronicle } from "../chronicle-range";
 
 const TARGET_COMMAND_DELAY = Math.fround(0.001);
 const tmpPlayerLocation = new Vector3();
@@ -183,6 +185,16 @@ export class NetworkManager implements IEngineComponent<GameManager> {
         }
     }
 
+    protected getCommandName(tokens: string[]) { return tokens.slice(1).join(" "); }
+
+    @minChronicle("C3")
+    protected handleMissingCommandName(type: CommandType_T, color: number) {
+        const target = type === CommandType_T.block ? this.community.getSelectedPlayer() : null; // NWindow 0x10053345.
+
+        if (target) this.community.block(GamePackets.BlockType_T.BLOCK, target.name);
+        else this.ui.addSystemMessage(this.ui.getStrings().systemMessages[SystemMessage_T.WriteNameAfterCommand], color);
+    }
+
     public execCommand(text: string, isShift: boolean = false, isCtrl: boolean = false, isFixed: boolean = isShift) {
         if (!this.actors.inWorld) return;
         if (text.startsWith("//")) {
@@ -237,11 +249,11 @@ export class NetworkManager implements IEngineComponent<GameManager> {
             case CommandType_T.deletealliancecrest: this.community.setAllyCrest(new Uint8Array(0)); break;
             case CommandType_T.target: {
                 if (tokens.length < 2) {
-                    this.ui.addSystemMessage(strings.systemMessages[SystemMessage_T.WriteNameAfterCommand], strings.systemMessageColors[SystemMessage_T.WriteNameAfterCommand]);
+                    this.handleMissingCommandName(type, strings.systemMessageColors[SystemMessage_T.WriteNameAfterCommand]);
                     break;
                 }
 
-                const name = tokens.slice(1).join(" ").toLowerCase();
+                const name = this.getCommandName(tokens).toLowerCase();
                 let target: NetObject_T = null;
 
                 if (!name) break;
@@ -262,7 +274,7 @@ export class NetworkManager implements IEngineComponent<GameManager> {
                 break;
             case CommandType_T.Leave: this.useAction(ActionType_T.partyleave); break;
             case CommandType_T.Dismiss:
-                if (tokens.length > 1) this.community.oustPartyMember(tokens.slice(1).join(" ")); else this.useAction(ActionType_T.partydismiss);
+                if (tokens.length > 1) this.community.oustPartyMember(this.getCommandName(tokens)); else this.useAction(ActionType_T.partydismiss);
                 break;
             case CommandType_T.changepartyleader: if (tokens[1]) this.community.changePartyLeader(tokens[1]); else this.useAction(ActionType_T.leaderchange); break;
             case CommandType_T.vendor: this.useAction(ActionType_T.vendor); break;
@@ -281,27 +293,18 @@ export class NetworkManager implements IEngineComponent<GameManager> {
             case CommandType_T.unsummon: this.useAction(ActionType_T.unsummon); break;
             case CommandType_T.summonmove: this.useAction(ActionType_T.summonmove); break;
             case CommandType_T.petmove: this.useAction(ActionType_T.petmove); break;
-            case CommandType_T.invitechannel: {
-                const target = this.actors.objects.get(this.getTargetId());
+            case CommandType_T.invitechannel: case CommandType_T.banchannel: { // GetNextToken, C4 0x100596e6 / 0x1005979c.
+                const name = text.length === tokens[0].length ? this.community.getSelectedPlayer()?.name : tokens[1]?.trim();
 
-                if (tokens[1]) this.community.inviteToCommandChannel(tokens[1]);
-                else if (target && target.kind !== "npc") this.community.inviteToCommandChannel(target.name);
-                else this.ui.addSystemMessage(strings.systemMessages[SystemMessage_T.SelectTargetOrEnterName], 0xffb09b79);
-                break;
-            }
-            case CommandType_T.banchannel: {
-                const target = this.actors.objects.get(this.getTargetId());
-
-                if (tokens.length > 1) this.community.oustFromCommandChannel(tokens.slice(1).join(" "));
-                else if (target && target.kind !== "npc") this.community.oustFromCommandChannel(target.name);
-                else this.ui.addSystemMessage(strings.systemMessages[SystemMessage_T.SelectTargetOrEnterName], 0xffb09b79);
+                if (!name) this.ui.addSystemMessage(strings.systemMessages[SystemMessage_T.SelectTargetOrEnterName], 0xffb09b79);
+                else if (type === CommandType_T.invitechannel) this.community.inviteToCommandChannel(name);
+                else this.community.oustFromCommandChannel(name);
                 break;
             }
             case CommandType_T.friendinvite: case CommandType_T.frienddel: case CommandType_T.block: case CommandType_T.unblock: {
-                const target = type === CommandType_T.block ? this.community.getSelectedPlayer() : null;
-                const name = tokens.length > 1 ? tokens.slice(1).join(" ") : target ? target.name : null;
+                const name = tokens.length > 1 ? this.getCommandName(tokens) : null;
 
-                if (name === null) this.ui.addSystemMessage(strings.systemMessages[SystemMessage_T.WriteNameAfterCommand], 0xffb09b79);
+                if (name === null) this.handleMissingCommandName(type, 0xffb09b79);
                 else if (type === CommandType_T.friendinvite) this.session.game.requestFriendInvite(name);
                 else if (type === CommandType_T.frienddel) this.community.deleteFriend(name);
                 else this.community.block(type === CommandType_T.block ? GamePackets.BlockType_T.BLOCK : GamePackets.BlockType_T.UNBLOCK, name);
@@ -327,11 +330,11 @@ export class NetworkManager implements IEngineComponent<GameManager> {
             case CommandType_T.startend_videorecording: this.useAction(ActionType_T.recstartstop); break;
             case CommandType_T.useskill: case CommandType_T.useskillforce: case CommandType_T.useskillstand: {
                 if (tokens.length < 2) {
-                    this.ui.addSystemMessage(strings.systemMessages[SystemMessage_T.WriteNameAfterCommand], strings.systemMessageColors[SystemMessage_T.WriteNameAfterCommand]);
+                    this.handleMissingCommandName(type, strings.systemMessageColors[SystemMessage_T.WriteNameAfterCommand]);
                     break;
                 }
 
-                const id = getSkillCommandId(strings.skillCommands, tokens.slice(1).join(" "));
+                const id = getSkillCommandId(strings.skillCommands, this.getCommandName(tokens));
 
                 if (id) this.combat.requestManualSkill(id, type === CommandType_T.useskillforce || type === CommandType_T.useskill && isCtrl, type === CommandType_T.useskillstand || type === CommandType_T.useskill && isFixed);
                 break;
@@ -345,31 +348,8 @@ export class NetworkManager implements IEngineComponent<GameManager> {
                 }
                 break;
             }
-            case CommandType_T.loc:
-            case CommandType_T.unstuck:
-            case CommandType_T.Time:
-            case CommandType_T.partyinfo:
-            case CommandType_T.enemylist:
-            case CommandType_T.attackerlist:
-            case CommandType_T.clanwarlist:
-            case CommandType_T.channeldelete:
-            case CommandType_T.channelleave:
-            case CommandType_T.clanpenalty:
-            case CommandType_T["View Current Results"]:
-            case CommandType_T.mount:
-            case CommandType_T.dismount:
-            case CommandType_T.summonsiege:
-            case CommandType_T.skill4036:
-            case CommandType_T.skill4138:
-            case CommandType_T.delay:
-            case CommandType_T.pledgewarinfo:
-            case CommandType_T.allywarinfo:
-            case CommandType_T.openchannel:
-            case CommandType_T.selfnickname:
-            case CommandType_T.warstatus:
-            case CommandType_T.chinatime: this.session.game.requestUserCommand(type); break;
             case CommandType_T.allywarstart: case CommandType_T.allywarstop: case CommandType_T.allywarsurrender: case CommandType_T.petspecial: case CommandType_T.channelinfo: break;
-            default: debugger; break;
+            default: this.session.game.requestUserCommand(type); break; // NWindow 0x100599d9 sends any other ID.
         }
     }
 
@@ -377,7 +357,7 @@ export class NetworkManager implements IEngineComponent<GameManager> {
     public bypass(command: string) { this.session.game.requestBypassToServer(command); }
     public link(link: string) { this.session.game.requestLinkHtml(link); }
     public requestRestartPoint(type: GamePackets.RestartPointType_T) { this.session.game.requestRestartPoint(type); }
-    public cancelTarget() { this.session.game.requestTargetCanceld(); }
+    public cancelTarget(isForced = false) { this.session.game.requestTargetCanceld(true, isForced); }
 
     public requestMoveTo(point: Vector3, actor: ICollidable = null) {
         this.plugins.publishEvent("playerMove");
@@ -402,8 +382,11 @@ export class NetworkManager implements IEngineComponent<GameManager> {
 
         const realId = getProperty(actor as any, "L2ServerObjectRealID") as number;
 
-        if ((actor as any).isMovableObject)
-            for (const [objectId, doorId] of this.actors.doors) if (doorId === realId) return objectId;
+        if ((actor as MovableObject).isMovableObject) {
+            const doorId = this.actors.getDoorObjectId(actor as MovableObject);
+
+            if (doorId) return doorId;
+        }
 
         return this.actors.staticObjects.get(realId) ?? 0;
     }
@@ -412,21 +395,31 @@ export class NetworkManager implements IEngineComponent<GameManager> {
         const objectId = this.getActorObjectId(actor);
         if (!objectId) return false;
 
-        if (isCtrl && !this.actors.objects.get(objectId)?.isDead) this.session.game.attackRequest(objectId, this.getPlayerLocation(), isShift);
+        if (isCtrl && !this.actors.objects.get(objectId)?.isDead && !this.actors.hasStaticObject(objectId)) this.session.game.attackRequest(objectId, this.getPlayerLocation(), isShift); // 0x1057b655
         else this.session.game.action(objectId, this.getPlayerLocation(), isShift);
 
         return true;
     }
 
     public requestPartyMemberAction(objectId: number, isShift: boolean, isCtrl: boolean) { // NWindow 0x1010daa0 -> 0x10071c00 / 0x100718b0
+        if (isCtrl && this.nextTargetLock) return;
+
         if (isCtrl) this.session.game.attackRequest(objectId, this.getPlayerLocation(), isShift);
         else this.session.game.action(objectId, this.getPlayerLocation(), isShift);
     }
 
-    public requestPartyMemberTarget(objectId: number) { // NWindow 0x1010db60 -> 0x10071a60: the member's own selected target
-        const member = this.actors.objects.get(objectId), target = member && this.actors.objects.get(member.selectedId);
+    public requestPartyMemberTarget(objectId: number, isShift = false) { // NWindow 0x1010db60 -> 0x10071a60: the member's own selected target
+        const member = this.actors.objects.get(objectId);
 
-        if (target) this.session.game.action(target.objectId, this.getPlayerLocation(), false);
+        if (!member || objectId <= 0 || member.selectedId <= 0) return;
+
+        if (this.actors.objects.has(member.selectedId)) this.session.game.action(member.selectedId, this.getPlayerLocation(), isShift);
+        else this.requestPartyStaticTarget(member.selectedId, isShift);
+    }
+
+    @minChronicle("C2")
+    protected requestPartyStaticTarget(objectId: number, isShift: boolean) { // C4 0x10071b2d
+        if (this.actors.hasStaticObject(objectId)) this.session.game.action(objectId, this.getPlayerLocation(), isShift);
     }
 
     public requestPetAction(objectId: number, isShift: boolean) {
@@ -463,7 +456,6 @@ export class NetworkManager implements IEngineComponent<GameManager> {
         if (this.ui.getInputModifiers()[0] && !object?.isDead) return 1;
         if (!object || object.objectId !== this.getTargetId()) return 0;
 
-        // shortcut: target relationship cursor overrides are not applied, add after tracing NWindow 0x1007d998..0x1007d9e1.
         if (!object.isDead && object.isAttackable) return 1;
         if (!object.isDead && object.kind === "npc") return 2;
 
@@ -476,14 +468,13 @@ export class NetworkManager implements IEngineComponent<GameManager> {
         }
     }
 
-    public requestPickup(raycaster: Raycaster, maxDistance: number, isShift: boolean = false): boolean {
-        const nearest = this.getPickup(raycaster, maxDistance);
-
-        if (!nearest) return false;
-
-        this.session.game.action(nearest.objectId, this.getPlayerLocation(), isShift);
-        return true;
+    public requestPickup(pickup: GroundPickup, isShift: boolean = false, isCtrl: boolean = false): void { // Ctrl attacks an item too, 0x1057b79f
+        if (isCtrl) this.session.game.attackRequest(pickup.objectId, this.getPlayerLocation(), isShift);
+        else this.session.game.action(pickup.objectId, this.getPlayerLocation(), isShift);
     }
+
+    @minChronicle("C3")
+    protected lockNextTarget() { this.nextTargetLock = true; }
 
     public getNextEnemy(radius: number, excluded: number): NetObject_T { // Engine 0x10421350.
         const player = this.actors.objects.get(this.actors.userId);
@@ -558,6 +549,7 @@ export class NetworkManager implements IEngineComponent<GameManager> {
         this.combat.leaveWorld();
         this.pawnSimulation.clear();
         this.movement.cancelTeleport();
+        this.movement.resetVehicleStatus();
         this.movement.isRunning = true;
         this.ui.setRunning(true);
         const render = this.manGame.getComponent("render");
@@ -575,8 +567,10 @@ export class NetworkManager implements IEngineComponent<GameManager> {
             if (lifecycle) lifecycle.resetDeath();
             for (const name of ["PhysicsVolume", "HeadVolume", "FootVolume"]) render.player.setUnrealScriptProperty(name, null); // sector volumes unload with the world
             render.player.setUnrealScriptProperty("bGetOnVehicle", false);
+            render.player.getComponent<TransformComponent>("transform").setBase(null); // no get-off packet, the connection may already be gone
         }
         this.manGame.getComponent("asset").playerController.setPawn(null);
+        this.manGame.getComponent("asset").setStreaming(render, false); // the lobby waits behind any sector still requested here
 
         render.clearViewportWindowParam();
         render.setZoneMusicEnabled(false);
@@ -598,9 +592,7 @@ export class NetworkManager implements IEngineComponent<GameManager> {
             this.actors.worldLevel = null;
             this.manGame.getComponent("asset").unloadAlwaysLoaded(render, `${level.index.x}_${level.index.y}`, level);
         }
-        this.actors.doors.clear();
-        this.actors.doorPositions.clear();
-        this.actors.doorStatuses.clear();
+        this.actors.clearDoors();
         this.actors.staticObjects.clear();
         this.actors.appearances.clear();
         this.actors.userInfo = null;
@@ -618,6 +610,7 @@ export class NetworkManager implements IEngineComponent<GameManager> {
         render.clearDice();
         this.gnoCategory = this.gnoElapsed = 0;
         this.gnoObjectId = -1;
+        this.nextTargetLock = false;
         this.items.inventory.clear();
         this.items.shortcuts.clear();
         this.items.autoSoulShots.clear();
@@ -651,7 +644,7 @@ export class NetworkManager implements IEngineComponent<GameManager> {
         this.community.clanMembers.clear();
         this.ui.setClan(null);
         this.ui.clearClanMembers();
-        this.items.aquireSkillFishing = false;
+        this.items.aquireSkillMode = GamePackets.AquireSkillMode_T.Class;
         this.items.aquireSkills = [];
         this.items.aquireSkillInfo = null;
         this.items.tradePartnerId = 0;
@@ -746,20 +739,19 @@ export class NetworkManager implements IEngineComponent<GameManager> {
         this.community.gmQuestList = null;
         this.community.gmItemList = null;
         this.community.gmWarehouseList = null;
+        this.community.gmHennaTarget = "";
         this.community.gmHennaStatus = null;
         this.community.snoops.clear();
         this.items.enchantSkills = [];
         this.items.enchantSkillInfo = null;
         this.community.eventMatchMessageType = -1;
-        this.community.questMarkId = 0;
-        this.community.hasNewMail = false;
         this.community.heroes = [];
         this.community.partyRoomMode = GamePackets.PartyRoomRole_T.Closed;
         this.community.partyRoomMembers.clear();
         this.community.isInCommandChannel = false;
         this.community.commandChannel = null;
         this.ui.closeCommandChannel();
-        this.community.commandChannelInviter = null;
+        this.community.commandChannelInvite = null;
         this.community.olympiadMode = GamePackets.OlympiadMode_T.None;
         this.community.olympiadUsers.clear();
         this.community.olympiadEffects.clear();
@@ -782,6 +774,12 @@ export class NetworkManager implements IEngineComponent<GameManager> {
 
     protected playLobbyVoice(name: string) { void this.manGame.getComponent("audio").playInterfaceVoice(`SystemMsg_e.${name}`); }
 
+    protected readMiniMapStatus(packet: PacketReader): number {
+        packet.d();
+
+        return packet.getRemaining() ? packet.c() : -1; // Engine 0x10405965 passes on the last byte alone
+    }
+
     public onPacket(opcode: GamePackets.GameServerPacket_T, packet: PacketReader) {
         switch (opcode) {
             case GamePackets.GameServerPacket_T.EventTrigger: {
@@ -793,7 +791,7 @@ export class NetworkManager implements IEngineComponent<GameManager> {
                 break;
             }
             case GamePackets.GameServerPacket_T.KeyPacket:
-                this.items.inventoryOrderNamespace = packet.d(); // Engine 0x103fe0ba, NWindow 0x10065d4d.
+                this.items.inventoryOrderNamespace = packet.d(); // Engine 0x103fe0ba, NWindow 0x10065d4d
                 this.session.game.authLogin(this.session.account, this.session.sessionKey);
                 break;
             case GamePackets.GameServerPacket_T.AuthLoginFail: {
@@ -816,17 +814,21 @@ export class NetworkManager implements IEngineComponent<GameManager> {
                 this.playLobbyVoice("char_creation"); // NConsoleWnd::AcceptNewCharacter 0x1006fbd0
                 void this.manGame.getComponent("asset").loadSound("SystemMsg_e.char_lobby"); // The new character's models would hold up its decode.
                 break;
-            case GamePackets.GameServerPacket_T.CharCreateOk:
-                this.session.onCharCreateOk(packet);
+            case GamePackets.GameServerPacket_T.CharCreateOk: // 0x103f1630 ignores the body
                 this.playLobbyVoice("char_lobby"); // NConsoleWnd::AcceptCharacterCreate 0x1006fd20
                 break;
             case GamePackets.GameServerPacket_T.NewCharacterFail:
                 if (packet.getRemaining()) throw new Error("Invalid NewCharacterFail payload.");
                 this.ui.showMessage(this.ui.getSystemMessage(SystemMessage_T.CharacterCreationFailed));
                 break;
-            case GamePackets.GameServerPacket_T.CharCreateFail: this.ui.showMessage(this.ui.getSystemMessage([SystemMessage_T.CharacterCreationFailed, SystemMessage_T.CharacterLimitReached, SystemMessage_T.NameAlreadyExists, SystemMessage_T.InvalidCharacterNameLength, SystemMessage_T.InvalidName][packet.d()])); break; // NWindow 0x100658f0
+            case GamePackets.GameServerPacket_T.CharCreateFail: this.ui.showCharacterCreationFailure(packet.d()); break;
             case GamePackets.GameServerPacket_T.CharDeleteOk: this.session.onCharDeleteOk(packet); break;
-            case GamePackets.GameServerPacket_T.CharDeleteFail: this.ui.showMessage(this.ui.getSystemMessage([undefined, SystemMessage_T.CharacterDeletionFailed, SystemMessage_T.CannotDeleteClanMember, SystemMessage_T.CannotDeleteClanLeader][packet.d()])); break; // NWindow 0x10065b40
+            case GamePackets.GameServerPacket_T.CharDeleteFail: { // NWindow 0x10065b40
+                const id = [undefined, SystemMessage_T.CharacterDeletionFailed, SystemMessage_T.CannotDeleteClanMember, SystemMessage_T.CannotDeleteClanLeader][packet.d()];
+
+                if (id !== undefined) this.ui.showMessage(this.ui.getSystemMessage(id));
+                break;
+            }
             case GamePackets.GameServerPacket_T.AttackOutOfRange:
             case GamePackets.GameServerPacket_T.AttackInCoolTime:
             case GamePackets.GameServerPacket_T.AttackDeadTarget: this.combat.onAttackRejected(packet); break;
@@ -842,10 +844,10 @@ export class NetworkManager implements IEngineComponent<GameManager> {
                 break;
             }
             case GamePackets.GameServerPacket_T.RequestTimeCheckPacket: {
-                const challenge = packet.d();
+                const interval = packet.d();
                 if (packet.getRemaining()) throw new Error("Invalid RequestTimeCheckPacket payload.");
 
-                this.session.timeCheck = { challenge, count: 0 }; // 0x74034a.
+                this.session.timeCheck = { interval, count: 0 }; // 0x10470330.
                 break;
             }
             case GamePackets.GameServerPacket_T.L2Friend: this.community.onL2Friend(packet); break;
@@ -894,7 +896,6 @@ export class NetworkManager implements IEngineComponent<GameManager> {
                 else this.ui.showWarRequest(SystemMessage_T.ConfirmAllianceCeasefire, [ally, character], 0, null); // NWindow 0x1007a8f0; the replies 0x6cb120, 0x6cb160 send nothing
                 break;
             }
-            case GamePackets.GameServerPacket_T.ShowRadar: this.community.onShowRadar(packet); break;
             case GamePackets.GameServerPacket_T.DeleteRadar: this.community.onDeleteRadar(packet); break;
             case GamePackets.GameServerPacket_T.ActionFailed: this.combat.onActionFailed(); break;
             case GamePackets.GameServerPacket_T.ClientAction: {
@@ -941,7 +942,7 @@ export class NetworkManager implements IEngineComponent<GameManager> {
             case GamePackets.GameServerPacket_T.SpawnItem: void this.actors.onSpawnItem(packet, false); break;
             case GamePackets.GameServerPacket_T.DropItem: void this.actors.onSpawnItem(packet, true); break;
             case GamePackets.GameServerPacket_T.GetItem: this.actors.onGetItem(packet); break;
-            case GamePackets.GameServerPacket_T.DeleteObject: this.actors.removeObject(packet.d(), true); break;
+            case GamePackets.GameServerPacket_T.DeleteObject: this.actors.onDeleteObject(packet); break;
             case GamePackets.GameServerPacket_T.CharMoveToLocation: this.movement.onMoveToLocation(packet); break;
             case GamePackets.GameServerPacket_T.MoveToPawn: this.movement.onMoveToPawn(packet); break;
             case GamePackets.GameServerPacket_T.StopMove: this.movement.onStopMove(packet); break;
@@ -1013,7 +1014,7 @@ export class NetworkManager implements IEngineComponent<GameManager> {
             case GamePackets.GameServerPacket_T.BuyList: this.items.onBuyList(packet); break;
             case GamePackets.GameServerPacket_T.PlaySound: void this.combat.onPlaySound(packet); break;
             case GamePackets.GameServerPacket_T.StaticObject: this.movement.onStaticObject(packet); break;
-            case GamePackets.GameServerPacket_T.ShowMiniMap: this.ui.showMap(packet.d()); break;
+            case GamePackets.GameServerPacket_T.ShowMiniMap: this.ui.showMap(this.readMiniMapStatus(packet)); break;
             case GamePackets.GameServerPacket_T.TutorialShowHtml: this.ui.showTutorialHtml(packet.S()); break;
             case GamePackets.GameServerPacket_T.TutorialCloseHtml: this.ui.hideTutorialHtml(); break;
             case GamePackets.GameServerPacket_T.NicknameChanged: this.community.onNicknameChanged(packet); break;
@@ -1035,8 +1036,16 @@ export class NetworkManager implements IEngineComponent<GameManager> {
             case GamePackets.GameServerPacket_T.ShortCutRegister: this.items.setShortCut(GamePackets.readShortCut(packet)); break;
             case GamePackets.GameServerPacket_T.ShortCutDelete: this.items.onShortCutDelete(packet); break;
             case GamePackets.GameServerPacket_T.ManagePledgePower: this.community.onManagePledgePower(packet); break;
-            case GamePackets.GameServerPacket_T.StartPledgeWar: this.community.pledgeWarStart = GamePackets.readPledgeWar(packet, true); break;
-            case GamePackets.GameServerPacket_T.StopPledgeWar: this.community.pledgeWarStop = GamePackets.readPledgeWar(packet, false); break;
+            case GamePackets.GameServerPacket_T.StartPledgeWar: { // C4 0x1007a4bd, the engine's answer 0x103fbd50 sends nothing
+                const request = this.community.pledgeWarStart = GamePackets.readPledgeWar(packet, true);
+
+                this.ui.showWarRequest(SystemMessage_T.ConfirmClanWar, [request.pledgeName, request.charName], 900000, null);
+                break;
+            }
+            case GamePackets.GameServerPacket_T.StopPledgeWar: // C4 0x1007a5ed
+                this.community.pledgeWarStop = GamePackets.readPledgeWar(packet, false);
+                this.ui.showWarRequest(SystemMessage_T.ConfirmClanCeasefire, [this.community.pledgeWarStop.pledgeName], 10000, null);
+                break;
             case GamePackets.GameServerPacket_T.SurrenderPledgeWar: this.community.pledgeWarSurrender = GamePackets.readPledgeWar(packet, false); break;
             case GamePackets.GameServerPacket_T.PledgeCrest: this.community.onPledgeCrest(packet); break;
             case GamePackets.GameServerPacket_T.AskJoinAlly: this.community.onAskJoinAlly(packet); break;
@@ -1098,6 +1107,7 @@ export class NetworkManager implements IEngineComponent<GameManager> {
             case GamePackets.GameServerPacket_T.CameraMode: this.movement.onCameraMode(packet); break;
             case GamePackets.GameServerPacket_T.ObservationMode: this.movement.onObservationMode(packet); break;
             case GamePackets.GameServerPacket_T.ObservationReturn: this.movement.onObservationReturn(packet); break;
+            case GamePackets.GameServerPacket_T.ShowRadar: // OnShowRadar 0x1046d720
             case GamePackets.GameServerPacket_T.RadarControl: this.community.onRadarControl(packet); break;
             case GamePackets.GameServerPacket_T.ShowTownMap: this.community.townMap = GamePackets.readTownMap(packet); this.ui.showTownMap(this.community.townMap); break;
             case GamePackets.GameServerPacket_T.ShowCalculator: this.community.calculatorId = packet.d(); this.ui.showCalculator(this.community.calculatorId); break;
@@ -1122,13 +1132,15 @@ export class NetworkManager implements IEngineComponent<GameManager> {
                 this.ui.showSiegeInfo(this.community.siegeInfo);
                 break;
             case GamePackets.GameServerPacket_T.SiegeAttackerList:
-                this.community.siegeAttackers = GamePackets.readSiegeClanList(packet, false);
-                this.ui.addSiegeClans(false, this.community.siegeAttackers);
-                break;
-            case GamePackets.GameServerPacket_T.SiegeDefenderList:
-                this.community.siegeDefenders = GamePackets.readSiegeClanList(packet, true);
-                this.ui.addSiegeClans(true, this.community.siegeDefenders);
-                break;
+            case GamePackets.GameServerPacket_T.SiegeDefenderList: {
+                const isDefender = opcode === GamePackets.GameServerPacket_T.SiegeDefenderList;
+                const list = GamePackets.readSiegeClanList(packet, isDefender);
+
+                this.updateSiegePledges(list, packet);
+                if (isDefender) this.community.siegeDefenders = list;
+                else this.community.siegeAttackers = list;
+                this.ui.addSiegeClans(isDefender, list);
+            } break;
             case GamePackets.GameServerPacket_T.GameGuardQuery: this.community.onGameGuardQuery(packet); break;
             case GamePackets.GameServerPacket_T.RecipeBookItemList:
                 this.items.recipeBook = GamePackets.readRecipeBookItemList(packet);
@@ -1184,6 +1196,7 @@ export class NetworkManager implements IEngineComponent<GameManager> {
             case GamePackets.GameServerPacket_T.TutorialEnableClientEvent: this.community.tutorialClientEvents = packet.d(); break;
             case GamePackets.GameServerPacket_T.GMViewCharacterInfo:
                 this.community.gmCharacterInfo = GamePackets.readGMViewCharacterInfo(packet);
+                this.community.gmHennaTarget = this.community.gmCharacterInfo.name;
                 this.community.updateGMCharacterInfo();
                 break;
             case GamePackets.GameServerPacket_T.GMViewPledgeInfo:
@@ -1204,13 +1217,21 @@ export class NetworkManager implements IEngineComponent<GameManager> {
                 break;
             case GamePackets.GameServerPacket_T.GMViewItemList:
                 this.community.gmItemList = GamePackets.readGMViewItemList(packet);
+                this.community.gmHennaTarget = this.community.gmItemList.charName;
                 this.ui.setGMInventoryInfo(this.community.gmItemList);
                 break;
             case GamePackets.GameServerPacket_T.GMViewWarehouseWithdrawList:
                 this.community.gmWarehouseList = GamePackets.readGMViewWarehouseWithdrawList(packet);
                 this.ui.setGMWarehouseInfo(this.community.gmWarehouseList);
                 break;
-            case GamePackets.GameServerPacket_T.GMViewHennaInfo: this.community.gmHennaStatus = GamePackets.readGMViewHennaInfo(packet); break;
+            case GamePackets.GameServerPacket_T.GMViewHennaInfo: { // RequestGMCommand sends this nameless packet after status or inventory.
+                const name = this.community.gmHennaTarget;
+
+                this.community.gmHennaTarget = "";
+                this.community.gmHennaStatus = GamePackets.readGMViewHennaInfo(packet);
+                if (name) this.ui.setGMHenna(name, this.community.gmHennaStatus);
+                break;
+            }
             case GamePackets.GameServerPacket_T.Snoop: this.community.onSnoop(packet); break;
             case GamePackets.GameServerPacket_T.Extended:
                 const extendedOpcode = packet.h();
@@ -1350,7 +1371,8 @@ export class NetworkManager implements IEngineComponent<GameManager> {
             case GamePackets.GameServerPacket_T.LeaveWorld:
             case GamePackets.GameServerPacket_T.ServerClose:
                 this.session.game.close();
-                void this.session.onDisconnected(opcode === GamePackets.GameServerPacket_T.LeaveWorld ? "Logged out." : "Server closed the session.");
+                if (opcode === GamePackets.GameServerPacket_T.LeaveWorld) void this.session.onDisconnected("Logged out.");
+                else void this.session.onServerClose();
                 break;
         }
     }
@@ -1366,7 +1388,7 @@ export class NetworkManager implements IEngineComponent<GameManager> {
     public useAction(id: ActionType_T, ctrl: boolean = false, shift: boolean = false) {
         if (!this.actors.inWorld) return;
 
-        const category = this.ui.getStrings().actions[id]?.category;
+        const action = this.ui.getStrings().actions[id], category = action?.category;
         if (category === ActionCategory_T.Pet || category === ActionCategory_T.Summon) this.plugins.publishEvent("servitorCommand", undefined, false);
         else this.combat.cancelPluginServitorSelection(true);
 
@@ -1393,7 +1415,7 @@ export class NetworkManager implements IEngineComponent<GameManager> {
                 const next = this.getNextEnemy(200, selected && selected.actor ? selected.objectId : -1);
 
                 if (next) {
-                    this.nextTargetLock = true;
+                    this.lockNextTarget();
                     this.session.game.action(next.objectId, this.getPlayerLocation(), shift);
                 }
                 break;
@@ -1467,13 +1489,10 @@ export class NetworkManager implements IEngineComponent<GameManager> {
                 }
                 break;
             }
-            default: {
-                const type = this.ui.getStrings().actions[id].type;
-
-                if (type >= 2) this.session.game.requestSocialAction(type);
-                else this.session.game.requestActionUse(id, ctrl, shift);
+            default:
+                if (action && action.type >= 2) this.session.game.requestSocialAction(action.type);
+                else this.session.game.requestActionUse(id, ctrl, shift); // Native default dispatch passes the ID even without an icon.
                 break;
-            }
         }
     }
 
@@ -1496,6 +1515,7 @@ export class NetworkManager implements IEngineComponent<GameManager> {
     public requestItemList() { return this.items.requestItemList(); }
     public useItem(objectId: number) { return this.items.useItem(objectId); }
     public chooseInventoryItem(objectId: number) { return this.items.chooseInventoryItem(objectId); }
+
     public toggleShortCut(page: number, slot: number) {
         const shortcut = this.items.shortcuts.get(page * GamePackets.SHORTCUT_SLOTS_PER_PAGE + slot);
 
@@ -1586,8 +1606,8 @@ export class NetworkManager implements IEngineComponent<GameManager> {
     public abortQuest(questId: number) { return this.items.abortQuest(questId); }
     public makeMacro(macro: GamePackets.Macro_T) { return this.items.makeMacro(macro); }
     public deleteMacro(id: number) { return this.items.deleteMacro(id); }
-    public requestAquireSkillInfo(id: number, level: number, mode = Number(this.items.aquireSkillFishing)) { return this.items.requestAquireSkillInfo(id, level, mode); }
-    public aquireSkill(id: number, level: number, mode = Number(this.items.aquireSkillFishing)) { return this.items.aquireSkill(id, level, mode); }
+    public requestAquireSkillInfo(id: number, level: number, mode = this.items.aquireSkillMode) { return this.items.requestAquireSkillInfo(id, level, mode); }
+    public aquireSkill(id: number, level: number, mode = this.items.aquireSkillMode) { return this.items.aquireSkill(id, level, mode); }
     public deleteShortCut(page: number, slot: number) { return this.items.deleteShortCut(page, slot); }
     public requestEnchantSkillInfo(id: number, level: number) { return this.items.requestEnchantSkillInfo(id, level); }
     public enchantSkill(id: number, level: number) { return this.items.enchantSkill(id, level); }
@@ -1727,9 +1747,29 @@ export class NetworkManager implements IEngineComponent<GameManager> {
         return this.nextTick;
     }
 
+    protected updateSiegePledges(list: GamePackets.SiegeClanList_T, packet: PacketReader) {
+        if (packet.getRemaining()) throw new Error("Invalid siege clan list payload.");
+
+        for (const clan of list.clans) { // Engine 0x10428705
+            if (clan.clanId > 0) this.community.updatePledgeInfo(clan.clanId, clan.crestId, clan.allyId, clan.allyCrestId, 0);
+        }
+    }
+
+    protected tickTimeCheck(deltaTime: number): void {
+        const check = this.session.timeCheck;
+
+        if (!check) return;
+
+        check.count += Math.trunc(deltaTime);
+        if (check.count < check.interval) return;
+        if (this.actors.inWorld) this.session.game.sendTimeCheckPacket(check.interval, check.count);
+        this.session.timeCheck = null; // UGameEngine::Tick 0x10563280.
+    }
+
     public onEngineTick(currentTime: number, deltaTime: number): void {
         this.pingFrameTime = this.pingFrameTime === 0 ? deltaTime : Math.fround(this.pingFrameTime * 0.98 + deltaTime * 0.02); // 0x104107e1..0x104107f7.
         this.session.tickGMServerTransfer();
+        this.tickTimeCheck(deltaTime);
         if (this.session.getReplayRecordingTime() > 1800) this.session.stopReplayRecording(); // FL2ReplayManager::Tick 0x75f8a6.
         if (this.session.game?.isPlayingReplay() && !this.session.replayLoading) {
             if (this.session.replayStopAt >= 0) {

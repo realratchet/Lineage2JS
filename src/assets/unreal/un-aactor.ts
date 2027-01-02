@@ -1,6 +1,6 @@
 // import FVector from "./un-vector";
 // import FRotator from "./un-rotator";
-import GMath from "./un-gmath";
+import { sinAngle, cosAngle } from "./utils/rotator";
 import FMatrix from "./un-matrix";
 import type { FObjectArray } from "@l2js/core";
 import UObject from "./un-object";
@@ -15,7 +15,7 @@ import type { FColor } from "./un-color";
 import type { FScale } from "./un-scale";
 import type { UTexture } from "./un-texture";
 import type { UModel } from "./model/un-model";
-import type { Matrix4Arr, Vector3Arr } from "./library-types";
+import type { Vector3Arr } from "./library-types";
 import type { IBaseObjectDecodeInfo } from "./decode-library";
 import type { EPhysics_T, EDrawType_T, EDetailMode_T } from "./contracts/actor";
 
@@ -132,13 +132,12 @@ export abstract class UAActor extends UObject {
 
     public localToWorld(): FMatrix {
         const result = FMatrix.make();
-        const gm = GMath();
-        const SR = gm.sin(this.rotation.roll),
-            SP = gm.sin(this.rotation.pitch),
-            SY = gm.sin(this.rotation.yaw),
-            CR = gm.cos(this.rotation.roll),
-            CP = gm.cos(this.rotation.pitch),
-            CY = gm.cos(this.rotation.yaw);
+        const SR = sinAngle(this.rotation.roll),
+            SP = sinAngle(this.rotation.pitch),
+            SY = sinAngle(this.rotation.yaw),
+            CR = cosAngle(this.rotation.roll),
+            CP = cosAngle(this.rotation.pitch),
+            CY = cosAngle(this.rotation.yaw);
 
         const LX = this.location.x,
             LY = this.location.y,
@@ -172,51 +171,6 @@ export abstract class UAActor extends UObject {
         result.planeW.w = 1;
 
         return result;
-    }
-
-    public getWorldMatrixElements(): Matrix4Arr {
-        const gm = GMath();
-        const SR = gm.sin(this.rotation.roll),
-            SP = gm.sin(this.rotation.pitch),
-            SY = gm.sin(this.rotation.yaw),
-            CR = gm.cos(this.rotation.roll),
-            CP = gm.cos(this.rotation.pitch),
-            CY = gm.cos(this.rotation.yaw);
-
-        const LX = this.location.x,
-            LY = this.location.y,
-            LZ = this.location.z,
-            PX = this.prePivot.x,
-            PY = this.prePivot.y,
-            PZ = this.prePivot.z;
-
-        const DX = this.scale.x * this.drawScale,
-            DY = this.scale.y * this.drawScale,
-            DZ = this.scale.z * this.drawScale;
-
-        const ue2_XX = CP * CY * DX;
-        const ue2_XY = CP * DX * SY;
-        const ue2_XZ = DX * SP;
-
-        const ue2_YX = DY * (CY * SP * SR - CR * SY);
-        const ue2_YY = DY * (CR * CY + SP * SR * SY);
-        const ue2_YZ = -CP * DY * SR;
-
-        const ue2_ZX = -DZ * (CR * CY * SP + SR * SY);
-        const ue2_ZY = DZ * (CY * SR - CR * SP * SY);
-        const ue2_ZZ = CP * CR * DZ;
-
-        const ue2_WX = LX - CP * CY * DX * PX + CR * CY * DZ * PZ * SP - CY * DY * PY * SP * SR + CR * DY * PY * SY + DZ * PZ * SR * SY;
-        const ue2_WY = LY - (CR * CY * DY * PY + CY * DZ * PZ * SR + CP * DX * PX * SY - CR * DZ * PZ * SP * SY + DY * PY * SP * SR * SY);
-        const ue2_WZ = LZ - (CP * CR * DZ * PZ + DX * PX * SP - CP * DY * PY * SR);
-
-        // Native UE2 local-to-world matrix, column-major, no axis reordering
-        return [
-            ue2_XX, ue2_XY, ue2_XZ, 0,
-            ue2_YX, ue2_YY, ue2_YZ, 0,
-            ue2_ZX, ue2_ZY, ue2_ZZ, 0,
-            ue2_WX, ue2_WY, ue2_WZ, 1
-        ];
     }
 
     protected getRegionLineHelper(color: [number, number, number] = [1, 0, 1], ignoreDepth: boolean = false) {

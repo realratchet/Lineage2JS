@@ -2,6 +2,7 @@ import { Quaternion, Vector3 } from "three";
 import { PhysicsComponent } from "../../physics/components/physics-component";
 import { EPhysics_T } from "@l2js/engine/contracts/actor";
 import Rotator from "../../utils/rotator";
+import { getRelativeTrailOffset } from "@chronicle/assets/unreal/skills/relative-trail";
 import type { IObject } from "../../game/components";
 import type BaseActor from "../../base-actor";
 import type RenderManager from "../render-manager";
@@ -81,7 +82,7 @@ export class EffectLifetimeComponent extends PhysicsComponent<IObject & THREE.Ob
         if (properties.get("bRelativeTrail")) {
             owner.getWorldQuaternion(tmpOwnerRotation);
             if ((owner as any).isActor) tmpOwnerRotation.multiply(pawnMeshRotation);
-            effect.position.add(tmpTrailerOffset.fromArray(properties.get("RelativeTrailOffset")).applyQuaternion(tmpOwnerRotation));
+            effect.position.add(tmpTrailerOffset.fromArray(getRelativeTrailOffset(properties)).applyQuaternion(tmpOwnerRotation));
         } else if (properties.get("bTrailerPrePivot")) effect.position.add(tmpTrailerOffset.fromArray(properties.get((effect as any).isEmitterActor ? "TrailerPrePivot" : "PrePivot")));
         if (!properties.get("bSelfRotation") && properties.get("bTrailerSameRotation")) {
             owner.getWorldQuaternion(effect.quaternion);

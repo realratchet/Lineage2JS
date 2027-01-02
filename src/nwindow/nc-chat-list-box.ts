@@ -1,12 +1,11 @@
 import NCScrollBar from "./nc-scroll-bar";
 import type NDomLayer from "./ndom";
 import { FontType_T } from "./nwindow-canvas";
+import { CHAT_LAYOUT } from "@chronicle/nwindow/window-layout";
 
 const TEX_SYSTEM = "L2UI_CH3.ChatWnd.chatting_system";
 const MAX_LINES = 200;
-const ROW_HEIGHT = 15;
-const TEXT_X = 23;
-const TEXT_Y = 14;
+const { list: [LIST_X, LIST_Y], scroll: [SCROLL_X, SCROLL_Y], scrollInset: SCROLL_INSET, text: [TEXT_X, TEXT_Y], rowInset: ROW_INSET, rowHeight: ROW_HEIGHT } = CHAT_LAYOUT;
 const INDENT = 12;
 
 type ChatLine_T = { text: string, color: number, indent: number, separator: string };
@@ -64,7 +63,7 @@ export class NCChatListBox { // NCChatListBox (vtable 0x101ac928), ctor 0x1005a5
         this.text = layer.createWindow(0, 0, width, height, this.element);
         this.text.classList.add("ndom-selectable", "ndom-chat-text");
         document.addEventListener("copy", copyChat);
-        this.scrollBar = new NCScrollBar(layer, this.element, 5, isSystem ? 5 : 10, isSystem ? height - 9 : height - 10); // NCChatSystemMsgWnd (vtable 0x101aca78): OnCreate 0x100540f0 scroll column (5,5)..(5,H-19), paint 0x10056900.
+        this.scrollBar = new NCScrollBar(layer, this.element, SCROLL_X, isSystem ? 5 : SCROLL_Y, isSystem ? height - 9 : height - SCROLL_INSET); // NCChatSystemMsgWnd (vtable 0x101aca78): OnCreate 0x100540f0 scroll column (5,5)..(5,H-19), paint 0x10056900.
         this.scrollBar.onScroll = position => {
             this.scrollTop = position;
             this.invalidate();
@@ -94,11 +93,20 @@ export class NCChatListBox { // NCChatListBox (vtable 0x101ac928), ctor 0x1005a5
         this.invalidate();
     }
 
+    public clear() { // C4 0x100211c0
+        this.pending.length = this.lines.length = 0;
+        this.scrollTop = 0;
+        this.renderedLine = null;
+        this.text.replaceChildren();
+        this.scrollBar.setRange(0, this.rows);
+        this.scrollBar.setPosition(0);
+    }
+
     public resize(width: number, height: number) { // ResizeChatListBox 0x10054b30: slider H-40, down arrow at H-15.
         this.width = width;
         this.height = height;
-        this.layer.place(this.element, 0, 0, width, height);
-        this.scrollBar.setHeight(height - 10);
+        this.layer.place(this.element, LIST_X, LIST_Y, width, height);
+        this.scrollBar.setHeight(height - SCROLL_INSET);
         this.invalidate();
     }
 
@@ -154,7 +162,7 @@ export class NCChatListBox { // NCChatListBox (vtable 0x101ac928), ctor 0x1005a5
     protected render() { // OnPaint 0x10056530
         if (this.pending.length && !this.hasSelection()) this.flush();
 
-        const rows = Math.trunc((this.height - 10) / ROW_HEIGHT);
+        const rows = Math.trunc((this.height - ROW_INSET) / ROW_HEIGHT);
 
         if (rows !== this.rows) {
             this.rows = rows;

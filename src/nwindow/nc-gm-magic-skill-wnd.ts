@@ -1,7 +1,8 @@
 import NCFrameCtrl from "./nc-frame-ctrl";
-import NCSkillWnd from "./nc-skill-wnd";
+import NCSkillWnd from "@chronicle/nwindow/nc-skill-wnd";
+import { PAGE_LAYOUT } from "@chronicle/nwindow/window-layout";
 import type NDomLayer from "./ndom";
-import { GMCommand_T, type GMViewSkillInfo_T } from "../network/game-packets";
+import { GMCommand_T, type GMViewSkillInfo_T } from "@chronicle/network/game-packets";
 
 class NCGMSkillWnd extends NCSkillWnd {
     public onDragMove: (event: MouseEvent) => void = null;
@@ -12,7 +13,7 @@ class NCGMSkillWnd extends NCSkillWnd {
 
     public constructor(layer: NDomLayer, parent: HTMLElement) {
         super(layer, new Map(), parent);
-        layer.place(this.element, 0, 20, 256, 335);
+        layer.place(this.element, 0, PAGE_LAYOUT.gmY, PAGE_LAYOUT.width, PAGE_LAYOUT.height);
         this.element.hidden = false;
         this.skillTabs.forEach(tab => {
             tab.addEventListener("mousedown", event => { if (event.button === 0) this.saveTabState(); }, true);
@@ -41,8 +42,7 @@ class NCGMSkillWnd extends NCSkillWnd {
                 if (this.dragButton !== button) return;
                 if (!this.isVisible() || !button.getClientRects().length) { this.cancelDrag(); return; }
 
-                this.layer.getManager().setCursor(`url(${layer.getWrapUrl(button.dataset.icon)}) 16 16, default`);
-                document.documentElement.classList.add("ndom-item-drag");
+                this.layer.setDragIcon(button.dataset.icon);
                 if (this.onDragMove) this.onDragMove(moveEvent);
                 moveEvent.preventDefault();
             }, () => this.cancelDrag());
@@ -62,26 +62,15 @@ class NCGMSkillWnd extends NCSkillWnd {
         if (!this.dragButton) return;
 
         this.dragButton = null;
-        this.layer.getManager().setCursor("");
-        document.documentElement.classList.remove("ndom-item-drag");
+        this.layer.setDragIcon(null);
         if (this.onDragEnd) this.onDragEnd();
     }
     protected saveTabState() { this.scrollPositions[this.isPassive ? 1 : 0] = this.list.getScroll(); }
     protected paintSkills() {
-        super.paintSkills();
-        if (!this.scrollPositions) return;
-
         const side = this.isPassive ? 1 : 0;
 
-        this.list.setScroll(this.scrollPositions[side]);
-        const button = this.list.content.children[this.selectedIndices[side]] as HTMLElement;
-
-        if (!button) return;
-
-        this.pressedSelection = button.children[0] as HTMLDivElement;
-        this.pressedSelection.hidden = false;
-        this.pressedFrame = this.isPassive ? null : button.children[3] as HTMLDivElement;
-        if (this.pressedFrame) this.pressedFrame.hidden = false;
+        super.paintSkills(this.selectedIndices?.[side]);
+        if (this.scrollPositions) this.list.setScroll(this.scrollPositions[side]);
     }
 }
 
@@ -92,9 +81,9 @@ export class NCGMMagicSkillWnd {
     public onRequest: (targetName: string, kind: GMCommand_T) => void = null;
 
     public constructor(protected readonly layer: NDomLayer, parent: HTMLElement = layer.root) {
-        this.element = layer.createWindow(0, 100, 256, 355, parent);
+        this.element = layer.createWindow(0, 100, PAGE_LAYOUT.width, PAGE_LAYOUT.gmHeight, parent);
         this.element.hidden = true;
-        NCFrameCtrl.createDOM(layer, this.element, 256, "", false, () => this.setVisible(false));
+        NCFrameCtrl.createDOM(layer, this.element, PAGE_LAYOUT.width, "", false, () => this.setVisible(false));
         this.skillWnd = new NCGMSkillWnd(layer, this.element);
     }
 

@@ -1,58 +1,42 @@
 import NCFrameCtrl from "./nc-frame-ctrl";
-import NCComboBox from "./nc-combo-box";
+import NCComboBox from "@chronicle/nwindow/nc-combo-box";
 import NCListCtrl, { type ListRow_T } from "./nc-list-ctrl";
 import type { default as NDomLayer, NDomButton_T } from "./ndom";
-import { SiegeClanType_T, type SiegeInfo_T, type SiegeClan_T } from "../network/game-packets";
+import { SiegeClanType_T, type SiegeInfo_T, type SiegeClan_T } from "@chronicle/network/game-packets";
 import SystemMessage_T from "./system-message";
 import SysString_T from "./sys-string";
 import NWindowStyle from "./nwindow-style";
+import { SIEGE_STYLE } from "@chronicle/nwindow/window-style";
 
-type CrestGetter_T = (clanId: number, isAlly: boolean) => CanvasImageSource;
+export type CrestGetter_T = (clanId: number, isAlly: boolean) => CanvasImageSource;
 
-const TEX_BACK1 = "L2UI_ch3.SiegeWnd.Siege_Back1";
-const TEX_BACK2 = "L2UI_CH3.SiegeWnd.Siege_Back2";
-const TEX_DATE_BACK = "L2UI_ch3.SiegeWnd.siege_back31";
-const TEX_PART_BACK = "L2UI_ch3.SiegeWnd.siege_back32";
-const TEX_TAB = "L2UI_ch3.SiegeWnd.siege_Tab3";
-const arrTabsSelected = ["L2UI_ch3.SiegeWnd.siege_Tab1", "L2UI_ch3.SiegeWnd.siege_Tab2", "L2UI_ch3.SiegeWnd.siege_Tab2"];
-const TEX_BUTTON = "L2UI_ch3.button.btn1_normal";
-const TEX_BUTTON_DOWN = "L2UI_ch3.button.btn1_normalon";
+const { back: TEX_BACK, backCrop, strip: arrStrip, dateBack: TEX_DATE_BACK, partBack: TEX_PART_BACK, pageRect, tab: TEX_TAB, tabsSelected: arrTabsSelected, tabCrop, button: TEX_BUTTON, buttonDown: TEX_BUTTON_DOWN } = SIEGE_STYLE;
+const { size: [WIDTH, HEIGHT], backY, page: [PAGE_Y, PAGE_HEIGHT], tabs: [tabsX, tabsY, tabPitch, tabWidth, tabHeight], castleY, ownerY, dateY, list: [listX, listY, listWidth, listHeight], listColumns, buttonY, buttonSize: [buttonWidth, buttonHeight], cancelApplication: [cancelX, cancelWidth] } = SIEGE_STYLE;
 const arrDefenderStatus = [0, SysString_T.Lord, SysString_T.Waiting, SysString_T.Approved, SysString_T.Refuse];
-const WIDTH = 256;
-const HEIGHT = 401;
-const PAGE_HEIGHT = 253;
 
-const cacheCrestUrls = new WeakMap<CanvasImageSource, string>();
-
-function getCrestUrl(crest: CanvasImageSource) {
-    if (!cacheCrestUrls.has(crest)) cacheCrestUrls.set(crest, (crest as HTMLCanvasElement).toDataURL());
-
-    return cacheCrestUrls.get(crest);
-}
-
-function drawCrest(layer: NDomLayer, parent: HTMLElement, x: number, y: number, width: number, crest: CanvasImageSource) { // NWindow 0x100131f0: 16x12 sampled from v=4
+export function drawCrest(layer: NDomLayer, parent: HTMLElement, x: number, y: number, width: number, crest: CanvasImageSource) {
     if (!crest) return false;
 
     const element = layer.createWindow(x, y, width, 12, parent);
 
     element.style.pointerEvents = "none";
-    element.style.background = `url(${getCrestUrl(crest)}) 0 -4px no-repeat`;
+    element.style.background = layer.getCrestBackground(crest);
 
     return true;
 }
 
-function formatTime(manager: ReturnType<NDomLayer["getManager"]>, time: number) { // NWindow 0x10083a90: appConvertIntToTime into system message 713 with "%2d" fields
+export function formatTime(manager: ReturnType<NDomLayer["getManager"]>, time: number) { // NWindow 0x10083a90: appConvertIntToTime into system message 713 with "%2d" fields
     const date = new Date(time * 1000), pad = (value: number) => String(value).padStart(2, " ");
 
     return manager.getSystemMessage(SystemMessage_T.SiegeDateFormat).replace(/\$s(\d)/g, (match, index) => [String(date.getFullYear()), pad(date.getMonth() + 1), pad(date.getDate()), pad(date.getHours()), pad(date.getMinutes())][Number(index) - 1] ?? match);
 }
 
-class SiegeListCtrl extends NCListCtrl { // vtable 0x101cc1f8, paint 0x1010a400
+export class SiegeListCtrl extends NCListCtrl { // vtable 0x101cc1f8, paint 0x1010a400
     public getCrest: CrestGetter_T = null;
     public arrClans: SiegeClan_T[] = [];
 
-    public constructor(layer: NDomLayer, parent: HTMLElement, protected readonly isDefender: boolean) {
-        super(layer, parent, 7, 18, 242, 200, [{ width: 130, label: SysString_T.ClanName, numeric: false }, { width: 112, label: isDefender ? SysString_T.SiegeStatus : SysString_T.AllianceName, numeric: false }], 15, 12); // 0x1010a9c0
+    public constructor(layer: NDomLayer, parent: HTMLElement, protected readonly isDefender: boolean, rowHeight = 15, rows = 12, headerHeight = 19, isNumeric = true) {
+        super(layer, parent, listX, listY, listWidth, listHeight, [{ width: listColumns[0], label: SysString_T.ClanName, numeric: false }, { width: listColumns[1], label: isDefender ? SysString_T.SiegeStatus : SysString_T.AllianceName, numeric: isNumeric }], rowHeight, rows, headerHeight); // 0x1010a9c0
     }
 
     protected paintCell(cell: HTMLElement, row: ListRow_T, cellIndex: number) {
@@ -71,15 +55,15 @@ class SiegeListCtrl extends NCListCtrl { // vtable 0x101cc1f8, paint 0x1010a400
     }
 }
 
-class NCSiegeDateInfoWnd { // NCSiegeDateInfoWnd: OnCreate 0x1010c160, paint 0x1010b240
+export class NCSiegeDateInfoWnd { // NCSiegeDateInfoWnd: OnCreate 0x1010c160, paint 0x1010b240
     public readonly element: HTMLDivElement;
     protected readonly content: HTMLDivElement;
     protected readonly choice: NCComboBox;
     public onSetTime: (time: number, label: string) => void = null;
 
     public constructor(protected readonly layer: NDomLayer, parent: HTMLElement) {
-        this.element = layer.createWindow(0, 148, WIDTH, PAGE_HEIGHT, parent);
-        layer.tile(this.element, 0, 0, WIDTH, PAGE_HEIGHT, 0, 0, WIDTH, PAGE_HEIGHT, TEX_DATE_BACK);
+        this.element = layer.createWindow(0, PAGE_Y, WIDTH, PAGE_HEIGHT, parent);
+        layer.tile(this.element, ...pageRect, TEX_DATE_BACK);
         this.content = layer.createWindow(0, 0, WIDTH, PAGE_HEIGHT, this.element);
         this.content.style.pointerEvents = "none";
         this.choice = new NCComboBox(layer, this.element, 80, 60, 126, 15);
@@ -90,11 +74,11 @@ class NCSiegeDateInfoWnd { // NCSiegeDateInfoWnd: OnCreate 0x1010c160, paint 0x1
         const layer = this.layer, manager = layer.getManager();
 
         this.content.replaceChildren();
-        layer.text(this.content, manager.getSysString(SysString_T.CurrentTime), NWindowStyle.DEFAULT_COLOR, undefined, 10, 30);
-        layer.text(this.content, formatTime(manager, serverTime), NWindowStyle.DEFAULT_COLOR, undefined, 80, 30);
-        layer.text(this.content, manager.getSysString(SysString_T.SiegeDate), NWindowStyle.DEFAULT_COLOR, undefined, 10, 50);
-        if (siegeTime > 0) layer.text(this.content, formatTime(manager, siegeTime), NWindowStyle.DEFAULT_COLOR, undefined, 80, 50);
-        else if (siegeTime === 0 && (!isOwner || !choices.length)) layer.text(this.content, manager.getSysString(SysString_T.Undecided), NWindowStyle.DEFAULT_COLOR, undefined, 80, 50);
+        layer.text(this.content, manager.getSysString(SysString_T.CurrentTime), NWindowStyle.DEFAULT_COLOR, undefined, 10, dateY[0]);
+        layer.text(this.content, formatTime(manager, serverTime), NWindowStyle.DEFAULT_COLOR, undefined, 80, dateY[0]);
+        layer.text(this.content, manager.getSysString(SysString_T.SiegeDate), NWindowStyle.DEFAULT_COLOR, undefined, 10, dateY[1]);
+        if (siegeTime > 0) layer.text(this.content, formatTime(manager, siegeTime), NWindowStyle.DEFAULT_COLOR, undefined, 80, dateY[1]);
+        else if (siegeTime === 0 && (!isOwner || !choices.length)) layer.text(this.content, manager.getSysString(SysString_T.Undecided), NWindowStyle.DEFAULT_COLOR, undefined, 80, dateY[1]);
 
         this.choice.setOpen(false);
         this.choice.element.hidden = siegeTime !== 0 || !isOwner || !choices.length;
@@ -104,7 +88,7 @@ class NCSiegeDateInfoWnd { // NCSiegeDateInfoWnd: OnCreate 0x1010c160, paint 0x1
     }
 }
 
-class NCSiegePartInfoWnd { // NCSiegePartInfoWnd: OnCreate 0x1010c610, paint 0x1010a850
+export class NCSiegePartInfoWnd { // NCSiegePartInfoWnd: OnCreate 0x1010c610, paint 0x1010a850
     public readonly element: HTMLDivElement;
     public readonly list: SiegeListCtrl;
     public onParticipate: () => void = null;
@@ -121,15 +105,18 @@ class NCSiegePartInfoWnd { // NCSiegePartInfoWnd: OnCreate 0x1010c610, paint 0x1
     public constructor(protected readonly layer: NDomLayer, parent: HTMLElement, protected readonly isDefender: boolean) {
         const manager = layer.getManager();
 
-        this.element = layer.createWindow(0, 148, WIDTH, PAGE_HEIGHT, parent);
-        layer.tile(this.element, 0, 0, WIDTH, PAGE_HEIGHT, 0, 0, WIDTH, PAGE_HEIGHT, TEX_PART_BACK);
+        this.element = layer.createWindow(0, PAGE_Y, WIDTH, PAGE_HEIGHT, parent);
+        layer.tile(this.element, ...pageRect, TEX_PART_BACK);
         this.header = layer.createWindow(0, 0, WIDTH, 18, this.element);
         this.header.style.pointerEvents = "none";
-        this.list = new SiegeListCtrl(layer, this.element, isDefender);
-        this.arrButtons = ([[158, SysString_T.Participate, () => this.onParticipate && this.onParticipate()], [130, SysString_T.CancelApplication, () => this.onCancelApplication && this.onCancelApplication()], [80, SysString_T.Approve, () => this.approve()], [158, SysString_T.CancelSiege, () => this.refuse()]] as [number, number, () => void][])
-            .map(([x, label, onClick]) => layer.button(this.element, x, 224, label === SysString_T.CancelApplication ? 104 : 76, 23, TEX_BUTTON, TEX_BUTTON_DOWN, null, manager.getSysString(label), onClick, null, 76));
+        this.header.style.overflow = "hidden";
+        this.list = this.createList();
+        this.arrButtons = ([[158, SysString_T.Participate, () => this.onParticipate && this.onParticipate()], [cancelX, SysString_T.CancelApplication, () => this.onCancelApplication && this.onCancelApplication()], [80, SysString_T.Approve, () => this.approve()], [158, SysString_T.CancelSiege, () => this.refuse()]] as [number, number, () => void][])
+            .map(([x, label, onClick]) => layer.button(this.element, x, buttonY, label === SysString_T.CancelApplication ? cancelWidth : buttonWidth, buttonHeight, TEX_BUTTON, TEX_BUTTON_DOWN, null, manager.getSysString(label), onClick, null, buttonWidth));
         this.reset();
     }
+
+    protected createList() { return new SiegeListCtrl(this.layer, this.element, this.isDefender); }
 
     public reset() { // 0x1010be60
         this.list.arrClans = [];
@@ -199,7 +186,7 @@ class NCSiegePartInfoWnd { // NCSiegePartInfoWnd: OnCreate 0x1010c610, paint 0x1
 }
 
 export class NCSiegeInfoMainWnd { // NCSiegeInfoMainWnd: NConsole 0x100635a0 (0, H*0.5-252, 256x401, sys593), OnCreate 0x1010cc00, paint 0x1010b790
-    public static getTextures(): string[] { return [...NCFrameCtrl.getTextures(), ...NCListCtrl.getTextures(), ...NCComboBox.getTextures(), TEX_BACK1, TEX_BACK2, TEX_DATE_BACK, TEX_PART_BACK, TEX_TAB, ...arrTabsSelected, TEX_BUTTON, TEX_BUTTON_DOWN]; }
+    public static getTextures(): string[] { return [...NCFrameCtrl.getTextures(), ...NCListCtrl.getTextures(), ...NCComboBox.getTextures(), TEX_BACK, ...arrStrip, TEX_DATE_BACK, TEX_PART_BACK, TEX_TAB, ...arrTabsSelected, TEX_BUTTON, TEX_BUTTON_DOWN]; }
 
     public readonly element: HTMLDivElement;
     public onSetTime: (castleId: number, time: number, label: string) => void = null;
@@ -222,15 +209,15 @@ export class NCSiegeInfoMainWnd { // NCSiegeInfoMainWnd: NConsole 0x100635a0 (0,
         this.element = layer.createWindow(0, 0, WIDTH, HEIGHT);
         this.element.hidden = true;
         NCFrameCtrl.createDOM(layer, this.element, WIDTH, manager.getSysString(SysString_T.SiegeInformation), false, () => this.setVisible(false));
-        layer.tile(this.element, 0, 20, WIDTH, 105, 0, 0, WIDTH, 105, TEX_BACK1);
-        layer.tile(this.element, 0, 125, WIDTH, 23, 0, 0, WIDTH, 23, TEX_BACK2);
-        this.content = layer.createWindow(0, 0, WIDTH, 125, this.element);
+        layer.tile(this.element, 0, backY, backCrop[0], backCrop[1], 0, 0, backCrop[0], backCrop[1], TEX_BACK);
+        for (const texture of arrStrip) layer.tile(this.element, 0, 125, WIDTH, 23, 0, 0, WIDTH, 23, texture);
+        this.content = layer.createWindow(0, 0, WIDTH, tabsY, this.element);
         this.content.style.pointerEvents = "none";
 
-        this.dateWnd = new NCSiegeDateInfoWnd(layer, this.element);
+        this.dateWnd = this.createDateWnd();
         this.dateWnd.onSetTime = (time, label) => { if (this.onSetTime && this.info) this.onSetTime(this.info.castleId, time, label); };
         this.arrPartWnds = [false, true].map(isDefender => {
-            const wnd = new NCSiegePartInfoWnd(layer, this.element, isDefender);
+            const wnd = this.createPartWnd(isDefender);
 
             wnd.onParticipate = () => { if (this.onParticipate) this.onParticipate(this.getCastleId(), isDefender); };
             wnd.onCancelApplication = () => { if (this.onCancelApplication) this.onCancelApplication(this.getCastleId(), isDefender); };
@@ -240,9 +227,18 @@ export class NCSiegeInfoMainWnd { // NCSiegeInfoMainWnd: NConsole 0x100635a0 (0,
             return wnd;
         });
 
-        [SysString_T.SiegeDate, SysString_T.AttackInfo, SysString_T.DefenseInfo].forEach((label, index) => this.arrTabs.push(layer.tab(this.element, 12 + index * 75, 125, 74, 23, TEX_TAB, arrTabsSelected[index], manager.getSysString(label), null, () => this.selectTab(index))));
+        [SysString_T.SiegeDate, SysString_T.AttackInfo, SysString_T.DefenseInfo].forEach((label, index) => {
+            const x = tabsX + index * tabPitch, y = tabsY;
+            const tab = layer.tab(this.element, x, y, tabCrop[0], tabCrop[1], TEX_TAB, arrTabsSelected[index], manager.getSysString(label), null, () => this.selectTab(index));
+
+            layer.place(tab, x, y, tabWidth, tabHeight);
+            this.arrTabs.push(tab);
+        });
         this.selectTab(0);
     }
+
+    protected createDateWnd() { return new NCSiegeDateInfoWnd(this.layer, this.element); }
+    protected createPartWnd(isDefender: boolean) { return new NCSiegePartInfoWnd(this.layer, this.element, isDefender); }
 
     public placeOnScreen(_screenWidth: number, screenHeight: number) { this.layer.place(this.element, 0, Math.trunc(screenHeight * 0.5 - 252)); }
     public isVisible() { return !this.element.hidden; }
@@ -263,7 +259,25 @@ export class NCSiegeInfoMainWnd { // NCSiegeInfoMainWnd: NConsole 0x100635a0 (0,
         this.paint();
     }
 
-    public addClans(isDefender: boolean, clans: SiegeClan_T[]) { if (this.info) this.arrPartWnds[isDefender ? 1 : 0].addClans(clans, this.userClanId); } // 0x1010c340 / 0x1010c350
+    public addClans(isDefender: boolean, clans: SiegeClan_T[], pageIndex?: number, pageCount?: number) { // 0x1010c340 / 0x1010c350
+        if (!this.info) return;
+
+        const wnd = this.arrPartWnds[isDefender ? 1 : 0];
+
+        if (pageIndex === 0) wnd.reset();
+        wnd.addClans(clans, this.userClanId);
+        if (pageCount !== undefined && (pageCount === 0 || pageIndex === pageCount - 1)) wnd.updateButtons(this.isOwner());
+    }
+
+    public refreshCrests(crestId: number, isAlly: boolean) {
+        if (!this.info || !this.isVisible()) return;
+
+        if (this.info.ownerId) this.paint();
+        for (const { list } of this.arrPartWnds) {
+            if (list.arrClans.some(clan => (isAlly ? clan.allyCrestId : clan.crestId) === crestId))
+                list.setRows(list.getRows());
+        }
+    }
 
     protected getCastleId() { return this.info ? this.info.castleId : 0; }
     protected isOwner() { return !!this.info && this.info.ownerPrivileges !== 0; }
@@ -296,20 +310,20 @@ export class NCSiegeInfoMainWnd { // NCSiegeInfoMainWnd: NConsole 0x100635a0 (0,
         const castleName = info ? manager.strings.residences[info.castleId] : null;
 
         parent.replaceChildren();
-        if (castleName) layer.text(parent, castleName, NWindowStyle.VALUE_COLOR, undefined, 120 - Math.trunc(layer.measureText(castleName) / 2), 41);
-        [SysString_T.Lord, SysString_T.ClanRelation, SysString_T.AllianceRelation].forEach((id, index) => layer.text(parent, manager.getSysString(id), NWindowStyle.MUTED_LABEL_COLOR, undefined, 20, 70 + index * 16));
+        if (castleName) layer.text(parent, castleName, NWindowStyle.VALUE_COLOR, undefined, 120 - Math.trunc(layer.measureText(castleName) / 2), castleY);
+        [SysString_T.Lord, SysString_T.ClanRelation, SysString_T.AllianceRelation].forEach((id, index) => layer.text(parent, manager.getSysString(id), NWindowStyle.MUTED_LABEL_COLOR, undefined, 20, ownerY[index]));
 
         if (!info || !info.ownerLeaderName) {
-            layer.text(parent, manager.getSysString(SysString_T.NoCastleOwner), NWindowStyle.DEFAULT_COLOR, undefined, 80, 70);
+            layer.text(parent, manager.getSysString(SysString_T.NoCastleOwner), NWindowStyle.DEFAULT_COLOR, undefined, 80, ownerY[0]);
             return;
         }
 
-        const isCrest = drawCrest(layer, parent, 80, 86, 16, this.getCrest && this.getCrest(info.ownerId, false));
+        const isCrest = drawCrest(layer, parent, 80, ownerY[1], 16, this.getCrest && this.getCrest(info.ownerId, false));
 
-        layer.text(parent, info.ownerLeaderName, NWindowStyle.DEFAULT_COLOR, undefined, 80, 70);
-        layer.text(parent, info.ownerName, NWindowStyle.DEFAULT_COLOR, undefined, isCrest ? 100 : 80, 86);
-        if (!info.ownerAllyName) layer.text(parent, manager.getSysString(SysString_T.NoAlliance), NWindowStyle.DEFAULT_COLOR, undefined, 80, 102);
-        else layer.text(parent, info.ownerAllyName, NWindowStyle.DEFAULT_COLOR, undefined, drawCrest(layer, parent, 88, 102, 8, this.getCrest && this.getCrest(info.ownerId, true)) ? 100 : 80, 102);
+        layer.text(parent, info.ownerLeaderName, NWindowStyle.DEFAULT_COLOR, undefined, 80, ownerY[0]);
+        layer.text(parent, info.ownerName, NWindowStyle.DEFAULT_COLOR, undefined, isCrest ? 100 : 80, ownerY[1]);
+        if (!info.ownerAllyName) layer.text(parent, manager.getSysString(SysString_T.NoAlliance), NWindowStyle.DEFAULT_COLOR, undefined, 80, ownerY[2]);
+        else layer.text(parent, info.ownerAllyName, NWindowStyle.DEFAULT_COLOR, undefined, drawCrest(layer, parent, 88, ownerY[2], 8, this.getCrest && this.getCrest(info.ownerId, true)) ? 100 : 80, ownerY[2]);
     }
 }
 

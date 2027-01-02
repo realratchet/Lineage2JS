@@ -1,10 +1,11 @@
 import { DoubleSide, Object3D, PerspectiveCamera, Scene, Vector3, type WebGLRenderer } from "three";
 import { ColorByte } from "../utils/color-byte";
+import type AssetManager from "@chronicle/assets/asset-manager";
 import type LitSkinnedMesh from "../objects/lit-skinned-mesh";
 
 const TAN_HALF_FOV = Math.tan(13.5 * Math.PI / 180);
 
-export type RadarState_T = { party: Vector3Like[], target: Vector3Like, markers: Vector3Like[] };
+export type RadarState_T = { party: Vector3Like[], target: Vector3Like, markers: Vector3Like[], arrow: Vector3Like };
 
 type Vector3Like = { x: number, y: number, z: number };
 
@@ -14,7 +15,7 @@ const RADAR_HEIGHT = 96;
 const CAMERA_DISTANCE = 256;
 const DOT_SCALE = 35 / 1500;
 const DOT_RADIUS = 35;
-const arrMeshNames = ["radar_back", "radar_dot_party", "radar_dot_target", "radar_dot_tutorial1", "radar_dot_tutorial2", "radar_center", "radar_n"];
+const arrMeshNames = ["radar_back", "radar_dot_party", "radar_dot_target", "radar_dot_tutorial1", "radar_dot_tutorial2", "radar_center", "radar_n", "radar_arrow"];
 
 const tmpDirection = new Vector3();
 const tmpOffset = new Vector3();
@@ -49,6 +50,8 @@ export class Radar { // Engine.dll UCanvas::DrawRadarBack 0x7FDFF0, DrawRadarTar
 
     public static getMeshNames() { return arrMeshNames; }
 
+    public async load(asset: AssetManager): Promise<void> { this.setMeshes(await asset.loadSkeletalMeshes("LineageDecos", arrMeshNames)); }
+
     public render(renderer: WebGLRenderer, view: PerspectiveCamera, origin: Vector3Like, width: number, height: number) {
         if (!this.isVisible || this.actors.size === 0 || !this.getState) return;
 
@@ -60,8 +63,10 @@ export class Radar { // Engine.dll UCanvas::DrawRadarBack 0x7FDFF0, DrawRadarTar
         const pitch = Math.max(-0x2000, Math.min(-0x1200, Math.asin(Math.max(-1, Math.min(1, tmpDirection.z))) / UNREAL_TO_RADIANS - 0x800));
         const w = RADAR_WIDTH * this.uiScale, h = RADAR_HEIGHT * this.uiScale;
 
-        this.camera.fov = 2 * Math.atan(TAN_HALF_FOV / (width / height)) * 180 / Math.PI; // FovAngle 27 horizontal, aspect from the full viewport (FCameraSceneNode 0x8E6168).
-        this.camera.aspect = width / height;
+        const aspect = width / height; // FCameraSceneNode 0x8E6168, full viewport
+
+        this.camera.fov = 2 * Math.atan(TAN_HALF_FOV / aspect) * 180 / Math.PI; // FovAngle 27 horizontal
+        this.camera.aspect = aspect;
         this.camera.near = 1;
         this.camera.far = 1024;
         this.camera.updateProjectionMatrix();
@@ -73,6 +78,7 @@ export class Radar { // Engine.dll UCanvas::DrawRadarBack 0x7FDFF0, DrawRadarTar
         renderer.clearDepth();
         this.draw(renderer, "radar_back", 0, 0, 0, 0, 0, pitch, yaw);
         renderer.clearDepth();
+        if (state.arrow) this.draw(renderer, "radar_arrow", 0, 0, 0, 0, Math.atan2(state.arrow.y - origin.y, state.arrow.x - origin.x) / UNREAL_TO_RADIANS + 0x4000, pitch, yaw); // C4 0x1052e3a6
 
         for (const member of state.party) this.drawDot(renderer, "radar_dot_party", member, origin, pitch, yaw);
         if (state.target) this.drawDot(renderer, "radar_dot_target", state.target, origin, pitch, yaw);

@@ -1,5 +1,5 @@
 import type { FPrimitiveArray } from "@l2js/core";
-import UParticleEmitter from "./un-particle-emitter";
+import UParticleEmitter from "@chronicle/assets/unreal/emitters/un-particle-emitter";
 import type FVector from "../un-vector";
 import type { DecodeLibraryBuilder } from "../decode-library-builder";
 

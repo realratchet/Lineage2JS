@@ -1,15 +1,16 @@
 import UnScriptVM from "../ue-script/vm";
-import AssetManager, { AssetList_T } from "../assets/asset-manager";
-import AudioManager from "../audio/audio-manager";
+import AssetManager from "@chronicle/assets/asset-manager";
+import type { AssetList_T } from "../assets/asset-source";
+import AudioManager from "@chronicle/audio/audio-manager";
 import { IEngineComponent } from "./components";
-import PhysicsManager from "../physics/physics-manager";
-import RenderManager, { type HTMLViewportElement_T } from "../rendering/render-manager";
-import UIManager from "./ui-manager";
-import InputManager from "./input-manager";
-import NetworkManager from "../network/network-manager";
-import NConsoleWnd, { type GameGUI_T } from "../nwindow/nconsole-wnd";
-import Skin from "../nwindow/skin";
-import SkinTextures from "../nwindow/skin-textures";
+import PhysicsManager from "@chronicle/physics/physics-manager";
+import RenderManager, { type HTMLViewportElement_T } from "@chronicle/rendering/render-manager";
+import UIManager from "@chronicle/game/ui-manager";
+import InputManager from "@chronicle/game/input-manager";
+import NetworkManager from "@chronicle/network/network-manager";
+import NConsoleWnd, { type GameGUI_T } from "@chronicle/nwindow/nconsole-wnd";
+import Skin from "@chronicle/nwindow/skin";
+import SkinTextures from "@chronicle/nwindow/skin-textures";
 import { loadPlugins, type InstalledPlugin_T } from "../plugins/plugin-file";
 import type { LoadSettings_T } from "@l2js/engine/contracts/config";
 

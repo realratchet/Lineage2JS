@@ -1,7 +1,7 @@
-import { ItemConsumeType_T } from "../assets/decode-worker/decode-protocol";
-import NCStoreWnd from "./nc-store-wnd";
-import { GMCommand_T, WarehouseType_T, type GMViewWarehouseWithdrawList_T, type ShopItem_T } from "../network/game-packets";
-import type { default as NDomLayer, NDomButton_T } from "./ndom";
+import { isStackableItem } from "@chronicle/assets/decode-worker/decode-protocol";
+import NCStoreWnd from "@chronicle/nwindow/nc-store-wnd";
+import { GMCommand_T, WarehouseType_T, type GMViewWarehouseWithdrawList_T, type ShopItem_T } from "@chronicle/network/game-packets";
+import type NDomLayer from "./ndom";
 import SysString_T from "./sys-string";
 import NWindowStyle from "./nwindow-style";
 
@@ -16,20 +16,16 @@ export class NCGMStoreWnd extends NCStoreWnd {
         layer.renderText(this.caption, "", NWindowStyle.WINDOW_TITLE_COLOR);
         this.element.setAttribute("aria-label", "");
         this.getLabelIds().forEach((id, index) => layer.renderText(this.labels[index], layer.getManager().getSysString(id), NWindowStyle.DEFAULT_COLOR));
-        layer.place(this.labels[2], 156 - layer.measureText(layer.getManager().getSysString(SysString_T.WarehouseFee)), 331);
-        this.drawAmount(this.money, "0", 350);
+        this.placeTotalLabel(layer.getManager().getSysString(SysString_T.WarehouseFee));
+        this.drawAmount(this.money, "0", this.getLayout().amountY[1]);
         this.drawTotal();
         this.okButton.setEnabled(false);
         this.cancelButton.setEnabled(false);
-        for (const child of this.element.children) {
-            const button = child as NDomButton_T;
-
-            if (parseFloat(button.style.top) === 194 && (parseFloat(button.style.left) === 112 || parseFloat(button.style.left) === 130)) button.setEnabled(false);
-        }
+        for (const button of this.arrowButtons) button.setEnabled(false);
         this.onMove = (side, item) => {
             const consumeType = layer.getManager().strings.itemInfos[item.itemId].consumeType;
 
-            if (consumeType >= ItemConsumeType_T.Charge && consumeType <= ItemConsumeType_T.Asset && item.count > 1) {
+            if (isStackableItem(consumeType) && item.count > 1) {
                 if (this.onQuantity) this.onQuantity(side, item, item.count);
             } else this.transfer(side, item, 1);
         };
@@ -58,7 +54,7 @@ export class NCGMStoreWnd extends NCStoreWnd {
     }
     protected drawTotal() {
         super.drawTotal();
-        this.drawAmount(this.total, "0", 331);
+        this.drawAmount(this.total, "0", this.getLayout().amountY[0]);
     }
 }
 

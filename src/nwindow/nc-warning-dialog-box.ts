@@ -1,4 +1,4 @@
-import NCDialogBox, { DialogType_T } from "./nc-dialog-box";
+import NCDialogBox, { DialogType_T } from "@chronicle/nwindow/nc-dialog-box";
 import type NDomLayer from "./ndom";
 import SysString_T from "./sys-string";
 
@@ -38,7 +38,7 @@ export class NCWarningDialogBox extends NCDialogBox { // CWarningDialogBox 0x101
         if (!isModal) this.layer.setModal(this.element, false);
     }
 
-    protected close(_isOk: boolean) {
+    public close(_isOk: boolean) {
         if (this.isExit) {
             if (!this.onExit) throw new Error(`Warning exit handler is not installed.`);
 

@@ -1,7 +1,7 @@
 import MeshEmitterMaterial from "../../materials/mesh-emitter-material/mesh-emitter-material";
 import type { ParticleMaterialInitSettings_T } from "../../materials/particle-material/particle-material";
 import { DoubleSide, FrontSide, Mesh } from "three";
-import BaseEmitter from "./base-emitter";
+import BaseEmitter from "@chronicle/objects/emitters/base-emitter";
 import InstancedMeshParticles from "./instanced-mesh-particles";
 import type { EmitterConfig_T } from "@l2js/engine/contracts/emitter";
 

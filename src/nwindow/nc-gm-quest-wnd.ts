@@ -1,17 +1,18 @@
-import NCQuestWnd from "./nc-quest-wnd";
+import NCQuestWnd from "@chronicle/nwindow/nc-quest-wnd";
+import { PAGE_LAYOUT } from "@chronicle/nwindow/window-layout";
 import NCFrameCtrl from "./nc-frame-ctrl";
 import type NDomLayer from "./ndom";
-import { GMCommand_T, ItemType2_T, type InventoryItem_T, type GMViewQuestList_T } from "../network/game-packets";
+import { GMCommand_T, ItemType2_T, type InventoryItem_T, type GMViewQuestList_T } from "@chronicle/network/game-packets";
 
-class NCGMQuestPage extends NCQuestWnd {
+export class NCGMQuestPage extends NCQuestWnd {
     public constructor(layer: NDomLayer, parent: HTMLElement) {
         super(layer, parent);
 
-        this.element.children[4].remove();
-        this.checkbox.remove();
         this.element.dataset.window = "gm-quest";
-        layer.place(this.element, 0, 20, 256, 335);
+        layer.place(this.element, 0, PAGE_LAYOUT.gmY, PAGE_LAYOUT.width, PAGE_LAYOUT.height);
     }
+
+    protected createQuestControls() {}
 
     public clear() {
         this.inventory = [];
@@ -29,12 +30,14 @@ export class NCGMQuestWnd {
     public onShowQuestList: () => void = null;
 
     public constructor(protected readonly layer: NDomLayer, parent: HTMLElement = layer.root) {
-        this.element = layer.createWindow(0, 100, 256, 355, parent);
+        this.element = layer.createWindow(0, 100, PAGE_LAYOUT.width, PAGE_LAYOUT.gmHeight, parent);
         this.element.hidden = true;
-        NCFrameCtrl.createDOM(layer, this.element, 256, "", false, () => this.setVisible(false));
-        this.questWnd = new NCGMQuestPage(layer, this.element);
+        NCFrameCtrl.createDOM(layer, this.element, PAGE_LAYOUT.width, "", false, () => this.setVisible(false));
+        this.questWnd = this.createPage();
         this.questWnd.onShow = () => { if (this.onShowQuestList) this.onShowQuestList(); };
     }
+
+    protected createPage() { return new NCGMQuestPage(this.layer, this.element); }
 
     public placeOnScreen(width: number, _height: number) { this.layer.place(this.element, width - 209, 100); }
     public isVisible() { return !this.element.hidden; }

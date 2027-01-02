@@ -1,5 +1,5 @@
 import type NetworkManager from "../network/network-manager";
-import { Paperdoll_T, Say2_T } from "../network/game-packets";
+import { Paperdoll_T, Say2_T } from "@chronicle/network/game-packets";
 import { CrystalGrade_T } from "../assets/decode-worker/decode-protocol";
 import SystemMessage_T from "../nwindow/system-message";
 import { builtInPlugins, getBuiltInPlugin, importPlugin, parsePlugin, type InstalledPlugin_T, type ScriptPlugin_T, savePlugins } from "./plugin-file";

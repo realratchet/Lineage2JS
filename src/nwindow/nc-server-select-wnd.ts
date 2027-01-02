@@ -1,5 +1,7 @@
-import NDomLayer from "./ndom";
-import NCHtmlViewer from "./nc-html-viewer";
+import { type default as NDomLayer, NDOM_SCROLL_TEXTURES } from "./ndom";
+import NCHtmlViewer from "@chronicle/nwindow/nc-html-viewer";
+import NCScrollBar from "./nc-scroll-bar";
+import { SCROLLBAR_METRICS } from "@chronicle/nwindow/control-style";
 import { FontType_T } from "./nwindow-canvas";
 import { SKIN_SLOTS } from "./skin-textures";
 import SysString_T from "./sys-string";
@@ -14,21 +16,15 @@ const TEX_BUTTON_DOWN = SKIN_SLOTS.buttonDown;
 const TEX_TEXTBACKLINE = "L2UI_CH3.Etc.textbackline";
 const TEX_TEXTSELECT = SKIN_SLOTS.listSelect;
 const TEX_TEXTSELECT2 = SKIN_SLOTS.listSelectEnd;
+const TEX_SANDGLASS = "symbol.sandglass";
 const TEX_TABS = ["L2UI_CH3.ListCtrl.tab1", "L2UI_CH3.ListCtrl.tab2", "L2UI_CH3.ListCtrl.tab3"];
-const TEX_UP = SKIN_SLOTS.scrollUp;
-const TEX_UP_ON = SKIN_SLOTS.scrollUpDown;
-const TEX_DOWN = SKIN_SLOTS.scrollDown;
-const TEX_DOWN_ON = SKIN_SLOTS.scrollDownDown;
 const CONNECT_RESET_INTERVAL = 3000;
 
-const VISIBLE_ROWS = 15;
-const ROW_HEIGHT = 17;
-const HEADER_HEIGHT = 19;
-
-export type ServerRow_T = { id: number, name: string, isUp: boolean, currentPlayers: number, maxPlayers: number, pvp: boolean, isTestServer: boolean, ping: number };
+export type ServerRow_T = { id: number, isUp: boolean, currentPlayers: number, maxPlayers: number, pvp: boolean, ageLimit: number, isTestServer: boolean, bits: number, ping?: number };
+type ServerItem_T = ServerRow_T & { ping: number };
 
 type Column_T = { header: number, x: number, width: number };
-type Cell_T = { text: string, color: number };
+type Cell_T = { text: string, color: number, texture?: string };
 type Traffic_T = { id: number, color: number };
 
 const COLUMNS: Column_T[] = [ // NCServerSelectWnd::OnCreate 0x1010195d-0x10101e7a, GLanguageType != 2 widths.
@@ -39,24 +35,7 @@ const COLUMNS: Column_T[] = [ // NCServerSelectWnd::OnCreate 0x1010195d-0x10101e
     { header: SysString_T.ServerType, x: 251, width: 49 }
 ];
 
-
-function getNumberText(row: ServerRow_T) { // AddServer 0x100ffe30.
-    if (row.isTestServer) return "1";
-
-    return row.id <= 9 ? `0${row.id}` : `${row.id}`;
-}
-
-function getTraffic(row: ServerRow_T): Traffic_T { // AddServer 0x10100753-0x10100893.
-    if (!row.isUp) return { id: SysString_T.Down, color: NWindowStyle.RED_COLOR };
-    if (row.maxPlayers <= 0) return { id: SysString_T.TrafficNormal, color: NWindowStyle.SERVER_TRAFFIC_NORMAL_COLOR };
-
-    const ratio = row.currentPlayers / row.maxPlayers * 100;
-
-    if (ratio >= 80 || row.currentPlayers >= 3700) return { id: SysString_T.TrafficHeavy, color: NWindowStyle.SERVER_TRAFFIC_HEAVY_COLOR };
-    if (ratio <= 50) return { id: SysString_T.TrafficLight, color: NWindowStyle.SERVER_TRAFFIC_LIGHT_COLOR };
-
-    return { id: SysString_T.TrafficNormal, color: NWindowStyle.SERVER_TRAFFIC_NORMAL_COLOR };
-}
+function getNumberText(number: number) { return number <= 9 ? `0${number}` : `${number}`; }
 
 function getPingBucket(ping: number) { // Quality sort 0x10100df0: ping < 10, 10..50 and 51..9998 are each re-sorted by player count.
     if (ping < 10) return 0;
@@ -66,7 +45,7 @@ function getPingBucket(ping: number) { // Quality sort 0x10100df0: ping < 10, 10
 }
 
 export class NCServerSelectListCtrl { // NCServerSelectListCtrl: NCListCtrl 300x274, header 19, 15 rows of 17; paint 0x10022ad0.
-    public static getTextures(): string[] { return [TEX_TEXTBACKLINE, TEX_TEXTSELECT, TEX_TEXTSELECT2, ...TEX_TABS, TEX_UP, TEX_UP_ON, TEX_DOWN, TEX_DOWN_ON]; }
+    public static getTextures(): string[] { return [TEX_TEXTBACKLINE, TEX_TEXTSELECT, TEX_TEXTSELECT2, ...TEX_TABS, ...NDOM_SCROLL_TEXTURES, TEX_SANDGLASS]; }
 
     public readonly element: HTMLDivElement;
     public onActivate: () => void = null;
@@ -74,73 +53,79 @@ export class NCServerSelectListCtrl { // NCServerSelectListCtrl: NCListCtrl 300x
 
     protected readonly layer: NDomLayer;
     protected readonly body: HTMLDivElement;
+    protected readonly scrollBar: NCScrollBar;
+    protected readonly skin = { rect: [8, 10, 300, 274], columns: COLUMNS, visibleRows: 15, rowHeight: 17, headerHeight: 19 };
     protected items: Cell_T[][] = [];
     protected selected = -1;
-    protected scroll = 0;
+    protected get scroll() { return this.scrollBar.position; }
 
     public constructor(layer: NDomLayer, parent: HTMLElement) {
         const manager = layer.getManager();
+        const { rect: [x, y, width, height], columns, visibleRows, rowHeight, headerHeight } = this.skin;
 
         this.layer = layer;
-        this.element = layer.createWindow(8, 10, 300, 274, parent);
+        this.element = layer.createWindow(x, y, width, height, parent);
         this.element.style.overflow = "hidden";
 
-        for (let i = 1; i <= VISIBLE_ROWS; i += 2)
-            layer.tile(this.element, 0, ROW_HEIGHT * i + HEADER_HEIGHT - 1, 300, ROW_HEIGHT, 0, 0, 8, 15, TEX_TEXTBACKLINE);
+        for (let i = 1; i <= visibleRows; i += 2)
+            layer.tile(this.element, 0, rowHeight * i + headerHeight - 1, width, rowHeight, 0, 0, 8, 15, TEX_TEXTBACKLINE); // 0x10022b78
 
-        this.body = layer.createWindow(0, 0, 300, 274, this.element);
+        this.body = layer.createWindow(0, 0, width, height, this.element);
 
-        for (const column of COLUMNS) { // NCHeaderCtrl paint 0x10022820: tab1/tab2/tab3 three-slice (source 8x19), label centred +1.
-            const header = layer.createWindow(column.x, 0, column.width, HEADER_HEIGHT, this.element);
+        for (const column of columns) { // NCHeaderCtrl paint 0x10022820: tab1/tab2/tab3 three-slice (source 8x19), label centred +1.
+            const header = layer.createWindow(column.x, 0, column.width, headerHeight, this.element);
             const label = manager.getSysString(column.header);
 
-            layer.tile(header, 0, 0, 8, HEADER_HEIGHT, 0, 0, 8, 19, TEX_TABS[0]);
-            layer.tile(header, 8, 0, column.width - 16, HEADER_HEIGHT, 0, 0, 8, 19, TEX_TABS[1]);
-            layer.tile(header, column.width - 8, 0, 8, HEADER_HEIGHT, 0, 0, 8, 19, TEX_TABS[2]);
-            layer.text(header, label, HEADER_COLOR, FontType_T.SMALL, Math.trunc(column.width * 0.5 - Math.trunc(layer.measureText(label) / 2)), Math.trunc(HEADER_HEIGHT * 0.5 - Math.trunc(manager.canvas.getLineHeight() / 2)) + 1);
+            header.style.overflow = "hidden";
+            layer.tile(header, 0, 0, 8, headerHeight, 0, 0, 8, 19, TEX_TABS[0]);
+            layer.tile(header, 8, 0, column.width - 16, headerHeight, 0, 0, 8, 19, TEX_TABS[1]);
+            layer.tile(header, column.width - 8, 0, 8, headerHeight, 0, 0, 8, 19, TEX_TABS[2]);
+            layer.text(header, label, HEADER_COLOR, FontType_T.SMALL, Math.trunc(column.width * 0.5 - Math.trunc(layer.measureText(label) / 2)), Math.trunc(headerHeight * 0.5 - Math.trunc(manager.canvas.getLineHeight() / 2)) + 1);
         }
 
-        layer.button(this.element, 285, HEADER_HEIGHT, 15, 15, TEX_UP, TEX_UP_ON, TEX_UP, null, () => this.scrollBy(-1)); // Scroll buttons down the right edge below the header, L2.4_20 capture.
-        layer.button(this.element, 285, 274 - 15, 15, 15, TEX_DOWN, TEX_DOWN_ON, TEX_DOWN, null, () => this.scrollBy(1));
+        this.scrollBar = new NCScrollBar(layer, this.element, width - SCROLLBAR_METRICS.width, headerHeight, height - headerHeight);
+        this.scrollBar.onScroll = () => this.update();
+        this.element.addEventListener("wheel", event => this.scrollBar.scrollBy(Math.sign(event.deltaY)));
 
-        this.element.addEventListener("mousedown", event => {
-            if ((event.target as HTMLElement).closest(".ndom-button")) return;
+        this.body.addEventListener("mousedown", event => {
+            if (event.button !== 0) return;
 
             const index = this.getRowAt(event.clientY);
 
-            if (event.button !== 0 || index < 0) return;
+            this.selected = index;
+            this.update();
+            if (index < 0) return;
 
             this.layer.getManager().playButtonSound(true);
-            this.select(index);
-
             if (this.onSelect) this.onSelect(index);
             if (event.detail === 2 && this.onActivate) this.onActivate();
         });
     }
 
     protected getRowAt(clientY: number) {
-        const index = Math.floor((this.layer.toUI(clientY - this.element.getBoundingClientRect().top) - HEADER_HEIGHT) / ROW_HEIGHT);
+        const { visibleRows, rowHeight, headerHeight } = this.skin;
+        const index = Math.floor((this.layer.toUI(clientY - this.element.getBoundingClientRect().top) - headerHeight) / rowHeight);
 
-        return index < 0 || index >= VISIBLE_ROWS || index + this.scroll >= this.items.length ? -1 : index + this.scroll;
-    }
-
-    protected scrollBy(delta: number) {
-        this.scroll = Math.max(0, Math.min(this.items.length - VISIBLE_ROWS, this.scroll + delta));
-        this.update();
+        return index < 0 || index >= visibleRows || index + this.scroll >= this.items.length ? -1 : index + this.scroll;
     }
 
     public getSelected() { return this.selected; }
 
     public setPing(index: number, ping: number) {
-        this.items[index][3].text = `${ping}`;
+        const cell = this.items[index][3];
+
+        if (!cell) return;
+
+        cell.text = String(ping);
         this.update();
     }
 
     public setItems(items: Cell_T[][]) {
         this.items = items;
         this.selected = -1;
-        this.scroll = 0;
-        this.update();
+        this.scrollBar.setRange(items.length, this.skin.visibleRows);
+        if (this.scroll) this.scrollBar.setPosition(0);
+        else this.update();
     }
 
     public select(index: number) {
@@ -150,26 +135,30 @@ export class NCServerSelectListCtrl { // NCServerSelectListCtrl: NCListCtrl 300x
         this.update();
     }
 
+    protected paintRowBackground(index: number, y: number) {
+        if (index !== this.selected) return;
+        const { rect: [, , width], rowHeight } = this.skin;
+
+        this.layer.tile(this.body, 1, y, width - 49, rowHeight, 0, 0, 16, 13, TEX_TEXTSELECT);
+        this.layer.tile(this.body, width - 48, y, 32, rowHeight, 0, 0, 32, 13, TEX_TEXTSELECT2);
+    }
+
     protected update() {
-        const layer = this.layer;
+        const layer = this.layer, { columns, visibleRows, rowHeight, headerHeight } = this.skin;
 
         this.body.replaceChildren();
 
-        if (this.selected >= this.scroll && this.selected < this.scroll + VISIBLE_ROWS) {
-            const y = (this.selected - this.scroll) * ROW_HEIGHT + HEADER_HEIGHT - 1;
+        this.items.slice(this.scroll, this.scroll + visibleRows).forEach((cells, row) => {
+            const y = row * rowHeight + headerHeight - 1;
 
-            layer.tile(this.body, 1, y, 300 - 49, ROW_HEIGHT, 0, 0, 16, 13, TEX_TEXTSELECT);
-            layer.tile(this.body, 300 - 48, y, 32, ROW_HEIGHT, 0, 0, 32, 13, TEX_TEXTSELECT2);
-        }
-
-        this.items.slice(this.scroll, this.scroll + VISIBLE_ROWS).forEach((cells, row) => {
-            const y = row * ROW_HEIGHT + 3 + HEADER_HEIGHT;
-
+            this.paintRowBackground(this.scroll + row, y);
             cells.forEach((cell, index) => {
+                const column = columns[index];
+
+                if (cell.texture) layer.tile(this.body, column.x + (column.width >> 1) - 5, row * rowHeight + 21, 10, 12, 0, 0, 10, 12, cell.texture); // 0x10022e31
                 if (!cell.text) return;
 
-                const column = COLUMNS[index];
-                const clip = layer.createWindow(column.x, y - 1, column.width, 15, this.body);
+                const clip = layer.createWindow(column.x, y + 3, column.width, 15, this.body);
 
                 clip.style.overflow = "hidden";
                 layer.text(clip, cell.text, cell.color, FontType_T.SMALL, 10, 1);
@@ -187,7 +176,7 @@ export class NCServerSelectWnd { // NCServerSelectWnd: 316x330, OnCreate 0x10101
 
     protected readonly layer: NDomLayer;
     protected readonly list: NCServerSelectListCtrl;
-    protected rows: ServerRow_T[] = [];
+    protected rows: ServerItem_T[] = [];
     protected topServerId = -1;
     protected isSent = false;
 
@@ -225,7 +214,7 @@ export class NCServerSelectWnd { // NCServerSelectWnd: 316x330, OnCreate 0x10101
     }
 
     public setServers(rows: ServerRow_T[], lastServerId: number) {
-        this.rows = rows.slice();
+        this.rows = rows.map(row => ({ ...row, ping: row.ping ?? 9999 }));
         this.topServerId = this.rows.some(row => row.id === lastServerId) ? lastServerId : 0;
         this.updateItems();
         this.list.select(Math.max(0, this.rows.findIndex(row => row.id === lastServerId)));
@@ -240,20 +229,41 @@ export class NCServerSelectWnd { // NCServerSelectWnd: 316x330, OnCreate 0x10101
         this.list.setPing(index, ping);
     }
 
+    protected getTraffic(row: ServerRow_T): Traffic_T {
+        if (!row.isUp) return { id: SysString_T.Down, color: NWindowStyle.RED_COLOR };
+        if (row.maxPlayers <= 0) return { id: SysString_T.TrafficNormal, color: NWindowStyle.SERVER_TRAFFIC_NORMAL_COLOR };
+
+        return this.getLoadTraffic(row.currentPlayers / row.maxPlayers * 100, row.currentPlayers);
+    }
+
+    protected getLoadTraffic(ratio: number, players: number): Traffic_T { // AddServer C4 0x101007d0.
+        if (ratio >= 80 || players >= 3700) return { id: SysString_T.TrafficHeavy, color: NWindowStyle.SERVER_TRAFFIC_HEAVY_COLOR };
+        if (ratio <= 50) return { id: SysString_T.TrafficLight, color: NWindowStyle.SERVER_TRAFFIC_LIGHT_COLOR };
+
+        return { id: SysString_T.TrafficNormal, color: NWindowStyle.SERVER_TRAFFIC_NORMAL_COLOR };
+    }
+
     protected updateItems() {
         const manager = this.layer.getManager();
 
         this.list.setItems(this.rows.map(row => {
-            const traffic = getTraffic(row);
+            const traffic = this.getTraffic(row);
 
-            return [
-                { text: getNumberText(row), color: TEXT_COLOR },
-                { text: row.name, color: TEXT_COLOR },
-                { text: manager.getSysString(traffic.id), color: traffic.color },
-                { text: `${row.ping}`, color: TEXT_COLOR },
-                { text: null, color: TEXT_COLOR }
-            ];
+            return this.getCells(row, { text: manager.getSysString(traffic.id), color: traffic.color });
         }));
+    }
+
+    protected getCells(row: ServerItem_T, traffic: Cell_T): Cell_T[] { // AddServer 0x100ffe30, 0x1010070b
+        const number = row.id, hideNumber = row.bits & 8, test = row.isTestServer, color = TEXT_COLOR;
+        const nameId = hideNumber ? 127 : test ? 126 : number;
+
+        return [
+            { text: hideNumber ? "" : test ? "1" : getNumberText(number), color },
+            { text: this.layer.getManager().strings.serverNames[nameId] || String(row.id), color },
+            traffic,
+            { text: String(row.ping), color },
+            { text: null, color, texture: row.bits & 2 ? TEX_SANDGLASS : null } // C4 0x10100a38
+        ];
     }
 
     protected sortByQuality() {
@@ -311,7 +321,7 @@ export class NCLoginServerWnd { // NCLoginServerWnd: invisible 316x542 container
 
     public readonly element: HTMLDivElement;
     public readonly serverSelect: NCServerSelectWnd;
-    public readonly serverInfo: NCServerInfoWnd;
+    public readonly serverInfo: NCServerInfoWnd | null;
     public onSelect: (serverId: number) => void = null;
     public onCancel: () => void = null;
 
@@ -321,12 +331,15 @@ export class NCLoginServerWnd { // NCLoginServerWnd: invisible 316x542 container
         this.layer = layer;
         this.element = layer.createWindow(0, 0, 316, 542);
 
-        this.serverSelect = new NCServerSelectWnd(layer, this.element);
-        this.serverInfo = new NCServerInfoWnd(layer, this.element);
+        this.serverSelect = this.createServerSelect();
+        this.serverInfo = this.createServerInfo();
 
         this.serverSelect.onSelect = serverId => { if (this.onSelect) this.onSelect(serverId); };
         this.serverSelect.onCancel = () => { if (this.onCancel) this.onCancel(); };
     }
+
+    protected createServerSelect() { return new NCServerSelectWnd(this.layer, this.element); }
+    protected createServerInfo(): NCServerInfoWnd | null { return new NCServerInfoWnd(this.layer, this.element); }
 
     public placeOnScreen(screenWidth: number, screenHeight: number) { // NCLoginWnd::OnCreate 0x1009fc81: halves of the NCLoginWnd area (W, H - 52), matching the L2.4_20 capture.
         this.layer.place(this.element, Math.trunc(screenWidth / 2) - 158, Math.trunc((screenHeight - 52) / 2) - 271);

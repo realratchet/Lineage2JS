@@ -34,6 +34,10 @@ function blendFogColor(color: ColorByte, r: number, g: number, b: number, weight
     );
 }
 
+function isDungeonZone(source: L2Environment | ZoneObject | FogInfoObject) {
+    return (source as ZoneObject).isZoneObject && !(source as ZoneObject).isSunAffected;
+}
+
 export class EnvironmentPresentationComponent {
     protected readonly fogBlend = new FogBlendState();
     protected fogSource: L2Environment | ZoneObject | FogInfoObject | null = null;
@@ -92,6 +96,7 @@ export class EnvironmentPresentationComponent {
         // targetFogStart = 1;
         // targetFogEnd = 10
 
+        const worldFogStart = targetFogStart, worldFogEnd = targetFogEnd;
         const sector = this.handlers.getSector(fogPosition);
         const blendedHazeColors: ColorByte[] = env.getHazeGradient();
         let skyVisibility = 1.0;
@@ -158,7 +163,6 @@ export class EnvironmentPresentationComponent {
             let maxHArrLen = 0, outsideWeight = 1, totalWeight = 0;
             const activeInfos: { fogInfo: FogInfoObject, weight: number, hArr: ColorByte[] }[] = [];
 
-            // FLevelSceneNode::Render (0x8f2e20): nearest in-range fog, independent of BSP zone.
             for (const fogInfo of fogInfosAll) {
                 const affectRange = fogInfo.affectRange;
                 if (!affectRange) continue;
@@ -172,10 +176,11 @@ export class EnvironmentPresentationComponent {
                     nearest = fogInfo;
                 }
 
-                if (!blendByDistance || dist === outer) continue;
+                if (dist === outer) continue;
 
                 const inner = Math.min(affectRange.A, affectRange.B);
-                const weight = MathUtils.smoothstep(outer - dist, 0, inner === outer ? outer * 0.5 : outer - inner);
+                const weight = blendByDistance ? MathUtils.smoothstep(outer - dist, 0, inner === outer ? outer * 0.5 : outer - inner)
+                    : dist < inner ? 1 : (outer - dist) / (outer - inner); // C4 0x104307c0
                 const hArr = interpolateFogInfoHazeColors(timeOfDay, fogInfo.colors);
                 activeInfos.push({ fogInfo, weight, hArr });
                 maxHArrLen = Math.max(maxHArrLen, hArr.length);
@@ -188,10 +193,18 @@ export class EnvironmentPresentationComponent {
                 // Keep the environment as the source so crossing a radius doesn't restart the timed fade.
                 for (const info of activeInfos) info.weight *= (1 - outsideWeight) / totalWeight;
             } else if (nearest) {
-                fogSource = nearest;
-                const hArr = interpolateFogInfoHazeColors(timeOfDay, nearest.colors);
-                activeInfos.push({ fogInfo: nearest, weight: 1, hArr });
-                maxHArrLen = hArr.length;
+                let covered = 1;
+
+                targetFogStart = worldFogStart;
+                targetFogEnd = worldFogEnd;
+                targetFogColor = env.getHazeColor(tmpColorByte_2);
+                fogSource = (this.fogSource as FogInfoObject)?.isFogInfo ? this.fogSource : nearest; // C4 0x10622d75 fades only between fog areas and the open world.
+                for (let i = activeInfos.length - 1; i >= 0; i--) {
+                    const info = activeInfos[i], weight = info.weight;
+
+                    info.weight *= covered;
+                    covered *= 1 - weight;
+                }
             }
 
             activeInfos.forEach(({ fogInfo, weight, hArr }) => {
@@ -278,7 +291,7 @@ export class EnvironmentPresentationComponent {
                     this.fogBlend.snapToTarget(targetFogColor, targetFogStart, targetFogEnd);
                     this.skyColors.length = this.prevSkyColors.length = 0;
                     this.isCameraCut = this.isCameraCut && !this.handlers.isAreaLoaded(fogCamera.position);
-                } else if (fogSource !== this.fogSource) {
+                } else if (fogSource !== this.fogSource && !(isDungeonZone(fogSource) && isDungeonZone(this.fogSource))) { // C4 0x10623106 starts the fade only on the way in from an outdoor zone
                     this.prevSkyColors.forEach((color, index) => color.copy(this.skyColors[index]));
                     this.fogBlend.setTarget(targetFogColor, targetFogStart, targetFogEnd);
                 } else {
@@ -303,7 +316,9 @@ export class EnvironmentPresentationComponent {
         const waterSector = this.handlers.getSector(fogCamera.position);
         const waterVolume = waterSector ? waterSector.getWaterVolumeAt(fogCamera.position) : null;
 
-        if (updateAudio) this.handlers.setUnderwater(waterVolume, env.getEnv().waterVolume.cellophaneColor);
+        const waterEnv = env.getEnv().waterVolume;
+
+        if (updateAudio) this.handlers.setUnderwater(waterVolume, waterEnv.cellophaneColor);
 
         if (waterVolume) {
             if (waterVolume.fog) {
@@ -311,8 +326,6 @@ export class EnvironmentPresentationComponent {
                 targetFogStart = waterVolume.fog.start;
                 targetFogEnd = waterVolume.fog.end;
             } else {
-                const waterEnv = env.getEnv().waterVolume;
-
                 targetFogColor.copy(waterEnv.fogColor);
                 targetFogStart = waterEnv.fogStart;
                 targetFogEnd = waterEnv.fogEnd;
@@ -344,7 +357,7 @@ export class EnvironmentPresentationComponent {
         GLOBAL_UNIFORMS.fogColor.value.copy(fogColorThree);
         if (GLOBAL_UNIFORMS.fogNear) GLOBAL_UNIFORMS.fogNear.value = targetFogStart;
         if (GLOBAL_UNIFORMS.fogFar) GLOBAL_UNIFORMS.fogFar.value = targetFogEnd;
-        GLOBAL_UNIFORMS.clippingSphere.value.set(fogPosition.x, fogPosition.y, fogPosition.z, targetFogEnd - fogCamera.position.distanceTo(fogPosition)); // stays inside the culling camera's range
+        GLOBAL_UNIFORMS.clippingSphere.value.set(fogPosition.x, fogPosition.y, fogPosition.z, isIndoor && env.isEntryMap() ? Infinity : targetFogEnd - fogCamera.position.distanceTo(fogPosition)); // stays inside the culling camera's range
         GLOBAL_UNIFORMS.indoorRangeIgnored.value = isIndoor ? 1 : 0;
         this.outdoorFog = !!sector && !isIndoor && !waterVolume && (blendByDistance || fogSource === env || !!this.activeFogId);
     }

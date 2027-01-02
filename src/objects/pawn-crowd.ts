@@ -1,5 +1,5 @@
 import { BufferAttribute, LessEqualDepth, Material, NormalBlending, BufferGeometry, CompressedArrayTexture, CompressedTexture, DataTexture, DoubleSide, FloatType, Mesh, Object3D, RGBAFormat, SRGBColorSpace, Texture, Vector3, WebGLRenderer } from "three";
-import MeshStaticMaterial, { MAX_HARDWARE_LIGHTS } from "../materials/mesh-static-material/mesh-static-material";
+import MeshStaticMaterial, { MAX_HARDWARE_LIGHTS } from "@chronicle/materials/mesh-static-material/mesh-static-material";
 import { copyTextureFiltering, copyTextureLOD, getTextureLODBounds } from "../materials/texture-settings";
 import RangeAllocator from "../utils/range-allocator";
 import boneAtlas from "./bone-atlas";

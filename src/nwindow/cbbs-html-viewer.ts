@@ -1,7 +1,12 @@
-import NCHtmlViewer from "./nc-html-viewer";
+import NCHtmlViewer from "@chronicle/nwindow/nc-html-viewer";
+import NCComboBox from "@chronicle/nwindow/nc-combo-box";
+import type NDomLayer from "./ndom";
 import SystemMessage_T from "./system-message";
+import { COMMUNITY_STYLE } from "@chronicle/nwindow/window-style";
+import { HTML_LAYOUT } from "@chronicle/nwindow/window-layout";
 
 const boardTimerPeriod = 10000 * Math.fround(0.001);
+const TEX_DEFAULT_BOARD = COMMUNITY_STYLE.boardBack;
 
 const arrBoardTokens = ["ROOT_BID", "THREAD_ORDER", "BID", "STEP", "PARENT_BID", "CHAR_ID", "CHAR_NAME", "ACCOUNT_ID", "ACCOUNT_NAME", "WORLD_ID", "WRITER", "TITLE", "CONTENT", "POST_DATE", "MODIFY_DATE", "READ_COUNT", "STATUS", "IP", "COMMENT", "THREAD"];
 
@@ -14,6 +19,8 @@ function replaceBoardToken(html: string, index: number, value: string) {
 enum BoardMode_T { Html = 0, MultipartHtml = 1, Thread = 2, Edit = 3 }
 
 export class CBBSHtmlViewer extends NCHtmlViewer { // CBBSHtmlViewer 0x10190ee0, vtable 0x101a8eb0.
+    public static getTextures(): string[] { return TEX_DEFAULT_BOARD ? [...super.getTextures(), TEX_DEFAULT_BOARD] : super.getTextures(); }
+
     public boardPending = false;
     public onVariableError: (id: number) => void = null;
     public isInvalidVariableName: (value: string) => boolean = null;
@@ -21,6 +28,22 @@ export class CBBSHtmlViewer extends NCHtmlViewer { // CBBSHtmlViewer 0x10190ee0,
     protected readonly arrBoardCounts = [0, 0, 0];
     protected boardMode = BoardMode_T.Html;
     protected boardTimerElapsed = 0;
+    protected readonly defaultBackground: HTMLDivElement = null;
+
+    public constructor(layer: NDomLayer, parent: HTMLElement, x: number, y: number, width: number, height: number) {
+        super(layer, parent, x, y, width, height, HTML_LAYOUT.boardScrollBarReserve);
+
+        if (TEX_DEFAULT_BOARD) {
+            this.defaultBackground = layer.tile(this.element, 0, 0, width, height, 0, 0, width, height, TEX_DEFAULT_BOARD);
+            this.element.prepend(this.defaultBackground);
+        }
+    }
+
+    public async setHtml(html: string) {
+        await super.setHtml(html);
+
+        if (this.defaultBackground) this.defaultBackground.hidden = !!this.background;
+    }
 
     public tick(deltaSeconds: number) { // Console Tick 0x1007fa5c: strict greater-than, subtract one interval.
         super.tick(deltaSeconds);
@@ -37,6 +60,15 @@ export class CBBSHtmlViewer extends NCHtmlViewer { // CBBSHtmlViewer 0x10190ee0,
     public resetBoardFragments() { this.arrBoardCounts.fill(0); }
 
     public dispatchCommand(target: string): number { return super.dispatch(target); }
+
+    protected hasWriteArg4(tokens: string[]) {
+        if (super.hasWriteArg4(tokens)) return true;
+
+        // Mobius ClanBoard.writeCommunityBoardCommand reads the selected search type from arg4.
+        return tokens.length === 6 && tokens[0] === "Search" && tokens[1] === "-1" && tokens[2] === "0" &&
+            tokens[3] === "Search" && tokens[4] === "keyword" && tokens[5] === tokens[4] &&
+            this.variables.find(entry => entry.name === tokens[4])?.edit instanceof NCComboBox;
+    }
 
     public dispatch(target: string): number {
         if (this.boardPending) return 0;
@@ -115,7 +147,7 @@ export class CBBSHtmlViewer extends NCHtmlViewer { // CBBSHtmlViewer 0x10190ee0,
                 for (; index < this.variables.length; index++) {
                     const variable = this.variables[index];
 
-                    if (!variable.isMultiline) {
+                    if (!variable.isMultiline && !(variable.edit instanceof NCComboBox)) {
                         variable.edit.setValue(variable.edit.getValue() + writer);
                         index++;
                         break;
@@ -125,7 +157,7 @@ export class CBBSHtmlViewer extends NCHtmlViewer { // CBBSHtmlViewer 0x10190ee0,
             for (; index < this.variables.length; index++) {
                 const variable = this.variables[index];
 
-                if (!variable.isMultiline && title) variable.edit.setValue(variable.edit.getValue() + title);
+                if (!variable.isMultiline && !(variable.edit instanceof NCComboBox) && title) variable.edit.setValue(variable.edit.getValue() + title);
             }
             if (body)
                 this.variables.forEach(variable => { if (variable.isMultiline) variable.edit.setValue(variable.edit.getValue() + body); });
@@ -140,7 +172,7 @@ export class CBBSHtmlViewer extends NCHtmlViewer { // CBBSHtmlViewer 0x10190ee0,
         let error = 0;
 
         if (value && !variable.isMultiline && this.isInvalidVariableName && this.isInvalidVariableName(value)) error = SystemMessage_T.InvalidName;
-        else if (!value.length || value.length > 3000) error = variable.isMultiline ? SystemMessage_T.CommunityTextTooLong : SystemMessage_T.EnterFieldValue;
+        else if (!value?.length || value.length > 3000) error = variable.isMultiline ? SystemMessage_T.CommunityTextTooLong : SystemMessage_T.EnterFieldValue;
         else if (/^ +$/.test(value)) error = SystemMessage_T.CommunityTextTooLong;
         if (error) {
             if (this.onVariableError) this.onVariableError(error);

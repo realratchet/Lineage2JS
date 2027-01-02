@@ -4,16 +4,22 @@ import { getAssetSourceId } from "../asset-source";
 import { touchCachedFile } from "../cache-access";
 import { DECODE_CACHE_VERSION } from "../decode-version";
 import requestWebLock from "../web-lock";
+import { isStorageError, isStorageFull, reportStorageError } from "../storage-error";
 import { startLoadingStep } from "../../loading-profile";
 import { isFirefox } from "../../browser";
 
 let cacheReady: Promise<void>;
 
 const CACHE_TTL_DAYS = 7;
+const WRITE_SIZE = 4 * 1024 * 1024;
 export const CACHE_TTL_MS = CACHE_TTL_DAYS * 24 * 60 * 60 * 1000;
 
 export function isCacheEnabled(settings: LoadSettings_T): boolean {
     return !!globalThis.isSecureContext && !!navigator.storage?.getDirectory && (settings.cache === false ? false : settings.cache?.enabled ?? true);
+}
+
+export function isPackageCacheEnabled(settings: LoadSettings_T): boolean {
+    return isCacheEnabled(settings) && settings._packageCache !== false;
 }
 
 export function getCacheVersion(settings: LoadSettings_T): number {
@@ -61,8 +67,8 @@ async function checkCacheVersion(dir: FileSystemDirectoryHandle): Promise<void> 
             await writer.close();
         });
     } catch (error) {
-        cacheReady = null;
-        throw error;
+        if (!isStorageError(error)) cacheReady = null;
+        reportStorageError("[decode-cache] failed to update the cache version", error);
     }
 }
 
@@ -76,9 +82,24 @@ export async function getCacheDir(create: boolean): Promise<FileSystemDirectoryH
     return dir.getDirectoryHandle(getAssetSourceId(), { create });
 }
 
-export async function writeCacheBytes(writable: FileSystemWritableFileStream, bytes: Uint8Array | Blob | LibraryBytes_T): Promise<void> {
+export async function writeCacheEntry(dir: FileSystemDirectoryHandle, name: string, bytes: Uint8Array | Blob | LibraryBytes_T): Promise<FileSystemFileHandle> {
+    const handle = await dir.getFileHandle(name, { create: true });
+    const writable = await handle.createWritable();
+
+    try {
+        await writeCacheBytes(writable, bytes);
+        await writable.close();
+    } catch (error) {
+        try { await writable.abort(); } catch { }
+        throw error;
+    }
+
+    return handle;
+}
+
+async function writeCacheBytes(writable: FileSystemWritableFileStream, bytes: Uint8Array | Blob | LibraryBytes_T): Promise<void> {
     if ("parts" in bytes) {
-        const buffer = new Uint8Array(Math.min(bytes.byteLength, 4 * 1024 * 1024));
+        const buffer = new Uint8Array(Math.min(bytes.byteLength, WRITE_SIZE));
         let used = 0;
 
         for (const part of bytes.parts) {
@@ -103,8 +124,8 @@ export async function writeCacheBytes(writable: FileSystemWritableFileStream, by
     }
 
     if (bytes instanceof Blob && isFirefox) {
-        for (let offset = 0; offset < bytes.size; offset += 4 * 1024 * 1024)
-            await writable.write(await bytes.slice(offset, offset + 4 * 1024 * 1024).arrayBuffer());
+        for (let offset = 0; offset < bytes.size; offset += WRITE_SIZE)
+            await writable.write(await bytes.slice(offset, offset + WRITE_SIZE).arrayBuffer());
         return;
     }
 
@@ -178,7 +199,7 @@ export async function getCachedPackageSource(path: string, settings: LoadSetting
 }
 
 async function readCachedPackage(path: string, settings: LoadSettings_T, read: (file: File, handle: FileSystemFileHandle, lock: string) => any, cacheDirs: Map<string, Promise<FileSystemDirectoryHandle>> = null): Promise<any> {
-    if (!isCacheEnabled(settings) || settings._packageCache === false) return null;
+    if (!isPackageCacheEnabled(settings)) return null;
     try {
         const extension = path.slice(path.lastIndexOf(".") + 1).toLowerCase();
         let pending = cacheDirs?.get(extension);
@@ -201,12 +222,13 @@ async function readCachedPackage(path: string, settings: LoadSettings_T, read: (
         }, { mode: "shared" });
     } catch (error) {
         if (error instanceof DOMException && error.name === "NotFoundError") return null;
-        throw error;
+        reportStorageError(`[decode-cache] failed to open cached package '${path}'`, error);
+        return null;
     }
 }
 
 export async function storeCachedPackage(path: string, settings: LoadSettings_T, data: any): Promise<void> {
-    if (!isCacheEnabled(settings) || settings._packageCache === false) return;
+    if (!isPackageCacheEnabled(settings) || isStorageFull()) return;
     const finish = startLoadingStep("cache", path);
     try {
         const sourcePixels = [];
@@ -227,16 +249,10 @@ export async function storeCachedPackage(path: string, settings: LoadSettings_T,
         await requestWebLock(`package:${path}:${hashPackageSettings(settings)}`, async () => {
             const dir = await getPackageCacheDir(settings, true, path);
             const name = packageFileName(path);
-            const handle = await dir.getFileHandle(name, { create: true });
-            const writable = await handle.createWritable();
-            try {
-                await writeCacheBytes(writable, bytes);
-                await writable.close();
-            } catch (error) {
-                try { await writable.abort(); } catch { }
-                throw error;
-            }
+            await writeCacheEntry(dir, name, bytes);
         });
+    } catch (error) {
+        reportStorageError(`[decode-cache] failed to store package '${path}'`, error);
     } finally {
         finish();
     }

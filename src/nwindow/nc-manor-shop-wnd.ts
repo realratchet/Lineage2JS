@@ -1,6 +1,6 @@
-import { ItemConsumeType_T } from "../assets/decode-worker/decode-protocol";
-import { ItemTooltipContext_T } from "./nc-inventory-wnd";
-import NCShopWnd from "./nc-shop-wnd";
+import { isStackableItem } from "@chronicle/assets/decode-worker/decode-protocol";
+import { ItemTooltipContext_T } from "@chronicle/nwindow/nc-inventory-wnd";
+import NCShopWnd from "@chronicle/nwindow/nc-shop-wnd";
 import type NDomLayer from "./ndom";
 import type { ManorItem_T, ShopItem_T } from "../network/game-packets";
 import SysString_T from "./sys-string";
@@ -22,7 +22,7 @@ export class NCManorShopWnd extends NCShopWnd {
         this.element.setAttribute("aria-label", title);
         this.onMove = (side, item, isPointer, isDrag) => {
             const consumeType = layer.getManager().strings.itemInfos[item.itemId].consumeType;
-            const isStackable = consumeType >= ItemConsumeType_T.Charge && consumeType <= ItemConsumeType_T.Asset;
+            const isStackable = isStackableItem(consumeType);
             const needsQuantity = isStackable && (item.count > 1 || !this.isSell && (side === 0 || isPointer && !isDrag));
 
             if (needsQuantity) {
@@ -40,10 +40,8 @@ export class NCManorShopWnd extends NCShopWnd {
     public getListId() { return this.listId; }
     public async showManor(isSell: boolean, money: number, listId: number, rows: ManorItem_T[]) {
         this.listId = listId;
-        const items = rows.filter(row => !!this.layer.getManager().strings.itemInfos[row.itemId]).map(row => {
-            const item = row as ManorItem_T & Partial<ShopItem_T>;
-
-            return { ...item, bodyPart: item.bodyPart ?? 0, enchantLevel: item.enchantLevel ?? 0, customType2: item.customType2 ?? 0, initialCount: row.count };
+        const items = rows.filter(row => !!this.layer.getManager().strings.itemInfos[row.itemId]).map(item => {
+            return { ...item, bodyPart: item.bodyPart ?? 0, enchantLevel: item.enchantLevel ?? 0, customType2: item.customType2 ?? 0, initialCount: item.count };
         });
         const painting = super.show(isSell, money, items);
 

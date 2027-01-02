@@ -1,3 +1,4 @@
+import { cubicEffectGroups } from "./native/cubic";
 import sBaiumNormalAttack from "./native/s-baium-normal-attack";
 import sThunderbolt from "./native/s-thunderbolt";
 import sEnergyWave from "./native/s-energy-wave";
@@ -139,11 +140,14 @@ export type NativeSkillEffect_T = {
     relativeRotation?: [number, number, number];
     relativeRotationOnNamedBone?: boolean;
     isAbsolute?: boolean;
-    rotation?: "zero" | "caster" | "target" | "desiredCaster" | "targetPosition" | "targetDirection" | "targetDisplacement" | "hit" | "reverseHitHorizontal" | "hitActorNormal" | "bone";
+    rotation?: "zero" | "caster" | "target" | "source" | "desiredCaster" | "targetPosition" | "targetDirection" | "targetDisplacement" | "hit" | "reverseHitHorizontal" | "hitActorNormal" | "bone";
     position?: "center" | "lastTarget" | "location" | "source" | "meshOrigin";
     initialPosition?: "center";
     radiusOffset?: number;
-    npcForwardOffset?: number;
+    rideForwardOffset?: number;
+    soundOwner?: "target" | "none";
+    finalShot?: boolean;
+    effectId?: number;
     forwardOffset?: number;
     heightOffset?: number;
     offsetRotation?: "caster" | "desiredCaster" | "targetDirection" | "hit";
@@ -155,17 +159,17 @@ export type NativeSkillEffect_T = {
     randomRoll?: number;
     useSkillSpeed?: boolean | "sourceOwner" | "sourceTarget" | "target";
     speedRate?: number;
+    particleLife?: number;
     adjustParticleLife?: boolean | "shotTime";
     scale?: number | "casterRadius" | "cancelCasterRadius" | "casterCollisionRadius" | "targetRadius";
     delay?: number;
     hitDelay?: number;
-    hitDelayScale?: number;
     offset?: [number, number, number];
-    pawnLight?: { color: [number, number, number], radius: number, lifeTime?: number, spot?: boolean, target?: "caster", position?: "center" | "lastTarget", rotation?: "hit" | "targetDisplacement", radiusOffset?: number };
+    pawnLight?: { color: [number, number, number], radius: number, lifeTime?: number, spot?: boolean, target?: "caster", position?: "center" | "lastTarget", rotation?: "hit" | "targetDisplacement", radiusOffset?: number, heightOffset?: number, targetHeightOffset?: number, blink?: { period: number, phase: number } };
     pawnLightOnly?: boolean;
     attackSounds?: boolean | "critical";
     viewShake?: { type?: "damage" | "upDown", duration: number, rotationScale: number, rotationFrequency: number, positionFrequency: number, direction: "random" | "y" | "fixedY", rotationAmplitude: number, rotationVelocity: number, positionAmplitude: [number, number, number], strength: number, range: number, ownerRequired?: boolean, event?: { name: string, radius: number } };
-    trailerPrePivot?: "casterMeshOrigin" | "casterFeet" | { meshOriginScale: number, radiusOffset?: number };
+    trailerPrePivot?: "casterMeshOrigin" | "casterFeet" | { meshOriginScale: number, meshOriginHost?: "target", radiusOffset?: number };
     projectile?: { target: "caster" | "target", speed?: number, acceleration?: number, path?: [number, number, number][], interpolation?: number, hermite?: { duration: number, tangentScale: number, finalDirectionZ: number } };
 };
 
@@ -330,6 +334,7 @@ const nativeEffects: Record<string, NativeSkillEffect_T[]> = {
 };
 
 const nativeEffectGroups: Record<string, Record<string, NativeSkillEffect_T[]>> = {
+    ...cubicEffectGroups,
     baiumHealTransient: {
         "lineageeffect.m_u001_a": sNpcBaiumHeal.filter(effect => effect.effectClass === "LineageEffect.m_u001_a"),
         "lineageeffect.m_u001_b": sNpcBaiumHeal.filter(effect => effect.effectClass === "LineageEffect.m_u001_b")
@@ -387,8 +392,8 @@ const nativeEffectGroups: Record<string, Record<string, NativeSkillEffect_T[]>> 
         "lineageeffect.s_u010_a": sU010A
     },
     sonicSlash: {
-        // Engine.dll Shot 0x7a5aa7..0x7a5ac1: only StageShot=1 calls Action_Attack.
-        "lineageeffect.s_u010_b": [...sU010B, ...sU010Attack.map(effect => ({ ...effect, specificStage: 1 }))],
+        // C4 Engine.dll Shot 0x104d5a9d..0x104d5abc: every AttackShot notify before the last calls Action_Attack, silently.
+        "lineageeffect.s_u010_b": [...sU010B, ...sU010Attack.map(effect => ({ ...effect, finalShot: false, soundOwner: "none" as const }))],
         "lineageeffect.s_u010_a": sU010A,
         "lineageeffect.s_u015_b": sU015B
     },
@@ -455,6 +460,7 @@ const nativeEffectGroups: Record<string, Record<string, NativeSkillEffect_T[]>> 
         "lineageeffect.m_u006_d": mU006Explosion.filter(effect => effect.effectClass === "LineageEffect.m_u006_d")
     },
     rapidSpear: {
+        "lineageeffect.s_u010_a": sU010A,
         "lineageeffect.m_u006_e": mU006Shot.filter(effect => effect.effectClass === "LineageEffect.m_u006_e"),
         "lineageeffect.m_u006_d": mU006Shot.filter(effect => effect.effectClass === "LineageEffect.m_u006_d")
     },

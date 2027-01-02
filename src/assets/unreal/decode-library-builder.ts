@@ -36,7 +36,7 @@ import type UProjector from "./un-projector";
 import type UAntiPortalActor from "./un-anti-portal-actor";
 import type { UMusicVolume } from "./un-music-volume";
 import type { UBlockingVolume } from "./un-blocking-volume";
-import type { UAmbientSoundObject } from "./un-ambient-sound";
+import type { UKeypointAmbientSound, UAmbientSoundObject } from "./un-ambient-sound";
 import type { Vector3Arr } from "./library-types";
 
 export type LoadSettings_T = {
@@ -262,8 +262,7 @@ export class DecodeLibraryBuilder {
             renderBounds: mesh.getRenderBoundingBox().getDecodeInfo(),
             collisionBounds: (mesh as any).collisionModel ? (mesh as any).collisionModel.loadSelf().getCollisionBoundingBox().getDecodeInfo() : null,
             lods: mesh.getLodReferences(),
-            billboard: mesh.billboard,
-            useVertexColor: mesh.useVertexColor
+            billboard: mesh.billboard
         };
         this.staticMeshMetadata.set(mesh.uuid, metadata);
         this.packageCache?.end(mesh, this.library, { object: result.object, metadata, colorMaterials: result.colorMaterials });
@@ -297,7 +296,7 @@ export class DecodeLibraryBuilder {
 
     public async preparePackageCache(pkg: APackage): Promise<void> {
         if (!this.packageCache) return;
-        const packages = pkg.loader.getDependencies(pkg).filter(path => path !== pkg.loader.getNativePackage().path).map(path => pkg.loader.getPackage(path));
+        const packages = pkg.loader.getPackageDependencies(pkg);
         await this.packageCache.open(packages);
         await this.packageCache.build(packages);
     }
@@ -496,7 +495,7 @@ export class DecodeLibraryBuilder {
         this.library.batching.terrain = batching.terrain !== false;
         this.library.batching.staticMeshes = batching.staticMeshes !== false;
 
-        if (sectorMatch)
+        if (sectorMatch && !this.library.isSkyLevel)
             this.library.sector = [parseInt(sectorMatch[1], 10), parseInt(sectorMatch[2], 10)];
 
         const model = level.getModel().setLevelInfo(levelInfo).loadSelf();
@@ -686,10 +685,11 @@ export class DecodeLibraryBuilder {
                     this.library.musicVolumes.push(musicInfo);
                     break;
                 }
+                case "AmbientSound":
                 case "AmbientSoundObject": {
                     if (this.settings.loadAudio === false) break;
 
-                    const ambientSound = actor.loadSelf() as UAmbientSoundObject;
+                    const ambientSound = actor.loadSelf() as UAmbientSoundObject | UKeypointAmbientSound;
                     const soundInfo = ambientSound.getDecodeInfo(this);
 
                     if (soundInfo) this.library.ambientSounds.push(soundInfo);

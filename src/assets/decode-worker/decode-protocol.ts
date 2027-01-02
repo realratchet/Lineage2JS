@@ -1,7 +1,7 @@
 import type { LoadingPackage_T } from "../../loading-profile";
 import { hasScriptStateCode } from "@l2js/engine/decode-library";
 import type { WarriorAnimations_T, LocalizationProperty_T, UserConfig_T, LoadSettings_T } from "@l2js/engine/contracts/config";
-import type { ICharacterArmorSelection, ICharacterGroup, INpcDefinition, NpcSkillAttack_T, ICharacterEquipment, INpcEquipment } from "@l2js/engine/contracts/pawn";
+import type { WeaponType, ICharacterArmorSelection, ICharacterGroup, INpcDefinition, NpcSkillAttack_T, ICharacterEquipment, INpcEquipment } from "@l2js/engine/contracts/pawn";
 
 import type { TrueFont_T } from "../unreal/conf-files/un-conf-ttfont-info";
 import type { AssetFiles_T, ServedAssets_T } from "../asset-source";
@@ -9,7 +9,8 @@ import type { AssetFiles_T, ServedAssets_T } from "../asset-source";
 export type ForgetSharedTexturesMessage_T = { type: "forgetSharedTextures"; keys: string[] };
 export type ForgetSharedSoundsMessage_T = { type: "forgetSharedSounds"; keys: string[] };
 export type ConfirmSharedTexturesMessage_T = { type: "confirmSharedTextures"; keys: string[] };
-export type ConfirmSharedScriptMessage_T = { type: "confirmSharedScript"; keys: Record<"scriptClasses" | "scriptFunctions" | "scriptStates" | "scriptObjects", string[]> };
+export const SCRIPT_KEYS = ["scriptClasses", "scriptFunctions", "scriptStates", "scriptObjects"] as const;
+export type ConfirmSharedScriptMessage_T = { type: "confirmSharedScript"; keys: Record<typeof SCRIPT_KEYS[number], string[]> };
 
 export function getSharedScriptKey(group: keyof ConfirmSharedScriptMessage_T["keys"], id: string, value: any): string {
     if (group === "scriptClasses" && hasScriptStateCode(value)) return id + "\0states";
@@ -20,7 +21,7 @@ export function getSharedScriptKey(group: keyof ConfirmSharedScriptMessage_T["ke
     return id;
 }
 
-export type InitMessage_T = { type: "init"; assetFiles: AssetFiles_T; servedAssets: ServedAssets_T; };
+export type InitMessage_T = { type: "init"; decodeCacheVersion: number; assetFiles: AssetFiles_T; servedAssets: ServedAssets_T; };
 
 export type DecodeMessage_T = {
     type: "decode";
@@ -53,20 +54,27 @@ export enum CrystalGrade_T { None = 0, D = 1, C = 2, B = 3, A = 4, S = 5 }
 export enum ActionCategory_T { Basic = 1, Party = 2, Social = 3, Pet = 4, Summon = 5 }
 export enum SystemMessageGroup_T { Default = 0, CombatNotice = 1, AlwaysVisible = 2, Damage = 3, Popup = 4, Error = 5, Petition = 6, ItemUse = 7 }
 
-export type ItemInfo_T = { templateClass: "weapon" | "armor" | "etc" | null; addName: string; description: string; popup: number; isRecipe: boolean; isArrowOrLure: boolean; crystallizable: boolean; canShowEnchant: boolean; equipSound: string; meshTextures: string[]; equipmentIcons: string[]; weight: number; crystalType: CrystalGrade_T; consumeType: ItemConsumeType_T; etcType: ItemEtcType_T; weaponType: number; pAtk: number; mAtk: number; speed: number; soulshots: number; spiritshots: number; mpConsume: number; shieldPDef: number; shieldRate: number; avoidModify: number; armorType: ItemArmorType_T; bodyPart: number; pDef: number; mDef: number; mpBonus: number; };
+export function isStackableItem(consumeType: ItemConsumeType_T): boolean {
+    return consumeType >= ItemConsumeType_T.Charge && consumeType <= ItemConsumeType_T.Asset;
+}
+
+export type ItemInfo_T = { templateClass: "weapon" | "armor" | "etc" | null; addName: string; description: string; popup: number; isRecipe: boolean; isArrowOrLure: boolean; crystallizable: boolean; canShowEnchant: boolean; equipSound: string; meshTextures: string[]; equipmentIcons: string[]; weight: number; crystalType: CrystalGrade_T; consumeType: ItemConsumeType_T; etcType: ItemEtcType_T; weaponType: number; handness: WeaponType; pAtk: number; mAtk: number; speed: number; soulshots: number; spiritshots: number; mpConsume: number; shieldPDef: number; shieldRate: number; avoidModify: number; armorType: ItemArmorType_T; bodyPart: number; pDef: number; mDef: number; mpBonus: number; };
 export type SkillInfo_T = { name: string; description: string; icon: string; type: number; hpConsume: number; mpConsume: number; range: number; isToggle: boolean; isDebuff: boolean; isEnchanted: boolean; enchantName: string; enchantDescription: string; enchantSkillLevel: number; };
-export type QuestInfo_T = { tag: number; id: number; progressId: number; title: string; progressTitle: string; description: string; itemIds: number[]; itemCounts: number[]; minLevel: number; maxLevel: number; classification: number; entityName: string; questX: number; questY: number; questZ: number; isHuntingTarget: boolean; showsProgressComplete: boolean; showsItemsComplete: boolean; startNpcId: number; entityX: number; entityY: number; entityZ: number; raceRestriction: string; shortDescription: string; };
+export type QuestInfo_T = { tag: number; id: number; progressId: number; title: string; progressTitle: string; description: string; itemIds: number[]; itemCounts: number[]; minLevel: number; maxLevel: number; classification: number; entityName: string; questX: number; questY: number; questZ: number; isHuntingTarget: boolean; showsProgressComplete: boolean; showsItemsComplete: boolean; startNpcId: number; entityX: number; entityY: number; entityZ: number; raceRestriction: string; shortDescription: string; searchZoneId?: number; };
 export type RecipeInfo_T = { id: number; itemId: number; level: number; productId: number; count: number; mpCost: number; successRate: number; materials: [number, number][]; };
+export type CreditPage_T = { id: number; html: string; image: string; time: number; align: number; };
 export type HennaInfo_T = { dyeItemId: number; name: string; icon: string; addName: string; description: string; };
 export type ZoneName_T = { id: number; color: number; sectorX: number; sectorY: number; top: number; bottom: number; name: string; };
 export type ZoneNameMask_T = { width: number; height: number; pixels: Uint8Array; };
 export type BitmapFontSource_T = { texture: string; glyph: string; };
-export type GameStrings_T = { petitionCategories: { titleId: number; link: string; }[]; trueFonts: Record<string, TrueFont_T>; bitmapFonts: { small: BitmapFontSource_T; large: BitmapFontSource_T; }; zoneNames: ZoneName_T[]; zoneNameMasks: Record<string, ZoneNameMask_T>; socialSounds: Record<number, { sound: string; volume: number; radius: number; }[]>; systemMessages: Record<number, string>; systemMessageColors: Record<number, number>; systemMessageGroups: Record<number, SystemMessageGroup_T>; systemMessageSounds: Record<number, string>; systemMessageVoices: Record<number, string>; sysStrings: Record<number, string>; serverNames: Record<number, string>; npcNames: Record<number, string>; staticObjectNames: Record<number, string>; npcPassiveSkills: Record<number, number[]>; npcHpShowable: Record<number, boolean>; npcTitles: Record<number, string>; npcTitleColors: Record<number, number>; obsceneWords: string[]; residences: Record<number, string>; quests: QuestInfo_T[]; recipes: RecipeInfo_T[]; hennas: Record<number, HennaInfo_T>; skillIcons: Record<number, string>; skillCastStyles: Record<string, number>; skillRecords: Record<string, NpcSkillAttack_T>; skillInfos: Record<string, SkillInfo_T>; actions: Record<number, { name: string, icon: string, type: number, category: ActionCategory_T, allowedNpcIds: number[], command: string, macroCommand: string, requiresMount: boolean }>; logonSpots: [number, number, number, number][]; classNames: Record<number, string>; skillNames: Record<number, string>; skillCommands: Record<string, number>; commands: Record<number, string>; itemNames: Record<number, string>; itemIcons: Record<number, string>; itemInfos: Record<number, ItemInfo_T>; symbols: Record<string, string>; };
+export type GameStrings_T = { credits: CreditPage_T[]; petitionCategories: { titleId: number; link: string; }[]; trueFonts: Record<string, TrueFont_T>; bitmapFonts: { small: BitmapFontSource_T; large: BitmapFontSource_T; }; zoneNames: ZoneName_T[]; zoneNameMasks: Record<string, ZoneNameMask_T>; socialSounds: Record<number, { sound: string; volume: number; radius: number; }[]>; systemMessages: Record<number, string>; systemMessageColors: Record<number, number>; systemMessageGroups: Record<number, SystemMessageGroup_T>; systemMessageSounds: Record<number, string>; systemMessageVoices: Record<number, string>; sysStrings: Record<number, string>; serverNames: Record<number, string>; npcNames: Record<number, string>; staticObjectNames: Record<number, string>; npcPassiveSkills: Record<number, number[]>; npcHpShowable: Record<number, boolean>; npcTitles: Record<number, string>; npcTitleColors: Record<number, number>; obsceneWords: string[]; characterNameFilter: string[]; residences: Record<number, string>; residenceLocations: Record<number, string>; residenceDescriptions: Record<number, string>; quests: QuestInfo_T[]; recipes: RecipeInfo_T[]; hennas: Record<number, HennaInfo_T>; skillIcons: Record<number, string>; skillCastStyles: Record<string, number>; skillRecords: Record<string, NpcSkillAttack_T>; skillInfos: Record<string, SkillInfo_T>; actions: Record<number, { name: string, icon: string, type: number, category: ActionCategory_T, allowedNpcIds: number[], command: string, macroCommand: string, requiresMount: boolean }>; logonSpots: [number, number, number, number][]; classNames: Record<number, string>; skillNames: Record<number, string>; skillCommands: Record<string, number>; commands: Record<number, string>; itemNames: Record<number, string>; itemIcons: Record<number, string>; itemInfos: Record<number, ItemInfo_T>; symbols: Record<string, string>; };
 export type PlayerSkillInfo_T = { id: number; level: number; name: string; animationCategory: string; hitTime: number; castRange: number; previewTarget?: "self"; };
 
 export type DecodeCharacterSoundsAndEffectsMessage_T = { type: "decodeCharacterSoundsAndEffects"; requestId: number; settings: LoadSettings_T; charIndex: number; armor: ICharacterArmorSelection; equipment: ICharacterEquipment | null; };
 
 export type DecodeCharacterEquipmentMessage_T = { type: "decodeCharacterEquipment"; requestId: number; settings: LoadSettings_T; charIndex: number; hairVariant: number; equipment: ICharacterEquipment; };
+
+export type DecodeReducedModelsMessage_T = { type: "decodeReducedModels"; requestId: number; settings: LoadSettings_T; path: string; };
 
 export type DecodeCharacterMessage_T = {
     type: "decodeCharacter";
@@ -112,7 +120,8 @@ export type ListNpcsMessage_T = { type: "listNpcs"; requestId: number; settings:
 export type ListPlayerSkillsMessage_T = { type: "listPlayerSkills"; requestId: number; includeAssetVariants?: boolean; };
 export type GameStringsMessage_T = { type: "gameStrings"; requestId: number; settings: LoadSettings_T; };
 export type MatineeScenesMessage_T = { type: "matineeScenes"; requestId: number; levelName: string; };
-export type DecodeUITexturesMessage_T = { type: "decodeUITextures"; requestId: number; settings: LoadSettings_T; paths: string[]; useIntrinsicAlpha?: boolean; };
+export type IntrinsicAlpha_T = boolean | "always"; // always: a projector reads the alpha of a texture without alpha flags
+export type DecodeUITexturesMessage_T = { type: "decodeUITextures"; requestId: number; settings: LoadSettings_T; paths: string[]; useIntrinsicAlpha?: IntrinsicAlpha_T; };
 export type PrecacheCharactersMessage_T = { type: "precacheCharacters"; requestId: number; settings: LoadSettings_T; charIndex: number; name: string; };
 export type CharactersPrecachedMessage_T = { type: "charactersPrecached"; requestId: number; };
 export type PrecacheNpcBundleMessage_T = { type: "precacheNpcBundle"; requestId: number; settings: LoadSettings_T; packageName: string; };
@@ -154,6 +163,7 @@ export type MainToWorkerMessage_T =
     | DecodeCharacterMessage_T
     | DecodeCharacterSoundsAndEffectsMessage_T
     | DecodeCharacterEquipmentMessage_T
+    | DecodeReducedModelsMessage_T
     | DecodeSkeletalMeshMessage_T
     | DecodeEffectTemplatesMessage_T
     | CharGroupsMessage_T
@@ -172,7 +182,7 @@ export type MainToWorkerMessage_T =
     | L2TextMessage_T
     | MemoryStatsMessage_T;
 
-export type ReadyMessage_T = { type: "ready"; }
+export type ReadyMessage_T = { type: "ready"; decodeCacheVersion: number; }
 export type InitErrorMessage_T = { type: "initError"; message: string; }
 export type DecodedMessage_T = { type: "decoded"; requestId: number; buffer?: ArrayBuffer; library?: import("@l2js/engine").DecodeLibrary; }
 export type SectorCacheMessage_T = { type: "sectorCache"; requestId: number; sectorName: string; fromCache: boolean; };

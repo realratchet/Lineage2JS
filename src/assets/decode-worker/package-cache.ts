@@ -3,20 +3,22 @@ import DecodeLibrary from "@l2js/engine/decode-library";
 import type { LoadSettings_T } from "@l2js/engine/contracts/config";
 import type { ITextureDecodeInfo } from "@l2js/engine/contracts/texture";
 import requestWebLock from "../web-lock";
+import { isStorageFull } from "../storage-error";
 import { getAssetSourceId } from "../asset-source";
-import { capturePackageResolver, packageIdentity, validatePackageResolver, canReleasePackageSource } from "../unreal/package-resolver";
-import { queueConvertedAssetRelease } from "../unreal/asset-handle";
-import { convertDDSTextureInfo } from "@l2js/engine/dds/dxt-decode";
+import { capturePackageResolver } from "../unreal/package-resolver";
+import { isConvertiblePackage, packageIdentity, validatePackageResolver } from "../unreal/package-metadata";
+import { canReleasePackageSource, queueConvertedAssetRelease } from "../unreal/asset-handle";
+import { convertDDSTextureInfo } from "@l2js/engine/dds/dds-texture";
 import { startLoadingStep } from "../../loading-profile";
-import DecodeLibraryBuilder from "@l2js/engine/decode-library-builder";
+import DecodeLibraryBuilder from "@chronicle/assets/unreal/decode-library-builder";
 import { hydrateLibraryFile, hydrateLibraryFileSync, yieldDecode, type SeekableLibrary_T, type LibraryChunkRef_T } from "./library-serializer";
-import { loadCachedPackage, getCachedPackageSource, storeCachedPackage, isCacheEnabled } from "./cache-storage";
+import { loadCachedPackage, getCachedPackageSource, storeCachedPackage, isPackageCacheEnabled } from "./cache-storage";
 
 type PackageEntry_T = { result: any, dependencies: string[], assets: Record<string, Record<string, any>> };
 type PackageData_T = { path: string, identity: string, complete: boolean, unsupported?: Record<string, number>, resolver?: any, sourcePixels?: { data: Uint8Array, paletteRed: Uint8Array }[], entries: Record<string, PackageEntry_T> };
 type PackageGroup_T = { identity: string, references: { name: string, uuid: string, reference: any }[] };
 type Recording_T = { key: string, uuid: string, dependencies: Set<string>, before: Record<string, Set<string>> };
-const materialTypes = new Set(["Texture", "Cubemap", "WetTexture", "Shader", "Combiner", "FinalBlend", "ConstantColor", "FadeColor", "ColorModifier", "TexEnvMap", "TexRotator", "TexOscillator", "TexOscillatorTriggered", "TexCoordSource", "VertexColor", "TexPanner", "StaticMeshMaterial"]);
+export const materialTypes = new Set(["Texture", "Cubemap", "WetTexture", "Shader", "Combiner", "FinalBlend", "ConstantColor", "FadeColor", "ColorModifier", "TexEnvMap", "TexRotator", "TexOscillator", "TexOscillatorTriggered", "TexCoordSource", "VertexColor", "TexPanner", "StaticMeshMaterial"]);
 const assetKeys = ["geometries", "geometryInstances", "materials", "materialModifiers", "sounds", "scriptClasses", "scriptFunctions", "scriptStates", "scriptObjects", "soundBlobCache"];
 
 function dictionary(library: any, key: string): Record<string, any> {
@@ -40,13 +42,13 @@ export class PackageCache {
 
     public constructor(settings: LoadSettings_T) { this.settings = settings; }
 
-    public isEnabled(): boolean { return isCacheEnabled(this.settings) && this.settings._packageCache !== false; }
+    public isEnabled(): boolean { return isPackageCacheEnabled(this.settings); }
 
     public async open(packages: APackage[]): Promise<void> {
-        if (!isCacheEnabled(this.settings) || this.settings._packageCache === false) return;
+        if (!this.isEnabled()) return;
 
         await Promise.all(packages.map(async pkg => {
-            if (this.packages.has(pkg.path) || !/\.(usx|utx|uax)$/i.test(pkg.path)) return;
+            if (this.packages.has(pkg.path) || !isConvertiblePackage(pkg.path)) return;
 
             let pending = this.pending.get(pkg.path);
             if (!pending) this.pending.set(pkg.path, pending = this.openPackage(pkg));
@@ -60,8 +62,7 @@ export class PackageCache {
 
     protected async openPackage(pkg: APackage): Promise<void> {
         if (!pkg.header) return;
-        const dependencies = pkg.loader.getDependencies(pkg).filter(path => path !== pkg.loader.getNativePackage().path).map(path => pkg.loader.getPackage(path)).filter(dependency => !!dependency.header);
-        const identity = packageIdentity(dependencies);
+        const identity = packageIdentity(pkg.loader.getPackageDependencies(pkg));
         const finish = startLoadingStep("load", pkg.path);
         try {
             const cached = await loadCachedPackage(pkg.path, this.settings);
@@ -121,8 +122,8 @@ export class PackageCache {
     }
 
     public async build(packages: APackage[], lockedPath: string = null): Promise<void> {
-        if (!isCacheEnabled(this.settings) || this.settings._packageCache === false) return;
-        packages = packages.filter(pkg => /\.(usx|utx|uax)$/i.test(pkg.path) && !!pkg.exportGroups && Object.keys(pkg.exportGroups).some(kind => kind === "StaticMesh" || kind === "Sound" || materialTypes.has(kind)));
+        if (!this.isEnabled() || isStorageFull()) return;
+        packages = packages.filter(pkg => isConvertiblePackage(pkg.path) && !!pkg.exportGroups && Object.keys(pkg.exportGroups).some(kind => kind === "StaticMesh" || kind === "Sound" || materialTypes.has(kind)));
         if (packages.every(pkg => !this.packages.has(pkg.path) || this.packages.get(pkg.path).complete)) return;
         for (const pkg of packages) {
             const finishBuild = startLoadingStep("build", pkg.path);
@@ -184,6 +185,7 @@ export class PackageCache {
             data.complete = true;
             if (count) this.dirty.add(pkg.path);
             await this.flush();
+            for (const index of converted) pkg.exports[index].object = null;
             if (!(pkg as any).keepRawSource) (pkg as any).rawOnly = false;
         } finally {
             finish();
@@ -325,7 +327,7 @@ export class PackageCache {
 
     public async externalize(library: DecodeLibrary): Promise<any> {
         const claimed = this.claimed.get(library);
-        if (!claimed) return library;
+        if (!claimed || isStorageFull()) return library;
         const stored: any = { ...library };
         for (const name of assetKeys) stored[name] = name === "soundBlobCache" ? new Map(library.soundBlobCache) : { ...(library as any)[name] };
         for (const [id, entryKey] of claimed) {
@@ -361,11 +363,12 @@ export class PackageCache {
             });
             const reference = { isPackageAssetReference: true, path, identity: data.identity, entry: entryKey, name, uuid, overrides, rgba };
             let cached = this.published.get(path);
-            if (!cached) {
+            if (cached === undefined) {
                 cached = await loadCachedPackage(path, this.settings);
-                if (!cached || cached.library.identity !== data.identity) throw new Error(`Package '${path}' changed while storing '${library.name}'.`);
+                if (cached && cached.library.identity !== data.identity) throw new Error(`Package '${path}' changed while storing '${library.name}'.`);
                 this.published.set(path, cached);
             }
+            if (!cached) continue;
             (reference as any).plan = makePackageAssetPlan(cached, cached.library.entries[entryKey].assets[name][uuid]);
             if (name === "soundBlobCache") stored[name].set(uuid, reference);
             else stored[name][uuid] = reference;
@@ -379,7 +382,8 @@ export class PackageCache {
             if (!data.complete) continue;
             await storeCachedPackage(path, this.settings, data);
             const stored = await loadCachedPackage(path, this.settings);
-            if (!stored?.library.complete || stored.library.identity !== data.identity || !stored.library.resolver) throw new Error(`Package '${path}' was not durably published.`);
+            if (!stored) continue;
+            if (!stored.library.complete || stored.library.identity !== data.identity || !stored.library.resolver) throw new Error(`Package '${path}' was not durably published.`);
             validatePackageResolver(stored.library);
             this.published.set(path, stored);
             if (await canReleasePackageSource(stored.library)) queueConvertedAssetRelease(path, this.settings, data.identity);

@@ -6,6 +6,7 @@ export function fourCCToInt32(value: string) {
 }
 
 export namespace DDSConstants {
+    export const HEADER_SIZE = 128; // Includes the four-byte magic before DDS_HEADER.
     export const FOURCC_DDS = fourCCToInt32("DDS ");
     export const FOURCC_DXT1 = fourCCToInt32("DXT1");
     export const FOURCC_DXT2 = fourCCToInt32("DXT2");

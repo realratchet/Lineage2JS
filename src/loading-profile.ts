@@ -1,3 +1,5 @@
+import { isPackageFile } from "@l2js/core/supported-extensions";
+
 export type LoadingStep_T = "read" | "cache" | "convert" | "build" | "load" | "dependencies" | "lock";
 export type LoadingPackage_T = { kind: LoadingStep_T, name: string };
 
@@ -69,7 +71,7 @@ export function getLoadingDetail(): string {
         if (path) packages.set(path.replace(/^\/?assets\//i, "").toLowerCase(), PackageStage_T.Queued);
     }
     for (const row of active.values()) for (const step of row.packages) {
-        if (step.kind === "lock" || !/\.(u|unr|utx|ukx|uax|usx|usk)$/i.test(step.name)) continue;
+        if (step.kind === "lock" || !isPackageFile(step.name)) continue;
         const stage = packageStages[step.kind], path = step.name.replace(/^\/?assets\//i, "").toLowerCase();
 
         if (stage !== undefined && (!packages.has(path) || stage < packages.get(path))) packages.set(path, stage);

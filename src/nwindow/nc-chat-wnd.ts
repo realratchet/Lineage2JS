@@ -1,35 +1,35 @@
 import { SystemMessageGroup_T } from "../assets/decode-worker/decode-protocol";
-import { Say2_T } from "../network/game-packets";
-import NCChatListBox from "./nc-chat-list-box";
+import { Say2_T } from "@chronicle/network/game-packets";
+import NCChatListBox from "@chronicle/nwindow/nc-chat-list-box";
+import { CHAT_LAYOUT } from "@chronicle/nwindow/window-layout";
+import { CHAT_STYLE } from "@chronicle/nwindow/window-style";
 import type NDomLayer from "./ndom";
 import type { NDomButton_T, NDomEdit_T } from "./ndom";
-import { DEFAULT_CHAT_FILTERS, type ChatFilter_T } from "./nc-chat-filter-wnd";
+import { DEFAULT_CHAT_FILTERS, type ChatFilter_T } from "@chronicle/nwindow/nc-chat-filter-wnd";
 import SysString_T from "./sys-string";
 import SystemMessage_T from "./system-message";
 import NWindowStyle from "./nwindow-style";
+import { minChronicle } from "../chronicle-range";
 
 const TEX_BACK1 = "L2UI_CH3.ChatWnd.Chatting_Back1";
 const TEX_BACK2 = "L2UI_CH3.ChatWnd.Chatting_Back2";
-const TEX_BACK3 = "L2UI_CH3.ChatWnd.Chatting_Back3";
+export const TEX_BACK3 = "L2UI_CH3.ChatWnd.Chatting_Back3";
 const TEX_BACK4 = "L2UI_CH3.ChatWnd.Chatting_Back4";
 const TEX_SIZECONTROL = "L2UI_CH3.ChatWnd.Chatting_sizeControl";
 const TEX_IME_EN = "L2UI_CH3.ChatWnd.Chatting_IMEen";
-const TEX_TAB1 = "L2UI_CH3.ChatWnd.Chatting_Tab1";
-const TEX_TAB2 = "L2UI_CH3.ChatWnd.Chatting_Tab2";
-const TEX_TAB2_OVER = "L2UI_CH3.ChatWnd.Chatting_Tab2_over";
-const TEX_OPTION1 = "L2UI_CH3.ChatWnd.Chatting_Option1";
-const TEX_OPTION2 = "L2UI_CH3.ChatWnd.Chatting_Option2";
+export const { tabSelected: TEX_TAB1 } = CHAT_STYLE;
+const { tab: TEX_TAB2, tabOver: TEX_TAB2_OVER, option: TEX_OPTION1, optionDown: TEX_OPTION2 } = CHAT_STYLE;
 const TEX_MSN1 = "L2UI_CH3.Msn.chatting_msn5"; // NCChatWnd OnPaint re-skins the button from messenger status; an empty status (no messenger login) is msn5.
 const TEX_MSN2 = "L2UI_CH3.Msn.chatting_msn5_down";
-const MIN_HEIGHT = 187;
-const MAX_HEIGHT = 502;
-const RESIZE_STEP = 15;
+export const MIN_HEIGHT = CHAT_LAYOUT.minHeight;
+const MAX_HEIGHT = CHAT_LAYOUT.maxHeight;
+const RESIZE_STEP = CHAT_LAYOUT.resizeStep;
 const DEFAULT_COLOR = NWindowStyle.DEFAULT_COLOR;
 const LABEL_COLOR = NWindowStyle.LABEL_COLOR;
-const WIDTH = 348;
-const WINDOW_NAME = "ChatWnd";
-const MAX_CHAT_LENGTH = 99; // Lisvus Say2.runImpl rejects text.length() >= 100.
+export const WIDTH = CHAT_LAYOUT.width;
+export const WINDOW_NAME = "ChatWnd";
 
+const FILTER_KEY = "chatFilters";
 const TABS: [number, number, string][] = [[SysString_T.AllChat, Say2_T.ALL, ""], [SysString_T.TradeChat, Say2_T.TRADE, "+"], [SysString_T.PartyChat, Say2_T.PARTY, "#"], [SysString_T.ClanChat, Say2_T.CLAN, "@"], [SysString_T.AllianceChat, Say2_T.ALLIANCE, "$"]]; // 0x1005b245..0x1005b2f1 tab sysstring labels; send type per tab from jump table 0x1005a338.
 
 const CHAT_FILTER_TYPES: { [type: number]: keyof ChatFilter_T } = { [Say2_T.ALL]: "normal", [Say2_T.SHOUT]: "shout", [Say2_T.TELL]: "tell", [Say2_T.PARTY]: "party", [Say2_T.CLAN]: "pledge", [Say2_T.TRADE]: "market", [Say2_T.ALLIANCE]: "ally", [Say2_T.HERO_VOICE]: "hero" };
@@ -43,25 +43,27 @@ function foldName(name: string) { return name.replace(/[A-Z]/g, value => value.t
 function isCommand(line: string) { return line.startsWith("/") || line.startsWith("／"); }
 
 export class NCChatWnd { // NCChatWnd (vtable 0x101acbc8): NCConsole 0x10062948 SetWindow(0, H - 187, 348, 187), bottom anchored.
-    public static getTextures(): string[] { return [TEX_BACK1, TEX_BACK2, TEX_BACK3, TEX_BACK4, TEX_SIZECONTROL, TEX_IME_EN, TEX_TAB1, TEX_TAB2, `?${TEX_TAB2_OVER}`, TEX_OPTION1, TEX_OPTION2, `?${TEX_OPTION1}_over`, TEX_MSN1, TEX_MSN2, `?${TEX_MSN1}_over`, ...NCChatListBox.getTextures()]; }
+    public static getTextures(): string[] {
+        return [TEX_BACK1, TEX_BACK2, TEX_BACK3, TEX_BACK4, TEX_SIZECONTROL, TEX_IME_EN, TEX_TAB1, TEX_TAB2, `?${TEX_TAB2_OVER}`, TEX_OPTION1, TEX_OPTION2, `?${TEX_OPTION1}_over`, TEX_MSN1, TEX_MSN2, `?${TEX_MSN1}_over`, ...NCChatListBox.getTextures()];
+    }
 
     public readonly element: HTMLDivElement;
     protected readonly loadingStatus = document.createElement("div");
     protected loadingAssetCount = 0;
     protected readonly lists: NCChatListBox[] = [];
-    protected readonly systemPane: NCChatListBox;
+    protected readonly systemPane: NCChatListBox = null;
     protected oldChatting = true;
     protected systemMsgWnd = false;
     protected systemMsgWndDamage = true;
     protected systemMsgWndExpendableItem = true;
-    protected readonly rows: HTMLDivElement;
-    protected readonly back4: HTMLDivElement;
-    protected readonly back1: HTMLDivElement;
-    protected readonly imeMode: HTMLDivElement;
+    protected rows: HTMLDivElement;
+    protected back4: HTMLDivElement = null;
+    protected back1: HTMLDivElement;
+    protected imeMode: HTMLDivElement;
     protected readonly tabs: NDomButton_T[] = [];
     protected readonly arrTabLabels: HTMLDivElement[] = [];
     protected readonly optionButton: NDomButton_T;
-    protected readonly messengerButton: NDomButton_T;
+    protected readonly messengerButton: NDomButton_T = null;
     protected readonly editBox: NDomEdit_T;
     protected selected = 0;
     protected height = MIN_HEIGHT;
@@ -81,10 +83,12 @@ export class NCChatWnd { // NCChatWnd (vtable 0x101acbc8): NCConsole 0x10062948 
     public onHideOptions: () => void = null;
     public onFriends: () => void = null;
     public onOptions: (index: number) => void = null;
+    public onTabChanged: (index: number) => void = null;
+    public isEnterChatting: () => boolean = () => false;
 
     public constructor(protected readonly layer: NDomLayer, protected readonly filterWindow: HTMLElement) {
         const W = WIDTH, H = MIN_HEIGHT, manager = layer.getManager();
-        const saved = localStorage.getItem("chatFilters");
+        const saved = localStorage.getItem(FILTER_KEY);
 
         this.filters = saved === null ? DEFAULT_CHAT_FILTERS.map(filter => ({ ...filter })) : JSON.parse(saved);
         if (!Array.isArray(this.filters) || this.filters.length !== TABS.length || this.filters.some(filter => !filter || Object.keys(DEFAULT_CHAT_FILTERS[0]).some(key => typeof filter[key as keyof ChatFilter_T] !== "boolean"))) throw new Error(`Invalid chat filters.`);
@@ -97,37 +101,32 @@ export class NCChatWnd { // NCChatWnd (vtable 0x101acbc8): NCConsole 0x10062948 
         this.loadingStatus.hidden = true;
         this.loadingStatus.setAttribute("role", "status");
         this.element.appendChild(this.loadingStatus);
-        layer.tile(this.element, 0, 0, 348, 18, 0, 0, 348, 18, TEX_BACK2); // OnPaint 0x100544a0: 1:1 stacked tiles, Back3 rows = int((H - 82) / 15).
-        layer.tile(this.element, 0, -3, 24, 10, 0, 0, 24, 10, TEX_SIZECONTROL);
-        this.rows = layer.createWindow(0, 18, W, 0, this.element);
-        this.back4 = layer.tile(this.element, 0, 0, 348, 18, 0, 0, 348, 18, TEX_BACK4);
-        this.back1 = layer.tile(this.element, 0, 0, 348, 46, 0, 0, 348, 46, TEX_BACK1);
-        this.imeMode = layer.tile(this.element, 24, 0, 15, 15, 0, 0, 15, 15, TEX_IME_EN); // IME mode 0x10064b10 has no browser equivalent; drawn as mode 1 (IMEen).
+        this.createBacks();
 
         for (let i = 0; i < TABS.length; i++) {
-            const list = new NCChatListBox(layer, this.element, 0, 0, W - 10, H - 46);
+            const list = new NCChatListBox(layer, this.element, CHAT_LAYOUT.list[0], CHAT_LAYOUT.list[1], W - 10, H - CHAT_LAYOUT.listInset);
 
             list.setVisible(i === 0);
             this.lists.push(list);
         }
 
-        this.systemPane = new NCChatListBox(layer, this.element, 0, -130, W, 125, true); // 0x1005b165 hidden at create; ShowWindow 0x10053c2a keeps it hidden unless GL2SystemMsgWnd.
-        this.systemPane.setVisible(false);
+        this.systemPane = this.createSystemPane();
 
         TABS.forEach(([labelId], index) => {
-            const texture = index === 0 ? TEX_TAB1 : TEX_TAB2, label = manager.getSysString(labelId);
-            const tab = layer.button(this.element, 23 + index * 64, 0, 64, 23, texture, texture, texture, null, null, isDown => { if (isDown) this.onTabClick(index); });
-            const caption = layer.text(tab, label, LABEL_COLOR, undefined, Math.trunc(64 * 0.5 + 2 - Math.trunc(layer.measureText(label) / 2)), Math.trunc(23 * 0.5 + 1 - Math.trunc(manager.canvas.getLineHeight() / 2)));
+            const texture = index === 0 ? TEX_TAB1 : TEX_TAB2;
+            const label = manager.getSysString(labelId), { tabX, tabPitch, tabWidth, tabHeight } = CHAT_LAYOUT;
+            const tab = layer.button(this.element, tabX + index * tabPitch, 0, tabWidth, tabHeight, texture, texture, texture, null, null, isDown => { if (isDown) this.onTabClick(index); }, tabWidth);
+            const caption = layer.text(tab, label, LABEL_COLOR, undefined, Math.trunc(tabWidth * 0.5 + 2 - Math.trunc(layer.measureText(label) / 2)), Math.trunc(tabHeight * 0.5 + 1 - Math.trunc(manager.canvas.getLineHeight() / 2)));
 
             this.tabs.push(tab);
             this.arrTabLabels.push(caption);
             this.updateTabTexture(index);
         });
 
-        this.optionButton = layer.button(this.element, 5, 0, 15, 15, TEX_OPTION1, TEX_OPTION2, null, null, () => { if (this.onOptions) this.onOptions(this.selected); });
-        this.messengerButton = layer.button(this.element, 5, 0, 15, 15, TEX_MSN1, TEX_MSN2, null, null, () => { if (this.onFriends) this.onFriends(); });
-        this.messengerButton.setAttribute("aria-label", manager.getSysString(SysString_T.Friends));
-        this.editBox = layer.edit(this.element, 39, 0, 303, 16);
+        this.optionButton = layer.button(this.element, CHAT_LAYOUT.option[0], 0, CHAT_LAYOUT.option[2], CHAT_LAYOUT.option[2], TEX_OPTION1, TEX_OPTION2, null, null, () => { if (this.onOptions) this.onOptions(this.selected); });
+        this.messengerButton = this.createMessengerButton();
+        this.createTooltips();
+        this.editBox = layer.edit(this.element, CHAT_LAYOUT.edit[0], 0, CHAT_LAYOUT.edit[1], 16);
         this.bindChatLength();
         this.editBox.input.addEventListener("keydown", event => {
             if (event.isComposing) return;
@@ -152,11 +151,44 @@ export class NCChatWnd { // NCChatWnd (vtable 0x101acbc8): NCConsole 0x10062948 
         });
         this.createResizeFrame();
         this.element.addEventListener("wheel", event => {
-            if (!this.systemPane.element.contains(event.target as Node) && !this.lists.some(list => list.element.contains(event.target as Node))) this.lists[this.selected].onWheel(Math.sign(event.deltaY));
+            if (!this.systemPane?.element.contains(event.target as Node) && !this.lists.some(list => list.element.contains(event.target as Node))) this.lists[this.selected].onWheel(Math.sign(event.deltaY));
         });
         this.element.appendChild(this.filterWindow);
         this.setPledgeChat(0, 0);
         this.layout();
+    }
+
+    @minChronicle("C3")
+    protected createTooltips() { // C4 0x1005b3b8
+        const manager = this.layer.getManager();
+
+        this.layer.tooltip(this.element, this.optionButton, manager.getSysString(SysString_T.ChatWindowOption));
+        this.layer.tooltip(this.element, this.messengerButton, manager.getSysString(SysString_T.Messenger));
+    }
+
+    protected createBacks() {
+        const layer = this.layer;
+
+        layer.tile(this.element, 0, 0, 348, 18, 0, 0, 348, 18, TEX_BACK2); // OnPaint 0x100544a0: 1:1 stacked tiles, Back3 rows = int((H - 82) / 15).
+        layer.tile(this.element, 0, -3, 24, 10, 0, 0, 24, 10, TEX_SIZECONTROL);
+        this.rows = layer.createWindow(0, 18, WIDTH, 0, this.element);
+        this.back4 = layer.tile(this.element, 0, 0, 348, 18, 0, 0, 348, 18, TEX_BACK4);
+        this.back1 = layer.tile(this.element, 0, 0, 348, 46, 0, 0, 348, 46, TEX_BACK1);
+        this.imeMode = layer.tile(this.element, 24, 0, 15, 15, 0, 0, 15, 15, TEX_IME_EN); // IME mode 0x10064b10 has no browser equivalent; drawn as mode 1 (IMEen).
+    }
+
+    protected createSystemPane(): NCChatListBox {
+        const pane = new NCChatListBox(this.layer, this.element, 0, -130, WIDTH, 125, true); // 0x1005b165 hidden at create; ShowWindow 0x10053c2a keeps it hidden unless GL2SystemMsgWnd.
+
+        pane.setVisible(false);
+        return pane;
+    }
+
+    protected createMessengerButton(): NDomButton_T {
+        const button = this.layer.button(this.element, 5, 0, 15, 15, TEX_MSN1, TEX_MSN2, null, null, () => { if (this.onFriends) this.onFriends(); });
+
+        button.setAttribute("aria-label", this.layer.getManager().getSysString(SysString_T.Friends));
+        return button;
     }
 
     protected bindChatLength() {
@@ -199,19 +231,21 @@ export class NCChatWnd { // NCChatWnd (vtable 0x101acbc8): NCConsole 0x10062948 
         }, true);
     }
 
+    protected getMaxChatLength() { return 99; } // Lisvus Say2.runImpl rejects text.length() >= 100.
+
     protected isChatTooLong(line: string) {
-        return !isCommand(line) && (this.parseChat(line)?.text.length ?? line.length) > MAX_CHAT_LENGTH;
+        return !isCommand(line) && (this.parseChat(line)?.text.length ?? line.length) > this.getMaxChatLength();
     }
 
     protected showChatLengthLimit() {
         const manager = this.layer.getManager(), id = SystemMessage_T.TextLimit80Characters;
 
-        this.addSystemMessage(`Chat messages can be up to ${MAX_CHAT_LENGTH} characters.`, manager.strings.systemMessageColors[id] ?? NWindowStyle.VALUE_COLOR, SystemMessageGroup_T.AlwaysVisible);
+        this.addSystemMessage(`Chat messages can be up to ${this.getMaxChatLength()} characters.`, manager.strings.systemMessageColors[id] ?? NWindowStyle.VALUE_COLOR, SystemMessageGroup_T.AlwaysVisible);
         manager.playSystemMessageSound(id);
     }
 
     protected createResizeFrame() { // NCResizeFrame 0xf007 (0x1005aab6): drag feeds OnResizeWnd; dragging up grows the window.
-        const frame = this.layer.createWindow(0, -3, 24, 13, this.element);
+        const frame = this.layer.createWindow(0, CHAT_LAYOUT.resizeFrame[0], 24, CHAT_LAYOUT.resizeFrame[1], this.element);
 
         this.layer.bindResizeCursor(frame, 5, "ns-resize", event => {
             event.preventDefault();
@@ -238,22 +272,21 @@ export class NCChatWnd { // NCChatWnd (vtable 0x101acbc8): NCConsole 0x10062948 
         this.element.hidden = !isVisible;
         for (let i = 0; i < this.lists.length; i++)
             this.lists[i].setVisible(isVisible && i === this.selected);
-        this.systemPane.setVisible(isVisible);
-        if (isVisible) this.layer.place(this.filterWindow, 0, -321);
+        if (this.systemPane) this.systemPane.setVisible(isVisible && this.systemMsgWnd);
+        if (isVisible) this.placeFilter();
         if (this.onHideOptions) this.onHideOptions();
-        if (isVisible && !this.systemMsgWnd) this.systemPane.setVisible(false);
     }
 
     public placeOnScreen(_screenWidth: number, screenHeight: number) {
         const owner = this.layer.getManager().getWindowOwner();
-        const saved = owner === null ? null : localStorage.getItem(`wnd:${owner}:${WINDOW_NAME}:height`);
+        const saved = owner === null ? null : localStorage.getItem(`wnd:${owner}:${WINDOW_NAME}:${CHAT_LAYOUT.heightKey}`);
         const height = saved === null ? MIN_HEIGHT : JSON.parse(saved);
 
         if (!Number.isInteger(height) || height < MIN_HEIGHT || height > MAX_HEIGHT || (height - MIN_HEIGHT) % RESIZE_STEP !== 0) throw new Error(`Invalid chat height.`);
 
         this.resizeDelta = 0;
         this.onResizeWnd(height - this.height, false);
-        this.layer.place(this.element, 0, screenHeight - this.height);
+        this.layer.place(this.element, 0, screenHeight - this.height + CHAT_LAYOUT.bottom);
     }
 
     public resetLayout() {
@@ -265,19 +298,27 @@ export class NCChatWnd { // NCChatWnd (vtable 0x101acbc8): NCConsole 0x10062948 
     public getFilter(index: number) { return this.filters[index]; }
     public setFilter(index: number, filter: ChatFilter_T) {
         this.filters[index] = { ...filter };
-        localStorage.setItem("chatFilters", JSON.stringify(this.filters));
+        localStorage.setItem(FILTER_KEY, JSON.stringify(this.filters));
     }
 
     public setSystemMessageFilters(damage: boolean, expendableItem: boolean) { this.systemMsgWndDamage = damage; this.systemMsgWndExpendableItem = expendableItem; }
 
     public setSystemMsgWnd(isVisible: boolean) {
-        this.systemMsgWnd = isVisible;
-        this.element.classList.toggle("has-system-messages", isVisible);
-        this.systemPane.setVisible(isVisible);
-        this.layer.place(this.filterWindow, 0, isVisible ? -321 : -191);
+        this.systemMsgWnd = !!this.systemPane && isVisible;
+        this.element.classList.toggle("has-system-messages", this.systemMsgWnd);
+        if (this.systemPane) this.systemPane.setVisible(this.systemMsgWnd && this.isVisible());
+        this.placeFilter();
+    }
+
+    protected placeFilter() { // NCChatFilterWnd::ShowWindow, C4 0x1005405f / 0x10054099.
+        this.layer.place(this.filterWindow, 0, this.systemMsgWnd ? -321 : CHAT_LAYOUT.filterY);
     }
 
     public focusInput() { this.editBox.focus(); }
+    public prepareWhisper(name: string) {
+        this.editBox.setValue(`"${name} `);
+        this.focusInput();
+    }
     public isInputFocused() { return document.activeElement === this.editBox.input; }
 
     public addCreatureSay(name: string, text: string, type: number) { // NConsoleWnd 0x1007d200 -> NCConsole 0x1005d580 "%s: %s" (0x101ad5e8).
@@ -304,7 +345,7 @@ export class NCChatWnd { // NCChatWnd (vtable 0x101acbc8): NCConsole 0x10062948 
                     if (group === SystemMessageGroup_T.AlwaysVisible || this.filters[i].system && (group !== SystemMessageGroup_T.Damage || this.filters[i].damage) && (group !== SystemMessageGroup_T.ItemUse || this.filters[i].useitems)) this.lists[i].addString(text, color);
 
                 if (group !== SystemMessageGroup_T.Damage && group !== SystemMessageGroup_T.ItemUse || group === SystemMessageGroup_T.Damage && this.systemMsgWndDamage || group === SystemMessageGroup_T.ItemUse && this.systemMsgWndExpendableItem)
-                    this.systemPane.addString(text, color);
+                    this.systemPane?.addString(text, color);
                 break;
             case Say2_T.ALL: case Say2_T.SHOUT: case Say2_T.TELL: case Say2_T.PARTY: case Say2_T.CLAN: case Say2_T.TRADE: case Say2_T.ALLIANCE: case Say2_T.HERO_VOICE:
                 for (let i = 0; i < this.lists.length; i++)
@@ -330,8 +371,10 @@ export class NCChatWnd { // NCChatWnd (vtable 0x101acbc8): NCConsole 0x10062948 
     }
 
     protected updateTabTexture(index: number) { // 0x10001a50 / 0x10001000: state 1 paints Tab1, state 0 paints Tab2.
-        const tab = this.tabs[index], texture = index === this.selected ? TEX_TAB1 : TEX_TAB2;
-        const over = texture === TEX_TAB2 && tab.getAttribute("aria-disabled") !== "true" && this.layer.hasTexture(TEX_TAB2_OVER) ? TEX_TAB2_OVER : texture;
+        const tab = this.tabs[index];
+
+        const texture = index === this.selected ? TEX_TAB1 : TEX_TAB2;
+        const over = TEX_TAB2_OVER && texture === TEX_TAB2 && tab.getAttribute("aria-disabled") !== "true" && this.layer.hasTexture(TEX_TAB2_OVER) ? TEX_TAB2_OVER : texture;
 
         tab.setTextures(texture, texture, over);
     }
@@ -341,9 +384,29 @@ export class NCChatWnd { // NCChatWnd (vtable 0x101acbc8): NCConsole 0x10062948 
 
         const manager = this.layer.getManager();
 
-        if (index !== this.selected) manager.playWindowSound();
-        this.select(index);
+        // A second click still applies the tab's chat prefix (C4 0x1002e673).
+        if (index === this.selected) this.applyTabPrefix(index);
+        else {
+            manager.playWindowSound();
+            this.select(index);
+        }
         manager.playWindowSound();
+    }
+
+    protected applyTabPrefix(index: number) {
+        if (!this.oldChatting) return;
+
+        const text = this.editBox.getValue(), first = text.charAt(0);
+        const hasTabPrefix = ["+", "＋", "#", "＃", "@", "＠", "$", "＄"].includes(first);
+        const line = TABS[index][2] + (hasTabPrefix ? text.slice(1) : text);
+
+        if (line !== text && !this.isChatTooLong(line)) this.editBox.setValue(line);
+    }
+
+    public selectAdjacentTab(isNext: boolean) {
+        const count = this.tabs.length, index = (this.selected + (isNext ? 1 : count - 1)) % count;
+
+        if (this.tabs[index].getAttribute("aria-disabled") !== "true") this.select(index);
     }
 
     protected select(index: number) {
@@ -355,19 +418,15 @@ export class NCChatWnd { // NCChatWnd (vtable 0x101acbc8): NCConsole 0x10062948 
         this.updateTabTexture(previous);
         this.updateTabTexture(index);
 
-        if (this.oldChatting) {
-            const text = this.editBox.getValue();
-            const line = TABS[index][2] + (["+", "＋", "#", "＃", "@", "＠", "$", "＄"].includes(text.charAt(0)) ? text.slice(1) : text);
-
-            if (!this.isChatTooLong(line)) this.editBox.setValue(line);
-        }
+        this.applyTabPrefix(index);
 
         for (let i = 0; i < this.lists.length; i++)
             this.lists[i].setVisible(!this.element.hidden && i === index);
+        this.onTabChanged?.(index); // C4 0x10056ec0
     }
 
     protected submit(line: string, isShift: boolean = false) { // Enter handler 0x10059a3a..0x10059f66; U+FF02 is a tell prefix (0x10059aff) outside the strip list.
-        if (!this.trySendText(line, isShift)) return;
+        if (!this.trySendText(line, isShift)) return false;
 
         if (line.trim()) {
             this.arrSentMessages.push(line);
@@ -379,6 +438,8 @@ export class NCChatWnd { // NCChatWnd (vtable 0x101acbc8): NCConsole 0x10062948 
         this.editBox.setValue("");
 
         if (line && this.oldChatting) this.editBox.setValue(TABS[this.selected][2]);
+        if (line && this.isEnterChatting()) this.editBox.input.blur(); // C4 0x1005a42e
+        return true;
     }
 
     public dispatchCommand(line: string, isShift: boolean = false) {
@@ -408,7 +469,7 @@ export class NCChatWnd { // NCChatWnd (vtable 0x101acbc8): NCConsole 0x10062948 
         const message = this.parseChat(line);
 
         if (!message || !message.text) return true;
-        if (message.text.length > MAX_CHAT_LENGTH) {
+        if (message.text.length > this.getMaxChatLength()) {
             this.showChatLengthLimit();
             return false;
         }
@@ -480,7 +541,9 @@ export class NCChatWnd { // NCChatWnd (vtable 0x101acbc8): NCConsole 0x10062948 
         this.editBox.appendValue("\"" + this.tellTargets[this.tellTargetIndex] + " ");
     }
 
-    public resetRecipients() { // NCChatWnd 0x100576a0 retains the cursor integer.
+    public clear() { // UGameEngine::OnRestartResponse C4 0x100576a0 retains the cursor position.
+        this.lists.forEach(list => list.clear());
+        this.systemPane?.clear();
         this.editBox.setValue("");
         this.tellTargets.length = 0;
         this.isReplyMode = false;
@@ -508,15 +571,19 @@ export class NCChatWnd { // NCChatWnd (vtable 0x101acbc8): NCConsole 0x10062948 
         const owner = this.layer.getManager().getWindowOwner();
 
         if (save && owner !== null) {
-            localStorage.setItem(`wnd:${owner}:${WINDOW_NAME}:height`, JSON.stringify(this.height));
+            localStorage.setItem(`wnd:${owner}:${WINDOW_NAME}:${CHAT_LAYOUT.heightKey}`, JSON.stringify(this.height));
             this.layer.saveWindowPosition(this.element);
         }
     }
 
     protected layout() {
-        const layer = this.layer, H = this.height;
-
         this.rows.replaceChildren();
+        this.layoutBacks(this.height);
+        this.layoutTabs();
+    }
+
+    protected layoutBacks(H: number) {
+        const layer = this.layer;
 
         for (let i = 0, rows = Math.trunc((H - 82) / 15); i < rows; i++)
             layer.tile(this.rows, 0, 15 * i, 348, 15, 0, 0, 348, 15, TEX_BACK3);
@@ -527,9 +594,12 @@ export class NCChatWnd { // NCChatWnd (vtable 0x101acbc8): NCConsole 0x10062948 
         layer.place(this.editBox, 39, H - 22);
         layer.place(this.optionButton, 5, H - 20);
         layer.place(this.messengerButton, 5, H - 39);
-        this.tabs.forEach((tab, index) => layer.place(tab, 23 + index * 64, H - 46));
+    }
 
-        for (const list of this.lists) list.resize(WIDTH - 10, H - 46);
+    protected layoutTabs() {
+        this.tabs.forEach((tab, index) => this.layer.place(tab, CHAT_LAYOUT.tabX + index * CHAT_LAYOUT.tabPitch, this.height - CHAT_LAYOUT.tabY));
+
+        for (const list of this.lists) list.resize(WIDTH - 10, this.height - CHAT_LAYOUT.listInset);
     }
 }
 

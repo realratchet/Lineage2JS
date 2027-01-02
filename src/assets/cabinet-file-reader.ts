@@ -1,4 +1,5 @@
 import inflateCabinetBlock from "./cabinet-inflate";
+import { reportStorageError } from "./storage-error";
 
 let tmpBlock = new Uint8Array(32768);
 let cacheDatabase: Promise<IDBDatabase> = null;
@@ -35,7 +36,8 @@ async function accessCabinetIndex(key: string, index: Float64Array = null): Prom
 export async function storeCabinetIndex(key: string, index: Float64Array): Promise<void> {
     if (!globalThis.isSecureContext || !navigator.storage?.getDirectory || !navigator.locks) return;
 
-    await accessCabinetIndex(key, index);
+    try { await accessCabinetIndex(key, index); }
+    catch (error) { reportStorageError(`[asset-cache] failed to store the cabinet index`, error); }
 }
 
 export class CabinetFileReader {
@@ -61,7 +63,8 @@ export class CabinetFileReader {
         if (!this.compressed) return this;
         if (!globalThis.isSecureContext || !navigator.storage?.getDirectory || !navigator.locks) return null;
 
-        this.index = await accessCabinetIndex(key);
+        try { this.index = await accessCabinetIndex(key); }
+        catch (error) { reportStorageError(`[asset-cache] failed to read the cabinet index`, error); }
         if (this.index) this.validateIndex();
         return this.index ? this : null;
     }

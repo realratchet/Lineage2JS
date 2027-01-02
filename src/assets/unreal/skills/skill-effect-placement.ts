@@ -3,7 +3,9 @@ import { applyQuaternionElements, multiplyElements, removeEulerY } from "../util
 import * as vector from "../utils/vector";
 import { EPhysics_T } from "../contracts/actor";
 import type { NpcSkillAttack_T, NpcSkillEffectAction_T } from "../contracts/pawn";
-import type { NativeSkillEffect_T } from "./native-effects";
+import type { NativeSkillEffect_T } from "@chronicle/assets/unreal/skills/native-effects";
+import { getRelativeTrailOffset, setRelativeTrailRadius } from "@chronicle/assets/unreal/skills/relative-trail";
+import { criticalAttackImpact, getSoulshotAttackImpact } from "@chronicle/assets/unreal/skills/attack-impact-effects";
 import type { SkillActor_T, SkillCoords_T, SkillEffectHost_T } from "./skill-effect-host";
 import type { QuaternionArr, Vector3Arr } from "../library-types";
 
@@ -73,7 +75,7 @@ export class SkillEffectPlacement {
         for (let i = this.trailers.length - 1; i >= 0; i--) {
             const { effect, host, sameRotation, relative, offset } = this.trailers[i];
 
-            if (!this.host.isAlive(effect) || !this.host.isAlive(host)) {
+            if (!this.host.isAlive(effect) || !this.host.isAlive(host) || effect.scriptBase) { // AActor::physTrailer C4 0x105fe2c0
                 this.trailers.splice(i, 1);
                 continue;
             }
@@ -153,7 +155,7 @@ export class SkillEffectPlacement {
         }
     }
 
-    public spawn(info: NativeSkillEffect_T, skill: NpcSkillAttack_T, caster: SkillActor_T, target: SkillActor_T, shotTime: number, addEffect: (effect: SkillActor_T) => void, source: SkillActor_T = caster, locList: readonly Vector3Arr[] = [], hitActor: boolean = !!target, impactActor: SkillActor_T = hitActor ? target : null): boolean {
+    public spawn(info: NativeSkillEffect_T, skill: NpcSkillAttack_T, caster: SkillActor_T, target: SkillActor_T, shotTime: number, addEffect: (effect: SkillActor_T, isDamage?: boolean) => void, source: SkillActor_T = caster, locList: readonly Vector3Arr[] = [], hitActor: boolean = !!target, impactActor: SkillActor_T = hitActor ? target : null): boolean {
         if (info.weaponTrail) {
             // Engine.dll 0x79bceb/0x79c1ea: GL2KeepMinFrameRate and bNpc gate APawn::AttachTrailer.
             if (!this.host.isLowDetail() && !caster.getUnrealScriptProperty("bNpc")) this.host.attachTrailer(caster, skill.assets, shotTime, 0, 0.8, true);
@@ -236,7 +238,8 @@ export class SkillEffectPlacement {
             targetHeight = tmpPosition2[2] + this.host.getCollisionHeight(target) - (hasMesh ? tmpPosition[2] : this.host.getCollisionHeight(target));
         }
 
-        const effect = info.viewShake ? null : damageOnly ? this.host.createDamageEffect(effectHost) : this.host.createEffect(caster, info.effectClass, skill.assets);
+        const pivotHost = typeof info.trailerPrePivot === "object" && info.trailerPrePivot.meshOriginHost === "target" ? target : caster;
+        const effect = info.viewShake ? null : damageOnly ? this.host.createDamageEffect(effectHost) : this.host.createEffect(pivotHost, info.effectClass, skill.assets);
 
         if (info.phase === "casting" && skill.visualTimeScale > 0 && skill.visualTimeScale < 1 && (effect as any).isEmitterActor)
             effect.scriptProperties.set("SpeedRate", (effect as any).getSpeedRate() / skill.visualTimeScale);
@@ -312,7 +315,8 @@ export class SkillEffectPlacement {
             getRotatorQuaternionElements(...(source.scriptProperties.get("HitRot") as Vector3Arr), tmpRotation);
             applyQuaternionElements([-1, 0, 0], tmpRotation, tmpPosition2);
             getRotationQuaternionElements([tmpPosition2[0], tmpPosition2[1], 0], effectRotation);
-        } else if (info.rotation === "caster") getPawnRotation(this.host, caster, effectRotation);
+        } else if (info.rotation === "source") this.host.getRotation(source, effectRotation, true);
+        else if (info.rotation === "caster") getPawnRotation(this.host, caster, effectRotation);
         else if (info.rotation === "target") getPawnRotation(this.host, target, effectRotation);
         else if (info.rotation === "desiredCaster") getRotatorQuaternionElements(0, this.host.getDesiredRotationYaw(caster), 0, effectRotation);
         else if (info.rotation === "targetPosition") {
@@ -337,13 +341,17 @@ export class SkillEffectPlacement {
             else if (info.offsetRotation === "desiredCaster") getRotatorQuaternionElements(0, this.host.getDesiredRotationYaw(caster), 0, tmpRotation);
             else if (info.offsetRotation === "targetDirection") getTargetRotation(this.host, caster, target, tmpRotation);
             else tmpRotation.splice(0, 4, ...effectRotation);
-            const distance = info.npcForwardOffset !== undefined && effectHost.getUnrealScriptProperty("bNpc") ? info.npcForwardOffset : info.radiusOffset * this.host.getCollisionRadius(effectHost);
+            const distance = info.rideForwardOffset !== undefined && effectHost.ridePawn ? info.rideForwardOffset : info.radiusOffset * this.host.getCollisionRadius(effectHost);
             applyQuaternionElements([distance, 0, 0], tmpRotation, tmpPosition2);
             if (info.attach === "trail") {
                 // Engine.dll 0x798449..0x798481: XY requires both nonzero; 0x79849b..0x7984a4 adds the supplied Z to TrailerPrePivot.Y.
                 if (tmpPosition2[0] !== 0 && tmpPosition2[1] !== 0) {
+                    const pivot = effect.scriptProperties.get("TrailerPrePivot"); // C4 0x104c8469, physTrailer 0x105fe2c0
+
                     tmpPosition[0] += tmpPosition2[0];
                     tmpPosition[1] += tmpPosition2[1];
+                    pivot[0] += tmpPosition2[0];
+                    pivot[1] += tmpPosition2[1];
                 }
                 tmpPosition[1] += tmpPosition2[2];
             } else vector.addElements(tmpPosition, tmpPosition2, tmpPosition);
@@ -376,7 +384,7 @@ export class SkillEffectPlacement {
         // Engine.dll Shot 0x7a8ed7..0x7a8ee9: target radius / 9, without the casting radius threshold.
         if (info.scale === "targetRadius") scale = this.host.getCollisionRadius(target) / 9;
         if (info.scale === "casterCollisionRadius") scale = radius / 9;
-        const delay = info.hitDelay === undefined && info.hitDelayScale === undefined ? info.delay || 0 : Math.max(0, skill.hitTime * (info.hitDelayScale === undefined ? 1 : info.hitDelayScale) + (info.hitDelay || 0));
+        const delay = info.hitDelay === undefined ? info.delay || 0 : Math.max(0, skill.hitTime + info.hitDelay);
         this.host.setParticleScale(effect, scale);
         this.host.setParticleDelay(effect, delay);
 
@@ -409,16 +417,15 @@ export class SkillEffectPlacement {
             }
         }
         if (effect && info.relativeTrailOffset !== undefined) {
-            const offset = effect.scriptProperties.get("RelativeTrailOffset");
-            offset[0] = this.host.getCollisionRadius(caster) * info.relativeTrailOffset;
-            if (effect.scriptProperties.get("Physics") === EPhysics_T.PHYS_Trailer) this.addTrailer(effect, caster, offset, true, !!effect.scriptProperties.get("bTrailerSameRotation"));
+            setRelativeTrailRadius(effect.scriptProperties, this.host.getCollisionRadius(caster) * info.relativeTrailOffset);
+            if (effect.scriptProperties.get("Physics") === EPhysics_T.PHYS_Trailer) this.addTrailer(effect, caster, getRelativeTrailOffset(effect.scriptProperties), true, !!effect.scriptProperties.get("bTrailerSameRotation"));
         }
         if (typeof info.trailerPrePivot === "object") {
             const properties = effect.scriptProperties;
             const pivot = properties.get("TrailerPrePivot");
 
             // Engine.dll 0x7a1a97..0x7a1b6f: unscaled mesh Origin.Z; bNpc skips only the XY override.
-            if (this.host.getMeshOrigin(caster, tmpMeshOrigin)) {
+            if (this.host.getMeshOrigin(pivotHost, tmpMeshOrigin)) {
                 pivot[2] = tmpMeshOrigin[2] * info.trailerPrePivot.meshOriginScale;
                 if (info.trailerPrePivot.radiusOffset !== undefined && !caster.getUnrealScriptProperty("bNpc")) {
                     getRotatorQuaternionElements(0, this.host.getDesiredRotationYaw(caster), 0, tmpRotation);
@@ -448,6 +455,7 @@ export class SkillEffectPlacement {
         this.host.setPosition(effect, tmpPosition);
         this.host.setRotation(effect, effectRotation);
 
+        if (info.particleLife !== undefined) this.host.adjustParticleLife(effect, info.particleLife);
         addEffect(effect);
         if (info.pawnLight) this.addPawnLight(info.pawnLight, caster, effectHost, source, shotTime, effect, info.phase === "casting");
         if (info.physics === "trailer") {
@@ -484,7 +492,7 @@ export class SkillEffectPlacement {
             if (!attached && properties.get("Physics") === EPhysics_T.PHYS_Trailer && owner && !effect.scriptBase) {
                 const relative = !!properties.get("bRelativeTrail");
                 vector.setElements(tmpPosition, 0, 0, 0);
-                if (relative) vector.setElements(tmpPosition, ...(properties.get("RelativeTrailOffset") as Vector3Arr));
+                if (relative) vector.setElements(tmpPosition, ...getRelativeTrailOffset(properties));
                 else {
                     if (properties.get("bTrailerPrePivot")) vector.setElements(tmpPosition, ...(properties.get("TrailerPrePivot") as Vector3Arr));
                     if (owner.isActor) tmpPosition[2] += this.host.getCollisionHeight(owner);
@@ -518,13 +526,13 @@ export class SkillEffectPlacement {
         return true;
     }
 
-    protected spawnAssociatedDamageEffect(caster: SkillActor_T, effectHost: SkillActor_T, addEffect: (effect: SkillActor_T) => void): void {
+    protected spawnAssociatedDamageEffect(caster: SkillActor_T, effectHost: SkillActor_T, addEffect: (effect: SkillActor_T, isDamage?: boolean) => void): void {
         // APawn::AssociateAttackedNotify 0x8bf853..0x8bf869: full-detail, rendered-target DamageEffect.
         if (effectHost.isActor && !this.host.isLowDetail() && this.host.isRendered(effectHost)) {
             const damage = this.host.createDamageEffect(effectHost);
             if (damage) {
                 this.setAttackImpactTransform(caster, effectHost, damage);
-                addEffect(damage);
+                addEffect(damage, true);
             }
         }
     }
@@ -537,12 +545,11 @@ export class SkillEffectPlacement {
         if (action.phase === "casting" && skill.visualTimeScale > 0 && skill.visualTimeScale < 1 && (effect as any).isEmitterActor)
             effect.scriptProperties.set("SpeedRate", (effect as any).getSpeedRate() / skill.visualTimeScale);
 
-        // Engine.dll TriggerCasting 0x7969a2..0x7969e3; transient casting does not adjust lifetime.
-        if (action.phase === "casting" && skill.castStyle !== 0 && shotTime > 0) {
-            const fixed = effect.scriptProperties.get("FixedLifeTime") as number;
-            if (!Number.isFinite(fixed)) throw new Error(`Skill effect '${action.effectClass}' has no FixedLifeTime default.`);
-            this.host.adjustParticleLife(effect, fixed === 0 ? shotTime + 0.2 : fixed);
-        }
+        // Engine.dll USkillAction_LocateEffect::Notify 0x796643 / 0x79666a: delay emission after spawning the actor.
+        const delay = (action.spawnDelay < 0 ? skill.hitTime + action.spawnDelay : action.spawnDelay) * (skill.visualTimeScale ?? 1);
+
+        // Notify C4 0x104c666f..0x104c6678 leaves FixedLifeTime at ShotTime - delay, TriggerCasting 0x104c69b5 takes it; transient casting does not adjust lifetime.
+        if (action.phase === "casting" && skill.castStyle !== 0 && shotTime > 0) this.host.adjustParticleLife(effect, delay > 0 ? shotTime - delay : shotTime + 0.2);
 
         const attachHost = action.spawnOnTarget ? target : source;
         const hostIsPawn = !!attachHost.isActor;
@@ -556,8 +563,6 @@ export class SkillEffectPlacement {
             onProjectile(effect);
         }
 
-        // Engine.dll USkillAction_LocateEffect::Notify 0x796643 / 0x79666a: delay emission after spawning the actor.
-        const delay = (action.spawnDelay < 0 ? skill.hitTime + action.spawnDelay : action.spawnDelay) * (skill.visualTimeScale ?? 1);
         if (delay > 0) this.host.setParticleDelay(effect, delay);
         // Engine.dll LocateEffect 0x79603d..0x796053: target effects and non-pawns do not use CastingEffectScale.
         let sizeScale = !action.spawnOnTarget && hostIsPawn ? getPawnCastingEffectScale(attachHost) : 1;
@@ -661,12 +666,15 @@ export class SkillEffectPlacement {
         if (damage) add(damage);
 
         if (spirit) {
-            if (grade > 5) return;
+            const effect = getSoulshotAttackImpact(caster, critical, grade);
+            if (!effect) return;
 
-            // APawn::AssociateAttackedNotify 0x8bf605..0x8bf638: bUseDarkEffect (+0x1708, bit 0).
-            const suffix = critical ? caster.getUnrealScriptProperty("bUseDarkEffect") ? "d" : "e" : "c";
-            add(this.host.createEffect(caster, `LineageEffect.e_u${505 + grade}_${suffix}`));
-        } else if (critical && !shield) add(this.host.createEffect(caster, "LineageEffect.p_u004_a"));
+            const impact = this.host.createEffect(caster, effect);
+            const members = this.host.getPartyMemberCount();
+
+            if (members >= 3) this.host.setOpacity(impact, 0.9 - (members - 3) * 0.08); // C4 Engine 0x105ef6ef..0x105ef71c
+            add(impact);
+        } else if (critical && !shield) add(this.host.createEffect(caster, criticalAttackImpact));
     }
 
     protected setAttackImpactTransform(caster: SkillActor_T, target: SkillActor_T, effect: SkillActor_T): void {
@@ -712,6 +720,7 @@ export class SkillEffectPlacement {
             tmpCasterPosition[2] += this.host.getCollisionHeight(caster);
             vector.subElements(tmpCasterPosition, tmpLightPosition, tmpLightDirection);
             vector.normalElements(tmpLightDirection, tmpLightDirection);
+            if (light.targetHeightOffset !== undefined) tmpCasterPosition[2] += light.targetHeightOffset * this.host.getCollisionHeight(host);
         }
         this.pawnLights.push({
             actor: host,
@@ -724,7 +733,9 @@ export class SkillEffectPlacement {
                 light.lifeTime === undefined ? shotTime : light.lifeTime,
                 light.spot ? tmpLightPosition : null,
                 light.spot ? tmpLightDirection : null,
-                light.target ? tmpCasterPosition : null
+                light.target ? tmpCasterPosition : null,
+                light.heightOffset === undefined ? null : [0, 0, light.heightOffset * this.host.getCollisionHeight(host)],
+                light.blink
             )
         });
     }

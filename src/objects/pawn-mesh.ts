@@ -2,7 +2,7 @@ import { BackSide, BufferAttribute, BufferGeometry, DoubleSide, NormalBlending, 
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils";
 import LitSkinnedMesh from "./lit-skinned-mesh";
 import LocalSpaceSkeleton from "./local-space-skeleton";
-import MeshStaticMaterial from "../materials/mesh-static-material/mesh-static-material";
+import MeshStaticMaterial from "@chronicle/materials/mesh-static-material/mesh-static-material";
 import boneAtlas from "./bone-atlas";
 import type { PawnCrowdEntry_T } from "./pawn-crowd";
 

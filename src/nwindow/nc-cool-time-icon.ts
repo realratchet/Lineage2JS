@@ -1,6 +1,7 @@
 import NWindowStyle from "./nwindow-style";
 const arrRotation = Array.from({ length: 360 }, (_, index) => `L2_SkillTime.Rotation_Type.cooltime${index}`);
 const arrEnd = Array.from({ length: 9 }, (_, index) => `L2_SkillTime.CooltimeEnd.CooltimeEnd00${index + 1}`);
+const FINISH_DURATION = 500;
 
 export class NCCoolTimeIcon {
     public static readonly FINISH_COLOR = NWindowStyle.COOLDOWN_FINISH_TINT;
@@ -8,10 +9,12 @@ export class NCCoolTimeIcon {
     public texture: string = null;
     public color = NWindowStyle.NO_TINT;
     public isFinishing = false;
+    public isExpired = false;
     protected readonly startedAt: number;
     protected readonly endsAt: number;
     protected readonly duration: number;
     protected readonly firstFrame: number;
+    protected finishStartedAt: number = null;
 
     public constructor(duration: number, remaining: number, currentTime = performance.now()) {
         this.startedAt = currentTime;
@@ -25,12 +28,29 @@ export class NCCoolTimeIcon {
     public static getFinishTextures() { return arrEnd; }
 
     public update(now: number) {
+        if (this.isExpired) return;
+
+        if (this.finishStartedAt !== null) {
+            const elapsed = now - this.finishStartedAt;
+            if (elapsed <= 0) return;
+
+            this.isFinishing = true;
+            this.color = NCCoolTimeIcon.FINISH_COLOR;
+            this.isExpired = elapsed > FINISH_DURATION;
+            this.texture = this.isExpired ? null : arrEnd[Math.min(arrEnd.length - 1, Math.trunc(elapsed * arrEnd.length / FINISH_DURATION))];
+            return;
+        }
+
         const remaining = this.endsAt - now;
 
-        // NCCoolTimeIcon, NWindow RVA 0x1f190 / 0x1f610: 360 rotation frames, then a 0.5s completion flash.
-        this.isFinishing = remaining <= 0;
-        this.color = this.isFinishing ? NCCoolTimeIcon.FINISH_COLOR : NWindowStyle.NO_TINT;
-        this.texture = remaining > 0 ? arrRotation[Math.min(359, this.firstFrame + Math.max(0, Math.trunc(360 * (now - this.startedAt) / this.duration)))] : arrEnd[Math.trunc(-remaining * 9 / 500)] || null;
+        if (remaining < 0) { // NCCoolTimeIcon 0x1001f685..0x1001f6c0 starts the flash and returns no rotation tile.
+            this.texture = null;
+            if (remaining < -FINISH_DURATION) this.isExpired = true;
+            else this.finishStartedAt = now;
+            return;
+        }
+
+        this.texture = arrRotation[Math.min(arrRotation.length - 1, this.firstFrame + Math.max(0, Math.trunc(arrRotation.length * (now - this.startedAt) / this.duration)))];
     }
 }
 

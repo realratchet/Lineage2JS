@@ -1,5 +1,6 @@
-import AssetManager, { type AssetList_T } from "../assets/asset-manager";
-import SkillViewerDecodeWorkerClient from "./skill-viewer-decode-worker-client";
+import AssetManager from "@chronicle/assets/asset-manager";
+import type { AssetList_T } from "../assets/asset-source";
+import SkillViewerDecodeWorkerClient from "@chronicle/skill-viewer/skill-viewer-decode-worker-client";
 import { getMintedSoundUri } from "../assets/sound-uris";
 import decodeEnv from "../assets/decoders/env-decoder";
 import type RenderManager from "../rendering/render-manager";

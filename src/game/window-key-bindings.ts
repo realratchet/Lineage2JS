@@ -1,7 +1,12 @@
-export type WindowAction_T = "character" | "status" | "skills" | "actions" | "quest" | "clan" | "inventory" | "map" | "systemMenu" | "community" | "macro" | "gm" | "gmPetitions";
+export type WindowAction_T = typeof WINDOW_ACTIONS[number]["id"];
 export type WindowKeyBindings_T = Record<WindowAction_T, string>;
 
-export const WINDOW_ACTIONS: { id: WindowAction_T, label: string, key: string }[] = [
+export const GM_WINDOW_ACTIONS = [
+    { id: "gm", label: "GM window", key: "Alt+KeyG" },
+    { id: "gmPetitions", label: "GM petitions", key: "Alt+KeyO" }
+] as const;
+
+export const WINDOW_ACTIONS = [
     { id: "character", label: "Character window", key: "Alt+KeyI" },
     { id: "status", label: "Status", key: "Alt+KeyT" },
     { id: "skills", label: "Skills", key: "Alt+KeyK" },
@@ -13,9 +18,8 @@ export const WINDOW_ACTIONS: { id: WindowAction_T, label: string, key: string }[
     { id: "systemMenu", label: "System menu", key: "Alt+KeyX" },
     { id: "community", label: "Community", key: "Alt+KeyB" },
     { id: "macro", label: "Macros", key: "Alt+KeyR" },
-    { id: "gm", label: "GM window", key: "Alt+KeyG" },
-    { id: "gmPetitions", label: "GM petitions", key: "Alt+KeyO" }
-];
+    ...GM_WINDOW_ACTIONS
+] as const;
 
 const keyLabels: Record<string, string> = { PageUp: "PgUp", PageDown: "PgDn", Backspace: "Bksp", Delete: "Del", Insert: "Ins", BracketLeft: "[", BracketRight: "]", Backslash: "\\", Semicolon: ";", Quote: "'", Comma: ",", Period: ".", Slash: "/", Backquote: "`", Equal: "=", Minus: "-", NumpadAdd: "Num +", NumpadSubtract: "Num -", NumpadMultiply: "Num *", NumpadDivide: "Num /", NumpadDecimal: "Num .", NumpadEnter: "Num Enter" };
 
@@ -60,9 +64,9 @@ export function formatWindowKeyChord(chord: string) {
 }
 
 export function replaceWindowKeyBindings(text: string, bindings: WindowKeyBindings_T) {
-    return text.replace(/\bAlt\s*\+\s*([ITKCUNVMXGOBR])\b/gi, (original, key: string) => {
-        const action = WINDOW_ACTIONS.find(action => action.key === `Alt+Key${key.toUpperCase()}`)!;
+    return text.replace(/\bAlt\s*\+\s*([A-Z])\b/gi, (original, key: string) => {
+        const action = WINDOW_ACTIONS.find(action => action.key === `Alt+Key${key.toUpperCase()}`);
 
-        return bindings[action.id] === action.key ? original : formatWindowKeyChord(bindings[action.id]);
+        return !action || bindings[action.id] === action.key ? original : formatWindowKeyChord(bindings[action.id]);
     });
 }

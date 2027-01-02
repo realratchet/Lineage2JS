@@ -4,7 +4,7 @@ import type BaseActor from "../../base-actor";
 import type Player from "../../player";
 import { EDrawType_T } from "@l2js/engine/contracts/actor";
 import type { ScriptComponent } from "../../game/script-component";
-import type MeshStaticMaterial from "../../materials/mesh-static-material/mesh-static-material";
+import type MeshStaticMaterial from "@chronicle/materials/mesh-static-material/mesh-static-material";
 import boneAtlas from "../../objects/bone-atlas";
 import type AnimationComponent from "../../objects/components/animation-component";
 import type NpcLifecycleComponent from "../../objects/components/npc-lifecycle-component";
@@ -123,6 +123,13 @@ export class PawnCrowdComponent {
         }
     }
 
+    public holdPoses(player: Player, target: BaseActor, deltaTime: number, interval: number): void {
+        for (const component of this.pawnRenderables) {
+            const pawn = component.getParent(), animation = pawn === player || pawn === target ? null : pawn.findComponent<AnimationComponent>("animation");
+            if (animation) animation.holdPose(deltaTime, interval);
+        }
+    }
+
     public updatePawnPresentation(player: Player, currentTime: number, deltaTime: number, timeDilation: number): void {
         const actorDelta = Math.fround(Math.max(MIN_ACTOR_DELTA, Math.min(MAX_ACTOR_DELTA, Math.fround(Math.fround(deltaTime / 1000) * timeDilation))));
 
@@ -131,6 +138,7 @@ export class PawnCrowdComponent {
             if (pawn !== player && !pawn.isInteractive()) continue;
             if (pawn.isInStasis(currentTime)) continue;
 
+            pawn.tickGuiltyName(actorDelta);
             component.tickActorView(actorDelta);
 
             if (!pawn.visible && !(pawn as any).isPlayer && !pawn.findComponent("npcSimulation")) {

@@ -2,20 +2,21 @@ import { characterCreationRaces } from "../build-settings";
 import type NetworkManager from "./network-manager";
 import { Vector3 } from "three";
 import BaseActor from "../base-actor";
-import LoginClient, { type SessionKey_T } from "./login-client";
-import GameClient, { type CharacterCreate_T } from "./game-client";
-import L2Lobby from "./l2-lobby";
-import L2ReplayFile from "./l2-replay-file";
+import SystemMessage_T from "../nwindow/system-message";
+import LoginClient, { type SessionKey_T } from "@chronicle/network/login-client";
+import GameClient, { type CharacterCreate_T } from "@chronicle/network/game-client";
+import L2Lobby from "@chronicle/network/l2-lobby";
+import L2ReplayFile from "@chronicle/network/l2-replay-file";
 import { isReplayCameraInput } from "./l2-replay-input";
 import { saveReplayFile } from "./replay-files";
-import * as GamePackets from "./game-packets";
-import PacketReader from "./packet-reader";
+import * as GamePackets from "@chronicle/network/game-packets";
+import PacketReader from "@chronicle/network/packet-reader";
 import PacketWriter from "./packet-writer";
 import type PawnMovementComponent from "../physics/components/pawn-movement-component";
 import type { PawnCreateSelection_T } from "../nwindow/nc-pawn-create-wnd";
 import { setVector } from "./network-location";
 import { setLoadingProgress, showLoadingError, loadingTexts } from "../loading-progress";
-import SystemMessage_T from "../nwindow/system-message";
+import { minChronicle } from "../chronicle-range";
 
 export enum GMTransferPhase_T { Idle, Queued, Restart, Reconnect, Login, SelectServer, SelectCharacter, Complete }
 
@@ -23,7 +24,7 @@ type GMServerTransfer_T = { phase: GMTransferPhase_T, lastPhase: GMTransferPhase
 
 const GAME_TIME_SCALE = 1 / 6; // GameTimeController: one in-game day lasts four real hours.
 
-type TimeCheck_T = { challenge: number, count: number };
+type TimeCheck_T = { interval: number, count: number };
 
 export class NetworkSession {
     public login: LoginClient = null;
@@ -43,12 +44,14 @@ export class NetworkSession {
     public replayLoading = false;
     public replayStopAt = -1;
     public timeCheck: TimeCheck_T = null;
+    protected ageLimit = 0;
 
     public constructor(protected readonly network: NetworkManager) {}
 
     public async showLogin(url: string) {
         this.loginUrl = url;
 
+        const login = this.login, game = this.game;
         const asset = this.network.getParent().getComponent("asset"), render = this.network.getParent().getComponent("render");
 
         asset.setStreaming(render, false);
@@ -81,9 +84,13 @@ export class NetworkSession {
             }));
         } else await this.lobby.enter(this.network.ui.getStrings().logonSpots);
 
+        if (this.login !== login || this.game !== game) return;
         this.lobby.showLogin();
         setLoadingProgress(0.9, loadingTexts.loginLighting(), true);
-        while (!render.isSectorWarm(render.getLevel())) await new Promise(resolve => setTimeout(resolve, 50));
+        while (!render.isSectorWarm(render.getLevel())) {
+            await new Promise(resolve => setTimeout(resolve, 50));
+            if (this.login !== login || this.game !== game) return;
+        }
         this.network.ui.showLogin();
         if (firstLogin) void asset.precacheCharacters();
     }
@@ -104,12 +111,17 @@ export class NetworkSession {
 
             if (this.login !== login) return;
             this.network.ui.showServers(servers, login.lastServerId);
-            void login.pingServers((serverId, ping) => this.network.ui.setServerPing(serverId, ping));
+            this.startServerPings(login);
         } catch (e) {
             if (this.login !== login) return;
             this.network.ui.showLogin();
             this.network.ui.showMessage(this.getLoginErrorMessage(e));
         }
+    }
+
+    @minChronicle("C1")
+    protected startServerPings(login: LoginClient) {
+        void login.pingServers((serverId, ping) => this.network.ui.setServerPing(serverId, ping));
     }
 
     public cancelLogin() {
@@ -124,6 +136,8 @@ export class NetworkSession {
         this.network.ui.showLogin();
     }
 
+    public isContentLimited(): boolean { return this.ageLimit !== 18; } // NWindow 0x10100c5d, Engine C4 0x1059820a
+
     public async connectGame(serverId: number) {
         const login = this.login, transfer = this.gmTransfer;
 
@@ -136,13 +150,14 @@ export class NetworkSession {
 
             if (this.login !== login || this.gmTransfer !== transfer) return;
             this.sessionKey = key;
+            this.ageLimit = server.ageLimit;
             this.network.ui.setCrestServer(server.id);
             const game = this.game = new GameClient();
 
             game.onTargetRequest = () => this.network.combat.onManualTargetRequest();
             game.clipMove = (target, origin) => this.network.plugins.clipMove(target, origin);
             game.onPacket = (opcode, packet) => { if (this.game === game) this.network.onPacket(opcode, packet); };
-            game.onClose = (code, reason) => { if (this.game === game) void this.onDisconnected(`Game server closed the connection (${code}${reason ? ` ${reason}` : ""}).`); };
+            game.onClose = () => { if (this.game === game) void this.onServerClose(); };
 
             this.gameServerUrl = login.getGameServerUrl(server);
             await game.connect(this.gameServerUrl, login.takeSelectedServerSocket());
@@ -198,7 +213,7 @@ export class NetworkSession {
         const character = this.characters[slot];
 
         if (slot < 0 || slot >= 7 || !character || character.deleteSeconds > 0 || character.isDeletionMarked) return;
-        if (character.name && !this.network.ui.getScreenCanvas().hasGlyphs(character.name)) { this.network.ui.showMessage(this.network.ui.getSystemMessage(SystemMessage_T.IncorrectCharacterName)); return; }
+        if (character.name && !this.network.ui.getScreenCanvas().hasCharacterNameGlyphs(character.name)) { this.network.ui.showMessage(this.network.ui.getSystemMessage(SystemMessage_T.IncorrectCharacterName)); return; }
 
         this.selectedSlot = slot;
         this.network.ui.showLoading();
@@ -272,17 +287,21 @@ export class NetworkSession {
 
     public restoreCharacter(slot: number) { this.game.characterRestore(slot); }
 
+    public onServerClose() { return this.onDisconnected(this.network.ui.getSystemMessage(SystemMessage_T.ServerDisconnected)); } // C4 0x10076ae0
+
     public async onDisconnected(reason: string) {
+        const login = this.login;
+
         if (this.gmTransfer) this.gmTransfer.error = reason;
         this.network.leaveWorld();
         this.game = null;
         this.network.ui.showMessage(reason);
-        await this.showLogin(this.loginUrl);
-        this.network.ui.showMessage(reason);
-    }
-
-    public onCharCreateOk(packet: PacketReader) {
-        if (packet.d() !== 1 || packet.getRemaining()) throw new Error("Invalid CharCreateOk payload.");
+        try {
+            await this.showLogin(this.loginUrl);
+            if (this.login === login && !this.game) this.network.ui.showMessage(reason);
+        } catch (error) {
+            this.reportLoginRecoveryFailure("Unable to return to login", reason, error, login, null);
+        }
     }
 
     public onCharDeleteOk(packet: PacketReader) {
@@ -331,17 +350,23 @@ export class NetworkSession {
             await recover(reason);
             return reason;
         } catch (recoveryError) {
-            console.error("[network] Could not restore the login screen:", recoveryError);
-            const detail = (recoveryError instanceof Error ? recoveryError.message : String(recoveryError ?? "")).trim();
-            const message = `${reason}\nCould not restore the login screen.${detail ? ` ${detail}` : ""} Reload the page to retry.`;
-
-            if (this.login === login && (!this.game || this.game === game)) {
-                this.game = null;
-                setLoadingProgress(0, { stage: title }, true, false);
-                showLoadingError(message);
-            }
-            return message;
+            return this.reportLoginRecoveryFailure(title, reason, recoveryError, login, game);
         }
+    }
+
+    protected reportLoginRecoveryFailure(title: string, reason: string, error: unknown, login: LoginClient, game: GameClient) {
+        console.error("[network] Could not restore the login screen:", error);
+        const detail = (error instanceof Error ? error.message : String(error ?? "")).trim();
+        const message = `${reason}\nCould not restore the login screen.${detail ? ` ${detail}` : ""} Reload the page to retry.`;
+
+        if (this.login === login && (!this.game || this.game === game)) {
+            this.game = null;
+            this.network.ui.showLogin();
+            this.network.ui.setLoginBusy(true);
+            setLoadingProgress(0, { stage: title }, true, false);
+            showLoadingError(message);
+        }
+        return message;
     }
 
     public requestRestart() { if (this.game?.isPlayingReplay()) void this.stopReplayPlayback(); else if (this.network.actors.inWorld) this.game.requestRestart(); }
@@ -511,15 +536,22 @@ export class NetworkSession {
         }
         this.game.startRecording(file, arrPackets);
         this.network.ui.setReplayRecording(true);
-        this.network.ui.addSystemMessage(this.network.ui.getSystemMessage(SystemMessage_T.ReplayRecordingStarted), this.network.ui.getStrings().systemMessageColors[SystemMessage_T.ReplayRecordingStarted]);
+        this.network.community.showSystemMessage(SystemMessage_T.ReplayRecordingStarted);
     }
 
     public async stopReplayRecording(): Promise<void> {
         if (!this.game || !this.game.isRecording()) return;
-        const file = this.game.stopRecording(), bytes = file.toBytes();
+        const file = this.game.stopRecording();
+
         this.network.ui.setReplayRecording(false);
-        const name = await saveReplayFile(bytes);
-        this.network.ui.addSystemMessage(this.network.ui.getSystemMessage(SystemMessage_T.ReplayFileStored).replace("$s1", name), this.network.ui.getStrings().systemMessageColors[SystemMessage_T.ReplayFileStored]);
+        try {
+            const name = await saveReplayFile(file.toBytes());
+
+            this.network.community.showSystemMessage(SystemMessage_T.ReplayFileStored, this.network.ui.getSystemMessage(SystemMessage_T.ReplayFileStored).replace("$s1", name.replace(/\.l2r$/i, ""))); // OnSaveStop 0x1048f2a0 passes the bare name.
+        } catch (error) {
+            console.error("[network] Could not save the replay file:", error);
+            this.network.community.showSystemMessage(SystemMessage_T.ReplayRecordingFailed);
+        }
     }
 
     public getReplayRecordingTime() { return this.game ? this.game.getRecordingTime() : null; }
@@ -528,21 +560,22 @@ export class NetworkSession {
         const game = this.game, characters = this.characters, transfer = this.gmTransfer;
         const isTransferList = transfer && transfer.phase === GMTransferPhase_T.SelectServer;
 
+        this.network.ui.hideCharacters();
         await this.lobby.enter(this.network.ui.getStrings().logonSpots);
         if (this.game !== game || this.characters !== characters) return;
 
         this.network.ui.showCharacters(characters);
-        let lastUsed = characters.findIndex(character => character.isLastUsed);
+        let lastUsed = -1;
 
-        if (isTransferList) {
-            lastUsed = -1;
-            characters.slice(0, 7).forEach((character, index) => { if (character.isLastUsed && (character.deleteSeconds <= 0 || character.isDeletionMarked)) lastUsed = index; });
-            transfer.selectedSlot = lastUsed;
-        }
-        // const asset = this.network.getParent().getComponent("asset");
+        characters.slice(0, 7).forEach((character, index) => { // C4 0x1009c54e skips a waiting character on initial selection.
+            if (character.isLastUsed && (character.deleteSeconds <= 0 || character.isDeletionMarked)) lastUsed = index;
+        });
+        if (isTransferList) transfer.selectedSlot = lastUsed;
 
-        const loading = this.lobby.showSelect(characters, lastUsed);
-        if (lastUsed >= 0) this.previewCharacter(lastUsed);
+        const isMarked = lastUsed >= 0 && characters[lastUsed].isDeletionMarked;
+        const loading = this.lobby.showSelect(characters, isMarked ? -1 : lastUsed);
+        if (isMarked) this.network.ui.setSelectedCharacter(lastUsed);
+        else if (lastUsed >= 0) this.previewCharacter(lastUsed);
         if (isTransferList && this.gmTransfer === transfer && transfer.phase === GMTransferPhase_T.SelectServer) transfer.phase = GMTransferPhase_T.SelectCharacter;
         await loading;
     }

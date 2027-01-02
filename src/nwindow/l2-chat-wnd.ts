@@ -56,6 +56,11 @@ export class L2ChatWnd {
 
     public getPeer() { return this.peer; }
     public getActive() { return this.isActive; }
+    public placeOnScreen(width: number, height: number) {
+        const { left, top } = this.element.style;
+
+        this.layer.place(this.element, Math.max(0, Math.min(width - 256, parseFloat(left))), Math.max(0, Math.min(height - 401, parseFloat(top))));
+    }
     public isVisible() { return !this.element.hidden; }
     public setPeer(peer: string) {
         this.peer = peer;

@@ -1,6 +1,7 @@
 import { Vector3 } from "three";
-import BaseActor from "../base-actor";
+import BaseActor from "@chronicle/base-actor";
 import type RenderManager from "../rendering/render-manager";
+import type PawnAttackComponent from "../objects/components/pawn-attack-component";
 import type SkillViewerAssetManager from "./skill-viewer-asset-manager";
 import type { INpcDefinition } from "@l2js/engine/contracts/pawn";
 
@@ -84,6 +85,11 @@ export class SkillViewerStage {
                     return failures;
                 }
 
+                const attack = npc.getComponent<PawnAttackComponent>("pawnAttack");
+
+                for (const skill of this.assetManager.getPawnLibrary(npc).npcSkillAttacks)
+                    if (!skill.passive && skill.castStyle === 0 && (!skill.animation || skill.animation.toLowerCase() === "none")) attack.addSkill(skill);
+
                 const radius = npc.getCollisionRadius();
 
                 npc.teleportTo(tmpPosition.set(cursorX + radius, rowY - radius, 0));
@@ -121,9 +127,8 @@ export class SkillViewerStage {
             const attacks = entry.npc.getNpcAttacks();
             const index = skill.isNpcOnly ? Math.min(0, attacks.length - 1) : attacks.findIndex(attack => attack.skill && attack.skill.id === skill.id);
 
-            // passive or animation-less skills never become attacks, see PawnAttackComponent
             if (index < 0) skipped.push(`${entry.definition.id} ${entry.definition.name}`);
-            else entry.npc.attack(entry.target, index);
+            else this.castAttack(entry, index);
         }
 
         return skipped;
@@ -132,10 +137,10 @@ export class SkillViewerStage {
     public getCastableNpcs(skill: SkillViewerSkill_T, npcs: readonly INpcDefinition[] = skill.npcs): INpcDefinition[] {
         if (skill.isNpcOnly) return [];
 
-        return npcs.filter(npc => npc.skillAttacks.some(attack => attack.id === skill.id && !attack.passive && attack.animation && attack.animation.toLowerCase() !== "none"));
+        return npcs.filter(npc => npc.skillAttacks.some(attack => attack.id === skill.id && !attack.passive && (attack.castStyle === 0 || attack.animation && attack.animation.toLowerCase() !== "none")));
     }
 
-    public isCasting(): boolean { return this.entries.some(entry => (entry.npc.getComponent("pawnAttack") as any).isActive); }
+    public isCasting(): boolean { return this.entries.some(entry => entry.npc.getComponent<PawnAttackComponent>("pawnAttack").hasAction()); }
 
     public castAttack(entry: SkillViewerEntry_T, index: number): void {
         entry.npc.attack(entry.target, index);
@@ -155,6 +160,7 @@ export class SkillViewerStage {
         }
 
         this.entries.length = 0;
+        this.renderManager.clearRetainedSkillVisuals();
         this.assetManager.releaseUsedLibraries(this.renderManager);
     }
 

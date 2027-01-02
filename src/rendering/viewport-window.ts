@@ -115,6 +115,7 @@ export class ViewportWindow {
             }
             state.visible = object.visible;
             state.renderOrder = object.renderOrder;
+            if (node.isStaticMeshActor && !node.isBatch) state.values.material = node.material;
             state.groups = node.geometry ? node.geometry.groups : null;
             state.index = node.isBatch && node.geometry ? node.geometry.index : null;
             if (state.index) {

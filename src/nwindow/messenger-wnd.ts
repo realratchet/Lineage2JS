@@ -106,6 +106,7 @@ export class MessengerWnd {
             this.friends.hidden = true;
         }
         this.folded = layer.createWindow(384, 180, 32, 32);
+        layer.setMinimized(this.folded, this.element);
         this.folded.hidden = true;
         this.folded.setAttribute("aria-label", manager.getSysString(SysString_T.Lineage2MessengerAltY));
         layer.tile(this.folded, 0, 0, 32, 32, 0, 0, 32, 32, TEX_FOLDED);
@@ -123,14 +124,18 @@ export class MessengerWnd {
                 this.isFoldedHeld = false;
                 if (moved || !(release instanceof MouseEvent) || release.type !== "mouseup" && release.type !== "pointerup") return;
 
-                manager.playWindowSound();
+                manager.playRestoreSound();
                 this.setVisible(true);
             });
             this.isFoldedHeld = true;
         });
     }
 
-    public placeOnScreen(_width: number, _height: number) { this.layer.place(this.element, 384, 180); }
+    public placeOnScreen(width: number, height: number) {
+        this.layer.place(this.element, 384, 180);
+        if (this.task) this.task.placeOnScreen(width, height);
+        for (const chat of this.arrChats) chat.placeOnScreen(width, height);
+    }
     public isVisible() { return !this.element.hidden; }
     public setFriends(friends: FriendEntry_T[], reset = false) { this.arrFriends = friends; this.tree.setFriends(friends, reset); }
     public setPlayerName(name: string) { this.playerName = name; }
@@ -188,10 +193,11 @@ export class MessengerWnd {
     }
 
     protected minimize() {
+        this.layer.getManager().playMinimizeSound();
         this.layer.place(this.folded, Math.max(0, this.element.offsetLeft), this.element.offsetTop);
         this.setVisible(false);
         this.setFoldedVisible(true);
-        this.layer.activate(this.folded);
+        this.layer.raiseMinimized(this.folded);
     }
 
     protected clearLogin() { this.email.setValue(""); this.password.setValue(""); }

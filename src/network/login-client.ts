@@ -1,8 +1,8 @@
 import L2Socket from "./l2-socket";
-import { GameSocket } from "./game-socket";
-import PacketReader from "./packet-reader";
+import { GameSocket } from "@chronicle/network/game-socket";
+import PacketReader from "@chronicle/network/packet-reader";
 import PacketWriter from "./packet-writer";
-import { L2Blowfish, LOGIN_STATIC_KEY, LOGIN_RSA_BLOCK_SIZE, buildLoginCredentials, encryptRSANoPadding, openLoginPacket, sealLoginPacket, unscrambleModulus } from "./l2-crypt";
+import { L2Blowfish, LOGIN_STATIC_KEY, LOGIN_RSA_BLOCK_SIZE, buildLoginCredentials, encryptRSANoPadding, openLoginPacket, sealLoginPacket, unscrambleModulus } from "@chronicle/network/l2-crypt";
 import SystemMessage_T from "../nwindow/system-message";
 
 const LOGIN_PROTOCOL_REVISION = 0xc621;
@@ -30,6 +30,7 @@ export type GameServerInfo_T = {
     id: number;
     address: string;
     port: number;
+    ageLimit: number;
     pvp: boolean;
     currentPlayers: number;
     maxPlayers: number;
@@ -37,6 +38,7 @@ export type GameServerInfo_T = {
     isTestServer: boolean;
     showClock: boolean;
     brackets: boolean;
+    bits: number;
 };
 
 export type SessionKey_T = { loginOk1: number, loginOk2: number, playOk1: number, playOk2: number };
@@ -76,7 +78,7 @@ export class LoginClient {
         if (this.isInitialized) openLoginPacket(this.blowfish, body);
         else this.isInitialized = true;
 
-        const packet = new PacketReader(body);
+        const packet = new PacketReader(body, true);
 
         if (this.waiting) {
             const waiting = this.waiting;
@@ -177,8 +179,7 @@ export class LoginClient {
             const address = [packet.c(), packet.c(), packet.c(), packet.c()].join(".");
             const port = packet.d();
 
-            packet.c();
-
+            const ageLimit = packet.c();
             const pvp = packet.c() !== 0;
             const currentPlayers = packet.h();
             const maxPlayers = packet.h();
@@ -186,7 +187,7 @@ export class LoginClient {
             const bits = packet.d();
             const brackets = packet.c() !== 0;
 
-            this.servers.push({ id, address, port, pvp, currentPlayers, maxPlayers, isUp, isTestServer: (bits & 0x04) !== 0, showClock: (bits & 0x02) !== 0, brackets });
+            this.servers.push({ id, address, port, ageLimit, pvp, currentPlayers, maxPlayers, isUp, isTestServer: (bits & 0x04) !== 0, showClock: (bits & 0x02) !== 0, brackets, bits });
         }
     }
 

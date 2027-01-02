@@ -18,7 +18,7 @@ html.nwindow-default-cursor, html.nwindow-default-cursor * { cursor: var(--nwind
     will-change: transform;
     pointer-events: none;
     z-index: 11;
-    overflow: hidden;
+    overflow: clip; // focus scrolls a hidden overflow
 
     > * { pointer-events: auto; }
 
@@ -109,6 +109,8 @@ html.nwindow-default-cursor, html.nwindow-default-cursor * { cursor: var(--nwind
     > i { background-image: var(--glyphs); }
 }
 
+.ndom-outlined { text-shadow: -1px -1px #000, 0 -1px #000, 1px -1px #000, -1px 0 #000, 1px 0 #000, -1px 1px #000, 0 1px #000, 1px 1px #000; }
+
 .ndom-selectable { user-select: text; }
 
 .ndom-item-search {
@@ -144,6 +146,7 @@ html.nwindow-default-cursor, html.nwindow-default-cursor * { cursor: var(--nwind
 .ndom-item-drag *, .nwindow-cursor * { cursor: inherit !important; }
 
 .ndom-inactive .ndom-tile { opacity: calc(var(--alpha, 1) * 0.502); } // NWindow 0x10012dbd: the +0x70 flag swaps texture alpha 0xff for 0x80; text keeps its alpha.
+.ndom-inactive .ndom-tooltip .ndom-tile { opacity: var(--alpha, 1); }
 
 .ndom-inventory-item {
     position: absolute;
@@ -163,7 +166,7 @@ html.nwindow-default-cursor, html.nwindow-default-cursor * { cursor: var(--nwind
     outline: none;
     background: transparent;
     color: var(--nwindow-default-color);
-    font: 11px/13px L2Tahoma, Tahoma, sans-serif;
+    font: var(--nwindow-small-font, 11px/13px L2Tahoma, Tahoma, sans-serif);
     font-kerning: none;
     --nwindow-native-cursor: text;
     cursor: text;

@@ -18,7 +18,9 @@ export type SystemMenuItem_T = "community" | "macro" | "help" | "petition" | "op
 const arrItems: SystemMenuItem_T[] = ["community", "macro", "help", "petition", "options", "restart", "exit"];
 
 export class NCSystemMenuWnd { // NCSystemMenuWnd (vtable 0x101bd030): NCConsole 0x10061869 SetWindowPos(W-172, H-295-46, 172, 295), style 0x3002; OnCreate 0x100b7860.
-    public static getTextures() { return [TEX_BACK, ...arrIcons.flatMap(path => [path, `${path}_down`, `?${path}_over`]), ...NCFrameCtrl.getTextures(), ...NCMinimizedWnd.getTextures(TEX_FOLDED)]; }
+    public static getTextures() {
+        return [TEX_BACK, ...arrIcons.flatMap(path => [path, `${path}_down`, `?${path}_over`]), ...NCFrameCtrl.getTextures(), ...NCMinimizedWnd.getTextures(TEX_FOLDED)];
+    }
     public readonly element: HTMLDivElement;
     public onSelect: (item: SystemMenuItem_T) => void = null;
     protected readonly layer: NDomLayer;
@@ -27,15 +29,24 @@ export class NCSystemMenuWnd { // NCSystemMenuWnd (vtable 0x101bd030): NCConsole
     protected readonly arrLabelElements: HTMLDivElement[] = [];
 
     public constructor(layer: NDomLayer) {
-        const manager = layer.getManager();
+        const manager = layer.getManager(), { width, height, folded } = this.getLayout();
 
         this.layer = layer;
-        this.element = layer.createWindow(0, 0, WIDTH, HEIGHT);
+        this.element = layer.createWindow(0, 0, width, height);
         this.element.hidden = true;
         this.element.tabIndex = -1;
-        this.minimized = new NCMinimizedWnd(layer, this.element, () => this.setVisible(true), TEX_FOLDED, SysString_T.SystemAltX, false);
-        layer.tile(this.element, 0, 20, WIDTH, HEIGHT - 20, 0, 0, WIDTH, HEIGHT - 20, TEX_BACK);
-        NCFrameCtrl.createDOM(layer, this.element, WIDTH, manager.getSysString(SysString_T.SystemMenu), true, () => this.setVisible(false), null, () => this.minimized.minimize());
+        this.minimized = new NCMinimizedWnd(layer, this.element, () => this.setVisible(true), folded, SysString_T.SystemAltX, false);
+        this.createBackground();
+        NCFrameCtrl.createDOM(layer, this.element, width, manager.getSysString(SysString_T.SystemMenu), true, () => this.setVisible(false), null, () => this.minimized.minimize());
+
+        this.createItems();
+    }
+
+    protected getLayout() { return { width: WIDTH, height: HEIGHT, folded: TEX_FOLDED }; }
+    protected createBackground() { this.layer.tile(this.element, 0, 20, WIDTH, HEIGHT - 20, 0, 0, WIDTH, HEIGHT - 20, TEX_BACK); }
+
+    protected createItems() {
+        const layer = this.layer, manager = layer.getManager();
 
         arrIcons.forEach((path, index) => { // icon buttons 36x36 at (13, 29 + 37i), labels at (51, 43 + 37i).
             const [labelId, suffix] = arrLabels[index];

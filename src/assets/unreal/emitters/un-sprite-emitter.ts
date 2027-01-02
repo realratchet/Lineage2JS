@@ -1,5 +1,5 @@
 import FVector from "../un-vector";
-import UParticleEmitter, { type IEmitterDecodeInfo } from "./un-particle-emitter"
+import UParticleEmitter, { type IEmitterDecodeInfo } from "@chronicle/assets/unreal/emitters/un-particle-emitter"
 import type { DecodeLibraryBuilder } from "../decode-library-builder";
 
 export type ISpriteEmitterDecodeInfo = IEmitterDecodeInfo & {

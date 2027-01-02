@@ -1,19 +1,21 @@
 import { BufferGeometry, Group, Line, LineBasicMaterial, Points, PointsMaterial, Vector3 } from "three";
 import type NetworkManager from "./network-manager";
 import type PacketReader from "./packet-reader";
-import { GameServerExPacket_T, EventMatchMessage_T, type AbnormalStatus_T } from "./game-packets";
+import { GameServerExPacket_T, EventMatchMessage_T, type AbnormalStatus_T } from "@chronicle/network/game-packets";
 import FireCrackerAction from "../assets/unreal/skills/firecracker-action";
-import SkillEffectHost from "../objects/components/skill-effect-host";
+import SkillEffectHost from "@chronicle/objects/components/skill-effect-host";
 import type { NpcSkillAttack_T } from "@l2js/engine/contracts/pawn";
+import type { NetObject_T } from "./network-actors";
 import type { SkillActor_T } from "../assets/unreal/skills/skill-effect-host";
 import type CollidingMesh from "../objects/colliding-mesh";
+import { APPENDIX_SELECTED_BLUE, APPENDIX_SELECTED_RED, APPENDIX_TEAM_BLUE, APPENDIX_TEAM_RED } from "@chronicle/objects/components/pawn-appendix-component";
 import type DecodeLibrary from "@l2js/engine/decode-library";
 import Nameplate from "../rendering/nameplate";
 
 export type EventMatchPlayer_T = { objectId: number, name: string, hp: number, maxHp: number, mp: number, maxMp: number, cp: number, maxCp: number, attributes: number[], effects: AbnormalStatus_T[] };
 export type EventMatchManagePlayer_T = { team: number, role: number, objectId: number, name: string, classId: number, level: number };
 export type EventMatchManage_T = { id: number, state: number, team1State: number, team1: string, team2State: number, team2: string, fenceState: number, players: EventMatchManagePlayer_T[] };
-export type EventMatchState_T = { id: number, observing: boolean, teamNames: [string, string], scores: [number, number], teams: [EventMatchPlayer_T[], EventMatchPlayer_T[]], message: string, messageType: EventMatchMessage_T, messageSerial: number, gmVisible: boolean, management: EventMatchManage_T | null };
+export type EventMatchState_T = { id: number, observing: boolean, teamNames: [string, string], scores: [number, number], teams: [EventMatchPlayer_T[], EventMatchPlayer_T[]], gmVisible: boolean, management: EventMatchManage_T | null };
 
 class ServerPrimitive extends Group {
     public constructor(name: string, origin: Vector3, public readonly collisionRadius: number, public readonly collisionHeight: number) {
@@ -45,7 +47,7 @@ function readCount(packet: PacketReader, minSize: number): number {
 function readPosition(packet: PacketReader): Vector3 { return new Vector3(packet.d(), packet.d(), packet.d()); }
 
 export class NetworkEventMatch {
-    protected readonly state: EventMatchState_T = { id: -1, observing: false, teamNames: ["", ""], scores: [0, 0], teams: [[], []], message: "", messageType: EventMatchMessage_T.STRING, messageSerial: 0, gmVisible: false, management: null };
+    protected readonly state: EventMatchState_T = { id: -1, observing: false, teamNames: ["", ""], scores: [0, 0], teams: [[], []], gmVisible: false, management: null };
     protected readonly fences = new Map<number, Fence_T>();
     protected fenceFactory: Promise<(() => CollidingMesh)[]> = null;
     protected firecrackerLibrary: Promise<DecodeLibrary> = null;
@@ -67,14 +69,12 @@ export class NetworkEventMatch {
                 const first = packet.S(), second = packet.S();
                 packet.d(); packet.d(); packet.d();
                 checkPacket(packet);
+                if (observing !== 1 && state.observing) state.teams.forEach((_, team) => this.clearRings(team));
                 if (observing === 1) {
                     state.id = id;
                     state.teamNames = [first, second];
                     state.scores = [0, 0];
                     state.teams = [[], []];
-                    state.message = "";
-                    state.messageType = EventMatchMessage_T.STRING;
-                    state.messageSerial++;
                 }
                 state.observing = observing === 1;
                 break;
@@ -83,12 +83,9 @@ export class NetworkEventMatch {
                 const type = packet.c() as EventMatchMessage_T, message = type === EventMatchMessage_T.STRING ? packet.S() : "";
                 checkPacket(packet);
                 if (type > EventMatchMessage_T.STATIC_5) throw new Error(`Invalid event match message '${type}'.`);
-                state.messageType = type;
-                state.message = message;
-                state.messageSerial++;
                 this.network.community.eventMatchMessageType = type;
-                if (!state.observing && type === EventMatchMessage_T.STRING) this.network.ui.showMessage(message);
-                break;
+                this.network.ui.showEventMatchMessage(type, message);
+                return;
             }
             case GameServerExPacket_T.ExEventMatchScore: {
                 const id = packet.d(), first = packet.d(), second = packet.d();
@@ -100,11 +97,15 @@ export class NetworkEventMatch {
                 const id = packet.d(), team = packet.c(), count = readCount(packet, 46);
                 const players = Array.from({ length: count }, () => readPlayer(packet, 10));
                 checkPacket(packet);
+                if (players.length > 9) players.length = 9;
                 if (team >= 1 && team <= 2) {
-                    if (id === state.id) state.teams[team - 1] = players.slice(0, 9);
+                    if (id === state.id) {
+                        state.teams[team - 1] = players;
+                        for (const player of players) this.markFighter(this.network.actors.objects.get(player.objectId));
+                    }
                     if (state.management?.id === id) {
                         state.management.players = state.management.players.filter(player => player.team !== team);
-                        for (const player of players.slice(0, 9))
+                        for (const player of players)
                             state.management.players.push({ team, role: 0, objectId: player.objectId, name: player.name, classId: player.attributes[1], level: player.attributes[0] });
                     }
                 }
@@ -114,7 +115,7 @@ export class NetworkEventMatch {
                 const id = packet.d();
                 checkPacket(packet);
                 state.gmVisible = true;
-                if (state.management?.id !== id) state.management = { id, state: 0, team1State: 0, team1: "", team2State: 0, team2: "", fenceState: 0, players: [] };
+                state.management = { id, state: 0, team1State: 0, team1: "", team2State: 0, team2: "", fenceState: 0, players: [] };
                 break;
             }
             case GameServerExPacket_T.ExEventMatchUserInfo: {
@@ -151,7 +152,7 @@ export class NetworkEventMatch {
             case GameServerExPacket_T.ExEventMatchTeamUnlocked: {
                 const id = packet.d(), team = packet.c();
                 checkPacket(packet);
-                if (id === state.id && team >= 1 && team <= 2) state.teams[team - 1] = [];
+                if (id === state.id && team >= 1 && team <= 2) this.unlockTeam(team - 1);
                 if (state.management?.id === id && team >= 1 && team <= 2) {
                     if (team === 1) state.management.team1State = 0;
                     else state.management.team2State = 0;
@@ -177,6 +178,36 @@ export class NetworkEventMatch {
                 return;
         }
         this.network.ui.setEventMatch(state);
+        state.gmVisible = false;
+    }
+
+    public selectFighter(team: number, index: number): void {
+        const ring = team ? APPENDIX_SELECTED_BLUE : APPENDIX_SELECTED_RED; // C4 0x1012e330
+
+        this.state.teams[team].forEach((player, i) => {
+            const object = this.network.actors.objects.get(player.objectId);
+
+            if (object) this.network.combat.updateAppendixState(object, i === index ? object.appendixState | ring : object.appendixState & ~ring);
+        });
+    }
+
+    public markFighter(object: NetObject_T): void { // C4 0x1012dc40, 0x1012e850
+        const team = object && this.state.observing ? this.state.teams.findIndex(members => members.some(player => player.objectId === object.objectId)) : -1;
+
+        if (team >= 0) this.network.combat.updateAppendixState(object, object.appendixState | (team ? APPENDIX_TEAM_BLUE : APPENDIX_TEAM_RED));
+    }
+
+    protected unlockTeam(team: number): void {
+        this.clearRings(team);
+        this.state.teams[team] = [];
+    }
+
+    protected clearRings(team: number): void { // C4 0x1012ed70, 0x1012df60
+        for (const player of this.state.teams[team]) {
+            const object = this.network.actors.objects.get(player.objectId);
+
+            if (object) this.network.combat.updateAppendixState(object, 0);
+        }
     }
 
     protected async firecracker(objectId: number): Promise<void> {
@@ -302,9 +333,6 @@ export class NetworkEventMatch {
         this.state.teams = [[], []];
         this.state.teamNames = ["", ""];
         this.state.scores = [0, 0];
-        this.state.message = "";
-        this.state.messageType = EventMatchMessage_T.STRING;
-        this.state.messageSerial++;
         this.state.management = null;
         for (const fence of this.fences.values()) this.clearFence(fence);
         this.fences.clear();

@@ -4,9 +4,9 @@ import type { DecodeLibraryBuilder } from "./decode-library-builder";
 import type { Vector3Arr } from "./library-types";
 import type { SkillVisualDefinition_T } from "./skills/skill-visual-definition";
 import type { UClass } from "@l2js/core";
-import type { PawnMeshType_T } from "./contracts/pawn";
+import type { PawnMeshType_T } from "@chronicle/assets/unreal/contracts/pawn";
 
-export { PawnMeshType_T, WeaponType, RideType_T, NActionList_T } from "./contracts/pawn";
+export { PawnMeshType_T, WeaponType, RideType_T, NActionList_T } from "@chronicle/assets/unreal/contracts/pawn";
 
 export type INpcDefinition = {
     movementAnimationRate: number;
@@ -20,6 +20,7 @@ export type INpcDefinition = {
     enterEvent: INpcEnterEvent | null;
     questMark: { minLevel: number; maxLevel: number; classIds: number[] } | null;
     sounds: IPawnSoundsDecodeInfo;
+    isMissingClass?: boolean;
 };
 
 export type NpcSkillAttack_T = {
@@ -31,6 +32,7 @@ export type NpcSkillAttack_T = {
     castStyle: number;
     isMagic: boolean;
     hitTime: number;
+    effectIds?: readonly number[];
     castRange?: number;
     isMultiShot: boolean;
     flyingTime: number;
@@ -79,6 +81,7 @@ export type INpcEnterEvent = {
 export type ICharacterGroup = {
     index: number,
     name: string,
+    walkAnimationFrames: number,
     faceVariants: number,
     hairStyles: number[],
     hairColours: Record<number, number[]>,
@@ -158,12 +161,14 @@ export type INpcBowDecodeInfo = {
     curvature: number;
     attackRange: number;
     ammo: number;
+    projectile?: string;
 };
 
 export type INpcEquipment = {
     rightHand: number;
     leftHand?: number;
     chest?: number;
+    enchantLevel?: number;
     attackRange: number;
 };
 

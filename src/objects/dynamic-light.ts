@@ -68,7 +68,7 @@ export function sunModifierToDirection(polar: number, yaw: number, target: Vecto
 }
 
 function isNightTime(timeOfDay: number): boolean {
-    return timeOfDay < 6.0; // UL2NEnvManager::IsDay 0x104e73a0: 6..24
+    return timeOfDay < 6.0; // UL2NEnvManager::IsDay 0x105120c0: 6..24
 }
 
 const LT_STEADY = 1;

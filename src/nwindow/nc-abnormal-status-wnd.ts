@@ -1,5 +1,5 @@
 import NCFrameCtrl from "./nc-frame-ctrl";
-import NCTooltip from "./nc-tooltip";
+import NCTooltip from "@chronicle/nwindow/nc-tooltip";
 import { DigitFont_T } from "./nwindow-canvas";
 import type NDomLayer from "./ndom";
 import type { AbnormalStatus_T } from "../network/game-packets";
@@ -23,6 +23,10 @@ export class NCAbnormalStatusWnd {
     protected readonly slots: HTMLDivElement;
     protected readonly grip: HTMLDivElement;
     protected readonly tooltip = new NCTooltip();
+    protected readonly columns: number = 10;
+    protected readonly rowHeight: number = 25;
+    protected readonly digitFont: DigitFont_T = DigitFont_T.LARGE;
+    protected readonly flashSeconds: number = 30;
     protected effects: EffectItem_T[] = [];
     protected secondaryEffects: AbnormalStatus_T[] = [];
     protected shortEffect: EffectItem_T = null;
@@ -38,7 +42,7 @@ export class NCAbnormalStatusWnd {
         this.element = layer.createWindow(172, 0, 0, 0);
         this.element.hidden = true;
         this.element.classList.add("ndom-opaque");
-        this.arrFrame = [1, 2, 3].map(index => layer.tile(this.element, 0, 0, 12, 8, 0, 0, 12, 8, `${TEX_FRAME}${index}`));
+        this.arrFrame = this.createFrame();
         this.slots = layer.createWindow(0, 0, 0, 0, this.element);
         this.grip = NCFrameCtrl.createGrip(layer, this.element, 0, 0, 12, 0);
         this.element.addEventListener("mousemove", event => {
@@ -60,7 +64,6 @@ export class NCAbnormalStatusWnd {
 
     public setEffects(effects: AbnormalStatus_T[]) {
         this.effects = effects.map(effect => ({ ...effect, alpha: 255, isFading: true, tooltipTime: effect.duration }));
-        this.hoveredSlot = -1;
         void this.loadIcons();
     }
 
@@ -103,7 +106,7 @@ export class NCAbnormalStatusWnd {
                 const skill = strings.skillInfos[`${effect.id}:${effect.level}`];
 
                 effect.tooltipTime = skill && skill.isDebuff ? -1 : effect.duration;
-            } else if (effect.duration >= 0 && effect.duration <= 30) {
+            } else if (effect.duration >= 0 && effect.duration <= this.flashSeconds) {
                 if (i < count) {
                     if (effect.alpha < 0) { effect.alpha = 0; effect.isFading = false; }
                     else if (effect.alpha > 255) { effect.alpha = 255; effect.isFading = true; }
@@ -133,6 +136,14 @@ export class NCAbnormalStatusWnd {
         this.element.style.width = `${this.width}px`;
         this.element.style.height = `${H}px`;
         layer.place(this.grip, 0, 0, 12, H);
+        this.paintFrame(H);
+    }
+
+    protected createFrame() { return [1, 2, 3].map(index => this.layer.tile(this.element, 0, 0, 12, 8, 0, 0, 12, 8, `${TEX_FRAME}${index}`)); }
+
+    protected paintFrame(H: number) {
+        const layer = this.layer;
+
         layer.placeTile(this.arrFrame[0], 0, 0, H ? 12 : 0, 8, 0, 0, 12, 8, `${TEX_FRAME}1`);
         layer.placeTile(this.arrFrame[1], 0, 8, 12, H - 16, 0, 0, 12, 8, `${TEX_FRAME}2`);
         layer.placeTile(this.arrFrame[2], 0, H - 8, H ? 12 : 0, 8, 0, 0, 12, 8, `${TEX_FRAME}3`);
@@ -145,7 +156,7 @@ export class NCAbnormalStatusWnd {
     }
 
     protected async loadIcons() {
-        await this.layer.loadTextures([...new Set([...this.effects.slice(0, 30), ...this.secondaryEffects, ...(this.shortEffect ? [this.shortEffect] : [])].map(effect => this.getIcon(effect)))]);
+        await this.layer.loadTextures([...new Set([...this.effects.slice(0, this.getNormalCount()), ...this.secondaryEffects, ...(this.shortEffect ? [this.shortEffect] : [])].map(effect => this.getIcon(effect)))]);
         this.updateLayout();
         this.update();
     }
@@ -161,6 +172,14 @@ export class NCAbnormalStatusWnd {
         return slot < Math.min(this.effects.length, 30) || slot >= secondaryStart && slot < secondaryStart + this.secondaryEffects.length + (this.shortEffect ? 1 : 0) ? slot : -1;
     }
 
+    protected getNormalCount() { return Math.min(this.effects.length, 30); }
+    protected getSlotX(column: number) { return 13 + column * 26; }
+    protected getSlotY(row: number) { return 1 + row * this.rowHeight; }
+    protected get slotBackground(): string { return TEX_BACK; }
+    protected get debuffTexture(): string { return TEX_DEBUFF; }
+
+    protected getTooltipOffset(column: number, row: number): [number, number] { return [this.getSlotX(column), this.getSlotY(row)]; }
+
     protected setHoveredSlot(slot: number) {
         if (slot === this.hoveredSlot) return;
 
@@ -172,11 +191,11 @@ export class NCAbnormalStatusWnd {
         const layer = this.layer;
 
         while (this.arrSlots.length <= index) {
-            const back = layer.tile(this.slots, 0, 0, 26, 26, 0, 0, 26, 26, TEX_BACK);
-            const icon = layer.tile(this.slots, 0, 0, 24, 24, 0, 0, 32, 32, TEX_BACK);
-            const debuff = layer.tile(this.slots, 0, 0, 24, 24, 0, 0, 26, 26, TEX_DEBUFF);
+            const back = this.slotBackground ? layer.tile(this.slots, 0, 0, 26, 26, 0, 0, 26, 26, this.slotBackground) : null;
+            const icon = layer.tile(this.slots, 0, 0, 24, 24, 0, 0, 32, 32, this.slotBackground || "NWindow.BlackTexture");
+            const debuff = this.debuffTexture ? layer.tile(this.slots, 0, 0, 24, 24, 0, 0, 26, 26, this.debuffTexture) : null;
 
-            this.arrSlots.push({ back, icon, debuff, digits: layer.digits(this.slots, "", NWindowStyle.COOLDOWN_DIGIT_COLOR, DigitFont_T.LARGE, 0, 0), remaining: -1 });
+            this.arrSlots.push({ back, icon, debuff, digits: layer.digits(this.slots, "", NWindowStyle.COOLDOWN_DIGIT_COLOR, this.digitFont, 0, 0), remaining: -1 });
         }
 
         return this.arrSlots[index];
@@ -188,23 +207,31 @@ export class NCAbnormalStatusWnd {
         const showDigits = !isDebuff && remaining >= 0 && remaining < 60;
         const icon = this.getIcon(effect);
 
-        slot.back.hidden = false;
         slot.icon.hidden = !layer.hasTexture(icon);
-        layer.place(slot.back, x - 1, y - 1);
+        if (slot.back) {
+            slot.back.hidden = false;
+            layer.place(slot.back, x - 1, y - 1);
+        }
         if (!slot.icon.hidden) {
             layer.place(slot.icon, x, y);
             layer.setTile(slot.icon, 24, 24, 0, 0, 32, 32, icon);
             layer.setAlpha(slot.icon, alpha);
         }
-        slot.debuff.hidden = !isDebuff;
-        if (isDebuff) {
-            layer.place(slot.debuff, x, y);
-            layer.setAlpha(slot.debuff, alpha);
+        if (slot.debuff) {
+            slot.debuff.hidden = !isDebuff;
+            if (isDebuff) {
+                layer.place(slot.debuff, x, y);
+                layer.setAlpha(slot.debuff, alpha);
+            }
         }
         slot.digits.hidden = !showDigits;
-        if (showDigits) {
+        if (showDigits && effect === this.shortEffect) { // C4 0x1010e9b1
+            layer.renderDigits(slot.digits, String(remaining), NWindowStyle.DEFAULT_COLOR, DigitFont_T.NORMAL);
+            layer.place(slot.digits, x + 12 - Math.trunc(layer.measureText(String(remaining)) / 2), y + 8);
+            slot.remaining = -1;
+        } else if (showDigits) {
             if (slot.remaining !== remaining) {
-                layer.renderDigits(slot.digits, String(remaining), NWindowStyle.COOLDOWN_DIGIT_COLOR, DigitFont_T.LARGE);
+                layer.renderDigits(slot.digits, String(remaining), NWindowStyle.COOLDOWN_DIGIT_COLOR, this.digitFont);
                 slot.remaining = remaining;
             }
             layer.place(slot.digits, x + (remaining < 10 ? 7 : 2), y + 10);
@@ -212,38 +239,39 @@ export class NCAbnormalStatusWnd {
     }
 
     protected update() { // NCAbnormalStatusWnd: NWindow RVA 0x10e560 layout, 0x10eef0 countdown and flashing.
-        const strings = this.layer.getManager().strings, secondaryRow = Math.ceil(Math.min(this.effects.length, 30) / 10);
+        const strings = this.layer.getManager().strings, secondaryRow = Math.ceil(this.getNormalCount() / this.columns);
         let index = 0;
 
-        for (let i = 0; i < Math.min(this.effects.length, 30); i++) {
-            const effect = this.effects[i], skill = strings.skillInfos[`${effect.id}:${effect.level}`];
+        for (let i = 0; i < this.getNormalCount(); i++) {
+            const effect = this.effects[i], skill = strings.skillInfos[`${effect.id}:${effect.level}`], row = Math.floor(i / this.columns);
 
-            this.paintSlot(index++, 13 + i % 10 * 26, 1 + Math.floor(i / 10) * 25, effect, effect.alpha, !!(skill && skill.isDebuff), effect.duration);
+            this.paintSlot(index++, this.getSlotX(i % this.columns), this.getSlotY(row), effect, effect.alpha, !!(skill && skill.isDebuff), effect.duration);
         }
 
         if (this.shortEffect) {
             const effect = this.shortEffect, skill = strings.skillInfos[`${effect.id}:${effect.level}`];
             const isDebuff = !!(skill && skill.isDebuff);
 
-            this.paintSlot(index++, 13, 1 + secondaryRow * 25, effect, effect.alpha, false, isDebuff ? -1 : effect.duration);
+            this.paintSlot(index++, this.getSlotX(0), this.getSlotY(secondaryRow), effect, effect.alpha, false, isDebuff ? -1 : effect.duration);
         }
 
-        this.secondaryEffects.forEach((effect, i) => this.paintSlot(index++, 13 + (i + (this.shortEffect ? 1 : 0)) * 26, 1 + secondaryRow * 25, effect, 255, false, -1));
+        this.secondaryEffects.forEach((effect, i) => this.paintSlot(index++, this.getSlotX(i + (this.shortEffect ? 1 : 0)), this.getSlotY(secondaryRow), effect, 255, false, -1));
 
         for (let i = index; i < this.arrSlots.length; i++) {
             const slot = this.arrSlots[i];
 
-            slot.back.hidden = slot.icon.hidden = slot.debuff.hidden = slot.digits.hidden = true;
+            if (slot.back) slot.back.hidden = true;
+            if (slot.debuff) slot.debuff.hidden = true;
+            slot.icon.hidden = slot.digits.hidden = true;
         }
 
         this.updateTooltip();
     }
 
     protected updateTooltip() {
-        const secondaryRow = Math.ceil(Math.min(this.effects.length, 30) / 10), extraSlot = this.hoveredSlot - secondaryRow * 10;
+        const secondaryRow = Math.ceil(this.getNormalCount() / this.columns), extraSlot = this.hoveredSlot - secondaryRow * this.columns;
         const isShort = this.shortEffect && extraSlot === 0, isSecondary = extraSlot >= (this.shortEffect ? 1 : 0);
         const effect = this.hoveredSlot < 0 ? null : isShort ? this.shortEffect : isSecondary ? this.secondaryEffects[extraSlot - (this.shortEffect ? 1 : 0)] : this.effects[this.hoveredSlot];
-
         const time = !effect || isSecondary ? -1 : (effect as EffectItem_T).tooltipTime;
 
         if (effect !== this.tooltipEffect || time !== this.tooltipTime) {
@@ -255,8 +283,8 @@ export class NCAbnormalStatusWnd {
 
         if (!effect) return;
 
-        const x = isShort ? 13 : isSecondary ? 13 + extraSlot * 26 : 13 + this.hoveredSlot % 10 * 26;
-        const y = 1 + (isShort || isSecondary ? secondaryRow : Math.floor(this.hoveredSlot / 10)) * 25;
+        const row = isShort || isSecondary ? secondaryRow : Math.floor(this.hoveredSlot / this.columns);
+        const [x, y] = this.getTooltipOffset(isShort || isSecondary ? extraSlot : this.hoveredSlot % this.columns, row);
 
         const left = parseFloat(this.element.style.left) + x, top = parseFloat(this.element.style.top) + y;
 

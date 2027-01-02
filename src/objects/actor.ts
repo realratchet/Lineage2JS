@@ -1,10 +1,10 @@
 import { COMPONENT_EVENT_NOT_HANDLED, GameObject } from "../game/components";
 import UnScriptVM, { cloneScriptValue, getProperty, setProperty, unregisterLevelActor, type ScriptHost_T, type ScriptLevelActors_T, type ScriptNativeCall_T, type ScriptValue_T } from "../ue-script/vm";
 import { ScriptComponent, ScriptObjectFactory_T } from "../game/script-component";
-import { findScriptPropertyKey, getScriptPropertyName } from "../ue-script/script-properties";
 import type { ICollidable } from "./objects";
 import type BaseActor from "../base-actor";
 import { setActorOwner, type OwnedActor_T } from "./components/actor-ownership-component";
+import { getScriptProperty } from "../ue-script/script-properties";
 import { setScriptObjectProperty } from "./actor-properties";
 import { beginTouch, endTouch, releaseTouching, TouchActor_T } from "./components/transform-component";
 import { EL2EventCmd_T } from "@l2js/engine/contracts/actor";
@@ -104,12 +104,7 @@ export class Actor extends GameObject {
         throw new Error(`UnrealScript native '${call.name}' (${call.index}) is not implemented for '${call.context.scriptClassId}'.`);
     }
 
-    public getUnrealScriptProperty(id: string): ScriptValue_T {
-        if (this.scriptProperties.has(id)) return this.scriptProperties.get(id);
-        const key = findScriptPropertyKey(this.scriptProperties, getScriptPropertyName(id));
-
-        return key === undefined ? null : this.scriptProperties.get(key);
-    }
+    public getUnrealScriptProperty(id: string): ScriptValue_T { return getScriptProperty(this.scriptProperties, id); }
 
     public getStepSoundData(): StepSoundData_T | null {
         const vm = this.scriptComponent.getVM();

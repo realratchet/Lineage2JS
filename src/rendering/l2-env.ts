@@ -357,46 +357,16 @@ export class L2Environment {
 }
 
 function pickArrayIndices<T extends { time: number }>(timeOfDay: number, array: T[]): [T, T, number] {
-    const nElements = array.length;
-    if (nElements === 0) return [null as any, null as any, 0];
-    if (nElements === 1) return [array[0], array[0], 0];
+    if (!array.length) return [null, null, 0];
 
-    const nElementsMinusOne = nElements - 1;
-    let idxCurr = 0, idxNext = 1;
-
-    while (idxCurr < nElementsMinusOne) {
-        if (timeOfDay >= array[idxCurr].time && timeOfDay < array[idxNext].time) {
-            break;
-        }
-
-        if (array[idxNext].time > timeOfDay && array[idxCurr].time <= timeOfDay) break;
-
-        idxCurr++;
-        idxNext++;
-        if (idxNext >= nElements) {
-            return [array[nElementsMinusOne], array[nElementsMinusOne], 0];
-        }
+    for (let i = 0; i + 1 < array.length; i++) {
+        const current = array[i], next = array[i + 1];
+        if (timeOfDay >= current.time && timeOfDay < next.time)
+            return [current, next, (timeOfDay - current.time) / (next.time - current.time)];
     }
 
-    idxCurr = 0, idxNext = 1;
-    if (nElementsMinusOne > 0) {
-        while (array[idxCurr].time > timeOfDay || array[idxNext].time <= timeOfDay) {
-            if (idxCurr >= nElementsMinusOne) {
-                return [array[nElementsMinusOne], array[nElementsMinusOne], 0];
-            }
-            idxCurr++, idxNext++;
-        }
-    }
-
-    const elemCurr = array[idxCurr];
-    const elemNext = array[idxNext];
-    const timeCurr = elemCurr.time;
-    const timeNext = elemNext.time;
-
-    if (timeNext === timeCurr) return [elemCurr, elemNext, 0];
-
-    const frac = (timeOfDay - timeCurr) / (timeNext - timeCurr);
-    return [elemCurr, elemNext, frac];
+    const last = array[array.length - 1];
+    return [last, last, 0];
 }
 
 function getBrightness(timeOfDay: number, array: TimeHSV[]) {
@@ -438,47 +408,49 @@ function getColorFromTimeColor(timeOfDay: number, array: TimeColor[], target: Co
     return target.copy(vCurr).lerp(vNext, lFrac);
 }
 
+const tmpFogInterval = { prev: 0, next: 0, t: 0 };
+const defaultHaze = [128, 128, 128];
+
+// FogInfo wraps the last sample to the first at midnight. EnvColor holds the last sample.
+function getFogInterval(timeOfDay: number, colors: { time: number }[]) {
+    let prev = 0;
+    for (let i = 1; i < colors.length; i++) {
+        if (colors[i].time <= timeOfDay) prev = i;
+    }
+
+    const next = (prev + 1) % colors.length;
+    const start = colors[prev].time;
+    let end = colors[next].time;
+    if (end < start) end += 24;
+    if (timeOfDay < start) timeOfDay += 24;
+
+    tmpFogInterval.prev = prev;
+    tmpFogInterval.next = next;
+    tmpFogInterval.t = colors[next].time === start ? 0 : Math.max(0, Math.min(1, (timeOfDay - start) / (end - start)));
+    return tmpFogInterval;
+}
+
+function blendFogColor(target: ColorByte, a: number[], b: number[], t: number, alpha: number = 255): ColorByte {
+    return target.set(
+        a[0] + (b[0] - a[0]) * t,
+        a[1] + (b[1] - a[1]) * t,
+        a[2] + (b[2] - a[2]) * t,
+        alpha
+    );
+}
+
 export function interpolateFogInfoColor(
     timeOfDay: number,
     colors: { time: number; fogColor: number[] }[],
     target: ColorByte
 ): ColorByte {
-    if (!colors || colors.length === 0) {
-        return target.set(128, 128, 128, 255);
-    }
+    if (!colors?.length) return target.set(128, 128, 128);
 
-    if (colors.length === 1) {
-        const c = colors[0].fogColor;
-        return target.set(c[0], c[1], c[2], c[3] ?? 255);
-    }
+    const { prev, next, t } = getFogInterval(timeOfDay, colors);
+    const a = colors[prev].fogColor, b = colors[next].fogColor;
+    const alpha = a[3] ?? 255;
 
-    let prevIdx = 0;
-    for (let i = 0; i < colors.length; i++) {
-        if (colors[i].time <= timeOfDay) prevIdx = i;
-    }
-
-    let nextIdx = (prevIdx + 1) % colors.length;
-    const prev = colors[prevIdx];
-    const next = colors[nextIdx];
-
-    let t = 0;
-    if (prev.time !== next.time) {
-        let prevTime = prev.time, nextTime = next.time;
-        if (nextTime < prevTime) nextTime += 24;
-        let currentTime = timeOfDay;
-        if (currentTime < prevTime) currentTime += 24;
-        t = Math.max(0, Math.min(1, (currentTime - prevTime) / (nextTime - prevTime)));
-    }
-
-    const pC = prev.fogColor;
-    const nC = next.fogColor;
-
-    return target.set(
-        pC[0] + (nC[0] - pC[0]) * t,
-        pC[1] + (nC[1] - pC[1]) * t,
-        pC[2] + (nC[2] - pC[2]) * t,
-        (pC[3] ?? 255) + ((nC[3] ?? 255) - (pC[3] ?? 255)) * t
-    );
+    return blendFogColor(target, a, b, t, alpha + ((b[3] ?? 255) - alpha) * t);
 }
 
 export function interpolateFogInfoSkyColor(
@@ -486,42 +458,10 @@ export function interpolateFogInfoSkyColor(
     colors: { time: number; skyColor: number[] }[],
     target: ColorByte
 ): ColorByte {
-    if (!colors || colors.length === 0) {
-        return target.set(128, 128, 128, 255);
-    }
+    if (!colors?.length) return target.set(128, 128, 128);
 
-    if (colors.length === 1) {
-        const c = colors[0].skyColor;
-        return target.set(c[0], c[1], c[2], 255);
-    }
-
-    let prevIdx = 0;
-    for (let i = 0; i < colors.length; i++) {
-        if (colors[i].time <= timeOfDay) prevIdx = i;
-    }
-
-    let nextIdx = (prevIdx + 1) % colors.length;
-    const prev = colors[prevIdx];
-    const next = colors[nextIdx];
-
-    let t = 0;
-    if (prev.time !== next.time) {
-        let prevTime = prev.time, nextTime = next.time;
-        if (nextTime < prevTime) nextTime += 24;
-        let currentTime = timeOfDay;
-        if (currentTime < prevTime) currentTime += 24;
-        t = Math.max(0, Math.min(1, (currentTime - prevTime) / (nextTime - prevTime)));
-    }
-
-    const pC = prev.skyColor;
-    const nC = next.skyColor;
-
-    return target.set(
-        pC[0] + (nC[0] - pC[0]) * t,
-        pC[1] + (nC[1] - pC[1]) * t,
-        pC[2] + (nC[2] - pC[2]) * t,
-        255
-    );
+    const { prev, next, t } = getFogInterval(timeOfDay, colors);
+    return blendFogColor(target, colors[prev].skyColor, colors[next].skyColor, t);
 }
 
 export function interpolateFogInfoHazeColor(
@@ -529,89 +469,25 @@ export function interpolateFogInfoHazeColor(
     colors: { time: number; hazeringColor: number[][] }[],
     target: ColorByte
 ): ColorByte {
-    if (!colors || colors.length === 0) {
-        return target.set(128, 128, 128, 255);
-    }
+    if (!colors?.length) return target.set(128, 128, 128);
 
-    if (colors.length === 1) {
-        const c = colors[0].hazeringColor?.[0];
-        if (!c) return target.set(128, 128, 128, 255);
-        return target.set(c[0], c[1], c[2], 255);
-    }
-
-    let prevIdx = 0;
-    for (let i = 0; i < colors.length; i++) {
-        if (colors[i].time <= timeOfDay) prevIdx = i;
-    }
-
-    let nextIdx = (prevIdx + 1) % colors.length;
-    const prev = colors[prevIdx];
-    const next = colors[nextIdx];
-
-    let t = 0;
-    if (prev.time !== next.time) {
-        let prevTime = prev.time, nextTime = next.time;
-        if (nextTime < prevTime) nextTime += 24;
-        let currentTime = timeOfDay;
-        if (currentTime < prevTime) currentTime += 24;
-        t = Math.max(0, Math.min(1, (currentTime - prevTime) / (nextTime - prevTime)));
-    }
-
-    const pC = prev.hazeringColor?.[0] || [128, 128, 128];
-    const nC = next.hazeringColor?.[0] || [128, 128, 128];
-
-    return target.set(
-        pC[0] + (nC[0] - pC[0]) * t,
-        pC[1] + (nC[1] - pC[1]) * t,
-        pC[2] + (nC[2] - pC[2]) * t,
-        255
-    );
+    const { prev, next, t } = getFogInterval(timeOfDay, colors);
+    return blendFogColor(target, colors[prev].hazeringColor?.[0] || defaultHaze, colors[next].hazeringColor?.[0] || defaultHaze, t);
 }
 
 export function interpolateFogInfoHazeColors(
     timeOfDay: number,
     colors: { time: number; hazeringColor: number[][] }[]
 ): ColorByte[] {
-    if (!colors || colors.length === 0) return [];
-
-    const sample = colors.find(c => c.hazeringColor && c.hazeringColor.length > 0)?.hazeringColor;
+    const sample = colors?.find(c => c.hazeringColor?.length)?.hazeringColor;
     if (!sample) return [];
 
-    const count = sample.length;
-    const result: ColorByte[] = new Array(count).fill(null).map(() => new ColorByte());
+    const { prev, next, t } = getFogInterval(timeOfDay, colors);
+    const a = colors[prev].hazeringColor, b = colors[next].hazeringColor;
+    const result = new Array<ColorByte>(sample.length);
 
-    let prevIdx = 0;
-    for (let i = 0; i < colors.length; i++) {
-        if (colors[i].time <= timeOfDay) prevIdx = i;
-    }
-
-    let nextIdx = (prevIdx + 1) % colors.length;
-    const prev = colors[prevIdx];
-    const next = colors[nextIdx];
-
-    let t = 0;
-    if (prev.time !== next.time) {
-        let prevTime = prev.time, nextTime = next.time;
-        if (nextTime < prevTime) nextTime += 24;
-        let currentTime = timeOfDay;
-        if (currentTime < prevTime) currentTime += 24;
-        t = Math.max(0, Math.min(1, (currentTime - prevTime) / (nextTime - prevTime)));
-    }
-
-    const pArr = prev.hazeringColor || [];
-    const nArr = next.hazeringColor || [];
-
-    for (let i = 0; i < count; i++) {
-        const pC = pArr[i] || [128, 128, 128];
-        const nC = nArr[i] || [128, 128, 128];
-
-        result[i].set(
-            pC[0] + (nC[0] - pC[0]) * t,
-            pC[1] + (nC[1] - pC[1]) * t,
-            pC[2] + (nC[2] - pC[2]) * t,
-            255
-        );
-    }
+    for (let i = 0; i < sample.length; i++)
+        result[i] = blendFogColor(new ColorByte(), a?.[i] || defaultHaze, b?.[i] || defaultHaze, t);
 
     return result;
 }
@@ -621,38 +497,13 @@ export function interpolateFogInfoCloudColor(
     colors: { time: number; cloudColor: number[][] }[],
     target: ColorByte,
     index: number = 0
-): ColorByte {
-    if (!colors || colors.length === 0) return target.set(128, 128, 128, 255);
+): ColorByte | null {
+    if (!colors?.length) return target.set(128, 128, 128);
 
-    let prevIdx = 0;
-    for (let i = 0; i < colors.length; i++) {
-        if (colors[i].time <= timeOfDay) prevIdx = i;
-    }
+    const { prev, next, t } = getFogInterval(timeOfDay, colors);
+    const a = colors[prev].cloudColor?.[index], b = colors[next].cloudColor?.[index];
 
-    let nextIdx = (prevIdx + 1) % colors.length;
-    const prev = colors[prevIdx];
-    const next = colors[nextIdx];
-
-    let t = 0;
-    if (prev.time !== next.time) {
-        let prevTime = prev.time, nextTime = next.time;
-        if (nextTime < prevTime) nextTime += 24;
-        let currentTime = timeOfDay;
-        if (currentTime < prevTime) currentTime += 24;
-        t = Math.max(0, Math.min(1, (currentTime - prevTime) / (nextTime - prevTime)));
-    }
-
-    const pC = prev.cloudColor?.[index];
-    const nC = next.cloudColor?.[index];
-
-    if (!pC || !nC) return null as any;
-
-    return target.set(
-        pC[0] + (nC[0] - pC[0]) * t,
-        pC[1] + (nC[1] - pC[1]) * t,
-        pC[2] + (nC[2] - pC[2]) * t,
-        255
-    );
+    return a && b ? blendFogColor(target, a, b, t) : null;
 }
 
 export default L2Environment;

@@ -1,9 +1,6 @@
 import { CustomBlending, DoubleSide, MathUtils, Mesh, MeshBasicMaterial, OneFactor, OneMinusSrcColorFactor, PlaneGeometry, Scene, Vector3, type Frustum, type PerspectiveCamera, type WebGLRenderer } from "three";
 import type DynamicLight from "../objects/dynamic-light";
-import type Terrain from "../objects/terrain";
 import type { SectorObject } from "../objects/zone-object";
-import type { Vector3Arr } from "@l2js/engine";
-import { getProperty } from "../ue-script/vm";
 import type PhysicsManager from "../physics/physics-manager";
 import type { CollisionQuery_T } from "../physics/collision-world";
 
@@ -21,7 +18,7 @@ export class CoronaRenderer {
     protected readonly arrFreeMeshes: Mesh<PlaneGeometry, MeshBasicMaterial>[] = [];
     protected readonly trace: CollisionQuery_T = {
         location: new Vector3(), delta: new Vector3(), extent: new Vector3(),
-        sourceIsPlayer: false, traceWorld: true, tracePawns: true, ignoredActors: new Set()
+        sourceIsPlayer: false, traceWorld: true, tracePawns: true
     };
     protected lastTime = 0;
 
@@ -44,7 +41,7 @@ export class CoronaRenderer {
                 if (light.position.distanceToSquared(camera.position) >= light.worldLightRadius() ** 2) continue;
                 if (!frustum.containsPoint(light.position) || !sector.isPointVisible(light.position)) continue;
 
-                this.addLight(light, sector, camera, physics, time, delta);
+                this.addLight(light, camera, physics, time, delta);
             }
         }
 
@@ -62,30 +59,18 @@ export class CoronaRenderer {
         return isFading;
     }
 
-    protected isOccluded(light: DynamicLight, sector: SectorObject, camera: PerspectiveCamera, physics: PhysicsManager): boolean {
+    protected isOccluded(light: DynamicLight, camera: PerspectiveCamera, physics: PhysicsManager): boolean {
         this.trace.location.copy(light.position);
         this.trace.delta.subVectors(camera.position, light.position);
-        this.trace.ignoredActors.clear();
 
-        while (true) {
-            const hit = physics.singleLineCheck(this.trace);
-
-            if (!hit) return false;
-            if (!(hit.actor as Terrain).isTerrain) return true;
-
-            // ULevel::MultiLineCheck 0x105662c9..0x105662d1 keeps a terrain hit in the zone of the terrain or of LevelInfo
-            const zone = sector.pointRegion(hit.location).Zone, location = getProperty((hit.actor as Terrain).terrainInfoActor, "Location") as Vector3Arr;
-
-            if (zone === sector.levelInfoActor || zone === sector.pointRegion(tmpAxis.fromArray(location)).Zone) return true;
-            this.trace.ignoredActors.add(hit.actor);
-        }
+        return physics.singleLineCheck(this.trace) !== null;
     }
 
-    protected addLight(light: DynamicLight, sector: SectorObject, camera: PerspectiveCamera, physics: PhysicsManager, time: number, delta: number): void {
+    protected addLight(light: DynamicLight, camera: PerspectiveCamera, physics: PhysicsManager, time: number, delta: number): void {
         let state = this.states.get(light);
 
         if (!state || time - state.traceTime >= Math.random() * 0.33 + 0.33) { // IsOccluded 0x105e6a24
-            const isOccluded = this.isOccluded(light, sector, camera, physics);
+            const isOccluded = this.isOccluded(light, camera, physics);
 
             if (!state) {
                 if (isOccluded || this.states.size >= MAX_CORONA_LIGHTS) return;

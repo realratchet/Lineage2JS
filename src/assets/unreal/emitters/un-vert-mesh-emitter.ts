@@ -1,4 +1,4 @@
-import UParticleEmitter from "./un-particle-emitter";
+import UParticleEmitter from "@chronicle/assets/unreal/emitters/un-particle-emitter";
 import type UVertMesh from "../un-vert-mesh";
 import type { DecodeLibraryBuilder } from "../decode-library-builder";
 

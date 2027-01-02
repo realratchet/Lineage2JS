@@ -1,17 +1,19 @@
 import NDomLayer, { NDOM_EDIT_TEXTURES } from "./ndom";
+import { SCROLLBAR_METRICS } from "@chronicle/nwindow/control-style";
+import NCComboBox from "@chronicle/nwindow/nc-combo-box";
 import CHtmlMultiEdit from "./c-html-multi-edit";
 import { FontType_T } from "./nwindow-canvas";
 import { SKIN_SLOTS } from "./skin-textures";
 import NWindowStyle from "./nwindow-style";
+import { HTML_LAYOUT } from "@chronicle/nwindow/window-layout";
 
 const TEXT_COLOR = NWindowStyle.DEFAULT_COLOR;
 const LINK_COLOR = NWindowStyle.HTML_LINK_COLOR;
 const LEVEL_COLOR = NWindowStyle.HTML_LEVEL_COLOR;
-const LINE_SPACING = 6;
+const LINE_SPACING = HTML_LAYOUT.lineSpacing;
 const BR_HEIGHT = 9;
-const SCROLLBAR_RESERVE = 16;
 const REPEAT_PERIOD = 100;
-const MIN_THUMB = 15;
+const { width: scrollWidth, thumbX, thumbWidth, thumbCapHeight, thumbCenterSourceHeight, minThumbHeight, isThumbHidden } = SCROLLBAR_METRICS;
 const TEX_UP = SKIN_SLOTS.scrollUp;
 const TEX_UP_ON = SKIN_SLOTS.scrollUpDown;
 const TEX_DOWN = SKIN_SLOTS.scrollDown;
@@ -19,7 +21,7 @@ const TEX_DOWN_ON = SKIN_SLOTS.scrollDownDown;
 const TEX_THUMB_TOP = SKIN_SLOTS.scrollThumbTop;
 const TEX_THUMB_CENTER = SKIN_SLOTS.scrollThumbCenter;
 const TEX_THUMB_BOTTOM = SKIN_SLOTS.scrollThumbBottom;
-const DEFAULT_FORE = "NWindow.BlackTexture";
+export const DEFAULT_FORE = "NWindow.BlackTexture";
 const DEFAULT_BACK = "NWindow.WhiteTexture";
 const TEXT_ENTITIES = [["&nbsp;", " "], ["&apos;", "'"], ["&quot;", "\""], ["&amp;", "&"], ["&lt;", "<"], ["&gt;", "> "], ["&#160;", " "]]; // 0x100449e0, table 0x102369e4.
 
@@ -42,14 +44,14 @@ const TAG_TABLE: [string, string[]][] = [ // Tag table 0x10234020, attribute lis
 const ALIGN_CSS = ["left", "center", "left", "right"]; // Alignment stack values (0x10041591, TD 0x1003dde0): CENTER=1, LEFT=2, RIGHT=3.
 const VALIGN_CSS = ["top", "middle", "top", "bottom"];
 
-type HtmlSegment_T = { text: string, color: number };
-type HtmlWord_T = { element: HTMLSpanElement, segments: HtmlSegment_T[], space: Text, last: HTMLDivElement, width: number, advance: number };
-type HtmlToken_T = { tag: string, isOpen: boolean, attrs: Record<string, string>, segments: HtmlSegment_T[] };
+export type HtmlSegment_T = { text: string, color: number };
+export type HtmlWord_T = { element: HTMLSpanElement, segments: HtmlSegment_T[], space: Text, last: HTMLDivElement, width: number, advance: number };
+export type HtmlToken_T = { tag: string, isOpen: boolean, attrs: Record<string, string>, segments: HtmlSegment_T[] };
 type HtmlBlock_T = { element: HTMLElement, paragraph: HTMLDivElement, paragraphAlign: number, width: number, textWidth: number, wordWidth: number, minimumWidth: number, tables: HtmlTable_T[], parent: HtmlBlock_T, verticalOffset: number };
 type HtmlCell_T = { element: HTMLTableCellElement, block: HtmlBlock_T, fixedWidth: number };
 type HtmlColumn_T = { width: number, minimumWidth: number, wordWidth: number };
 type HtmlTable_T = { table: HTMLTableElement, frame: SVGSVGElement, row: HTMLTableRowElement, cell: HTMLTableCellElement, border: number, padding: number, spacing: number, width: number, height: number, isPercentage: boolean, rows: HtmlCell_T[][], columns: HtmlColumn_T[], naturalWidth: number, minimumWidth: number, wordWidth: number };
-type HtmlLink_T = { target: string, isUnderlined: boolean, msg: string };
+export type HtmlLink_T = { target: string, isUnderlined: boolean, msg: string };
 type HtmlVariable_T = { name: string, isMultiline: boolean, edit: { getValue(): string, setValue(value: string): void }, holder: HTMLElement, block: HtmlBlock_T };
 
 function measureHtmlTable(table: HtmlTable_T) { // NWindow 0x1003e2e2..0x1003e477.
@@ -248,10 +250,6 @@ function parseColor(value: string) { // 0x1003b980: "LEVEL", else wcstoul("0xff"
 }
 
 function cssColor(color: number) { return `rgba(${(color >>> 16) & 0xff}, ${(color >>> 8) & 0xff}, ${color & 0xff}, ${((color >>> 24) & 0xff) / 255})`; }
-
-function cssRectColor(color: number) { // UCanvas::DrawRect 0x10517ea8 passes byte RGB to FColor(FPlane), with opacity 128.
-    return cssColor(0x80000000 | (color & 0xff0000 ? 0xff0000 : 0) | (color & 0xff00 ? 0xff00 : 0) | (color & 0xff ? 0xff : 0));
-}
 
 function skipSpaces(html: string, i: number) {
     while (i < html.length && isSpace(html[i])) i++;
@@ -473,6 +471,21 @@ function parseTokens(text: string): string[] {
     }
 }
 
+class CHtmlComboBox extends NCComboBox {
+    public constructor(layer: NDomLayer, holder: HTMLElement, width: number, height: number, protected readonly block: HtmlBlock_T) { super(layer, holder, 0, 0, width, height); }
+
+    public getValue() { return this.items[this.selected] ?? null; } // NWindow 0x100476f0
+    public setValue(value: string) { this.setSelected(value ? this.items.lastIndexOf(value) : this.items.length ? 0 : -1); }
+
+    public setOpen(isOpen: boolean) {
+        super.setOpen(isOpen);
+        const zIndex = this.isOpen() ? "1" : "";
+
+        this.element.parentElement.style.zIndex = zIndex;
+        for (let block = this.block; block.parent; block = block.parent) block.element.style.zIndex = zIndex; // Each translated table cell forms its own stacking context.
+    }
+}
+
 export class NCHtmlViewer { // NCHtmlViewer (vtable 0x101a8a18) on NCScrollWnd: content laid out at W-16 (0x1004188e), scrollbar in the right 15 px.
     public static getTextures(): string[] { return [TEX_UP, TEX_UP_ON, TEX_DOWN, TEX_DOWN_ON, TEX_THUMB_TOP, TEX_THUMB_CENTER, TEX_THUMB_BOTTOM, ...NDOM_EDIT_TEXTURES, `?${DEFAULT_FORE}`, `?${DEFAULT_BACK}`]; }
 
@@ -486,7 +499,7 @@ export class NCHtmlViewer { // NCHtmlViewer (vtable 0x101a8a18) on NCScrollWnd: 
     public onConfirm: (text: string, onOk: () => void) => void = null;
     protected readonly layer: NDomLayer;
     protected readonly width: number;
-    protected readonly height: number;
+    protected height: number;
     protected readonly content: HTMLDivElement;
     protected readonly scrollBar: HTMLDivElement;
     protected readonly thumb: HTMLDivElement;
@@ -503,24 +516,24 @@ export class NCHtmlViewer { // NCHtmlViewer (vtable 0x101a8a18) on NCScrollWnd: 
     protected thumbLen = 0;
     protected loadSerial = 0;
 
-    public constructor(layer: NDomLayer, parent: HTMLElement, x: number, y: number, width: number, height: number) {
+    public constructor(layer: NDomLayer, parent: HTMLElement, x: number, y: number, width: number, height: number, protected readonly scrollBarReserve = 16) {
         this.layer = layer;
         this.width = width;
         this.height = height;
 
         this.element = layer.createWindow(x, y, width, height, parent);
         this.element.style.overflow = "hidden";
-        this.content = layer.createWindow(0, 0, width - SCROLLBAR_RESERVE, null, this.element);
+        this.content = layer.createWindow(0, 0, width - scrollBarReserve, null, this.element);
         this.content.classList.add("ndom-selectable");
 
-        this.scrollBar = layer.createWindow(width - 15, 0, 15, height, this.element);
-        this.pushButton(layer.button(this.scrollBar, 0, 0, 15, 15, TEX_UP, TEX_UP_ON, TEX_UP), -1);
-        this.pushButton(layer.button(this.scrollBar, 0, height - 15, 15, 15, TEX_DOWN, TEX_DOWN_ON, TEX_DOWN), 1);
+        this.scrollBar = layer.createWindow(width - scrollWidth, 0, scrollWidth, height, this.element);
+        this.pushButton(layer.button(this.scrollBar, 0, 0, scrollWidth, scrollWidth, TEX_UP, TEX_UP_ON, TEX_UP), -1);
+        this.pushButton(layer.button(this.scrollBar, 0, height - scrollWidth, scrollWidth, scrollWidth, TEX_DOWN, TEX_DOWN_ON, TEX_DOWN), 1);
 
-        this.thumb = layer.createWindow(0, 15, 15, height - 30, this.scrollBar);
-        layer.tile(this.thumb, 0, 0, 15, 8, 0, 0, 15, 8, TEX_THUMB_TOP);
-        this.thumbCenter = layer.tile(this.thumb, 0, 8, 15, 8, 0, 0, 15, 8, TEX_THUMB_CENTER);
-        this.thumbBottom = layer.tile(this.thumb, 0, 8, 15, 8, 0, 0, 15, 8, TEX_THUMB_BOTTOM);
+        this.thumb = layer.createWindow(0, scrollWidth, scrollWidth, height - 2 * scrollWidth, this.scrollBar);
+        layer.tile(this.thumb, thumbX, 0, thumbWidth, thumbCapHeight, 0, 0, thumbWidth, thumbCapHeight, TEX_THUMB_TOP);
+        this.thumbCenter = layer.tile(this.thumb, thumbX, thumbCapHeight, thumbWidth, thumbCapHeight, 0, 0, thumbWidth, thumbCenterSourceHeight, TEX_THUMB_CENTER);
+        this.thumbBottom = layer.tile(this.thumb, thumbX, thumbCapHeight, thumbWidth, thumbCapHeight, 0, 0, thumbWidth, thumbCapHeight, TEX_THUMB_BOTTOM);
         this.thumb.addEventListener("mousedown", event => this.beginThumbDrag(event));
         this.element.addEventListener("wheel", event => this.scrollBy(Math.sign(event.deltaY) * this.getLineStep()));
 
@@ -564,7 +577,7 @@ export class NCHtmlViewer { // NCHtmlViewer (vtable 0x101a8a18) on NCScrollWnd: 
         const startY = this.layer.toUI(event.clientY), startPos = this.thumbPos, step = this.getLineStep();
 
         this.layer.beginDrag(moveEvent => {
-            const travel = this.height - 30 - this.thumbLen;
+            const travel = this.height - 2 * scrollWidth - this.thumbLen;
 
             if (travel <= 0) return;
 
@@ -572,7 +585,7 @@ export class NCHtmlViewer { // NCHtmlViewer (vtable 0x101a8a18) on NCScrollWnd: 
 
             this.setScroll(Math.ceil(Math.trunc(position * (this.contentHeight - this.height) / travel) / step) * step);
             this.thumbPos = position;
-            this.layer.place(this.thumb, 0, 15 + position);
+            this.layer.place(this.thumb, 0, scrollWidth + position);
         });
     }
 
@@ -585,31 +598,69 @@ export class NCHtmlViewer { // NCHtmlViewer (vtable 0x101a8a18) on NCScrollWnd: 
     }
 
     protected updateThumb() { // 0x1002c0a0 / 0x1002c150: thumb = view*sliderH/content (min 15), offset = (sliderH-len)*scroll/(content-view).
-        const sliderH = this.height - 30, isScrollable = this.contentHeight > this.height;
+        const sliderH = this.height - 2 * scrollWidth, isScrollable = this.contentHeight > this.height;
 
-        this.thumb.hidden = !isScrollable;
+        this.thumb.hidden = !isScrollable && (isThumbHidden || !this.content.childElementCount);
 
-        if (!isScrollable) return;
+        if (this.thumb.hidden) return;
 
-        this.thumbLen = Math.max(MIN_THUMB, Math.trunc(this.height * sliderH / this.contentHeight));
-        this.thumbPos = Math.trunc((sliderH - this.thumbLen) * this.scroll / (this.contentHeight - this.height));
+        this.thumbLen = isScrollable ? Math.max(minThumbHeight, Math.trunc(this.height * sliderH / this.contentHeight)) : sliderH;
+        this.thumbPos = isScrollable ? Math.trunc((sliderH - this.thumbLen) * this.scroll / (this.contentHeight - this.height)) : 0;
 
-        this.layer.place(this.thumb, 0, 15 + this.thumbPos, 15, this.thumbLen);
-        const centerLen = Math.max(0, this.thumbLen - 16);
+        this.layer.place(this.thumb, 0, scrollWidth + this.thumbPos, scrollWidth, this.thumbLen);
+        const centerLen = Math.max(0, this.thumbLen - 2 * thumbCapHeight);
 
-        this.layer.place(this.thumbCenter, 0, 8, 15, centerLen);
-        this.layer.setTile(this.thumbCenter, 15, centerLen, 0, 0, 15, 8, TEX_THUMB_CENTER);
-        this.layer.place(this.thumbBottom, 0, this.thumbLen - 8);
+        this.layer.place(this.thumbCenter, thumbX, thumbCapHeight, thumbWidth, centerLen);
+        this.layer.setTile(this.thumbCenter, thumbWidth, centerLen, 0, 0, thumbWidth, thumbCenterSourceHeight, TEX_THUMB_CENTER);
+        this.layer.place(this.thumbBottom, thumbX, this.thumbLen - thumbCapHeight);
     }
 
     public tick(deltaSeconds: number) { this.arrMultiEdits.forEach(edit => edit.tick(deltaSeconds)); }
 
+    protected getEscapes(): Record<string, Record<number, string>> { // order of the native passes: C4 0x10044a89
+        const { sysStrings, residences, residenceLocations, residenceDescriptions, npcNames, itemNames } = this.layer.getManager().strings;
+
+        return { "$": sysStrings, "%": residences, "^": residenceLocations, "*": residenceDescriptions, "@": npcNames, "#": itemNames };
+    }
+
+    protected expandText(text: string) {
+        const manager = this.layer.getManager(), escapes = this.getEscapes();
+
+        return text.replace(/&([$%^*@#])(\d+);/g, (match, type, value) => {
+            const id = Number(value);
+
+            if (!escapes[type]) return match;
+            if (!id) return "";
+
+            return type === "$" ? manager.getSysString(id) : escapes[type][id] || "-";
+        });
+    }
+
+    protected getTableColor(color: number) { // UCanvas::DrawRect 0x10517ea8 passes byte RGB to FColor(FPlane), with opacity 128.
+        return 0x80000000 | (color & 0xff0000 ? 0xff0000 : 0) | (color & 0xff00 ? 0xff00 : 0) | (color & 0xff ? 0xff : 0);
+    }
+
+    protected tokenize(html: string) {
+        const tokens = tokenizeHtml(html);
+
+        for (const token of tokens)
+            for (const segment of token.segments || [])
+                segment.text = this.expandText(segment.text);
+
+        return tokens;
+    }
+
+    protected createButton(holder: HTMLElement, width: number, height: number, fore: string, back: string, label: string, action: string) {
+        this.layer.button(holder, 0, 0, width, height, this.layer.hasTexture(fore) ? fore : null, this.layer.hasTexture(back) ? back : null, null, label, () => this.dispatch(action));
+    }
+
     public async setHtml(html: string) { // Load from string 0x100419d0: tokenize, build, layout, create controls.
         const serial = ++this.loadSerial;
-        const tokens = tokenizeHtml(html);
+        const tokens = this.tokenize(html);
         const textures: string[] = [], images: string[] = [];
 
         for (const token of tokens) {
+            if (token.tag === "COMBOBOX") textures.push(...NCComboBox.getTextures());
             if (token.tag === "MULTIEDIT") textures.push(...CHtmlMultiEdit.getTextures());
             if (token.tag === "IMG" && token.attrs.SRC) images.push(`?${token.attrs.SRC}`);
             if (token.tag === "HTML" && token.attrs.IMGSRC) textures.push(`?${token.attrs.IMGSRC}`);
@@ -624,6 +675,10 @@ export class NCHtmlViewer { // NCHtmlViewer (vtable 0x101a8a18) on NCScrollWnd: 
 
         if (serial !== this.loadSerial) return;
 
+        for (const { edit } of this.variables)
+            if (edit instanceof NCComboBox && edit.isOpen()) edit.setOpen(false);
+
+        for (const element of [this.content, this.background]) element?.getAnimations({ subtree: true }).forEach(animation => animation.cancel()); // a running animation keeps its removed page alive
         this.content.replaceChildren();
         this.variables = [];
         this.arrMultiEdits = [];
@@ -732,7 +787,19 @@ export class NCHtmlViewer { // NCHtmlViewer (vtable 0x101a8a18) on NCScrollWnd: 
                     const action = attrs.ACTION || "";
                     const holder = addHolder(addRow(), width, height);
 
-                    this.layer.button(holder, 0, 0, width, height, this.layer.hasTexture(fore) ? fore : null, this.layer.hasTexture(back) ? back : null, null, label, () => this.dispatch(action));
+                    this.createButton(holder, width, height, fore, back, label, action);
+                    break;
+                }
+                case "COMBOBOX": { // NWindow 0x10040cff, list and selection 0x10047200.
+                    if (!token.isOpen) break;
+
+                    const width = "WIDTH" in attrs ? atoi(attrs.WIDTH) : 30, height = 15 + LINE_SPACING;
+                    const holder = addHolder(addRow(), width, height);
+                    const edit = new CHtmlComboBox(this.layer, holder, width, height, getBlock());
+
+                    edit.setItems((attrs.LIST || "").split(";").filter(value => value.length > 0));
+                    edit.setValue(attrs.SEL);
+                    this.variables.push({ name: attrs.VAR, isMultiline: false, edit, holder, block: getBlock() });
                     break;
                 }
                 case "EDIT": { // EDIT 0x10040bfd: defaults 50x15, element height HEIGHT+6, TYPE "password" masks.
@@ -768,6 +835,7 @@ export class NCHtmlViewer { // NCHtmlViewer (vtable 0x101a8a18) on NCScrollWnd: 
 
                     const table = document.createElement("table");
                     const spacing = "CELLSPACING" in attrs ? atoi(attrs.CELLSPACING) : 2;
+                    const padding = "CELLPADDING" in attrs ? atoi(attrs.CELLPADDING) : 1;
 
                     table.style.display = "inline-grid";
                     table.style.boxSizing = "border-box";
@@ -788,10 +856,10 @@ export class NCHtmlViewer { // NCHtmlViewer (vtable 0x101a8a18) on NCScrollWnd: 
                         table.appendChild(frame);
                     }
 
-                    if ("BGCOLOR" in attrs) table.style.backgroundColor = cssRectColor(parseColor(attrs.BGCOLOR));
+                    if ("BGCOLOR" in attrs) table.style.backgroundColor = cssColor(this.getTableColor(parseColor(attrs.BGCOLOR)));
 
                     addRow().appendChild(table);
-                    const entry: HtmlTable_T = { table, frame, row: null, cell: null, border: atoi(attrs.BORDER), padding: "CELLPADDING" in attrs ? atoi(attrs.CELLPADDING) : 1, spacing, width: atoi(attrs.WIDTH), height: atoi(attrs.HEIGHT), isPercentage: !!attrs.WIDTH && attrs.WIDTH.endsWith("%"), rows: [], columns: [], naturalWidth: 0, minimumWidth: 0, wordWidth: 0 };
+                    const entry: HtmlTable_T = { table, frame, row: null, cell: null, border: atoi(attrs.BORDER), padding, spacing, width: atoi(attrs.WIDTH), height: atoi(attrs.HEIGHT), isPercentage: !!attrs.WIDTH && attrs.WIDTH.endsWith("%"), rows: [], columns: [], naturalWidth: 0, minimumWidth: 0, wordWidth: 0 };
 
                     getBlock().tables.push(entry);
                     this.arrTables.push(entry);
@@ -872,12 +940,14 @@ export class NCHtmlViewer { // NCHtmlViewer (vtable 0x101a8a18) on NCScrollWnd: 
             }, 0);
 
         if (backgroundPath && this.layer.hasTexture(backgroundPath)) {
-            const width = this.content.offsetHeight > this.height ? this.width - SCROLLBAR_RESERVE : this.width;
+            const width = this.getBackgroundWidth();
 
             this.background = this.layer.tile(this.element, 0, 0, width, this.height, 0, 0, width, this.height, backgroundPath);
             this.element.insertBefore(this.background, this.content);
         }
     }
+
+    protected getBackgroundWidth() { return this.content.offsetHeight > this.height ? this.width - this.scrollBarReserve : this.width; }
 
     protected layoutTableHeights() {
         for (let i = this.arrTables.length - 1; i >= 0; i--) layoutHtmlTableHeight(this.arrTables[i]);
@@ -891,6 +961,20 @@ export class NCHtmlViewer { // NCHtmlViewer (vtable 0x101a8a18) on NCScrollWnd: 
             holder.style.transform = offset ? `translateY(${-offset}px)` : "";
         }
     }
+
+    protected splitWords(text: string) { return text.split(" "); }
+
+    protected addWordBreak(paragraph: HTMLElement, arrWords: HtmlWord_T[], index: number) {
+        if (index === 0) return false;
+
+        const space = document.createTextNode(" ");
+
+        if (arrWords.length > 0) arrWords[arrWords.length - 1].space = space;
+        paragraph.appendChild(space);
+        return true;
+    }
+
+    protected hidesLineSpace(room: number, spaceWidth: number) { return room <= spaceWidth; }
 
     protected addTextRun(block: HtmlBlock_T, align: number, segments: HtmlSegment_T[], link: HtmlLink_T) { // Text element 0x1003cc90: line pitch is glyph height + 6; adjacent runs continue on the same line (0x1003bc77).
         const spaceWidth = Math.trunc(this.layer.measureText(" "));
@@ -908,14 +992,15 @@ export class NCHtmlViewer { // NCHtmlViewer (vtable 0x101a8a18) on NCScrollWnd: 
             block.paragraphAlign = align;
         }
 
-        const paragraph = block.paragraph, layer = this.layer;
-        block.textWidth = Math.max(block.textWidth, layer.measureText(segments.map(segment => segment.text).join("")));
+        const paragraph = block.paragraph, layer = this.layer, label = segments.map(segment => segment.text).join("");
+        block.textWidth = Math.max(block.textWidth, layer.measureText(label));
         block.minimumWidth = Math.max(block.minimumWidth, layer.measureText("A"));
         const arrWords: HtmlWord_T[] = [], arrTexts: HTMLDivElement[] = [];
+        const isUnderlined = !!link;
         let word: HTMLSpanElement = null;
 
         function draw(parent: HTMLElement, text: string, color: number) {
-            const element = layer.text(parent, text, color, FontType_T.SMALL, null, null, !!link && link.isUnderlined);
+            const element = layer.text(parent, text, color, FontType_T.SMALL, null, null, isUnderlined);
 
             arrTexts.push(element);
             element.style.width = `${layer.measureText(text)}px`;
@@ -926,15 +1011,10 @@ export class NCHtmlViewer { // NCHtmlViewer (vtable 0x101a8a18) on NCScrollWnd: 
 
         for (const segment of segments) {
             const color = segment.color === null ? link ? LINK_COLOR : TEXT_COLOR : segment.color;
-            const parts = segment.text.split(" ");
+            const parts = this.splitWords(segment.text);
 
             for (let i = 0; i < parts.length; i++) {
-                if (i > 0) {
-                    const space = document.createTextNode(" ");
-                    if (arrWords.length > 0) arrWords[arrWords.length - 1].space = space;
-                    word = null;
-                    paragraph.appendChild(space);
-                }
+                if (this.addWordBreak(paragraph, arrWords, i)) word = null;
 
                 if (parts[i].length === 0) continue;
 
@@ -950,7 +1030,7 @@ export class NCHtmlViewer { // NCHtmlViewer (vtable 0x101a8a18) on NCScrollWnd: 
                         word.addEventListener("click", () => {
                             this.layer.getManager().playButtonSound(true);
                             if (link.isUnderlined) { if (this.onFile) this.onFile(target); }
-                            else if (link.msg) this.confirmLink(link.msg, target);
+                            else if (link.msg) this.confirmLink(link.msg, target, label);
                             else this.dispatch(target);
                         });
                     }
@@ -1026,7 +1106,7 @@ export class NCHtmlViewer { // NCHtmlViewer (vtable 0x101a8a18) on NCScrollWnd: 
                 entry.advance = spaceWidth;
 
                 if (rect.top !== lastLine && Math.abs(rect.right - line.end) < 0.01) {
-                    if ((bounds.right - line.end) / scale <= spaceWidth) {
+                    if (this.hidesLineSpace((bounds.right - line.end) / scale, spaceWidth)) {
                         entry.advance = 0;
                         continue;
                     }
@@ -1062,14 +1142,22 @@ export class NCHtmlViewer { // NCHtmlViewer (vtable 0x101a8a18) on NCScrollWnd: 
         return variable ? variable.edit.getValue() : null;
     }
 
-    protected confirmLink(msg: string, target: string) { // link click 0x1004baa0 -> 0x1004b8e0: "id;param" becomes sysmsg id with the first $s1 replaced, OK/Cancel instance (console +0x240)
+    protected confirmLink(msg: string, target: string, label: string) { // link click 0x1004baa0 -> 0x1004b8e0: "id;param" becomes sysmsg id with the first $s1 replaced, OK/Cancel instance (console +0x240)
         if (!this.onConfirm) throw new Error(`No confirm handler for link message '${msg}'.`);
 
         const id = Number.parseInt(msg, 10), separator = msg.lastIndexOf(";");
-        const text = id > 0 ? this.layer.getManager().getSystemMessage(id).replace("$s1", separator < 0 ? "" : msg.slice(separator + 1)) : msg;
+        let text = msg;
 
+        if (id > 0) {
+            const template = this.layer.getManager().getSystemMessage(id);
+
+            text = template.trim() ? template.replace("$s1", () => separator < 0 ? "" : msg.slice(separator + 1)) : label;
+        }
+        if (!text.trim()) return;
         this.onConfirm(text, () => this.dispatch(target));
     }
+
+    protected hasWriteArg4(tokens: string[]) { return tokens[0] === "4" || tokens[0] === "5" || tokens[0] === "7"; }
 
     public dispatch(target: string): number { // Console link handler 0x10072560: BYPASS args re-tokenized, first "-h" dropped and hides the window, "$var" replaced by the edit value.
         if (!target) return 0;
@@ -1114,7 +1202,7 @@ export class NCHtmlViewer { // NCHtmlViewer (vtable 0x101a8a18) on NCScrollWnd: 
 
             let arg4 = "-", arg5 = "-";
 
-            if (tokens[0] === "4" || tokens[0] === "5" || tokens[0] === "7") {
+            if (this.hasWriteArg4(tokens)) {
                 if (tokens.length < 5) return 0;
 
                 arg4 = this.getVariable(tokens[4]);

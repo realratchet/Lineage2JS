@@ -1,17 +1,17 @@
 import StaticMeshLod from "../../objects/static-mesh-lod";
 import { createStaticMeshTextureBatchJob } from "./static-mesh-texture-batching";
 import { BufferGeometry, BufferAttribute, DataArrayTexture, DynamicDrawUsage, Mesh, Matrix4, Group, Object3D, Material, MeshBasicMaterial, NormalBlending, Quaternion, Vector3 } from "three";
-import { canonicalizeStaticMeshMaterials, decodeStaticMeshMaterial } from "./material-decoder";
+import { canonicalizeStaticMeshMaterials, decodeStaticMeshMaterial } from "@chronicle/assets/decoders/material-decoder";
 import SortedIndexBuffer from "../../rendering/sorted-index-buffer";
-import Terrain from "../../objects/terrain";
+import type Terrain from "../../objects/terrain";
 import type MeshTerrainMaterial from "../../materials/mesh-terrain-material/mesh-terrain-material";
 import CollidingMesh from "../../objects/colliding-mesh";
-import { SectorObject } from "../../objects/zone-object";
-import { MeshLight_T } from "../../objects/lit-actor";
-import { buildStaticMeshBatchData } from "./batch-data";
+import type { SectorObject } from "../../objects/zone-object";
+import type { MeshLight_T } from "../../objects/lit-actor";
+import { buildStaticMeshBatchData, fillMeshSway } from "./batch-data";
+import { decodeMeshLights } from "./static-lighting";
 import type { DecodeLibrary, IGeometryDecodeInfo, IBaseObjectOrInstanceDecodeInfo } from "@l2js/engine";
-import type { StaticMeshBatchManifest_T, BatchElement_T, IStaticMeshSwayDecodeInfo, IStaticMeshActorDecodeInfo, ILightInstanceDecodeInfo, IStaticMeshInstanceDecodeInfo } from "@l2js/engine/contracts/mesh";
-import type { CollisionTriangleIndex_T } from "../../objects/objects";
+import type { StaticMeshBatchManifest_T, BatchElement_T, BatchActorAmbient_T, IStaticMeshSwayDecodeInfo, IStaticMeshActorDecodeInfo, CollisionTriangleIndex_T, IStaticMeshInstanceDecodeInfo } from "@l2js/engine/contracts/mesh";
 
 const tmpLodMatrix = new Matrix4(), tmpPosition = new Vector3(), tmpQuaternion = new Quaternion(), tmpScale = new Vector3();
 
@@ -36,13 +36,7 @@ function frozenUpdateMatrixWorld(): void { }
 export function makeSwayAttribute(vertexCount: number, info: IStaticMeshSwayDecodeInfo, phase: number = 0): Float32Array {
     const sway = new Float32Array(vertexCount * 4);
 
-    for (let i = 0; i < vertexCount; i++) {
-        sway[i * 4] = info.pivotZ;
-        sway[i * 4 + 1] = info.frequency;
-        sway[i * 4 + 2] = info.maxAngle;
-        sway[i * 4 + 3] = phase;
-    }
-
+    fillMeshSway(sway, 0, vertexCount, info, phase, info.pivotZ);
     return sway;
 }
 
@@ -54,7 +48,7 @@ function createBatchObject(
     mergedColliderIndices: Uint32Array | null,
     collisionIndex: CollisionTriangleIndex_T | null,
     actors: IStaticMeshActorDecodeInfo[],
-    perActorAmbient: any[],
+    perActorAmbient: BatchActorAmbient_T[],
     batchElements: BatchElement_T[]
 ): CollidingMesh {
     const mergedObject = new CollidingMesh({
@@ -143,22 +137,6 @@ function makeSortedIndexBuffers(library: DecodeLibrary, object: CollidingMesh, b
     }
 }
 
-export function decodeStaticMeshActorLight(_library: DecodeLibrary, info?: ILightInstanceDecodeInfo): MeshLight_T | null {
-    if (!info) return null;
-
-    const matrix = new Matrix4().fromArray(info.matrix);
-    const buffer = info.flags;
-
-    const [scene, environment] = [info.scene, info.environment].map(elems =>
-        elems.map(([uuid, byteOffset, length]) => ({
-            light: uuid,
-            flags: new Uint8Array(buffer, byteOffset, length)
-        }))
-    )
-
-    return { matrix, scene, environment };
-}
-
 export function decodeStaticMeshInstance(
     library: DecodeLibrary,
     info: IStaticMeshInstanceDecodeInfo,
@@ -172,7 +150,7 @@ export function decodeStaticMeshInstance(
         attributes: {
             ...geometryInfo.attributes,
             ...(sway ? { sway } : {}),
-            ...Object.fromEntries(Object.keys(info.attributes).map((k: "colors") => [`${k}Instance`, (info.attributes as any)[k]]))
+            ...Object.fromEntries(Object.keys(info.attributes).map((k: "colors") => [`${k}Instance`, info.attributes[k]]))
         }
     };
 
@@ -184,9 +162,9 @@ export function decodeStaticMeshInstance(
     const materials = decodeStaticMeshMaterial(library, infoMats, !!infoGeo.attributes.colors, !!info.attributes.colors, !!sway, false, !!info.mesh.lods) || (new MeshBasicMaterial({ color: 0xff00ff }) as Material);
 
     const collider = infoGeo.colliderIndices || null;
-    const lights = decodeStaticMeshActorLight(library, info.lights);
+    const lights = info.lights ? { matrix: new Matrix4().fromArray(info.lights.matrix), ...decodeMeshLights(info.lights) } : null;
 
-    return { geometry, materials, collider, lights, staticMeshCollision: infoGeo.staticMeshCollision, collisionIndex: (infoGeo as any).collisionIndex as CollisionTriangleIndex_T };
+    return { geometry, materials, collider, lights, staticMeshCollision: infoGeo.staticMeshCollision, collisionIndex: infoGeo.collisionIndex };
 }
 
 export function createStaticMeshBatchJob(
@@ -211,9 +189,9 @@ function* buildStaticMeshBatch(job: StaticMeshBatchJob_T, batch: StaticMeshBatch
         const materials = decodeStaticMeshMaterial(library, materialInfo, !!geometryInfo.attributes.colors, !!geometryInfo.attributes.colorsInstance, !!geometryInfo.attributes.sway, false, batch.actors.some(actor => !!actor.instance.mesh.lods))
             || (new MeshBasicMaterial({ color: 0xff00ff }) as Material);
         yield;
-        // The merged light matrix has always been identity (see mergeBatchGeometriesData)
+        // Batch positions are already in world space.
         const lightInfo: MeshLight_T | null = batch.lights
-            ? { matrix: new Matrix4(), scene: batch.lights.scene, environment: batch.lights.environment, staticLighting: batch.staticLighting }
+            ? { matrix: new Matrix4(), ...batch.lights, staticLighting: batch.staticLighting }
             : null;
 
         if (library.projectors?.length) batch.batchElements.forEach((element, i) => {
@@ -230,7 +208,7 @@ function* buildStaticMeshBatch(job: StaticMeshBatchJob_T, batch: StaticMeshBatch
             materials,
             lightInfo,
             batch.colliderIndices,
-            (geometryInfo as any).collisionIndex,
+            geometryInfo.collisionIndex,
             batch.actors,
             batch.perActorAmbient,
             batch.batchElements
@@ -255,8 +233,8 @@ function* buildStaticMeshBatch(job: StaticMeshBatchJob_T, batch: StaticMeshBatch
 
         yield;
         staticMeshGroup.add(batchObject);
-        for (const actor of batch.actors) (sector as any).staticMeshMap.set(actor.uuid, batchObject);
-        (sector as any).staticMeshMap.set(batch.uuid, batchObject);
+        for (const actor of batch.actors) sector.staticMeshMap.set(actor.uuid, batchObject);
+        sector.staticMeshMap.set(batch.uuid, batchObject);
 
     } catch (e) {
         console.warn(`[Batch] Failed to instantiate batch '${batch.name}':`, e);
@@ -283,18 +261,18 @@ export function stepStaticMeshBatchJob(job: StaticMeshBatchJob_T): boolean {
             const object = decodeObject3D(library, actor);
 
             // visibility fallback data, same role as batchElements bounds/zoneMask
-            const bounds = (actor as any).bounds;
+            const bounds = actor.bounds;
 
             if (bounds?.min && bounds?.max) {
                 (object as any).actorBoundsMin = bounds.min;
                 (object as any).actorBoundsMax = bounds.max;
             }
 
-            (object as any).actorZoneMask = (actor as any).zoneMask || 0n;
-            (object as any).actorRangeIgnored = !!(actor as any).isRangeIgnored;
+            (object as any).actorZoneMask = actor.zoneMask || 0n;
+            (object as any).actorRangeIgnored = !!actor.isRangeIgnored;
 
             staticMeshGroup.add(object);
-            (sector as any).staticMeshMap.set(actor.uuid, object);
+            sector.staticMeshMap.set(actor.uuid, object);
         } catch (e) {
             console.warn(`Failed to decode static mesh actor ${actor.uuid}:`, e);
         }
@@ -311,7 +289,7 @@ export function stepStaticMeshBatchJob(job: StaticMeshBatchJob_T): boolean {
 
     sector.invalidateVisibility();
     sector.add(staticMeshGroup);
-    (sector as any).staticMeshGroup = staticMeshGroup;
+    sector.staticMeshGroup = staticMeshGroup;
     staticMeshGroup.updateMatrixWorld(true);
     for (const child of staticMeshGroup.children) {
         if ((child as any).isMovableObject || (child as any).isRotatingObject) continue;
@@ -393,7 +371,7 @@ function mergeTerrainGeometries(sectors: Terrain[], indexStride: number) {
         indexCount: number;
         groupOffset?: number;
         groupCount?: number;
-        sector: THREE.Mesh;
+        sector: Terrain;
     }[] = [];
 
     let vertexOffset = 0;
@@ -412,10 +390,10 @@ function mergeTerrainGeometries(sectors: Terrain[], indexStride: number) {
         const iCount = idx ? idx.count : 0;
         const sectorPos = sector.position;
 
-        const posArray = pos.array as any;
-        const normArray = norm ? norm.array as any : null;
-        const colorArray = color ? color.array as any : null;
-        const terrainIndexArray = terrainIndex ? terrainIndex.array as any : null;
+        const posArray = pos.array;
+        const normArray = norm?.array;
+        const colorArray = color?.array;
+        const terrainIndexArray = terrainIndex?.array;
 
         for (let i = 0; i < vCount; i++) {
             const vi = vertexOffset + i;
@@ -442,7 +420,7 @@ function mergeTerrainGeometries(sectors: Terrain[], indexStride: number) {
         }
 
         if (idx) {
-            const idxArray = idx.array as any;
+            const idxArray = idx.array;
             for (let j = 0; j < iCount; j++) {
                 mergedIndices[indexOffset + j] = idxArray[j] + vertexOffset;
             }
@@ -495,31 +473,29 @@ export function batchTerrainSectors(
             for (let pass = 0; pass < materials.length; pass++) mergedGeometry.addGroup(info.startIndex, info.indexCount, pass);
         }
 
-        const batchedTerrain = new Mesh(mergedGeometry, materials as any);
+        const batchedTerrain = new Mesh(mergedGeometry, materials);
         batchedTerrain.name = `${group.name}_Batch`;
 
         (batchedTerrain as any).isTerrainBatch = true;
         (batchedTerrain as any).sectors = sectors;
 
-        const originalGroups: any[] = [];
-        mergedGeometry.groups.forEach(g => originalGroups.push({ ...g }));
-        (batchedTerrain as any).originalGroups = originalGroups;
+        (batchedTerrain as any).originalGroups = mergedGeometry.groups.map(g => ({ ...g }));
 
         group.add(batchedTerrain);
         for (let i = 0; i < batchSectorInfo.length; i++) {
             const info = batchSectorInfo[i];
             const sector = info.sector;
 
-            (sector as any).batchGeometry = mergedGeometry;
-            (sector as any).batchVertexOffset = info.startVertex;
-            (sector as any).batchIndexOffset = info.startIndex;
-            (sector as any).batchSectorIndex = i;
+            sector.batchGeometry = mergedGeometry;
+            sector.batchVertexOffset = info.startVertex;
+            sector.batchIndexOffset = info.startIndex;
+            sector.batchSectorIndex = i;
 
-            (sector as any).batchGroupOffset = info.groupOffset;
-            (sector as any).batchGroupCount = info.groupCount;
+            sector.batchGroupOffset = info.groupOffset;
+            sector.batchGroupCount = info.groupCount;
 
-            (sector as any).bounds.min.add(sector.position);
-            (sector as any).bounds.max.add(sector.position);
+            sector.bounds.min.add(sector.position);
+            sector.bounds.max.add(sector.position);
 
             group.remove(sector);
         }

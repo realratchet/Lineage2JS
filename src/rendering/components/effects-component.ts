@@ -1,11 +1,11 @@
 import { NativeFunctionIndex_T } from "../../ue-script/native-function-index";
-import { COMPONENT_EVENT_NOT_HANDLED, ComponentEventResult_T, ObjectComponent } from "../../game/components";
-import { ANIMATION_NOTIFY_EVENT, NPC_ENTER_EVENT } from "../../audio/components/sound-component";
+import { COMPONENT_EVENT_NOT_HANDLED, type ComponentEventResult_T } from "../../game/components";
+import ActorEventComponent from "../../objects/components/actor-event-component";
 import { Matrix4, Quaternion, Vector3, type Object3D } from "three";
 import type BaseActor from "../../base-actor";
 import type RenderManager from "../render-manager";
 import { getProperty, setProperty, type ScriptHost_T, type ScriptNativeCall_T, type ScriptValue_T } from "../../ue-script/vm";
-import { SCRIPT_NATIVE_EVENT, ScriptComponent } from "../../game/script-component";
+import type { ScriptComponent } from "../../game/script-component";
 import Rotator, { getPawnRotation } from "../../utils/rotator";
 import type { DecodeLibrary, Vector3Arr } from "@l2js/engine";
 import type { IAnimationNotifyDecodeInfo, IAnimationEffectNotifyDecodeInfo } from "@l2js/engine/contracts/anim-notify";
@@ -23,7 +23,7 @@ const tmpOffset = new Vector3();
 const tmpRotation = new Quaternion();
 const tmpBoneMatrix = new Matrix4();
 
-export class EffectsComponent extends ObjectComponent<BaseActor> {
+export class EffectsComponent extends ActorEventComponent {
     public readonly componentName = "effects";
     protected readonly renderManager: RenderManager;
     protected library: DecodeLibrary;
@@ -53,15 +53,6 @@ export class EffectsComponent extends ObjectComponent<BaseActor> {
 
         if (!effect.isObject3D) throw new Error(`DamageEffect '${classId}' is not an actor.`);
         return effect;
-    }
-
-    public onEvent(type: string, data: unknown): ComponentEventResult_T<ScriptValue_T> {
-        switch (type) {
-            case ANIMATION_NOTIFY_EVENT: return this.onAnimationNotify(data as IAnimationNotifyDecodeInfo);
-            case NPC_ENTER_EVENT: return this.onNpcEnter(data as INpcEnterEvent);
-            case SCRIPT_NATIVE_EVENT: return this.onScriptNative(data as ScriptNativeCall_T);
-            default: return COMPONENT_EVENT_NOT_HANDLED;
-        }
     }
 
     protected onAnimationNotify(notify: IAnimationNotifyDecodeInfo): ComponentEventResult_T<ScriptValue_T> {
@@ -129,7 +120,7 @@ export class EffectsComponent extends ObjectComponent<BaseActor> {
         effect.traverse((emitter: any) => {
             if (!emitter.particlePool) return;
             emitter.scale.setScalar(info.drawScale > 0 ? 1 / info.drawScale : 1);
-            emitter.setSizeScale(info.effectScale * drawScale);
+            if (info.effectScale !== null) emitter.setSizeScale(info.effectScale * drawScale);
         });
 
         if (info.attach && info.bone.toLowerCase() !== "none") {

@@ -1,6 +1,7 @@
 import NCFrameCtrl from "./nc-frame-ctrl";
 import NCListCtrl, { type ListColumn_T, type ListRow_T } from "./nc-list-ctrl";
-import NCComboBox from "./nc-combo-box";
+import NCComboBox from "@chronicle/nwindow/nc-combo-box";
+import { arrManorNames } from "@chronicle/nwindow/manor-names";
 import type { default as NDomLayer, NDomButton_T } from "./ndom";
 import type { ManorCropInfo_T, ManorDefaultInfo_T, ManorEntry_T, ManorRewards_T, ManorSeedInfo_T } from "../network/game-packets";
 import SystemMessage_T from "./system-message";
@@ -15,17 +16,19 @@ const TEX_TAB = "L2UI_CH3.Manor.manor1_tab2";
 const TEX_TAB_SELECTED = "L2UI_CH3.Manor.manor1_tab1";
 const TEX_BUTTON = "L2UI_ch3.button.btn1_normal";
 const TEX_BUTTON_DOWN = "L2UI_ch3.button.btn1_normalon";
-const arrManorNames = [0, SysString_T.Gludio, SysString_T.Dion, SysString_T.Giran, SysString_T.Oren, SysString_T.Aden, SysString_T.Innadril, SysString_T.Goddard];
 const WIDTH = 600;
 const HEIGHT = 326;
 const PAGE_HEIGHT = 278;
 
-export function getManorName(manager: Manager_T, manorId: number) { return arrManorNames[manorId] ? manager.getSysString(arrManorNames[manorId]) : ""; } // NConsole 0x1006b290
+export function getManorName(manager: Manager_T, manorId: number) {
+    const label = arrManorNames[manorId];
+    return label ? manager.getSysString(label) : "";
+}
+
+export function getRewardNames(manager: Manager_T, itemIds: number[]) { return itemIds.map(id => manager.strings.itemNames[id]).join(","); } // C4 0x10132719
 
 export function getRewardTooltip(manager: Manager_T, name: string, level: number, rewards: ManorRewards_T) { // NWindow 0x10031b10: name, Lv, Reward Type 1/2
-    const strings = manager.strings;
-
-    return { title: name, lines: [{ label: manager.getSysString(SysString_T.ItemLevel), value: String(level) }, { label: manager.getSysString(SysString_T.RewardType1), value: strings.itemNames[rewards.reward1ItemId] }, { label: manager.getSysString(SysString_T.RewardType2), value: strings.itemNames[rewards.reward2ItemId] }], description: "" };
+    return { title: name, lines: [{ label: manager.getSysString(SysString_T.ItemLevel), value: String(level) }, { label: manager.getSysString(SysString_T.RewardType1), value: getRewardNames(manager, rewards.reward1ItemIds) }, { label: manager.getSysString(SysString_T.RewardType2), value: getRewardNames(manager, rewards.reward2ItemIds) }], description: "" };
 }
 
 export function createTextButton(layer: NDomLayer, parent: HTMLElement, x: number, y: number, label: number, onPress: () => void) { return layer.button(parent, x, y, 76, 23, TEX_BUTTON, TEX_BUTTON_DOWN, null, layer.getManager().getSysString(label), onPress); } // NCTextButton 0x100034e0 type 0: btn1 76x23
@@ -87,9 +90,12 @@ class NCManorSeedInfoWnd extends NCManorInfoDownWnd { // NCManorSeedInfoWnd: OnC
         this.paint();
     }
 
-    public request() { this.bypass(`manor_menu_select?ask=${this.ask}&state=${this.getManorId()}&time=${this.timeCombo.getSelected()}`); } // 0x1013aef0
+    public request(initialManorId = -1) { // 0x1013aef0
+        const manorId = this.arrManorIds[this.manorCombo.getSelected()] ?? initialManorId;
 
-    protected getManorId() { return this.manorCombo.getSelected() < 0 ? -1 : this.arrManorIds[this.manorCombo.getSelected()]; }
+        this.bypass(`manor_menu_select?ask=${this.ask}&state=${manorId}&time=${this.timeCombo.getSelected()}`);
+    }
+
     protected onButton() { this.bypass("manor_menu_select?ask=1&state=-1&time=0"); } // 0x1013a610
 
     protected paint() {
@@ -179,7 +185,7 @@ export class NCManorInfoWnd { // NCManorInfoWnd: NConsole 0x10063b7f (W*0.5-300,
         if (!this.isVisible()) this.seedWnd.shownManorId = info.manorId; // 0x1013a600
 
         this.seedWnd.show(info.manorId, info.isButtonHidden, info.seeds.map(seed => {
-            const name = manager.strings.itemNames[seed.seedId];
+            const name = manager.strings.itemNames[seed.seedId] ?? "None"; // FL2GameData::GetItemName returns *FName(NAME_None) on a miss (C4 0x1044c780).
 
             return { id: seed.seedId, cells: [name, String(seed.remaining), String(seed.startAmount), String(seed.price)], tooltip: getRewardTooltip(manager, name, seed.level, seed) };
         }), manors);
@@ -205,7 +211,7 @@ export class NCManorInfoWnd { // NCManorInfoWnd: NConsole 0x10063b7f (W*0.5-300,
         this.defaultWnd.show(info.isButtonHidden, info.crops.map(crop => {
             const name = strings.itemNames[crop.cropId];
 
-            return { id: crop.cropId, cells: [name, String(crop.level), String(crop.seedPrice), String(crop.cropPrice), strings.itemNames[crop.reward1ItemId], strings.itemNames[crop.reward2ItemId]], tooltip: getRewardTooltip(manager, name, crop.level, crop) };
+            return { id: crop.cropId, cells: [name, String(crop.level), String(crop.seedPrice), String(crop.cropPrice), getRewardNames(manager, crop.reward1ItemIds), getRewardNames(manager, crop.reward2ItemIds)], tooltip: getRewardTooltip(manager, name, crop.level, crop) };
         }));
         this.setVisible(true);
         this.selectTab(2);
@@ -226,7 +232,7 @@ export class NCManorInfoWnd { // NCManorInfoWnd: NConsole 0x10063b7f (W*0.5-300,
 
     protected onTabClick(index: number) { // NCManorInfoUpWnd::OnTabClick 0x101373a0
         this.selectTab(index);
-        this.getPages()[index].request();
+        this.getPages()[index].request(-1);
     }
 }
 

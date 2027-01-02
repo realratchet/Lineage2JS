@@ -1,3 +1,4 @@
+import { getClientVersion } from "../assets/asset-source";
 import type { PawnCrowdMesh } from "../objects/pawn-crowd";
 import ScreenFadeComponent from "./components/screen-fade-component";
 import ViewShakeComponent from "./components/view-shake-component";
@@ -18,7 +19,7 @@ import { setTerrainTextureUnits } from "../materials/mesh-terrain-material/mesh-
 import "../materials/shader-chunks/register-chunks";
 import { ColorManagement, WebGLRenderer, LinearSRGBColorSpace, PerspectiveCamera, Vector2, Scene, Mesh, type InstancedBufferGeometry, BoxGeometry, Vector3, Frustum, Matrix4, Object3D, Box3, Camera, Color, NormalBlending, AnimationClip, CameraHelper, Fog, MathUtils, WebGLRenderTarget, RGBAFormat, LinearFilter, Sphere, Quaternion, DepthTexture, FloatType, WebGLCoordinateSystem } from "three";
 import type { RenderItem } from "three/src/renderers/webgl/WebGLRenderLists.js";
-import PostProcessingComponent from "./components/post-processing-component";
+import PostProcessingComponent from "@chronicle/rendering/components/post-processing-component";
 import type { AmbientOcclusionMode_T } from "@l2js/engine/contracts/config";
 import GLOBAL_UNIFORMS from "../materials/global-uniforms";
 import type Player from "../player";
@@ -27,10 +28,11 @@ import type BaseActor from "../base-actor";
 import type CollidingMesh from "../objects/colliding-mesh";
 import { VisualizerMode, type LeafVisualizerDetail, type EmitterDebugInfo_T, type default as Visualizer } from "./visualizer";
 import RenderDebugComponent from "./components/render-debug-component";
-import L2Environment, { CLIPPING_RANGE_SCALE } from "./l2-env";
+import L2Environment, { CLIPPING_RANGE_SCALE } from "@chronicle/rendering/l2-env";
 import EnvironmentPresentationComponent from "./components/environment-presentation-component";
 import CoronaRenderer from "./corona-renderer";
-import SkyRenderer from "./sky-renderer";
+import SkyRenderer from "@chronicle/rendering/sky-renderer";
+import WaterReflection from "@chronicle/rendering/water-reflection";
 import Terrain from "../objects/terrain";
 import { ColorByte } from "../utils/color-byte";
 import EnvInfo from "./env-info";
@@ -50,11 +52,11 @@ import SkeletalAnimationMixer from "../objects/skeletal-animation-mixer";
 import { isInShadowRange } from "../objects/shadow-projector";
 import type GroundPickup from "../objects/ground-pickup";
 import ProjectorComponent from "./components/projector-component";
-import PawnCrowdComponent from "./components/pawn-crowd-component";
+import PawnCrowdComponent from "@chronicle/rendering/components/pawn-crowd-component";
 import type PawnMesh from "../objects/pawn-mesh";
 import type DynamicLight from "../objects/dynamic-light";
 import { ALPHA_CORE_REF, NUM_ACTOR_LIGHTS, usesAlphaCore, type default as MeshStaticMaterial } from "../materials/mesh-static-material/mesh-static-material";
-import type { SectorObject } from "../objects/zone-object";
+import type { SectorClippingRanges_T, SectorObject } from "../objects/zone-object";
 import { sortTerrainDecorations, type default as TerrainDecoration } from "../objects/terrain-decoration";
 import { IEngineComponent, IObject } from "../game/components";
 import type GameManager from "../game/game-manager";
@@ -71,7 +73,7 @@ import ActorOwnershipComponent from "../objects/components/actor-ownership-compo
 import { setScriptObjectProperty } from "../objects/actor-properties";
 import type PawnAttackComponent from "../objects/components/pawn-attack-component";
 import type SkillVisualEffect from "@l2js/engine/skills/skill-visual-effect";
-import NPawnLightComponent from "./components/pawn-light-component";
+import NPawnLightComponent from "@chronicle/rendering/components/pawn-light-component";
 import AmbientSoundComponent from "../audio/components/ambient-sound-component";
 import type HairSimulationComponent from "../objects/components/hair-simulation-component";
 import type { INpcDefinition, INpcEquipment } from "@l2js/engine/contracts/pawn";
@@ -87,6 +89,7 @@ export type HTMLViewportElement_T = HTMLDivElement;
 const tmpCamDir = new Vector3();
 const tmpFarPoint = new Vector3();
 const tmpPawnWorldPos = new Vector3();
+const tmpPlayerLocation = new Vector3();
 const tmpPawnViewOrigin = new Vector3();
 const tmpAudioViewOrigin = new Vector3();
 const tmpAudioListenerOrigin = new Vector3();
@@ -110,6 +113,7 @@ const tmpHardwareSun = { color: new Color(), attenuation: new Vector2(), cone: 0
 const DEFAULT_FAR = 65536; // Core.dll FAR_CLIPPING_PLANE 0x101cff8c.
 const SECTOR_FADE_MS = 1000;
 const DEFAULT_CLEAR_COLOR = 0x0c0c0c;
+const MAX_MODEL_CHANGES = 8; // pawns per frame, each change merges its parts again
 const DEFAULT_HORIZONTAL_FOV = 60; // Matches user.ini DefaultFOV/DesiredFOV (was 90 from l2.ini)
 
 const PAWN_LIGHTING_MOVE_DISTANCE_SQ = 144;
@@ -183,6 +187,13 @@ function freezeStaticSubtree(node: THREE.Object3D): boolean {
     return allChildrenFrozen;
 }
 
+const minimumFrameRateKey = `option:IsKeepMinFrameRate:${getClientVersion()}`;
+const minimumFrameRateClipping: SectorClippingRanges_T = {
+    terrain: (4 * CLIPPING_RANGE_SCALE) ** 2,
+    staticMesh: 2 * CLIPPING_RANGE_SCALE,
+    staticMeshLod: 4 * CLIPPING_RANGE_SCALE
+}; // Engine 0x1052c040, 0x1061f1f5..0x1061f2df, 0x106b2669..0x106b27a6.
+
 export class RenderManager implements IEngineComponent<GameManager> {
     public readonly renderer: THREE.WebGLRenderer;
     public readonly viewport: HTMLViewportElement_T;
@@ -199,6 +210,12 @@ export class RenderManager implements IEngineComponent<GameManager> {
     public readonly objectGroup = new Object3D();
     public readonly mixer = new SkeletalAnimationMixer(this.scene);
     public readonly skyRenderer = new SkyRenderer();
+    public readonly waterReflection = new WaterReflection();
+    public hasWaterReflection() { return this.waterReflection.available; }
+    public setWaterReflection(mode: number) {
+        this.waterReflection.setMode(mode);
+        this.needsUpdate = true;
+    }
     protected readonly coronas = new CoronaRenderer();
     public get globalSky() { return this.skyRenderer.globalSky; }
     public readonly skillLightProbe = new SkillLightProbe();
@@ -213,7 +230,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
 
     public needsUpdate: boolean = true;
     public isPersistentRendering: boolean = true;
-    public get keepMinFrameRate() { return this.projectors.keepMinFrameRate; }
+    public get keepMinFrameRate() { return this.minimumFrameRate || this.projectors.keepMinFrameRate; }
     public set keepMinFrameRate(enabled: boolean) { this.projectors.keepMinFrameRate = enabled; }
     public frustumCullingEnabled: boolean = true;
     public enableZoneCulling = true;
@@ -226,6 +243,18 @@ export class RenderManager implements IEngineComponent<GameManager> {
     protected pixelRatio: number = global.devicePixelRatio;
     protected viewportWindow: ViewportWindow = null;
     protected viewportSceneCanvas: HTMLCanvasElement = null;
+
+    protected minimumFrameRate = localStorage.getItem(minimumFrameRateKey) === "true";
+    protected configuredTextureDetail = 0;
+    protected configuredPawnRange: number = null;
+    protected configuredRenderDeco = true;
+    protected configuredExtendedGroundDetail = false;
+    protected configuredPawnShadow = false;
+    protected configuredExtendedShadows = false;
+    protected configuredPostProcessType = 0;
+    protected reducePawnModels = false;
+    protected skipPawnAnimations = false;
+    protected hasReducedModels = false;
 
     protected isRendering = false;
     protected isRenderingFrame = false;
@@ -262,7 +291,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
     protected postProcessPending = false;
     protected mainRenderTarget: WebGLRenderTarget;
 
-    protected readonly projectors = new ProjectorComponent(this.scene, position => this.getSector(position), () => this.manGame.getComponent("gui"));
+    protected readonly projectors: ProjectorComponent = new ProjectorComponent(this.scene, position => this.getSector(position), () => this.manGame.getComponent("gui"));
     protected readonly meshBounds = this.projectors.meshBounds;
     protected readonly terrainDecorationRenderList = new TerrainDecorationRenderList(this.meshBounds);
     protected readonly terrainDecorationBatcher = new TerrainDecorationBatcher(this.projectors);
@@ -273,7 +302,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
     protected alphaCoreCount = 0;
     protected sortTransparent = true;
     protected staticMeshLod = false;
-    protected renderDeco = true;
+    protected renderDeco = !this.minimumFrameRate;
     protected extendedGroundDetail = false;
 
     protected readonly localPlayer = new LocalPlayerComponent(this, this.scene, () => this.manGame.getComponent("asset").playerController);
@@ -303,6 +332,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
 
     protected activeMusicId: number = -1;
     protected isZoneMusicEnabled = true;
+    protected isVehicleMusicEnabled = false;
     protected readonly lastListenerPos = new Vector3(Infinity, Infinity, Infinity);
     protected readonly lastListenerQuat = new Quaternion(0, 0, 0, 0);
 
@@ -377,7 +407,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
         };
         this.environmentPresentation = new EnvironmentPresentationComponent(this.renderer, this.scene, this.camera, this.skyRenderer, DEFAULT_FAR, {
             getPawnFogPosition: () => this.manGame.getComponent("network")?.isInWorld() && this.getInputManager().isFollowingPlayer() && this.getInputManager().isUsingOrbitControls() ? this.player.position : null,
-            getFogPreset: () => this.manUI.fogPreset,
+            getFogPreset: () => this.getFogPreset(),
             isEnhancedFog: () => !!this.fogInfoVolumes,
             getSector: position => this.getSector(position),
             getSectorByCoords: (x, y) => this.getSectorByCoords(x, y),
@@ -414,6 +444,11 @@ export class RenderManager implements IEngineComponent<GameManager> {
         const renderBufferDirect = this.renderer.renderBufferDirect;
         this.renderer.renderBufferDirect = (camera, scene, geometry, material, object, group) => {
             if (group && group.count === 0) return;
+            if (this.waterReflection.active && (object as any).isBSPSection) {
+                const sheet = this.waterReflection.getSheet(object);
+                if (sheet && camera === this.waterReflection.camera) return;
+                if (sheet?.material && camera === this.camera && scene === this.scene) material = sheet.material;
+            }
             const crowdMesh = object as PawnCrowdMesh;
             if (crowdMesh.isPawnCrowdMesh && crowdMesh.ordered) {
                 this.applyShaderSwitches(material);
@@ -447,7 +482,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
                     (skinAtlasOffset as THREE.IUniform).value = -1;
                 }
             }
-            this.worldVisibility.afterRender(camera, scene, geometry, material, object, group);
+            this.onWorldDraw(camera, scene, geometry, material, object, group);
         };
 
         const dispose = this.renderer.dispose;
@@ -463,6 +498,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
             this.nameplateDepth.dispose();
             this.postProcessing.dispose();
             this.skyRenderer.dispose();
+            this.waterReflection.dispose();
             this.coronas.dispose();
             this.hud.dispose();
             this.mainRenderTarget.dispose();
@@ -714,7 +750,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
         worldList.sort = (opaque, transparent) => {
             (sortWorldList as (a: typeof opaque, b: typeof transparent) => void)(opaque, transparent);
             // Engine 0x1065238d draws opaque actors before the translucent world list.
-            let count = 0, coreCount = 0;
+            let count = 0, coreCount = 0, promotedCount = 0;
             for (const item of worldList.transparent) {
                 const material = item.material as MeshStaticMaterial;
                 if (!material.isStaticMeshMaterial) continue;
@@ -738,8 +774,13 @@ export class RenderManager implements IEngineComponent<GameManager> {
             }
             this.alphaCoreCount = coreCount;
             for (const item of worldList.transparent) {
+                if ((item.material as SwitchedMaterial_T).isTerrainMaterial) {
+                    worldList.opaque.push(item);
+                    continue;
+                }
                 const actor = (item.object as LitSkinnedMesh).actorRenderable;
                 if (actor && actor.isOpaque() && item.material.blending === NormalBlending && item.material.depthWrite) {
+                    promotedCount++;
                     if ((item.object as LitSkinnedMesh).isHair) arrPawnHair.push(item);
                     else worldList.opaque.push(item);
                 } else worldList.transparent[count++] = item;
@@ -747,7 +788,6 @@ export class RenderManager implements IEngineComponent<GameManager> {
             // L2.elf_hair.trace 7000757–7000797 draws the clothing before the depth-writing hair.
             for (const item of arrPawnHair) worldList.opaque.push(item);
             arrPawnHair.length = 0;
-            const promotedCount = worldList.transparent.length - count;
             worldList.transparent.length = count;
             if (this.sortTransparent) this.translucentRenderList.sort(worldList.transparent, this.worldCamera, this.arrSceneSectors);
             if (this.worldVisibility.needsFiltering()) {
@@ -824,6 +864,25 @@ export class RenderManager implements IEngineComponent<GameManager> {
 
     public getActiveMusicId(): number { return this.activeMusicId; }
 
+    protected updateZoneMusic(currentTime: number, _deltaTime: number): void {
+        const musicPosition = this.getInputManager().isFollowingPlayer() ? this.player.position : this.camera.position;
+        const musicSector = this.getSector(musicPosition);
+        const musicInfo = this.isVehicleMusicEnabled ? { musicId: 0, isLooped: true, isForced: true } : musicSector ? musicSector.getMusicIdAt(musicPosition) : { musicId: -1, isLooped: false, isForced: false };
+        const musicId = musicInfo.musicId ?? -1;
+
+        if (this.isZoneMusicEnabled && musicId !== this.activeMusicId && !this.audioManager.isServerMusicPlaying()) {
+            this.activeMusicId = musicId;
+
+            if (musicId >= 0) {
+                // console.log(`[Music] Playing track ${musicId} (forced: ${musicInfo.isForced})`);
+                this.audioManager.playMusic(musicId, musicInfo.isLooped, musicInfo.isForced, currentTime);
+            } else {
+                // console.log(`[Music] Letting current track finish (left music volume)`);
+                this.audioManager.letTrackFinish();
+            }
+        }
+    }
+
     public cancelMusic(): void {
         this.activeMusicId = null;
         this.audioManager.cancelMusic();
@@ -835,6 +894,8 @@ export class RenderManager implements IEngineComponent<GameManager> {
         this.isZoneMusicEnabled = isEnabled;
         if (!isEnabled) this.cancelMusic();
     }
+
+    public setVehicleMusicEnabled(isEnabled: boolean): void { this.isVehicleMusicEnabled = isEnabled; }
 
     public getSectorBounds(): readonly Box3[] { return this.sectorBounds; }
 
@@ -1107,7 +1168,10 @@ export class RenderManager implements IEngineComponent<GameManager> {
 
     public getDisplayGamma() { return this.postProcessing.getDisplayGamma(); }
 
+
     public setPostProcessType(type: number): void {
+        this.configuredPostProcessType = type;
+        if (this.minimumFrameRate) type = 0;
         if (type === this.postProcessing.postProcessType) return;
 
         this.postProcessing.postProcessType = type;
@@ -1307,6 +1371,12 @@ export class RenderManager implements IEngineComponent<GameManager> {
         resources.clear();
     }
 
+    protected getFogPreset() { return this.minimumFrameRate ? "1" : this.manUI.fogPreset; }
+    protected getAntiPortalRange() { return this.minimumFrameRate ? 0.5 : this.manGame.getComponent("asset").userConfig.clippingRange.antiPortal; }
+    protected getStaticMeshRange() { return this.minimumFrameRate ? 2 : this.manGame.getComponent("asset").userConfig.clippingRange.staticMesh; }
+    protected getSectorClippingRanges(): SectorClippingRanges_T | null { return this.minimumFrameRate ? minimumFrameRateClipping : null; }
+    protected onWorldDraw(...args: Parameters<WorldVisibilityComponent["afterRender"]>): void { this.worldVisibility.afterRender(...args); }
+
     public addPickup(pickup: GroundPickup): void {
         for (let part = pickup; part; part = part.getNextPickup()) {
             this.pickups.add(part);
@@ -1419,8 +1489,12 @@ export class RenderManager implements IEngineComponent<GameManager> {
     public joinPawnParts(mesh: LitSkinnedMesh): void { this.crowd.joinPawnParts(mesh); }
     public joinPawnBatch(mesh: PawnMesh): void { this.crowd.joinPawnBatch(mesh); }
     public getPawnRange(): number { return this.crowd.getPawnRange(); }
+    public getConfiguredPawnRange() { return this.configuredPawnRange ?? this.getPawnRange(); }
     public setPawnRange(range: number): void {
-        this.crowd.setPawnRange(range);
+        if (!Number.isFinite(range) || range <= 0) throw new Error(`Invalid pawn range '${range}'.`);
+
+        this.configuredPawnRange = range;
+        this.crowd.setPawnRange(this.minimumFrameRate ? 0.7 : range);
         this.needsUpdate = true;
     }
     public setPawnLimit(limit: number) {
@@ -1445,6 +1519,32 @@ export class RenderManager implements IEngineComponent<GameManager> {
     protected updatePawnPresentation(currentTime: number, deltaTime: number): void {
         const timeDilation = this.level ? this.level.levelInfoActor.getUnrealScriptProperty("TimeDilation") as number : 1;
         this.crowd.updatePawnPresentation(this.player, currentTime, deltaTime, timeDilation);
+    }
+
+    protected updatePlayerAlpha(): void {
+        const input = this.getInputManager(), player = this.player;
+        let alpha = 255;
+
+        if (this.manGame.getComponent("network")?.isInWorld() && input.isFollowingPlayer()) {
+            const pitch = (this.manGame.getComponent("asset").playerController.scriptProperties.get("Rotation") as number[])[0];
+
+            if (pitch > 0) alpha = this.getPlayerAlpha(pitch, tmpPlayerLocation.copy(player.position).setZ(player.position.z + player.getCollisionHeight()).distanceTo(this.camera.position));
+        }
+
+        player.getComponent<PawnRenderableComponent>("pawnRenderable").setCameraAlpha(alpha);
+        if (player.ridePawn) this.setMountAlpha(player.ridePawn, alpha);
+    }
+
+    protected setMountAlpha(mount: BaseActor, alpha: number): void { mount.getComponent<PawnRenderableComponent>("pawnRenderable").setCameraAlpha(alpha); }
+
+    protected getPlayerAlpha(pitch: number, distance: number): number { // ALineagePlayerController::Tick 0x10598186..0x105983d3
+        const [start, end] = this.manGame.getComponent("network").session.isContentLimited() ? [500, 2000] : [3000, 6000];
+
+        if (distance >= 120 || pitch <= start) return 255;
+
+        const alpha = Math.trunc(Math.max(0, 255 * (end - pitch) / (end - start)));
+
+        return distance > 80 ? Math.max(alpha, Math.trunc((distance - 80) * 6.375)) : alpha;
     }
 
     protected getViewTarget(): THREE.Object3D { return this.localPlayer.getViewTarget(); }
@@ -1511,7 +1611,11 @@ export class RenderManager implements IEngineComponent<GameManager> {
         }
     }
 
-    public setPawnShadow(enabled: boolean, extended = false) { this.projectors.setPawnShadow(enabled, extended); }
+    public setPawnShadow(enabled: boolean, extended = false) { // C4 Engine 0x10596292.
+        this.configuredPawnShadow = enabled;
+        this.configuredExtendedShadows = extended;
+        this.projectors.setPawnShadow(!this.minimumFrameRate && enabled, extended);
+    }
 
     public setPawnRelightDistance(distance: number) {
         if (!Number.isFinite(distance) || distance < 0) throw new Error(`Invalid pawn relight distance '${distance}'.`);
@@ -1521,7 +1625,42 @@ export class RenderManager implements IEngineComponent<GameManager> {
 
     public setUseTrilinear(enabled: boolean) { setUseTrilinear(this.renderer, enabled); }
 
-    public setTextureDetail(detail: number) { setTextureDetail(this.renderer, detail); }
+
+    public setTextureDetail(detail: number) {
+        this.configuredTextureDetail = detail;
+        setTextureDetail(this.renderer, this.minimumFrameRate ? 2 : detail);
+        this.needsUpdate = true;
+    }
+
+    public isMinimumFrameRateEnabled() { return this.minimumFrameRate; }
+
+    public setMinimumFrameRate(enabled: boolean) { // Engine C4 0x105542e0.
+        if (enabled === this.minimumFrameRate) return;
+
+        const range = this.getConfiguredPawnRange();
+
+        this.minimumFrameRate = enabled;
+        localStorage.setItem(minimumFrameRateKey, String(enabled));
+        this.setPawnRange(range);
+        this.setTextureDetail(this.configuredTextureDetail);
+        this.setRenderDeco(this.configuredRenderDeco, this.configuredExtendedGroundDetail);
+        this.setPawnShadow(this.configuredPawnShadow, this.configuredExtendedShadows);
+        this.setPostProcessType(this.configuredPostProcessType);
+        this.environmentPresentation.resetFogSource();
+        for (const sector of this.arrSceneSectors) sector.invalidateVisibility();
+        for (const simulation of this.hairSimulations) simulation.reset();
+        this.needsUpdate = true;
+    }
+
+    public setPawnDetail(reduceModels: boolean, skipAnimations: boolean): void {
+        if ((reduceModels || skipAnimations) && !this.reducePawnModels && !this.skipPawnAnimations)
+            for (const simulation of this.hairSimulations) simulation.reset();
+        this.reducePawnModels = reduceModels;
+        this.skipPawnAnimations = skipAnimations;
+        this.needsUpdate = true;
+    }
+
+    protected holdsPawnPoses(): boolean { return this.minimumFrameRate || this.skipPawnAnimations; } // Prelude 0x105ceb20, Lower Detail sets the skip in NWindow 0x1006db18
 
     public setSortTransparent(enabled: boolean) {
         this.sortTransparent = enabled;
@@ -1548,7 +1687,10 @@ export class RenderManager implements IEngineComponent<GameManager> {
         this.needsUpdate = true;
     }
 
-    public setRenderDeco(enabled: boolean, extended = false) {
+    public setRenderDeco(enabled: boolean, extended = false) { // ATerrainInfo::RenderDecorations gated at C2 0x105decb0, C3 0x10622af0, C5 0x106695e3, Interlude 0x1068a983.
+        this.configuredRenderDeco = enabled;
+        this.configuredExtendedGroundDetail = extended;
+        if (this.minimumFrameRate) enabled = extended = false;
         if (this.renderDeco === enabled && this.extendedGroundDetail === extended) return;
 
         this.renderDeco = enabled;
@@ -1718,6 +1860,8 @@ export class RenderManager implements IEngineComponent<GameManager> {
         (GLOBAL_UNIFORMS.cameraBillboardUp.value as Vector3).copy(projUp);
     }
 
+    protected hasSkyView(camera: PerspectiveCamera): boolean { return !this.frustumCullingEnabled || this.worldVisibility.hasSkyView(camera, this.getSector(camera.position)); }
+
     protected updateViewVisibility(camera: PerspectiveCamera, frustum: Frustum, auxiliary = false) {
         const bspCullingPosition = camera.position;
 
@@ -1738,9 +1882,8 @@ export class RenderManager implements IEngineComponent<GameManager> {
         }
 
         // TODO: Clip static meshes against [ClippingRange] StaticMesh instead of fog. Or maybe not, I kinda like the extended view
-        const STATIC_MESH_CLIPPING_RANGE = 1;
-        const staticMeshCullDist = fogFar * STATIC_MESH_CLIPPING_RANGE;
-        const staticMeshCullDistSq = staticMeshCullDist * staticMeshCullDist;
+        const staticMeshCullDistSq = fogFar * fogFar;
+        const sectorClippingRanges = this.getSectorClippingRanges();
         const assetMan = this.manGame.getComponent("asset");
         const emitterCullDist = assetMan.userConfig.clippingRange.actor * CLIPPING_RANGE_SCALE;
         const emitterCullDistSq = emitterCullDist * emitterCullDist;
@@ -1780,11 +1923,11 @@ export class RenderManager implements IEngineComponent<GameManager> {
             sector.visible = true;
 
             if (this.frustumCullingEnabled && sector.hasBSPAntiPortals)
-                sector.setBSPAntiPortalView(viewOrigin, assetMan.userConfig.clippingRange.antiPortal * CLIPPING_RANGE_SCALE);
+                sector.setBSPAntiPortalView(viewOrigin, this.getAntiPortalRange() * CLIPPING_RANGE_SCALE);
 
             const topLevelOnly = !isCameraInSector;
 
-            if (auxiliary || isCameraInSector || sector.lodTransitioning || !wasVisible || !(sector as any).visibilityCacheInitialized) {
+            if (auxiliary || isCameraInSector || sector.lodTransitioning || sector.staticMeshActorViewTransitioning || !wasVisible || !(sector as any).visibilityCacheInitialized) {
                 sector.updateVisibility(
                     this.environment,
                     bspCullingPosition,
@@ -1794,7 +1937,8 @@ export class RenderManager implements IEngineComponent<GameManager> {
                     staticMeshCullDistSq,
                     emitterCullDistSq,
                     auxiliary,
-                    this.manGame.getCurrentTime()
+                    this.manGame.getCurrentTime(),
+                    sectorClippingRanges
                 );
             } else this.neighborVisibilitySectors.push(sector);
         }
@@ -1810,7 +1954,8 @@ export class RenderManager implements IEngineComponent<GameManager> {
                 staticMeshCullDistSq,
                 emitterCullDistSq,
                 false,
-                this.manGame.getCurrentTime()
+                this.manGame.getCurrentTime(),
+                sectorClippingRanges
             );
         }
 
@@ -1862,19 +2007,9 @@ export class RenderManager implements IEngineComponent<GameManager> {
         }
 
         if (this.bspHelperCamera) {
-            if (!this.bspHelperActive) {
-                this.bspHelperCamera.position.copy(this.camera.position);
-                this.bspHelperCamera.quaternion.copy(this.camera.quaternion);
-                this.bspHelperCamera.updateMatrixWorld(true);
-                if (this.bspHelperCameraHelper) {
-                    this.bspHelperCameraHelper.visible = false;
-                }
-            } else {
-                if (this.bspHelperCameraHelper) {
-                    this.bspHelperCameraHelper.visible = !this.usePawnCullingCamera;
-                }
-            }
+            if (!this.bspHelperActive) this.syncBSPHelperCamera();
             if (this.bspHelperCameraHelper) {
+                this.bspHelperCameraHelper.visible = this.bspHelperActive && !this.usePawnCullingCamera;
                 this.bspHelperCameraHelper.update();
                 this.bspHelperCameraHelper.updateMatrixWorld(true);
             }
@@ -1985,6 +2120,54 @@ export class RenderManager implements IEngineComponent<GameManager> {
         this.environmentPresentation.update(this.environment, camera, helperCamera, this.viewShake.viewShakeDelta, updateAudio);
     }
 
+    protected updateHairSimulations(currentTime: number, deltaTime: number, inWorld: boolean): void {
+        if (this.minimumFrameRate || this.reducePawnModels || this.skipPawnAnimations) return; // USubSkeletalMeshInstance::Render 0x1068bb08 draws the plain hair mesh.
+
+        const player = this.player, limited = this.projectors.isPawnShadowLimited();
+        if (inWorld && !limited && this.hairSimulations.size) player.getWorldPosition(tmpPawnViewOrigin);
+        for (const simulation of this.hairSimulations) {
+            const pawn = simulation.getParent();
+            if (!pawn.isInteractive() || pawn.isInStasis(currentTime)) continue;
+            if (inWorld && pawn !== player && (limited || !isInShadowRange(pawn.getWorldPosition(tmpPawnWorldPos), tmpPawnViewOrigin, this.projectors.extendedShadows ? 4 : 1))) simulation.reset();
+            else simulation.update(deltaTime / 1000);
+        }
+    }
+
+    public getReducedModel(mesh: LitSkinnedMesh, level: number) { return this.manGame.getComponent("asset").getReducedModel(mesh, level); }
+
+    protected updatePawnModels(): void { // C4 Engine 0x1069a660..0x1069a862, the player keeps the full model.
+        const isReduced = this.minimumFrameRate || this.reducePawnModels;
+
+        if (!isReduced && !this.hasReducedModels) return;
+
+        const width = Math.max(820, this.renderer.domElement.clientWidth), view = this.camera.matrixWorldInverse.elements;
+        const viewScale = 420 * (width * 0.00109375 + 0.3) / Math.tan(this.horizontalFov * Math.PI / 360);
+        let changes = 0;
+
+        for (const component of this.pawnRenderables) {
+            const pawn = component.getParent(), position = pawn.getWorldPosition(tmpPawnWorldPos);
+            const depth = Math.max(1, -(view[2] * position.x + view[6] * position.y + view[10] * position.z + view[14]));
+
+            if (component.updateModelLevels(isReduced && pawn !== this.player ? viewScale / depth : 0) && ++changes === MAX_MODEL_CHANGES) {
+                this.needsUpdate = true;
+                return;
+            }
+        }
+        this.hasReducedModels = isReduced;
+        if (!isReduced) this.manGame.getComponent("asset").clearReducedModels();
+    }
+
+    protected updatePoseHold(deltaTime: number, inWorld: boolean): void { // USkeletalMeshInstance 0x1067b43e..0x1067b576, only up to 15 frames per second.
+        const interval = Math.fround((15 - this.projectors.getFrameRate()) * 0.1 + 0.2);
+
+        this.mixer.releasePoses();
+        if (!inWorld || interval < 0.2 || !this.holdsPawnPoses()) return;
+
+        const network = this.manGame.getComponent("network"), target = network.actors.objects.get(network.getTargetId())?.actor;
+
+        this.crowd.holdPoses(this.player, target, deltaTime, interval);
+    }
+
     public onBeforeEngineTick(currentTime: number, deltaTime: number): void {
         const tickTime = performance.now(), inWorld = this.manGame.getComponent("network").isInWorld();
         this.updateLevelTime(deltaTime);
@@ -2013,6 +2196,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
         this.viewShake.viewShakeDelta = deltaTime / 1000;
 
         this.crowd.updateAnimationSimulation(this.player, currentTime);
+        this.updatePoseHold(deltaTime / 1000, inWorld);
 
         for (const simulation of this.hairSimulations)
             if (simulation.getParent().isInteractive() && !simulation.getParent().isInStasis(currentTime)) simulation.restorePose();
@@ -2025,14 +2209,8 @@ export class RenderManager implements IEngineComponent<GameManager> {
             this.runDeferredMixerOperations();
         }
 
-        const player = this.player, limited = this.projectors.isPawnShadowLimited();
-        if (inWorld && !limited && this.hairSimulations.size) player.getWorldPosition(tmpPawnViewOrigin);
-        for (const simulation of this.hairSimulations) {
-            const pawn = simulation.getParent();
-            if (!pawn.isInteractive() || pawn.isInStasis(currentTime)) continue;
-            if (inWorld && pawn !== player && (limited || !isInShadowRange(pawn.getWorldPosition(tmpPawnWorldPos), tmpPawnViewOrigin, this.projectors.extendedShadows ? 4 : 1))) simulation.reset();
-            else simulation.update(deltaTime / 1000);
-        }
+        this.updateHairSimulations(currentTime, deltaTime, inWorld);
+        this.updatePawnModels();
 
         const timeScale = this.environment.getTimeScale();
 
@@ -2078,6 +2256,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
         for (const fishing of this.pawnFishing) fishing.tick(deltaTime / 1000);
 
         this.getInputManager().updateFollowPlayer(deltaTime);
+        this.updatePlayerAlpha();
         for (const effect of this.getPhysicsManager().getPhysicsComponents<EffectLifetimeComponent>("effectLifetime")) effect.updateCameraTransform();
         this.getInputManager().updateMouseTarget();
 
@@ -2086,22 +2265,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
         this.updateObjects(currentTime, deltaTime);
 
         const activeSector = this.getSector(this.camera.position);
-        const musicPosition = this.getInputManager().isFollowingPlayer() ? this.player.position : this.camera.position;
-        const musicSector = this.getSector(musicPosition);
-        const musicInfo = musicSector ? musicSector.getMusicIdAt(musicPosition) : { musicId: -1, isLooped: false, isForced: false };
-        const musicId = musicInfo.musicId ?? -1;
-
-        if (this.isZoneMusicEnabled && musicId !== this.activeMusicId) {
-            this.activeMusicId = musicId;
-
-            if (musicId >= 0) {
-                // console.log(`[Music] Playing track ${musicId} (forced: ${musicInfo.isForced})`);
-                this.audioManager.playMusic(musicId, musicInfo.isLooped, musicInfo.isForced, currentTime);
-            } else {
-                // console.log(`[Music] Letting current track finish (left music volume)`);
-                this.audioManager.letTrackFinish();
-            }
-        }
+        this.updateZoneMusic(currentTime, deltaTime);
 
         {
             const camPos = this.camera.position;
@@ -2201,7 +2365,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
             renderer.autoClear = false;
             setReversedDepth(renderer, viewport.camera.reversedDepth);
             renderer.clear(true, true, true);
-            this.skyRenderer.render(renderer);
+            if (this.hasSkyView(viewport.camera)) this.skyRenderer.render(renderer);
             renderer.clearDepth();
             this.arrViewportBatchEmitters.length = 0;
             this.scene.traverseVisible(object => {
@@ -2250,7 +2414,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
 
         this.renderer.info.reset();
         this.postProcessPending = false;
-        const sunFlareDistance = this.manGame.getComponent("asset").userConfig.clippingRange.staticMesh * CLIPPING_RANGE_SCALE;
+        const sunFlareDistance = this.getStaticMeshRange() * CLIPPING_RANGE_SCALE;
         this.drawCameraSceneNode(sunFlareDistance);
 
         const viewShakeActive = this.viewShake.apply();
@@ -2259,6 +2423,8 @@ export class RenderManager implements IEngineComponent<GameManager> {
             this.particleBatcher.update(this.visibleWorldBatchEmitters, this.camera);
         }
 
+        this.waterReflection.render(this.renderer, this.scene, this.skyRenderer, this.camera, this.frustum, this.arrSceneSectors, this.keepMinFrameRate, this.levelTimeSeconds);
+
         const worldRenderTarget = this.postProcessing.getWorldTarget();
         const postProcessNeedsTarget = this.postProcessing.prepareFrame(this.renderer, this.environment, this.skyRenderer, this.camera, this.scene.fog as Fog);
         const renderToTarget = postProcessNeedsTarget || this.camera.reversedDepth || worldRenderTarget.samples > 0 || this.nameplateDepth.hasVisibleLabels();
@@ -2266,11 +2432,14 @@ export class RenderManager implements IEngineComponent<GameManager> {
         this.renderer.setRenderTarget(renderToTarget ? worldRenderTarget : null);
 
         // Render Sky (Background)
+        const hasSkyView = this.hasSkyView(this.camera);
+
+        if (!hasSkyView) this.renderer.setClearColor(0, 1); // C4 UGameEngine::Draw 0x1055bbb1 clears to 0xff000000
         this.renderer.clear();
 
-        this.skyRenderer.render(this.renderer);
+        if (hasSkyView) this.skyRenderer.render(this.renderer);
         if (this.fogInfoVolumes && this.environmentPresentation.outdoorFog)
-            this.fogInfoVolumes.draw(this.renderer, this.camera, this.frustum, this.arrSceneSectors, this.environment.getTimeOfDay(), this.manUI.fogPreset);
+            this.fogInfoVolumes.draw(this.renderer, this.camera, this.frustum, this.arrSceneSectors, this.environment.getTimeOfDay(), this.getFogPreset());
 
         this.renderer.clearDepth();
 
@@ -2345,7 +2514,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
         if (!this.isRenderingFrame) return;
 
         this.manUI.endFrame();
-        if (!document.hidden) this.needsUpdate = this.worldVisibility.terrainDecorationsPending || this.postProcessPending || this.postProcessing.hasPendingWorldPasses() || this.viewShake.isActive() || this.screenFade.isActive() || this.staticMeshLod && this.arrSceneSectors.some(sector => sector.visible && sector.lodTransitioning);
+        if (!document.hidden) this.needsUpdate = this.worldVisibility.terrainDecorationsPending || this.postProcessPending || this.postProcessing.hasPendingWorldPasses() || this.viewShake.isActive() || this.screenFade.isActive() || (this.staticMeshLod || !!this.getSectorClippingRanges()) && this.arrSceneSectors.some(sector => sector.visible && (sector.staticMeshActorViewTransitioning || this.staticMeshLod && sector.lodTransitioning));
         this.isRenderingFrame = false;
     }
 
@@ -2585,16 +2754,21 @@ export class RenderManager implements IEngineComponent<GameManager> {
             }
         }
 
+        sector.disposeStaticMeshActorViews();
         releaseSectorResources(sector);
         sector.releaseLevelActors();
+    }
+
+    protected syncBSPHelperCamera(position: Vector3 = this.camera.position): void {
+        this.bspHelperCamera.position.copy(position);
+        this.bspHelperCamera.quaternion.copy(this.camera.quaternion);
+        this.bspHelperCamera.updateMatrixWorld(true);
     }
 
     public setPawnCullingCamera(enabled: boolean): void {
         if (enabled) {
             if (!this.bspHelperCamera) this.toggleBSPHelperCamera();
-            this.bspHelperCamera.position.copy(this.player.position);
-            this.bspHelperCamera.quaternion.copy(this.camera.quaternion);
-            this.bspHelperCamera.updateMatrixWorld(true);
+            this.syncBSPHelperCamera(this.player.position);
         }
 
         this.usePawnCullingCamera = enabled;
@@ -2608,9 +2782,7 @@ export class RenderManager implements IEngineComponent<GameManager> {
             this.bspHelperCamera = new PerspectiveCamera(this.camera.fov, this.camera.aspect, 0.1, DEFAULT_FAR);
             (this.bspHelperCamera as any)._reversedDepth = this.camera.reversedDepth;
             this.bspHelperCamera.updateProjectionMatrix();
-            this.bspHelperCamera.position.copy(this.camera.position);
-            this.bspHelperCamera.quaternion.copy(this.camera.quaternion);
-            this.bspHelperCamera.updateMatrixWorld(true);
+            this.syncBSPHelperCamera();
 
             this.bspHelperCameraHelper = new CameraHelper(this.bspHelperCamera);
             this.bspHelperCameraHelper.name = "BSPHelperCameraHelper";
@@ -2622,19 +2794,8 @@ export class RenderManager implements IEngineComponent<GameManager> {
         } else {
             this.bspHelperActive = !this.bspHelperActive;
 
-            if (this.bspHelperActive) {
-                if (this.bspHelperCameraHelper) {
-                    this.bspHelperCameraHelper.visible = !this.usePawnCullingCamera;
-                }
-            } else {
-                // Resume following main camera and hide helper
-                this.bspHelperCamera.position.copy(this.camera.position);
-                this.bspHelperCamera.quaternion.copy(this.camera.quaternion);
-                this.bspHelperCamera.updateMatrixWorld(true);
-                if (this.bspHelperCameraHelper) {
-                    this.bspHelperCameraHelper.visible = false;
-                }
-            }
+            if (!this.bspHelperActive) this.syncBSPHelperCamera();
+            if (this.bspHelperCameraHelper) this.bspHelperCameraHelper.visible = this.bspHelperActive && !this.usePawnCullingCamera;
         }
         this.needsUpdate = true;
     }
@@ -2721,6 +2882,12 @@ function collectSectorResources(root: THREE.Object3D, target: Set<Disposable_T>)
         if (mesh.geometry) target.add(mesh.geometry);
         if ((mesh as any).sortedIndexBuffers) (mesh as any).sortedIndexBuffers.forEach((buffer: Disposable_T) => target.add(buffer));
         if ((child as AgitStaticMeshActor).isAgitStaticMeshActor) target.add((child as AgitStaticMeshActor).emptyGeometry);
+        if ((child as MovableObject).isMovableObject)
+            for (const mesh of (child as MovableObject).getDamageMeshes()) {
+                target.add(mesh.geometry);
+                for (const material of Array.isArray(mesh.materials) ? mesh.materials : [mesh.materials])
+                    collectMaterialResources(material, target);
+            }
 
         const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
 

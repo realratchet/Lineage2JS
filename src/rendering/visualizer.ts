@@ -59,6 +59,73 @@ export type ZoneFogData_T = {
     end: number;
 };
 
+function isCameraSector(sector: SectorObject, cameraPosition?: Vector3): boolean {
+    if (!cameraPosition) return true;
+    const leaf = sector.findPositionLeaf(cameraPosition);
+
+    return leaf !== null && leaf >= 0;
+}
+
+function getNodeBounds(node: SectorObject["bspNodes"][number]): Box3 | null {
+    const box = node.collision?.bounds;
+    if (box?.min && box.max && box.max.x > box.min.x && box.max.y > box.min.y && box.max.z > box.min.z) return box.clone();
+
+    for (const { radius, center } of [node.exclusiveSphereBound, node.inclusiveSphereBound]) {
+        if (!(radius > 0) || !center || isNaN(center.x) || isNaN(center.y) || isNaN(center.z)) continue;
+
+        const size = Math.max(radius * 2, 100);
+        return new Box3().setFromCenterAndSize(center, new Vector3(size, size, size));
+    }
+
+    return null;
+}
+
+function setOverlayStyle(object: Mesh | Line): void {
+    const material = object.material as THREE.Material;
+    material.transparent = true;
+    material.depthTest = false;
+    material.depthWrite = false;
+    object.renderOrder = 1000;
+}
+
+function createBoundsHelper(box: Box3, color: Color) {
+    const helper = new Box3Helper(box, color);
+    (helper.material as LineBasicMaterial).linewidth = 2;
+    setOverlayStyle(helper);
+
+    return helper;
+}
+
+function createZoneLabel(size: number, color: Color) {
+    const label = new Mesh(new BoxGeometry(size, size, size), new MeshBasicMaterial({ color, opacity: 0.5 }));
+    setOverlayStyle(label);
+
+    return label;
+}
+
+function createFogSphere(position: Vector3, radius: number, color: Color, opacity: number) {
+    const sphere = new Mesh(new SphereGeometry(radius, 16, 16), new MeshBasicMaterial({ color, opacity, wireframe: true }));
+    sphere.position.copy(position);
+    setOverlayStyle(sphere);
+
+    return sphere;
+}
+
+function clearHelpers(group: Group): void {
+    for (const helper of group.children) {
+        if (helper instanceof ArrowHelper) {
+            // Three shares the line and cone geometries across all arrows.
+            (helper.line.material as LineBasicMaterial).dispose();
+            (helper.cone.material as MeshBasicMaterial).dispose();
+        } else if (helper instanceof Mesh || helper instanceof Line) {
+            helper.geometry.dispose();
+            helper.material.dispose();
+        }
+    }
+
+    group.clear();
+}
+
 function createPanel(titleText: string) {
     const panel = document.createElement("div");
     Object.assign(panel.style, {
@@ -121,16 +188,13 @@ class Visualizer {
 
     public setMode(mode: VisualizerMode): void {
         this.mode = mode;
-        this.updateVisualizations();
+        this.clearVisualizations();
+        this.updateVisibility();
     }
 
     public setLeafDetail(detail: LeafVisualizerDetail): void {
         this.leafDetail = detail;
     }
-    private portalVisualizations: Object3D[] = [];
-    private zoneVisualizations: Object3D[] = [];
-    private leafVisualizations: Object3D[] = [];
-    private fogVisualizations: Object3D[] = [];
     private leafDetail: LeafVisualizerDetail = LeafVisualizerDetail.Auto;
     private readonly leafAutoAggregateThreshold: number = 200;
 
@@ -348,6 +412,14 @@ class Visualizer {
         return hud;
     }
 
+    private removeEmitterLabel(id: string): void {
+        const sprite = this.emitterLabels.get(id);
+        this.emitterLabelGroup.remove(sprite);
+        sprite.material.map?.dispose();
+        sprite.material.dispose();
+        this.emitterLabels.delete(id);
+    }
+
     private makeTextSprite(text: string, color: string): Sprite {
         const canvas = document.createElement("canvas");
         const ctx = canvas.getContext("2d")!;
@@ -506,15 +578,8 @@ class Visualizer {
         }
 
         const currentIds = new Set(emitters.map(e => e.uuid));
-        for (const id of this.emitterLabels.keys()) {
-            if (!currentIds.has(id)) {
-                const sprite = this.emitterLabels.get(id)!;
-                this.emitterLabelGroup.remove(sprite);
-                sprite.material.map?.dispose();
-                sprite.material.dispose();
-                this.emitterLabels.delete(id);
-            }
-        }
+        for (const id of this.emitterLabels.keys())
+            if (!currentIds.has(id)) this.removeEmitterLabel(id);
 
         for (const e of emitters) {
             let sprite = this.emitterLabels.get(e.uuid);
@@ -751,21 +816,11 @@ class Visualizer {
         }
         if (!isEmittersMode) {
             // canvas + texture per label isn't free - drop them instead of leaving them parked offscreen
-            for (const sprite of this.emitterLabels.values()) {
-                this.emitterLabelGroup.remove(sprite);
-                sprite.material.map?.dispose();
-                sprite.material.dispose();
-            }
-            this.emitterLabels.clear();
+            for (const id of this.emitterLabels.keys()) this.removeEmitterLabel(id);
             this.emitterLines.clear();
             this.emitterGroups.clear();
             if (this.emitterListElement) this.emitterListElement.innerHTML = "";
         }
-    }
-
-    private updateVisualizations(): void {
-        this.clearVisualizations();
-        this.updateVisibility();
     }
 
     public updatePortals(sectors: Map<number, Map<number, SectorObject>>, cameraPosition?: Vector3): void {
@@ -773,7 +828,7 @@ class Visualizer {
             return;
         }
 
-        this.clearPortalVisualizations();
+        clearHelpers(this.group);
 
         const PF_Portal = 0x04000000;
         const visiblePortalColor = new Color(0x00ff00);
@@ -786,18 +841,9 @@ class Visualizer {
                     continue;
                 }
 
-                if (cameraPosition) {
-                    const cameraLeaf = sector.findPositionLeaf(cameraPosition);
-                    const isCameraInSector = cameraLeaf !== null && cameraLeaf >= 0;
-                    if (!isCameraInSector) {
-                        continue;
-                    }
-                }
+                if (!isCameraSector(sector, cameraPosition)) continue;
 
-                let activeZoneMask: bigint | null = null;
-                if (cameraPosition) {
-                    activeZoneMask = sector.getActiveZoneMask(cameraPosition);
-                }
+                const activeZoneMask = cameraPosition ? sector.getActiveZoneMask(cameraPosition) : null;
 
                 for (let nodeIndex = 0; nodeIndex < sector.bspNodes.length; nodeIndex++) {
                     const node = sector.bspNodes[nodeIndex];
@@ -817,61 +863,24 @@ class Visualizer {
                         const box = new Box3();
                         box.setFromCenterAndSize(sphere.center, new Vector3(sphere.radius * 2, sphere.radius * 2, sphere.radius * 2));
 
-                        const boxHelper = new Box3Helper(box, portalColor);
-                        const boxMaterial = Array.isArray(boxHelper.material) ? boxHelper.material[0] : boxHelper.material;
-                        if (boxMaterial) {
-                            (boxMaterial as any).linewidth = 2;
-                            boxMaterial.transparent = true;
-                            boxMaterial.depthTest = false;
-                            boxMaterial.depthWrite = false;
-                        }
-                        boxHelper.renderOrder = 1000;
-                        this.portalVisualizations.push(boxHelper);
+                        const boxHelper = createBoundsHelper(box, portalColor);
                         this.group.add(boxHelper);
 
                         // arrow points along the plane normal, from zone[0] (back) to zone[1] (front)
                         const planeNormal = new Vector3(node.plane.x, node.plane.y, node.plane.z).normalize();
                         const arrowLength = sphere.radius * 0.5;
                         const arrow = new ArrowHelper(planeNormal, sphere.center, arrowLength, arrowColor, arrowLength * 0.3, arrowLength * 0.2);
-                        if (arrow.line) {
-                            const lineMaterial = Array.isArray(arrow.line.material) ? arrow.line.material[0] : arrow.line.material;
-                            if (lineMaterial) {
-                                lineMaterial.transparent = true;
-                                lineMaterial.depthTest = false;
-                                lineMaterial.depthWrite = false;
-                            }
-                            arrow.line.renderOrder = 1000;
-                        }
-                        if (arrow.cone) {
-                            const coneMaterial = Array.isArray(arrow.cone.material) ? arrow.cone.material[0] : arrow.cone.material;
-                            if (coneMaterial) {
-                                coneMaterial.transparent = true;
-                                coneMaterial.depthTest = false;
-                                coneMaterial.depthWrite = false;
-                            }
-                            arrow.cone.renderOrder = 1000;
-                        }
+                        setOverlayStyle(arrow.line);
+                        setOverlayStyle(arrow.cone);
                         arrow.renderOrder = 1000;
-                        this.portalVisualizations.push(arrow);
                         this.group.add(arrow);
 
                         // TODO: real text labels instead of boxes
-                        const zoneLabel = new Mesh(
-                            new BoxGeometry(10, 10, 10),
-                            new MeshBasicMaterial({
-                                color: portalColor,
-                                transparent: true,
-                                opacity: 0.5,
-                                depthTest: false,
-                                depthWrite: false
-                            })
-                        );
+                        const zoneLabel = createZoneLabel(10, portalColor);
                         zoneLabel.position.copy(sphere.center);
                         zoneLabel.position.y += sphere.radius + 20;
-                        zoneLabel.renderOrder = 1000; // Render on top
                         (zoneLabel as any).zone0 = node.zones[0];
                         (zoneLabel as any).zone1 = node.zones[1];
-                        this.portalVisualizations.push(zoneLabel);
                         this.group.add(zoneLabel);
                     }
                 }
@@ -879,27 +888,12 @@ class Visualizer {
         }
     }
 
-    private clearPortalVisualizations(): void {
-        this.portalVisualizations.forEach(viz => {
-            this.group.remove(viz);
-            if (viz instanceof Mesh) {
-                viz.geometry.dispose();
-                const material = Array.isArray(viz.material) ? viz.material[0] : viz.material;
-                if (material instanceof MeshBasicMaterial) {
-                    material.dispose();
-                }
-            }
-            // Box3Helper and ArrowHelper don't have dispose methods, just remove them
-        });
-        this.portalVisualizations = [];
-    }
-
     public updateZones(sectors: Map<number, Map<number, SectorObject>>, cameraPosition?: Vector3): void {
         if (!this.enabled || this.mode !== VisualizerMode.Zones) {
             return;
         }
 
-        this.clearZoneVisualizations();
+        clearHelpers(this.group);
 
         const visibleZoneColor = new Color(0x00ff00);
         const hiddenZoneColor = new Color(0x004400);
@@ -912,63 +906,30 @@ class Visualizer {
                     continue;
                 }
 
-                if (cameraPosition) {
-                    const cameraLeaf = sector.findPositionLeaf(cameraPosition);
-                    const isCameraInSector = cameraLeaf !== null && cameraLeaf >= 0;
-                    if (!isCameraInSector) {
-                        continue;
-                    }
-                }
+                if (!isCameraSector(sector, cameraPosition)) continue;
 
-                let activeZoneMask: bigint | null = null;
-                if (cameraPosition) {
-                    activeZoneMask = sector.getActiveZoneMask(cameraPosition);
-                }
+                const activeZoneMask = cameraPosition ? sector.getActiveZoneMask(cameraPosition) : null;
 
                 const zoneBounds = new Map<number, Box3>();
                 const zoneCenters = new Map<number, Vector3>();
-                const zoneNodeCounts = new Map<number, number>();
+                const firstNodes = new Map<number, SectorObject["bspNodes"][number]>();
+                for (const node of sector.bspNodes)
+                    for (const index of node.leaves)
+                        if (index >= 0 && !firstNodes.has(index)) firstNodes.set(index, node);
 
                 for (let leafIndex = 0; leafIndex < sector.bspLeaves.length; leafIndex++) {
                     const leaf = sector.bspLeaves[leafIndex];
-                    if (leaf && leaf.zone >= 0 && leaf.zone < 64) {
-                        for (let nodeIndex = 0; nodeIndex < sector.bspNodes.length; nodeIndex++) {
-                            const node = sector.bspNodes[nodeIndex];
-                            if (node.leaves[0] === leafIndex || node.leaves[1] === leafIndex) {
-                                let bounds: Box3 | null = null;
+                    if (!leaf || leaf.zone < 0 || leaf.zone >= 64) continue;
 
-                                if (node.collision && node.collision.bounds) {
-                                    const collisionBox = node.collision.bounds;
-                                    if (collisionBox.min && collisionBox.max &&
-                                        collisionBox.max.x > collisionBox.min.x &&
-                                        collisionBox.max.y > collisionBox.min.y &&
-                                        collisionBox.max.z > collisionBox.min.z) {
-                                        bounds = collisionBox.clone();
-                                    }
-                                }
+                    const node = firstNodes.get(leafIndex);
+                    if (!node) continue;
 
-                                if (!bounds) {
-                                    const sphere = node.exclusiveSphereBound.radius > 0 ? node.exclusiveSphereBound : node.inclusiveSphereBound;
-                                    if (sphere.radius > 0 && !isNaN(sphere.radius) && sphere.center) {
-                                        bounds = new Box3();
-                                        const size = Math.max(sphere.radius * 2, 100);
-                                        bounds.setFromCenterAndSize(sphere.center, new Vector3(size, size, size));
-                                    }
-                                }
+                    const bounds = getNodeBounds(node);
+                    if (!bounds) continue;
 
-                                if (bounds) {
-                                    const existing = zoneBounds.get(leaf.zone);
-                                    if (existing) {
-                                        existing.union(bounds);
-                                    } else {
-                                        zoneBounds.set(leaf.zone, bounds.clone());
-                                    }
-                                    zoneNodeCounts.set(leaf.zone, (zoneNodeCounts.get(leaf.zone) || 0) + 1);
-                                }
-                                break;
-                            }
-                        }
-                    }
+                    const existing = zoneBounds.get(leaf.zone);
+                    if (existing) existing.union(bounds);
+                    else zoneBounds.set(leaf.zone, bounds);
                 }
 
                 for (const [zoneIndex, bounds] of zoneBounds) {
@@ -978,8 +939,6 @@ class Visualizer {
                 }
 
                 for (const [zoneIndex, bounds] of zoneBounds) {
-                    if (zoneIndex < 0 || zoneIndex >= 64) continue;
-
                     let isVisible = true;
                     if (activeZoneMask !== null) {
                         const zoneBit = 1n << BigInt(zoneIndex);
@@ -988,36 +947,16 @@ class Visualizer {
 
                     const zoneColor = isVisible ? visibleZoneColor : hiddenZoneColor;
 
-                    const boxHelper = new Box3Helper(bounds, zoneColor);
-                    const boxMaterial = Array.isArray(boxHelper.material) ? boxHelper.material[0] : boxHelper.material;
-                    if (boxMaterial) {
-                        (boxMaterial as any).linewidth = 2;
-                        boxMaterial.transparent = true;
-                        boxMaterial.depthTest = false;
-                        boxMaterial.depthWrite = false;
-                    }
-                    boxHelper.renderOrder = 1000;
+                    const boxHelper = createBoundsHelper(bounds, zoneColor);
                     (boxHelper as any).zoneIndex = zoneIndex;
-                    this.zoneVisualizations.push(boxHelper);
                     this.group.add(boxHelper);
 
                     const center = zoneCenters.get(zoneIndex);
                     if (center) {
-                        const zoneLabel = new Mesh(
-                            new BoxGeometry(20, 20, 20),
-                            new MeshBasicMaterial({
-                                color: zoneColor,
-                                transparent: true,
-                                opacity: 0.5,
-                                depthTest: false,
-                                depthWrite: false
-                            })
-                        );
+                        const zoneLabel = createZoneLabel(20, zoneColor);
                         zoneLabel.position.copy(center);
                         zoneLabel.position.y += bounds.max.y - bounds.min.y + 30;
-                        zoneLabel.renderOrder = 1000;
                         (zoneLabel as any).zoneIndex = zoneIndex;
-                        this.zoneVisualizations.push(zoneLabel);
                         this.group.add(zoneLabel);
                     }
                 }
@@ -1059,33 +998,12 @@ class Visualizer {
                             line.renderOrder = 999;
                             (line as any).sourceZone = zoneIndex;
                             (line as any).targetZone = targetZoneIndex;
-                            this.zoneVisualizations.push(line);
                             this.group.add(line);
                         }
                     }
                 }
             }
         }
-    }
-
-    private clearZoneVisualizations(): void {
-        this.zoneVisualizations.forEach(viz => {
-            this.group.remove(viz);
-            if (viz instanceof Mesh) {
-                viz.geometry.dispose();
-                const material = Array.isArray(viz.material) ? viz.material[0] : viz.material;
-                if (material instanceof MeshBasicMaterial) {
-                    material.dispose();
-                }
-            } else if (viz instanceof Line) {
-                viz.geometry.dispose();
-                const material = viz.material;
-                if (material instanceof LineBasicMaterial) {
-                    material.dispose();
-                }
-            }
-        });
-        this.zoneVisualizations = [];
     }
 
     // BFS distance from root (node 0)
@@ -1130,7 +1048,7 @@ class Visualizer {
             return;
         }
 
-        this.clearLeafVisualizations();
+        clearHelpers(this.group);
 
         if (!cameraPosition) {
             return;
@@ -1145,13 +1063,7 @@ class Visualizer {
                     continue;
                 }
 
-                if (cameraPosition) {
-                    const cameraLeaf = sector.findPositionLeaf(cameraPosition);
-                    const isCameraInSector = cameraLeaf !== null && cameraLeaf >= 0;
-                    if (!isCameraInSector) {
-                        continue;
-                    }
-                }
+                if (!isCameraSector(sector, cameraPosition)) continue;
 
                 const nodeDepths = this.calculateNodeDepths(sector.bspNodes);
                 const maxDepth = nodeDepths.size > 0 ? Math.max(...Array.from(nodeDepths.values())) : 0;
@@ -1167,7 +1079,6 @@ class Visualizer {
 
                 const portalAddedZones = zonesAddedThroughPortals;
 
-                // Auto switches to per-zone once visibleLeaves crosses leafAutoAggregateThreshold
                 const effectiveLeafDetail =
                     this.leafDetail === LeafVisualizerDetail.Auto
                         ? (visibleLeaves.size >= this.leafAutoAggregateThreshold ? LeafVisualizerDetail.PerZone : LeafVisualizerDetail.PerLeaf)
@@ -1200,36 +1111,7 @@ class Visualizer {
                     const zone = leaf?.zone ?? -1;
                     const isPortalLeaf = zone >= 0 && portalAddedZones.has(zone);
 
-                    let box: Box3 | null = null;
-
-                    if (node.collision && node.collision.bounds) {
-                        const collisionBox = node.collision.bounds;
-                        if (collisionBox.min && collisionBox.max &&
-                            collisionBox.max.x > collisionBox.min.x &&
-                            collisionBox.max.y > collisionBox.min.y &&
-                            collisionBox.max.z > collisionBox.min.z) {
-                            box = collisionBox.clone();
-                        }
-                    }
-
-                    if (!box) {
-                        const exclusiveSphere = node.exclusiveSphereBound;
-                        if (exclusiveSphere.radius > 0 && !isNaN(exclusiveSphere.radius) && exclusiveSphere.center &&
-                            !isNaN(exclusiveSphere.center.x) && !isNaN(exclusiveSphere.center.y) && !isNaN(exclusiveSphere.center.z)) {
-                            box = new Box3();
-                            const size = Math.max(exclusiveSphere.radius * 2, 100);
-                            box.setFromCenterAndSize(exclusiveSphere.center, new Vector3(size, size, size));
-                        } else {
-                            const inclusiveSphere = node.inclusiveSphereBound;
-                            if (inclusiveSphere.radius > 0 && !isNaN(inclusiveSphere.radius) && inclusiveSphere.center &&
-                                !isNaN(inclusiveSphere.center.x) && !isNaN(inclusiveSphere.center.y) && !isNaN(inclusiveSphere.center.z)) {
-                                box = new Box3();
-                                const size = Math.max(inclusiveSphere.radius * 2, 100);
-                                box.setFromCenterAndSize(inclusiveSphere.center, new Vector3(size, size, size));
-                            }
-                        }
-                    }
-
+                    const box = getNodeBounds(node);
                     if (!box) continue;
                     leafBoxes.set(leafIndex, { box, zone, depth, isPortalLeaf });
                 }
@@ -1239,23 +1121,13 @@ class Visualizer {
                         const baseColor = info.isPortalLeaf ? portalLeafColor : directLeafColor;
                         const leafColor = this.darkenColorByDepth(baseColor, info.depth, maxDepth);
 
-                        const boxHelper = new Box3Helper(info.box, leafColor);
-                        const boxMaterial = Array.isArray(boxHelper.material) ? boxHelper.material[0] : boxHelper.material;
-                        if (boxMaterial) {
-                            (boxMaterial as any).linewidth = 2;
-                            boxMaterial.transparent = true;
-                            boxMaterial.depthTest = false;
-                            boxMaterial.depthWrite = false;
-                        }
-                        boxHelper.renderOrder = 1000;
+                        const boxHelper = createBoundsHelper(info.box, leafColor);
                         (boxHelper as any).leafIndex = leafIndex;
                         (boxHelper as any).zone = info.zone;
                         (boxHelper as any).depth = info.depth;
-                        this.leafVisualizations.push(boxHelper);
                         this.group.add(boxHelper);
                     }
                 } else {
-                    // Aggregate per zone: union all visible leaf bounds for each zone.
                     const zoneUnion = new Map<number, { box: Box3; minDepth: number; anyPortalLeaf: boolean; leafCount: number }>();
 
                     for (const [, info] of leafBoxes) {
@@ -1280,20 +1152,11 @@ class Visualizer {
                         const baseColor = agg.anyPortalLeaf ? portalLeafColor : directLeafColor;
                         const zoneColor = this.darkenColorByDepth(baseColor, agg.minDepth, maxDepth);
 
-                        const boxHelper = new Box3Helper(agg.box, zoneColor);
-                        const boxMaterial = Array.isArray(boxHelper.material) ? boxHelper.material[0] : boxHelper.material;
-                        if (boxMaterial) {
-                            (boxMaterial as any).linewidth = 2;
-                            boxMaterial.transparent = true;
-                            boxMaterial.depthTest = false;
-                            boxMaterial.depthWrite = false;
-                        }
-                        boxHelper.renderOrder = 1000;
+                        const boxHelper = createBoundsHelper(agg.box, zoneColor);
                         (boxHelper as any).zone = zone;
                         (boxHelper as any).leafCount = agg.leafCount;
                         (boxHelper as any).depth = agg.minDepth;
                         (boxHelper as any).aggregated = true;
-                        this.leafVisualizations.push(boxHelper);
                         this.group.add(boxHelper);
                     }
                 }
@@ -1301,25 +1164,9 @@ class Visualizer {
         }
     }
 
-    private clearLeafVisualizations(): void {
-        this.leafVisualizations.forEach(viz => {
-            this.group.remove(viz);
-            if (viz instanceof Box3Helper) {
-                // Box3Helper doesn't have dispose, just remove it
-            } else if (viz instanceof Mesh) {
-                viz.geometry.dispose();
-                const material = Array.isArray(viz.material) ? viz.material[0] : viz.material;
-                if (material instanceof MeshBasicMaterial) {
-                    material.dispose();
-                }
-            }
-        });
-        this.leafVisualizations = [];
-    }
-
     public updateFogs(sectors: Map<number, Map<number, SectorObject>>, activeFogUuid?: string): void {
 
-        this.clearFogVisualizations();
+        clearHelpers(this.fogGroup);
 
         const activeFogColor = new Color(0x00ff00);
         const inactiveFogColor = new Color(0xff0000);
@@ -1337,40 +1184,9 @@ class Visualizer {
                         const innerRadius = Math.min(affectRange.A, affectRange.B);
                         const outerRadius = Math.max(affectRange.A, affectRange.B);
 
-                        const segments = 16;
-
-                        const outerGeometry = new SphereGeometry(outerRadius, segments, segments);
-                        const outerMaterial = new MeshBasicMaterial({
-                            color: activeFogColor,
-                            wireframe: true,
-                            transparent: true,
-                            opacity: 0.3,
-                            depthTest: false,
-                            depthWrite: false
-                        });
-                        const outerMesh = new Mesh(outerGeometry, outerMaterial);
-                        outerMesh.position.copy(fogInfo.position);
-                        outerMesh.renderOrder = 1000;
-                        this.fogVisualizations.push(outerMesh);
-                        this.fogGroup.add(outerMesh);
-
-                        // Inner radius (min) - only if significantly different
-                        if (outerRadius - innerRadius > 10) {
-                            const innerGeometry = new SphereGeometry(innerRadius, segments, segments);
-                            const innerMaterial = new MeshBasicMaterial({
-                                color: new Color(0x00ffff),
-                                wireframe: true,
-                                transparent: true,
-                                opacity: 0.15,
-                                depthTest: false,
-                                depthWrite: false
-                            });
-                            const innerMesh = new Mesh(innerGeometry, innerMaterial);
-                            innerMesh.position.copy(fogInfo.position);
-                            innerMesh.renderOrder = 1000;
-                            this.fogVisualizations.push(innerMesh);
-                            this.fogGroup.add(innerMesh);
-                        }
+                        this.fogGroup.add(createFogSphere(fogInfo.position, outerRadius, activeFogColor, 0.3));
+                        if (outerRadius - innerRadius > 10)
+                            this.fogGroup.add(createFogSphere(fogInfo.position, innerRadius, new Color(0x00ffff), 0.15));
                     }
 
                     const centerPoint = new Mesh(
@@ -1379,32 +1195,15 @@ class Visualizer {
                     );
                     centerPoint.position.copy(fogInfo.position);
                     centerPoint.renderOrder = 1000;
-                    this.fogVisualizations.push(centerPoint);
                     this.fogGroup.add(centerPoint);
                 }
             }
         }
     }
 
-    private clearFogVisualizations(): void {
-        this.fogVisualizations.forEach(viz => {
-            this.fogGroup.remove(viz);
-            if (viz instanceof Mesh) {
-                viz.geometry.dispose();
-                const material = Array.isArray(viz.material) ? viz.material[0] : viz.material;
-                if (material instanceof MeshBasicMaterial) {
-                    material.dispose();
-                }
-            }
-        });
-        this.fogVisualizations = [];
-    }
-
     private clearVisualizations(): void {
-        this.clearPortalVisualizations();
-        this.clearZoneVisualizations();
-        this.clearLeafVisualizations();
-        this.clearFogVisualizations();
+        clearHelpers(this.group);
+        clearHelpers(this.fogGroup);
     }
 
     public getMode(): VisualizerMode {
@@ -1429,12 +1228,7 @@ class Visualizer {
 
     public destroy(): void {
         this.clearVisualizations();
-        for (const sprite of this.emitterLabels.values()) {
-            this.emitterLabelGroup.remove(sprite);
-            sprite.material.map?.dispose();
-            sprite.material.dispose();
-        }
-        this.emitterLabels.clear();
+        for (const id of this.emitterLabels.keys()) this.removeEmitterLabel(id);
         if (this.hudElement && this.hudElement.parentNode) {
             this.hudElement.parentNode.removeChild(this.hudElement);
         }

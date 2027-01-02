@@ -5,16 +5,20 @@ import { restorePackageAssets } from "./package-cache";
 import { getAssetSourceId } from "../asset-source";
 import { getCacheAccess, getCachedFileAccess, touchCachedFile } from "../cache-access";
 import requestWebLock from "../web-lock";
+import { isStorageError, isStorageFull, reportStorageError } from "../storage-error";
 import { startLoadingStep } from "../../loading-profile";
 import { isFirefox } from "../../browser";
-import { CACHE_TTL_MS, isCacheEnabled, getCacheVersion, hashSettings, getCacheDir, getCacheReader, removeCacheFile, writeCacheBytes } from "./cache-storage";
+import { CACHE_TTL_MS, isCacheEnabled, getCacheVersion, hashSettings, getCacheDir, getCacheReader, removeCacheFile, writeCacheEntry } from "./cache-storage";
 
 type CachedFile_T = { file: File, path: string, handle: FileSystemFileHandle };
 
 let cacheCatalogDir: FileSystemDirectoryHandle = null;
 
-function isAssetCatalog(sectorName: string): boolean {
-    return ["npc_runtime", "skill_visuals", "effect_templates", "character_effects", "character_sounds", "character_equipment", "character_parts"].includes(sectorName);
+const ASSET_CATALOGS = ["npc_runtime", "npc_deco_effects", "skill_visuals", "skill_channeling", "effect_templates", "character_effects", "character_sounds", "character_equipment", "character_parts"] as const;
+export type AssetCatalogName_T = typeof ASSET_CATALOGS[number];
+
+function isAssetCatalog(sectorName: string): sectorName is AssetCatalogName_T {
+    return ASSET_CATALOGS.includes(sectorName as AssetCatalogName_T);
 }
 
 function isMissingFile(error: any): boolean {
@@ -93,9 +97,7 @@ export async function openCachedLibrary(sectorName: string, settings: LoadSettin
             if (!await restorePackageAssets(seekable.library, settings, preparePackageAsset, seekable.packageBuffers)) return null;
         } catch (e) {
             if (isAssetCatalog(sectorName)) {
-                const dir = await getCacheDir(false);
-
-                await removeCacheFile(dir, file.name);
+                try { await removeCacheFile(await getCacheDir(false), file.name); } catch { }
             }
             console.warn(`[decode-cache] failed to open cached sector '${sectorName}', re-decoding:`, e);
             return null;
@@ -122,14 +124,14 @@ export async function readCachedLibrary<T>(sectorName: string, settings: LoadSet
             if (touch && result != null) await touchCachedFile(cached.path);
             return result;
         } catch (error) {
-            if (isMissingFile(error) || error instanceof DOMException && (error.name === "NotReadableError" || error.name === "AbortError")) return null;
+            if (isStorageError(error) || error instanceof DOMException && error.name === "AbortError") return null;
             throw error;
         }
     }, { mode: "shared" });
 }
 
 export async function storeCachedLibraryDurable(sectorName: string, settings: LoadSettings_T, library: any, seekable: SeekableLibrary_T = null, shouldReplace: (cached: any) => boolean = null): Promise<number> {
-    if (!isCacheEnabled(settings)) return 0;
+    if (!isCacheEnabled(settings) || isStorageFull()) return 0;
     const finish = startLoadingStep("cache", sectorName);
     try {
 
@@ -151,7 +153,9 @@ export async function storeCachedLibraryDurable(sectorName: string, settings: Lo
         }
 
         return await requestWebLock(cacheFileName(sectorName, settings), async () => {
-            if (sectorName === "npc_npcs" || sectorName === "npc_monsters" || /^character_\d+_/.test(sectorName)) {
+            const isCharacterBundle = /^character_\d+_/.test(sectorName);
+
+            if (sectorName === "npc_npcs" || sectorName === "npc_monsters" || isCharacterBundle) {
                 const entry = await getCachedFile(sectorName, settings);
 
                 if (entry) {
@@ -164,12 +168,16 @@ export async function storeCachedLibraryDurable(sectorName: string, settings: Lo
                 }
             }
 
-            const bytes = isFirefox ? serializeLibraryParts(library, seekable) : serializeLibraryBlob(library, seekable);
+            // Chrome can produce an unreadable Blob when several workers assemble character bundles at login.
+            const bytes = isFirefox || isCharacterBundle ? serializeLibraryParts(library, seekable) : serializeLibraryBlob(library, seekable);
 
             await writeCacheFile(cacheFileName(sectorName, settings), sectorName, bytes, seekable);
 
             return bytes instanceof Blob ? bytes.size : bytes.byteLength;
         });
+    } catch (error) {
+        reportStorageError(`[decode-cache] failed to store '${sectorName}'`, error);
+        return 0;
     } finally {
         finish();
     }
@@ -185,25 +193,23 @@ async function writeCacheFile(fileName: string, sectorName: string, bytes: Uint8
     const dir = await getCacheDir(true);
     const temporaryName = `${fileName}.tmp`;
 
-    if (seekable) {
-        const temporary = await dir.getFileHandle(temporaryName, { create: true });
-        const writable = await temporary.createWritable();
+    if (!seekable) await writeCacheEntry(dir, fileName, bytes);
+    else {
+        try {
+            const temporary = await writeCacheEntry(dir, temporaryName, bytes);
 
-        await writeCacheBytes(writable, bytes);
-        await writable.close();
-        if (typeof (temporary as any).move === "function") {
-            await (temporary as any).move(fileName);
-            return;
+            if (typeof (temporary as any).move === "function") {
+                await (temporary as any).move(fileName);
+                return;
+            }
+            bytes = await temporary.getFile();
+            await writeCacheEntry(dir, fileName, bytes);
+            await dir.removeEntry(temporaryName);
+        } catch (error) {
+            try { await dir.removeEntry(temporaryName); } catch { }
+            throw error;
         }
-        bytes = await temporary.getFile();
     }
-
-    const handle = await dir.getFileHandle(fileName, { create: true });
-    const writable = await handle.createWritable();
-
-    await writeCacheBytes(writable, bytes);
-    await writable.close();
-    if (seekable) await dir.removeEntry(temporaryName);
 
     console.log(`[decode-cache] cached sector '${sectorName}' (${((bytes instanceof Blob ? bytes.size : bytes.byteLength) / 1024 / 1024).toFixed(1)} MB)`);
 }

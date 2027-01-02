@@ -1,5 +1,5 @@
 import type NDomLayer from "./ndom";
-import type { ZoneName_T } from "../assets/decode-worker/decode-protocol";
+import type { ZoneName_T } from "@chronicle/assets/decode-worker/decode-protocol";
 import NWindowStyle from "./nwindow-style";
 
 const TEX_DECO = "L2UI_ch3.PlayerStatusWnd.fontdeco";
@@ -38,13 +38,15 @@ export class NCZoneTitleWnd {
 
         if (!info) throw new Error(`Zone title TrueFont is not configured.`);
 
-        this.font = `${info.italic ? "italic " : ""}${info.weight} ${Math.round(info.size * 96 / 72)}px L2ZoneTitle, ${info.name}`;
+        this.font = `${info.italic ? "italic " : ""}${info.weight} ${Math.round(info.size * 96 / 72)}px L2ZoneTitle, ${this.getFontFamily(info.name)}`;
         this.setFont();
         const metrics = this.context.measureText("A");
 
         this.ascent = Math.round(metrics.fontBoundingBoxAscent);
         this.lineHeight = this.ascent + Math.round(metrics.fontBoundingBoxDescent);
     }
+
+    protected getFontFamily(name: string) { return name; }
 
     protected setFont() {
         this.context.font = this.font;

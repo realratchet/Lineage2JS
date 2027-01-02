@@ -1,9 +1,12 @@
-import NDomLayer from "./ndom";
+import { NDOM_SCROLL_TEXTURES as arrScrollTextures, type default as NDomLayer } from "./ndom";
+import { MULTI_EDIT_BACK_TEXTURE, SCROLLBAR_METRICS } from "@chronicle/nwindow/control-style";
 
 const keyRepeatPeriod = 200 * Math.fround(0.001);
 
 const arrFrameTextures = Array.from({ length: 18 }, (_, index) => `L2UI_CH3.multiedit.M_inputbox0${index % 9 + 1}${index >= 9 ? "_disable" : ""}`);
-const arrScrollTextures = ["ScrollBarUpBtn", "ScrollBarUpOnBtn", "ScrollBarDownBtn", "ScrollBarDownOnBtn", "SliderBarTop", "SliderBarCenter", "SliderBarBottom"].map(name => `L2UI_CH3.ScrollBar.${name}`);
+const { width: scrollWidth, thumbX, thumbWidth, thumbCapHeight, thumbCenterSourceHeight, minThumbHeight, isThumbHidden } = SCROLLBAR_METRICS;
+
+export const MULTI_EDIT_SCROLL_SPACE = MULTI_EDIT_BACK_TEXTURE ? scrollWidth + 2 : 0;
 
 function normalizeValue(value: string) { return value.replace(/\r\n?/g, "\n"); }
 
@@ -17,7 +20,7 @@ function rawIndex(value: string, index: number) {
 }
 
 export class CHtmlMultiEdit {
-    public static getTextures(): string[] { return [...arrFrameTextures, ...arrScrollTextures]; }
+    public static getTextures(): string[] { return [...(MULTI_EDIT_BACK_TEXTURE ? [MULTI_EDIT_BACK_TEXTURE] : arrFrameTextures), ...arrScrollTextures]; }
     public readonly element: HTMLDivElement;
     public readonly input: HTMLTextAreaElement;
     protected readonly layer: NDomLayer;
@@ -41,13 +44,20 @@ export class CHtmlMultiEdit {
 
     public constructor(layer: NDomLayer, parent: HTMLElement, x: number, y: number, width = 50, height = 40) {
         this.layer = layer;
+        width += MULTI_EDIT_SCROLL_SPACE;
         this.width = width;
         this.height = height;
         this.rowHeight = layer.getManager().canvas.getLineHeight() + 2;
 
         this.element = layer.createWindow(x, y, width, height, parent);
         this.element.style.overflow = "hidden";
-        this.arrSlices = Array.from({ length: 9 }, (_, index) => {
+        if (MULTI_EDIT_BACK_TEXTURE) {
+            const image = layer.getManager().canvas.getTexture(MULTI_EDIT_BACK_TEXTURE);
+
+            layer.tile(this.element, 0, 0, width - MULTI_EDIT_SCROLL_SPACE, height, 0, 0, image.width, image.height, MULTI_EDIT_BACK_TEXTURE);
+        }
+
+        this.arrSlices = MULTI_EDIT_BACK_TEXTURE ? [] : Array.from({ length: 9 }, (_, index) => {
             const column = index % 3, row = Math.trunc(index / 3), w = column === 1 ? width - 8 : 4, h = row === 1 ? height - 8 : 4;
             const path = arrFrameTextures[index + 9], image = layer.getManager().canvas.getTexture(path), corner = column !== 1 && row !== 1;
 
@@ -58,22 +68,24 @@ export class CHtmlMultiEdit {
         this.input.className = "ndom-input ndom-multi-edit";
         this.input.spellcheck = false;
         this.input.style.lineHeight = `${this.rowHeight}px`;
-        layer.place(this.input, 0, 0, width - 15, height);
+        layer.place(this.input, 0, 0, width - (MULTI_EDIT_SCROLL_SPACE || scrollWidth), height);
         this.element.appendChild(this.input);
 
-        this.input.addEventListener("focus", () => this.paintFrame());
-        this.input.addEventListener("blur", () => this.paintFrame());
+        if (this.arrSlices.length) {
+            this.input.addEventListener("focus", () => this.paintFrame());
+            this.input.addEventListener("blur", () => this.paintFrame());
+        }
         this.input.addEventListener("paste", event => { this.pasteValue = event.clipboardData.getData("text/plain"); });
         this.input.addEventListener("beforeinput", () => { this.inputStart = this.input.selectionStart; this.inputEnd = this.input.selectionEnd; });
         this.input.addEventListener("input", event => this.updateValue(event as InputEvent));
         this.input.addEventListener("scroll", () => this.updateThumb());
 
         this.createArrow(0, -1);
-        this.createArrow(height - 15, 1);
-        this.thumb = layer.createWindow(width - 15, 15, 15, Math.max(height - 30, 0), this.element);
-        layer.tile(this.thumb, 0, 0, 15, 8, 0, 0, 15, 8, arrScrollTextures[4]);
-        this.thumbCenter = layer.tile(this.thumb, 0, 8, 15, 8, 0, 0, 15, 8, arrScrollTextures[5]);
-        this.thumbBottom = layer.tile(this.thumb, 0, 8, 15, 8, 0, 0, 15, 8, arrScrollTextures[6]);
+        this.createArrow(height - scrollWidth, 1);
+        this.thumb = layer.createWindow(width - scrollWidth, scrollWidth, scrollWidth, Math.max(height - 2 * scrollWidth, 0), this.element);
+        layer.tile(this.thumb, thumbX, 0, thumbWidth, thumbCapHeight, 0, 0, thumbWidth, thumbCapHeight, arrScrollTextures[4]);
+        this.thumbCenter = layer.tile(this.thumb, thumbX, thumbCapHeight, thumbWidth, thumbCapHeight, 0, 0, thumbWidth, thumbCenterSourceHeight, arrScrollTextures[5]);
+        this.thumbBottom = layer.tile(this.thumb, thumbX, thumbCapHeight, thumbWidth, thumbCapHeight, 0, 0, thumbWidth, thumbCapHeight, arrScrollTextures[6]);
         this.thumb.addEventListener("mousedown", event => this.beginThumbDrag(event));
         this.element.addEventListener("wheel", event => {
             event.stopPropagation();
@@ -133,23 +145,25 @@ export class CHtmlMultiEdit {
 
     protected updateThumb() {
         const height = this.inputHeight = this.input.clientHeight, scrollHeight = this.input.scrollHeight;
-        const trackHeight = Math.max(Math.trunc(this.height) - 30, 0), scrollRange = scrollHeight - height;
+        const trackHeight = Math.max(Math.trunc(this.height) - 2 * scrollWidth, 0), scrollRange = scrollHeight - height;
 
-        this.thumb.hidden = height === 0 || scrollRange <= 0 || trackHeight <= 0;
+        this.thumb.hidden = height === 0 || isThumbHidden && scrollRange <= 0 || trackHeight <= 0;
         if (this.thumb.hidden) return;
 
-        this.thumbLength = Math.min(trackHeight, Math.max(15, Math.trunc(height * trackHeight / scrollHeight)));
-        this.thumbPosition = Math.round((trackHeight - this.thumbLength) * this.input.scrollTop / scrollRange);
-        this.layer.place(this.thumb, this.width - 15, 15 + this.thumbPosition, 15, this.thumbLength);
-        this.layer.place(this.thumbBottom, 0, this.thumbLength - 8);
-        this.layer.place(this.thumbCenter, 0, 8, 15, Math.max(0, this.thumbLength - 16));
-        this.layer.setTile(this.thumbCenter, 15, Math.max(0, this.thumbLength - 16), 0, 0, 15, 8, arrScrollTextures[5]);
+        this.thumbLength = Math.min(trackHeight, Math.max(minThumbHeight, Math.trunc(height * trackHeight / scrollHeight)));
+        this.thumbPosition = scrollRange > 0 ? Math.round((trackHeight - this.thumbLength) * this.input.scrollTop / scrollRange) : 0;
+        this.layer.place(this.thumb, this.width - scrollWidth, scrollWidth + this.thumbPosition, scrollWidth, this.thumbLength);
+        const centerLength = Math.max(0, this.thumbLength - 2 * thumbCapHeight);
+
+        this.layer.place(this.thumbBottom, thumbX, this.thumbLength - thumbCapHeight);
+        this.layer.place(this.thumbCenter, thumbX, thumbCapHeight, thumbWidth, centerLength);
+        this.layer.setTile(this.thumbCenter, thumbWidth, centerLength, 0, 0, thumbWidth, thumbCenterSourceHeight, arrScrollTextures[5]);
     }
 
     protected createArrow(y: number, direction: number) {
         const index = direction < 0 ? 0 : 2;
-        const button = this.layer.tile(this.element, this.width - 15, y, 15, 15, 0, 0, 15, 15, arrScrollTextures[index]);
-        const paint = () => this.layer.setTile(button, 15, 15, 0, 0, 15, 15, arrScrollTextures[index + (this.repeatDirection === direction && this.isRepeatPressed ? 1 : 0)]);
+        const button = this.layer.tile(this.element, this.width - scrollWidth, y, scrollWidth, scrollWidth, 0, 0, scrollWidth, scrollWidth, arrScrollTextures[index]);
+        const paint = () => this.layer.setTile(button, scrollWidth, scrollWidth, 0, 0, scrollWidth, scrollWidth, arrScrollTextures[index + (this.repeatDirection === direction && this.isRepeatPressed ? 1 : 0)]);
 
         button.style.pointerEvents = "auto";
         button.addEventListener("mousedown", event => {
@@ -177,7 +191,7 @@ export class CHtmlMultiEdit {
     }
 
     protected beginThumbDrag(event: MouseEvent) {
-        const travel = Math.max(Math.trunc(this.height) - 30, 0) - this.thumbLength;
+        const travel = Math.max(Math.trunc(this.height) - 2 * scrollWidth, 0) - this.thumbLength;
 
         if (event.button !== 0 || event.detail === 2 || this.thumb.hidden || travel <= 0) return;
 

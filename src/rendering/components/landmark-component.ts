@@ -1,5 +1,6 @@
 import { Object3D, Vector3 } from "three";
 import { ObjectComponent } from "../../game/components";
+import type Vehicle from "../../objects/vehicle";
 import type Player from "../../player";
 import type RenderManager from "../render-manager";
 
@@ -29,10 +30,10 @@ export class LandmarkComponent extends ObjectComponent<Player> {
         this.createEffect = createEffect;
     }
 
-    public addLandmark(position: Vector3, normal: Vector3, base: Object3D = null): void {
+    public addLandmark(position: Vector3, normal: Vector3, surface: Object3D = null): void {
         if (!this.isEnabled || normal.z <= MIN_SURFACE_NORMAL_Z || normal.z > 1) return;
 
-        this.deleteLandmark(true);
+        this.deleteLandmark(false);
 
         const effect = this.activeEffect = this.createEffect(ACTIVE_EFFECT);
 
@@ -41,7 +42,7 @@ export class LandmarkComponent extends ObjectComponent<Player> {
         effect.quaternion.setFromUnitVectors(axisUp, tmpNormal.copy(normal).normalize());
 
         this.renderManager.addTransientEffect(effect);
-        if (base) base.attach(effect);
+        if ((surface as Vehicle)?.isVehicle) surface.attach(effect);
     }
 
     public onUpdate(_currentTime: number, _deltaTime: number): void {
@@ -64,8 +65,6 @@ export class LandmarkComponent extends ObjectComponent<Player> {
             this.removeEffect(this.activeEffect);
             this.activeEffect = null;
 
-            if (this.completionEffect) this.removeEffect(this.completionEffect);
-
             this.completionEffect = effect;
             this.renderManager.addTransientEffect(effect);
             if (base !== this.renderManager.scene) base.attach(effect);
@@ -76,6 +75,8 @@ export class LandmarkComponent extends ObjectComponent<Player> {
         if (this.getParent().isIdle() && (this.activeEffect as any).scriptProperties.get("LifeSpan") < 29)
             this.deleteLandmark(false);
     }
+
+    public cancelLandmark(): void { this.deleteLandmark(false); } // FLandMark::AddLandMark C4 0x1055a78e leave the arrival effect to finish.
 
     public deleteLandmark(immediate: boolean = true): void {
         if (this.activeEffect) {

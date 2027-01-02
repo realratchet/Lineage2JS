@@ -1,8 +1,8 @@
 import NCFrameCtrl from "./nc-frame-ctrl";
 import NCListCtrl, { type ListRow_T } from "./nc-list-ctrl";
-import NCComboBox from "./nc-combo-box";
+import NCComboBox from "@chronicle/nwindow/nc-combo-box";
 import { NDOM_EDIT_TEXTURES, type default as NDomLayer, type NDomEdit_T } from "./ndom";
-import { createTextButton, getManorName, getRewardTooltip } from "./nc-manor-info-wnd";
+import { createTextButton, getManorName, getRewardNames, getRewardTooltip } from "./nc-manor-info-wnd";
 import type { ManorProcureCropDetail_T, ManorSellCropList_T, ProcureCropRequest_T } from "../network/game-packets";
 import SysString_T from "./sys-string";
 import NWindowStyle from "./nwindow-style";
@@ -22,9 +22,9 @@ const CHANGE_HEIGHT = 306;
 export class NCManorCropSellChangeWnd { // NCManorCropSellChangeWnd: NConsole 0x10063ecf (W*0.5-168, H*0.5-153, 336x306, sys1152), OnCreate 0x10133d60, paint 0x10133af0
     public readonly element: HTMLDivElement;
     public onConfirm: (count: number, entry: ProcureEntry_T) => void = null;
-    public getMyCropCount: () => number = null;
+    public getMaxCount: (remaining: number) => number = null;
     protected readonly content: HTMLDivElement;
-    protected readonly list: NCListCtrl;
+    public readonly list: NCListCtrl;
     protected readonly manorCombo: NCComboBox;
     protected readonly countEdit: NDomEdit_T;
     protected arrEntries: ProcureEntry_T[] = [];
@@ -39,7 +39,7 @@ export class NCManorCropSellChangeWnd { // NCManorCropSellChangeWnd: NConsole 0x
         layer.tile(this.element, 0, 20, CHANGE_WIDTH, CHANGE_HEIGHT - 20, 0, 0, CHANGE_WIDTH, CHANGE_HEIGHT - 20, TEX_CHANGE_BACK);
         this.content = layer.createWindow(0, 0, CHANGE_WIDTH, CHANGE_HEIGHT, this.element);
         this.content.style.pointerEvents = "none";
-        layer.button(this.element, 196, 240, 86, 21, TEX_SMALL_BUTTON, TEX_SMALL_BUTTON_DOWN, null, manager.getSysString(SysString_T.MaximumPrice), () => this.onMax(), null, 66);
+        this.createMaxButton();
         createTextButton(layer, this.element, 91, 277, SysString_T.OK, () => this.onOk());
         createTextButton(layer, this.element, 171, 277, SysString_T.Cancel, () => this.setVisible(false));
         this.countEdit = layer.edit(this.element, 123, 241, 68, 17, false, 10, true);
@@ -67,7 +67,7 @@ export class NCManorCropSellChangeWnd { // NCManorCropSellChangeWnd: NConsole 0x
 
         this.arrEntries = detail.manors.map(manor => ({ manorId: manor.manorId, remaining: manor.remaining, price: manor.price, rewardType: manor.rewardType }));
         this.list.setRows(this.arrEntries.map((entry, index) => ({ id: index, cells: [getManorName(manager, entry.manorId), String(entry.remaining), String(entry.price), String(entry.rewardType)] })), true);
-        this.manorCombo.setItems(this.arrEntries.map(entry => getManorName(manager, entry.manorId)));
+        this.manorCombo.setItems(this.getManorNames());
         this.countEdit.setValue(""); // DoModal 0x101335f0
         this.manorCombo.setSelected(0);
         this.setVisible(true);
@@ -75,16 +75,22 @@ export class NCManorCropSellChangeWnd { // NCManorCropSellChangeWnd: NConsole 0x
         this.countEdit.focus();
     }
 
+    protected getManorNames() { return this.arrEntries.map(entry => getManorName(this.layer.getManager(), entry.manorId)); }
+    protected getConfirmedEntry() { return this.getEntry(); }
+    protected createMaxButton() { this.layer.button(this.element, 196, 240, 86, 21, TEX_SMALL_BUTTON, TEX_SMALL_BUTTON_DOWN, null, this.layer.getManager().getSysString(SysString_T.MaximumPrice), () => this.onMax(), null, 66); }
     protected getEntry() { return this.arrEntries[this.manorCombo.getSelected()] || null; }
 
     protected onMax() { // 0x10134490
         const entry = this.getEntry();
 
-        if (entry && entry.remaining !== -1) this.countEdit.setValue(String(Math.min(entry.remaining, this.getMyCropCount ? this.getMyCropCount() : 0)));
+        if (!entry || !this.getMaxCount) return;
+        const count = this.getMaxCount(entry.remaining);
+
+        if (count !== -1) this.countEdit.setValue(String(count));
     }
 
     protected onOk() { // 0x101345e0
-        const entry = this.getEntry();
+        const entry = this.getConfirmedEntry();
 
         if (entry && this.onConfirm) this.onConfirm(parseInt(this.countEdit.getValue(), 10) || 0, entry);
         this.setVisible(false);
@@ -112,39 +118,52 @@ export class NCManorCropSellWnd { // NCManorCropSellWnd: NConsole 0x10063dfb (W*
     public onProcure: (items: ProcureCropRequest_T[]) => void = null;
     protected readonly list: NCListCtrl;
     protected arrEntries: SellEntry_T[] = [];
+    protected pendingEntry: SellEntry_T = null;
 
-    public constructor(protected readonly layer: NDomLayer) {
+    public constructor(protected readonly layer: NDomLayer, hasNumericColumns = true) {
         const manager = layer.getManager();
 
         this.element = layer.createWindow(0, 0, WIDTH, HEIGHT);
         this.element.hidden = true;
         NCFrameCtrl.createDOM(layer, this.element, WIDTH, manager.getSysString(SysString_T.CropSale), false, () => this.setVisible(false));
         layer.tile(this.element, 0, 20, WIDTH, HEIGHT - 20, 0, 0, WIDTH, HEIGHT - 20, TEX_SELL_BACK); // NCManorInfoSettingWnd 0x10136ce0, paint 0x10136be0
-        this.list = new NCListCtrl(layer, this.element, 7, 73, 586, 199, [{ width: 149, label: SysString_T.CropName, numeric: false }, { width: 70, label: SysString_T.Territory, numeric: false }, { width: 70, label: SysString_T.Remaining, numeric: true }, { width: 70, label: SysString_T.BuyPrice, numeric: true }, { width: 70, label: SysString_T.Reward, numeric: false }, { width: 70, label: SysString_T.MyCrops, numeric: true }, { width: 87, label: SysString_T.CropSalesAmount, numeric: true }], 18, 10); // 0x10136df8
+        this.list = new NCListCtrl(layer, this.element, 7, 73, 586, 199, [{ width: 149, label: SysString_T.CropName, numeric: false }, { width: 70, label: SysString_T.Territory, numeric: false }, { width: 70, label: SysString_T.Remaining, numeric: hasNumericColumns }, { width: 70, label: SysString_T.BuyPrice, numeric: hasNumericColumns }, { width: 70, label: SysString_T.Reward, numeric: false }, { width: 70, label: SysString_T.MyCrops, numeric: hasNumericColumns }, { width: 87, label: SysString_T.CropSalesAmount, numeric: hasNumericColumns }], 18, 10); // 0x10136df8
         createTextButton(layer, this.element, 8, 297, SysString_T.EditSales, () => this.onChange());
         createTextButton(layer, this.element, 438, 297, SysString_T.Sale, () => this.onSell());
         createTextButton(layer, this.element, 518, 297, SysString_T.Cancel, () => this.setVisible(false));
 
-        this.changeWnd = new NCManorCropSellChangeWnd(layer);
-        this.changeWnd.getMyCropCount = () => this.getMyCropCount();
+        this.changeWnd = this.createChangeWnd();
+        this.changeWnd.getMaxCount = remaining => this.getMaxCount(remaining);
         this.changeWnd.onConfirm = (count, entry) => this.notifyChangeSellValue(count, entry);
+        this.list.onSelection = row => { if (!row || this.arrEntries[Number(row.id)] !== this.pendingEntry) this.cancelChange(); };
+        this.list.onDoubleClick = () => this.onChange(); // OnListCtrl 0x10135738
     }
 
+    protected createChangeWnd() { return new NCManorCropSellChangeWnd(this.layer); }
     public placeOnScreen(width: number, height: number) { this.layer.place(this.element, Math.trunc(width * 0.5 - 300), Math.trunc(height * 0.5 - 163)); }
     public isVisible() { return !this.element.hidden; }
     public setVisible(visible: boolean) {
-        if (!visible) this.list.hide();
+        if (!visible) {
+            this.list.hide();
+            this.cancelChange();
+        }
         this.element.hidden = !visible;
+    }
+
+    protected cancelChange() {
+        this.pendingEntry = null;
+        if (this.changeWnd.isVisible()) this.changeWnd.setVisible(false);
     }
 
     public showSellCropList(info: ManorSellCropList_T) { // 0x101349e0
         const manager = this.layer.getManager(), strings = manager.strings;
 
+        this.cancelChange();
         this.arrEntries = info.crops.map(crop => ({ objectId: crop.objectId, cropId: crop.cropId, manorId: crop.procureManorId, count: 0 }));
         this.list.setRows(info.crops.map((crop, index) => {
             const name = strings.itemNames[crop.cropId];
 
-            return { id: index, cells: [name, getManorName(manager, crop.procureManorId), String(crop.remaining), String(crop.price), String(crop.rewardType), String(crop.ownedCount), "0", String(crop.level), strings.itemNames[crop.reward1ItemId], strings.itemNames[crop.reward2ItemId]], tooltip: getRewardTooltip(manager, name, crop.level, crop) };
+            return { id: index, cells: [name, getManorName(manager, crop.procureManorId), String(crop.remaining), String(crop.price), String(crop.rewardType), String(crop.ownedCount), "0", String(crop.level), getRewardNames(manager, crop.reward1ItemIds), getRewardNames(manager, crop.reward2ItemIds)], tooltip: getRewardTooltip(manager, name, crop.level, crop) };
         }), true);
         this.setVisible(true);
     }
@@ -155,10 +174,17 @@ export class NCManorCropSellWnd { // NCManorCropSellWnd: NConsole 0x10063dfb (W*
         return row ? [row, this.arrEntries[Number(row.id)]] : [null, null];
     }
 
-    protected getMyCropCount() { // GetMyCropCnt 0x10134e80
+    public showDetail(detail: ManorProcureCropDetail_T) {
+        if (!this.pendingEntry || detail.cropId !== this.pendingEntry.cropId || this.pendingEntry !== this.getSelected()[1]) return;
+
+        this.pendingEntry = null;
+        this.changeWnd.showDetail(detail);
+    }
+
+    protected getMaxCount(remaining: number) { // GetMyCropCnt 0x10134e80, OnMax 0x10134490
         const [row] = this.getSelected();
 
-        return row ? parseInt(row.cells[5], 10) : 0;
+        return row ? Math.min(remaining, parseInt(row.cells[5], 10)) : 0;
     }
 
     protected notifyChangeSellValue(count: number, procure: ProcureEntry_T) { // 0x10134800
@@ -176,10 +202,11 @@ export class NCManorCropSellWnd { // NCManorCropSellWnd: NConsole 0x10063dfb (W*
     protected onChange() { // 0x101350e0
         const [row, entry] = this.getSelected();
 
-        if (!row) return;
+        if (!row || !this.isVisible() || !this.onBypass) return;
 
-        if (this.onBypass) this.onBypass(`manor_menu_select?ask=9&state=${entry.cropId}&time=0`);
+        this.pendingEntry = entry;
         this.changeWnd.setCrop(row.cells[0], row.cells[8], row.cells[9]);
+        this.onBypass(`manor_menu_select?ask=9&state=${entry.cropId}&time=0`);
     }
 
     protected onSell() { // 0x10135790

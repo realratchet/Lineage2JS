@@ -9,9 +9,12 @@ import type EffectLifetimeComponent from "../../rendering/components/effect-life
 
 export const APPENDIX_TEAM_RED = 4;
 export const APPENDIX_TEAM_BLUE = 8;
+export const APPENDIX_SELECTED_RED = 16;
+export const APPENDIX_SELECTED_BLUE = 32;
 
-const APPENDIX_STATES = [APPENDIX_TEAM_RED, APPENDIX_TEAM_BLUE];
-const APPENDIX_EFFECTS: Record<number, string> = { [APPENDIX_TEAM_RED]: "LineageEffect.e_u520_identifier_r", [APPENDIX_TEAM_BLUE]: "LineageEffect.e_u520_identifier_b" };
+const effectClasses: Record<number, string> = { [APPENDIX_TEAM_RED]: "LineageEffect.e_u520_identifier_r", [APPENDIX_TEAM_BLUE]: "LineageEffect.e_u520_identifier_b", [APPENDIX_SELECTED_RED]: "LineageEffect.e_u520_selected_r", [APPENDIX_SELECTED_BLUE]: "LineageEffect.e_u520_selected_b" };
+const APPENDIX_STATES = Object.keys(effectClasses).map(Number);
+export const APPENDIX_EFFECTS = Object.values(effectClasses);
 
 type AppendixEffect_T = { state: number, effect: GameObject };
 
@@ -58,10 +61,10 @@ export class PawnAppendixComponent extends ObjectComponent<BaseActor> {
         for (const state of APPENDIX_STATES) {
             if (!(this.state & state) || this.effects.some(entry => entry.state === state)) continue;
 
-            const effect = this.renderManager.getParent().getComponent("asset").createScriptObject(this.renderManager, this.library, APPENDIX_EFFECTS[state]) as EmitterActor;
+            const effect = this.renderManager.getParent().getComponent("asset").createScriptObject(this.renderManager, this.library, effectClasses[state]) as EmitterActor;
 
-            // FNAppendixEffect::Init 0x10492fc8: TrailerPrePivot.Z = 0.5 - DrawScale * mesh Origin.Z.
-            (effect.scriptProperties.get("TrailerPrePivot") as Vector3Arr)[2] = Math.fround(0.5 - (parent.getUnrealScriptProperty("DrawScale") as number) * mesh.meshOrigin.z);
+            // FNAppendixEffect::Init 0x10492fc8, 0x10493213
+            (effect.scriptProperties.get("TrailerPrePivot") as Vector3Arr)[2] = Math.fround((state < APPENDIX_SELECTED_RED ? 0.5 : 2) - (parent.getUnrealScriptProperty("DrawScale") as number) * mesh.meshOrigin.z);
             this.renderManager.addTransientEffect(effect, parent);
             effect.getComponent<EffectLifetimeComponent>("effectLifetime").updateTrailerTransform();
             this.effects.push({ state, effect });

@@ -1,9 +1,9 @@
 import type { NativeSkillEffect_T } from "../native-effects";
 import sZakenSelfTel from "./s-zaken-self-tel";
 
-// Engine.dll Init 0x79d205..0x79d2ee shares Return's emitter; 0x79d329..0x79d381: radius 30, ShotTime, color (0.3, 0.3, 0.9), mode 3, LE_Spotlight.
+// Engine.dll Init 0x79d205..0x79d2ee shares Return's emitter; 0x79d329..0x79d381: radius 30, ShotTime, color (0.3, 0.3, 0.9), mode 3, LE_Cylinder.
 export const castingEffects: NativeSkillEffect_T[] = [
-    { ...sZakenSelfTel[0], pawnLight: { color: [0.3, 0.3, 0.9], radius: 30, spot: true, target: "caster" } }
+    { ...sZakenSelfTel[0], pawnLight: { color: [0.3, 0.3, 0.9], radius: 30, target: "caster" } }
 ];
 
 const effects: NativeSkillEffect_T[] = [

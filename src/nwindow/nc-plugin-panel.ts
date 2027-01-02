@@ -3,8 +3,9 @@ import NCFrameCtrl from "./nc-frame-ctrl";
 import { FontType_T } from "./nwindow-canvas";
 import NWindowStyle from "./nwindow-style";
 import { SKIN_SLOTS } from "./skin-textures";
+import { PLUGIN_STYLE } from "@chronicle/nwindow/window-style";
 
-const TEX_BACK = "L2UI_CH3.MacroWnd.macro2_back";
+const { back: TEX_BACK, backWidth: BACK_WIDTH, backBottom: BACK_BOTTOM } = PLUGIN_STYLE;
 const TEX_CAPTION = "NWindow.ChatBack";
 const FRAME_HEIGHT = 20;
 const INSET = 12;
@@ -39,9 +40,9 @@ export class NCPluginPanel {
         this.element.dataset.window = "plugin-panel";
         this.element.tabIndex = -1;
         this.body = layer.createWindow(0, FRAME_HEIGHT, width, 17, this.element);
-        layer.tile(this.body, 0, 0, width, 12, 0, 0, 256, 12, TEX_BACK);
-        this.middle = layer.tile(this.body, 0, 12, width, 1, 0, 12, 256, 1, TEX_BACK);
-        this.bottom = layer.tile(this.body, 0, 13, width, 5, 0, 376, 256, 5, TEX_BACK);
+        layer.tile(this.body, 0, 0, width, 12, 0, 0, BACK_WIDTH, 12, TEX_BACK);
+        this.middle = layer.tile(this.body, 0, 12, width, 1, 0, 12, BACK_WIDTH, 1, TEX_BACK);
+        this.bottom = layer.tile(this.body, 0, 13, width, 5, 0, BACK_BOTTOM, BACK_WIDTH, 5, TEX_BACK);
         this.content = layer.createWindow(INSET, INSET, width - INSET * 2, 0, this.body);
         this.content.style.overflow = "hidden";
         this.buttonBar = layer.createWindow(INSET, INSET, width - INSET * 2, 0, this.body);
@@ -52,12 +53,7 @@ export class NCPluginPanel {
         this.minimizeButton.tabIndex = 0;
         this.minimizeButton.setAttribute("role", "button");
         this.minimizeButton.addEventListener("mousedown", event => event.stopPropagation());
-        this.minimizeButton.addEventListener("keydown", event => {
-            if (event.repeat || event.key !== "Enter" && event.key !== " ") return;
-            event.preventDefault();
-            this.layer.getManager().playButtonSound(true);
-            this.setMinimized(true);
-        });
+        layer.bindButtonKeys(this.minimizeButton, () => this.setMinimized(true));
 
         const canvas = layer.getManager().canvas, texture = canvas.getTexture(icon);
 
@@ -94,11 +90,7 @@ export class NCPluginPanel {
                 if (!dragged && up instanceof MouseEvent && (up.type === "mouseup" || up.type === "pointerup")) this.restore();
             });
         });
-        this.folded.addEventListener("keydown", event => {
-            if (event.repeat || event.key !== "Enter" && event.key !== " ") return;
-            event.preventDefault();
-            this.restore();
-        });
+        layer.bindButtonKeys(this.folded, () => this.restore(), false);
 
         layer.place(this.element, Math.max(0, Math.trunc((canvas.width - width) / 2)), 36);
         layer.root.addEventListener("resize", this.onResize);
@@ -136,12 +128,7 @@ export class NCPluginPanel {
                 button.tabIndex = 0;
                 button.setAttribute("role", "button");
                 button.setAttribute("aria-label", label);
-                button.addEventListener("keydown", event => {
-                    if (event.repeat || event.key !== "Enter" && event.key !== " ") return;
-                    event.preventDefault();
-                    this.layer.getManager().playButtonSound(true);
-                    press();
-                });
+                this.layer.bindButtonKeys(button, press);
                 y += 25;
             }
             this.buttonHeight = y;
@@ -151,7 +138,7 @@ export class NCPluginPanel {
         const bodyHeight = Math.max(24, this.contentHeight + this.buttonHeight + INSET * 2 + (this.buttonHeight ? 4 : 0));
         this.body.style.height = `${bodyHeight}px`;
         this.layer.place(this.bottom, 0, bodyHeight - 5);
-        this.layer.placeTile(this.middle, 0, 12, this.width, bodyHeight - 17, 0, 12, 256, 1, TEX_BACK);
+        this.layer.placeTile(this.middle, 0, 12, this.width, bodyHeight - 17, 0, 12, BACK_WIDTH, 1, TEX_BACK);
         this.height = FRAME_HEIGHT + bodyHeight;
         if (!this.minimized) this.element.style.height = `${this.height}px`;
         this.keepOnScreen();

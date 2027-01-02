@@ -1,8 +1,8 @@
 import { NativeFunctionIndex_T } from "../../ue-script/native-function-index";
-import { AnimationAction, AnimationClip, AnimationMixer, KeyframeTrack, LoopOnce, LoopRepeat, Matrix4, Material, Mesh, Skeleton, Texture, Vector3, Quaternion, Bone } from "three";
+import { AnimationAction, AnimationClip, AnimationMixer, KeyframeTrack, LoopOnce, LoopRepeat, Matrix4, Material, Mesh, Skeleton, Texture, Vector3, Quaternion, Bone, Object3D } from "three";
 import { COMPONENT_EVENT_NOT_HANDLED, ComponentEventResult_T, ObjectComponent } from "../../game/components";
 import { SCRIPT_NATIVE_EVENT, ScriptComponent } from "../../game/script-component";
-import { ANIMATION_NOTIFY_EVENT } from "../../audio/components/sound-component";
+import { ANIMATION_NOTIFY_EVENT } from "./actor-event-component";
 import { isScriptSlot, ScriptNativeCall_T, ScriptValue_T } from "../../ue-script/vm";
 import { PAWN_COLLISION_SIZE_CHANGED_EVENT, type PawnMovementState_T } from "../../physics/components/pawn-movement-component";
 import type BaseActor from "../../base-actor";
@@ -20,9 +20,35 @@ export const MESHES_CHANGED_EVENT = "meshesChanged";
 export const MESH_SCALE_CHANGED_EVENT = "meshScaleChanged";
 const MOVEMENT_TWEEN_TIME = 0.1;
 const IDLE_TWEEN_TIME = MOVEMENT_TWEEN_TIME * 2;
+const SWIM_TWEEN_TIME = 0.5;
+const SWIM_END_TWEEN_TIME = 0.4;
 const cacheOnceAnimations = new WeakMap<AnimationClip, AnimationClip>();
 const tmpBlendPosition = new Vector3(), tmpBlendPreviousPosition = new Vector3(), tmpBlendQuaternion = new Quaternion(), tmpBlendParent = new Quaternion(), tmpBlendAncestor = new Quaternion();
 const cacheTweenTwins = new WeakMap<AnimationClip, AnimationClip[]>();
+const cacheLinkedAnimations = new WeakMap<AnimationClip, Map<string, AnimationClip>>();
+
+function copyClip(clip: AnimationClip, tracks: KeyframeTrack[]): AnimationClip {
+    const copy = new AnimationClip(clip.name, clip.duration, tracks, clip.blendMode);
+
+    for (const key of Object.keys(clip))
+        if (!(key in copy)) (copy as any)[key] = (clip as any)[key];
+
+    return copy;
+}
+
+function getLinkedAnimation(clip: AnimationClip, missing: LocalSpaceSkeleton["unlinkedTracks"]): AnimationClip {
+    let links = cacheLinkedAnimations.get(clip);
+    if (!links) cacheLinkedAnimations.set(clip, links = new Map());
+
+    let linked = links.get(missing.key);
+    if (!linked) {
+        const tracks = clip.tracks.filter(track => !missing.names.has(track.name));
+        linked = tracks.length === clip.tracks.length ? clip : copyClip(clip, tracks);
+        links.set(missing.key, linked);
+    }
+
+    return linked;
+}
 
 function getTweenTwin(clip: AnimationClip, mixer: AnimationMixer, mesh: Mesh): AnimationClip { // A restart cannot reset an action that is still fading.
     let twins = cacheTweenTwins.get(clip);
@@ -38,10 +64,7 @@ function getTweenTwin(clip: AnimationClip, mixer: AnimationMixer, mesh: Mesh): A
         if (twin !== clip && (!action || !action.enabled || !action.isScheduled())) return twin;
     }
 
-    const twin = new AnimationClip(clip.name, clip.duration, clip.tracks, clip.blendMode);
-
-    for (const key of Object.keys(clip))
-        if (!(key in twin)) (twin as any)[key] = (clip as any)[key];
+    const twin = copyClip(clip, clip.tracks);
 
     twins.push(twin);
     cacheTweenTwins.set(twin, twins);
@@ -69,6 +92,7 @@ function getOnceAnimation(clip: AnimationClip): AnimationClip {
     (once as any).attackEffectFrame = (clip as any).attackEffectFrame;
     (once as any).framerate = (clip as any).framerate;
     (once as any).attackEndEffectFrame = (clip as any).attackEndEffectFrame;
+    (once as any).isFaceRotation = (clip as any).isFaceRotation;
     cacheOnceAnimations.set(clip, once);
 
     return once;
@@ -116,6 +140,8 @@ export class AnimationComponent extends ObjectComponent<BaseActor> {
     protected readonly renderManager: RenderManager;
     protected mixer: SkeletalAnimationMixer;
     protected meshes: Mesh[] = [];
+    protected arrUnboundAttachments: UnboundAttachment_T[] = null;
+    protected unboundAttachmentRoot: Object3D = null;
     protected meshResources = new Set<Material | Texture>();
     protected currAnimations = new WeakMap<Mesh, AnimationAction>();
     protected prevAnimations = new WeakMap<Mesh, AnimationAction[]>();
@@ -132,6 +158,7 @@ export class AnimationComponent extends ObjectComponent<BaseActor> {
     protected animationTweenEndTime = 0;
     protected simulationSuspendedAt: number = null;
     protected isFrozen = false;
+    protected heldPoseTime = 0;
     protected readonly boneScalers = new Map<string | number, BoneScaler_T>();
     protected readonly tweenTimeScales = new Map<AnimationAction, number>();
     protected isAnimationsInit = false;
@@ -227,6 +254,19 @@ export class AnimationComponent extends ObjectComponent<BaseActor> {
         if (enabled && this.animBlends.size) this.updateAnimOverlay();
     }
 
+    public holdPose(deltaTime: number, interval: number): void {
+        const action = this.animationNotifyAction;
+
+        if (!action || action.time <= deltaTime) return;
+
+        this.heldPoseTime += deltaTime;
+        if (this.heldPoseTime >= interval) {
+            this.heldPoseTime -= interval;
+            return;
+        }
+        for (const mesh of this.meshes) this.mixer.holdPose(mesh);
+    }
+
     public onEvent(type: string, data: unknown): ComponentEventResult_T<ScriptValue_T | void> {
         if (type === PAWN_COLLISION_SIZE_CHANGED_EVENT || type === MESH_SCALE_CHANGED_EVENT) {
             this.placeMeshes();
@@ -287,6 +327,16 @@ export class AnimationComponent extends ObjectComponent<BaseActor> {
 
             if (!groups) throw new Error(`Animation '${clip.name}' has no decoded group names.`);
             return groups.some(name => name.toLowerCase() === group);
+        }
+
+        if (name === "linkmesh") { // AActor::execLinkMesh C4 0x106699d0
+            if (context !== this.getParent()) throw new Error(`'${context.scriptClassId}' cannot use '${this.getParent().type}' animation.`);
+            if ((call.args[0] ?? null) !== (context.getUnrealScriptProperty("Mesh") ?? null)) throw new Error(`'${context.scriptClassId}' cannot change its mesh to '${call.args[0]}'.`);
+
+            const script = this.getComponent<ScriptComponent>("script"), headScale = context.getUnrealScriptProperty("HeadScale") as number;
+
+            if (script.getVM().isA(context, "Pawn") && headScale !== 1) script.call("SetHeadScale", [headScale]);
+            return;
         }
 
         if (name === "playanimum") { // APawn::execPlayAnimUM 0x92f280..0x92f38c.
@@ -435,9 +485,9 @@ export class AnimationComponent extends ObjectComponent<BaseActor> {
         return blend;
     }
 
-    public setBoneDirection(name: string, roll: number): void {
+    public setBoneDirection(name: string, roll: number, yaw: number = 0): void {
         for (const mesh of this.meshes as LitSkinnedMesh[])
-            if (mesh.skeleton && !(mesh as any).isBoneAttachment && !(mesh as any).sharesSkeleton) mesh.skeleton.setBoneDirection(name, roll);
+            if (mesh.skeleton && !(mesh as any).isBoneAttachment && !(mesh as any).sharesSkeleton) mesh.skeleton.setBoneDirection(name, roll, yaw);
     }
 
     protected updateAnimOverlay(): void {
@@ -623,9 +673,20 @@ export class AnimationComponent extends ObjectComponent<BaseActor> {
         }
     }
 
-    public setMeshes(meshes: Mesh[], preserveAnimation: boolean = false): void {
+    public setMeshes(meshes: Mesh[], preserveAnimation: boolean = false, replacesResource: boolean = false): void {
         const parent = this.getParent();
         const skeletons: LocalSpaceSkeleton[] = [];
+        const retainUnbound = replacesResource ? (object: Object3D, name: string, absolute: boolean) => {
+            if (!this.arrUnboundAttachments) this.arrUnboundAttachments = [];
+            if (!this.unboundAttachmentRoot) {
+                this.unboundAttachmentRoot = new Object3D();
+                this.unboundAttachmentRoot.visible = false; // FDynamicActor::Render C4 0x1061ece0 skips unresolved attachments.
+                parent.add(this.unboundAttachmentRoot);
+            }
+
+            this.arrUnboundAttachments.push({ object: new WeakRef(object), name, absolute, position: object.position.clone(), rotation: object.quaternion.clone(), scale: object.scale.clone() });
+            return this.unboundAttachmentRoot;
+        } : null;
 
         for (const mesh of meshes) {
             const skeleton = (mesh as any).skeleton as LocalSpaceSkeleton;
@@ -635,7 +696,7 @@ export class AnimationComponent extends ObjectComponent<BaseActor> {
         for (const mesh of this.meshes) {
             const skeleton = (mesh as any).skeleton as LocalSpaceSkeleton;
 
-            if (skeleton && !skeletons.includes(skeleton)) skeleton.transferAttachments(skeletons);
+            if (skeleton && !skeletons.includes(skeleton)) skeleton.transferAttachments(skeletons, retainUnbound);
         }
 
         const wasSuspended = this.simulationSuspendedAt !== null;
@@ -670,6 +731,17 @@ export class AnimationComponent extends ObjectComponent<BaseActor> {
             mesh.frustumCulled = false;
             parent.add(mesh);
         }
+        if (this.arrUnboundAttachments) this.arrUnboundAttachments = this.arrUnboundAttachments.filter(entry => {
+            const child = entry.object.deref();
+
+            if (!child || child.parent !== this.unboundAttachmentRoot) return false;
+            if (!skeletons.some(skeleton => skeleton.attachObject(child, entry.name, entry.absolute))) return true;
+
+            child.position.copy(entry.position);
+            child.quaternion.copy(entry.rotation);
+            child.scale.copy(entry.scale);
+            return false;
+        });
 
         for (const [name, scaler] of this.boneScalers) this.setBoneScale(name, scaler.scale);
 
@@ -677,6 +749,16 @@ export class AnimationComponent extends ObjectComponent<BaseActor> {
         this.placeMeshes();
         this.dispatchEvent(MESHES_CHANGED_EVENT, meshes);
         this.renderManager.invalidatePawnLighting(parent);
+    }
+
+    public detachUnboundAttachment(object: Object3D): boolean {
+        const index = this.arrUnboundAttachments?.findIndex(entry => entry.object.deref() === object) ?? -1;
+
+        if (index < 0) return false;
+
+        this.arrUnboundAttachments.splice(index, 1);
+        object.removeFromParent();
+        return true;
     }
 
     protected replaceMeshActions(meshes: Mesh[]): void {
@@ -725,18 +807,23 @@ export class AnimationComponent extends ObjectComponent<BaseActor> {
     protected copyMeshAction(source: AnimationAction, mesh: Mesh): AnimationAction {
         if (!source.isScheduled()) return null;
 
-        const sourceClip = source.getClip();
+        const sourceClip = source.getClip(), skeleton = (mesh as LitSkinnedMesh).skeleton;
         let clip = sourceClip;
 
-        if ((mesh as LitSkinnedMesh).skeleton?.rootBoneSource) {
+        if (skeleton?.rootBoneSource) {
             const animations = (mesh as any).meshAnimations as Record<string, AnimationClip>;
             const name = Object.keys(animations).find(name => name.toLowerCase() === sourceClip.name.toLowerCase());
 
             if (!name) return null;
 
             clip = source.loop === LoopOnce ? getOnceAnimation(animations[name]) : animations[name];
-            if (this.mixer.existingAction(clip, mesh)?.isScheduled()) clip = getTweenTwin(clip, this.mixer, mesh);
+        } else if (skeleton?.unlinkedTracks) {
+            const original = cacheTweenTwins.get(sourceClip)?.[0] ?? sourceClip;
+            const linked = getLinkedAnimation(original, skeleton.unlinkedTracks);
+
+            if (linked !== original) clip = linked;
         }
+        if ((skeleton?.rootBoneSource || clip !== sourceClip) && this.mixer.existingAction(clip, mesh)?.isScheduled()) clip = getTweenTwin(clip, this.mixer, mesh);
 
         const action = this.mixer.clipAction(clip, mesh);
         const durationScale = sourceClip.duration > 0 ? clip.duration / sourceClip.duration : 1;
@@ -821,8 +908,7 @@ export class AnimationComponent extends ObjectComponent<BaseActor> {
         (this.basicActorAnimations as any)[key] = resolvedName;
     }
 
-    public playMovement(state: PawnMovementState_T): void {
-        const tweenTime = state === "idle" || state === "swimmingIdle" ? IDLE_TWEEN_TIME : MOVEMENT_TWEEN_TIME;
+    public playMovement(state: PawnMovementState_T, tweenTime: number = this.getMovementTweenTime(state)): void {
         const fishing = state === "idle" ? this.findComponent<PawnFishingComponent>("pawnFishing") : null;
         const fishingAnimation = fishing && fishing.getIdleAnimationName();
         const animation = fishingAnimation || this.getMovementAnimation(state);
@@ -830,6 +916,14 @@ export class AnimationComponent extends ObjectComponent<BaseActor> {
         if (state === "turning" && animation.toLowerCase() === "none") return;
 
         this.play(animation, tweenTime, this.getMovementRate(state, fishingAnimation));
+    }
+
+    protected getMovementTweenTime(state: PawnMovementState_T): number { // APawn::UpdateMovementAnimation C4 0x105ebd60
+        if (state === "idle" || state === "swimmingIdle") return IDLE_TWEEN_TIME;
+        if (state === "swimming") return SWIM_TWEEN_TIME;
+
+        const swim = this.actorAnimations[this.basicActorAnimations.swimming];
+        return (state === "walking" || state === "running") && swim && swim !== this.actorAnimations[this.basicActorAnimations[state]] && this.animationNotifyAction?.getClip() === swim ? SWIM_END_TWEEN_TIME : MOVEMENT_TWEEN_TIME;
     }
 
     protected getMovementAnimation(state: PawnMovementState_T): string {
@@ -843,7 +937,7 @@ export class AnimationComponent extends ObjectComponent<BaseActor> {
 
     public getMovementRate(state: PawnMovementState_T, fishingAnimation: string): number {
         const parent = this.getParent();
-        const isScaled = fishingAnimation || (state === "idle" || state === "turning" || state === "swimmingIdle" || state === "walking" || state === "running" || state === "swimming") && parent.scriptClassId;
+        const isScaled = fishingAnimation || (state === "idle" || state === "turning" || state === "swimmingIdle" || state === "walking" || state === "running" || state === "swimming" || state === "falling") && parent.scriptClassId;
         let rate = isScaled ? parent.getUnrealScriptProperty("NonAttackSpeedRate") as number : 1;
 
         if ((state === "walking" || state === "running") && parent.scriptClassId) {
@@ -974,7 +1068,8 @@ export class AnimationComponent extends ObjectComponent<BaseActor> {
             const prevActs = this.prevAnimations.get(mesh) || [];
             const currAct = this.currAnimations.get(mesh) || null;
             const meshAnimations = (mesh as any).meshAnimations as Record<string, AnimationClip>;
-            const meshClip = (mesh as any).skeleton?.rootBoneSource
+            const skeleton = (mesh as LitSkinnedMesh).skeleton;
+            const meshClip = skeleton?.rootBoneSource
                 ? meshAnimations[Object.keys(meshAnimations).find(name => name.toLowerCase() === resolvedName.toLowerCase())]
                 : sourceClip;
 
@@ -984,7 +1079,8 @@ export class AnimationComponent extends ObjectComponent<BaseActor> {
                 continue;
             }
 
-            const clip = loop ? meshClip : getOnceAnimation(meshClip);
+            let clip = loop ? meshClip : getOnceAnimation(meshClip);
+            if (skeleton?.unlinkedTracks && !skeleton.rootBoneSource) clip = getLinkedAnimation(clip, skeleton.unlinkedTracks);
             const twins = cacheTweenTwins.get(clip);
             let nextAct = currAct && twins && twins.includes(currAct.getClip()) ? currAct : mixer.clipAction(clip, mesh);
 
@@ -1091,12 +1187,16 @@ export class AnimationComponent extends ObjectComponent<BaseActor> {
         this.renderManager.releaseMeshResources(this.meshResources);
 
         this.meshes = [];
+        this.arrUnboundAttachments = null;
+        if (this.unboundAttachmentRoot) this.unboundAttachmentRoot.removeFromParent();
+        this.unboundAttachmentRoot = null;
     }
 }
 
 type AnimBlend_T = { alpha: number, targetAlpha: number, interval: number, inTime: number, bone: string, globalPose: boolean, notify: boolean };
 type AnimChannel_T = { clip: AnimationClip, loop: boolean, lastFrame: number, rate: number, oldRate: number, frame: number, tweenRate: number, tweenStart: number, previousClip: AnimationClip, previousFrame: number };
 type BoneScaler_T = { scale: number, bones: Map<Bone, Vector3> };
+type UnboundAttachment_T = { object: WeakRef<Object3D>, name: string, absolute: boolean, position: Vector3, rotation: Quaternion, scale: Vector3 };
 type BasicActorAnimations_T = Record<PawnMovementState_T, string>;
 
 export class ExtraMeshAnimationComponent extends AnimationComponent {

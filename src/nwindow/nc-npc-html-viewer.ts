@@ -1,5 +1,5 @@
 import NDomLayer from "./ndom";
-import NCHtmlViewer from "./nc-html-viewer";
+import NCHtmlViewer from "@chronicle/nwindow/nc-html-viewer";
 import { FontType_T } from "./nwindow-canvas";
 import { SKIN_SLOTS } from "./skin-textures";
 import SysString_T from "./sys-string";
@@ -11,14 +11,13 @@ const HEIGHT = 401;
 const TITLE_HEIGHT = 20;
 const TITLE_SYSSTRING = SysString_T.Chat;
 const TEX_BACK = "L2UI_ch3.NpcWnd.Npc1_back";
-const TEX_FRAME_LEFT = SKIN_SLOTS.frameLeft;
-const TEX_FRAME_MID = SKIN_SLOTS.frameMid;
-const TEX_FRAME_RIGHT = SKIN_SLOTS.frameRight;
-const TEX_CLOSE = SKIN_SLOTS.frameClose;
-const TEX_CLOSE_DOWN = SKIN_SLOTS.frameCloseDown;
+export const TEX_HELP_BACK = "L2UI_ch3.NpcWnd.Npc2_back";
+const frameTextures = SKIN_SLOTS;
 
 export class NCNPCHtmlViewer { // NCNPCHtmlViewer (vtable 0x101a8b70): NCConsole 0x100608f4 chat instance 310x401, OnCreate 0x1003f510, paint 0x1003c840.
-    public static getTextures(): string[] { return [TEX_BACK, TEX_FRAME_LEFT, TEX_FRAME_MID, TEX_FRAME_RIGHT, TEX_CLOSE, TEX_CLOSE_DOWN, `?${TEX_CLOSE}_over`, ...NCHtmlViewer.getTextures()]; }
+    public static getTextures(): string[] {
+        return [TEX_BACK, TEX_HELP_BACK, `?${frameTextures.frameClose}_over`, frameTextures.frameLeft, frameTextures.frameMid, frameTextures.frameRight, frameTextures.frameClose, frameTextures.frameCloseDown, ...NCHtmlViewer.getTextures()];
+    }
 
     public readonly element: HTMLDivElement;
     public onBypass: (command: string) => void = null;
@@ -27,7 +26,7 @@ export class NCNPCHtmlViewer { // NCNPCHtmlViewer (vtable 0x101a8b70): NCConsole
     public onConfirm: (text: string, onOk: () => void) => void = null;
     public onClose: () => void = null;
     protected readonly layer: NDomLayer;
-    protected readonly frame: HTMLDivElement;
+    protected frame: HTMLDivElement;
     protected readonly viewer: NCHtmlViewer;
     protected titleText: HTMLDivElement = null;
     protected readonly titleId: number;
@@ -35,33 +34,46 @@ export class NCNPCHtmlViewer { // NCNPCHtmlViewer (vtable 0x101a8b70): NCConsole
     public constructor(layer: NDomLayer, height = HEIGHT, titleId = TITLE_SYSSTRING, background = TEX_BACK) {
         this.layer = layer;
         this.titleId = titleId;
-
-        this.element = layer.createWindow(0, 0, WIDTH, height);
+        this.element = layer.createWindow(0, 0, ...this.getSize(height));
         this.element.hidden = true;
-        layer.tile(this.element, 0, TITLE_HEIGHT, WIDTH, height - TITLE_HEIGHT, 0, 0, WIDTH, height - TITLE_HEIGHT, background);
+        this.frame = this.createFrame(background);
 
-        this.frame = layer.createWindow(0, 0, WIDTH, TITLE_HEIGHT, this.element); // NCFrameCtrl ctor(1,0,0) at (0,0,W,20), paint 0x10011caa..0x10011d14.
-        layer.tile(this.frame, 0, 0, 16, TITLE_HEIGHT, 0, 0, 16, TITLE_HEIGHT, TEX_FRAME_LEFT);
-        layer.tile(this.frame, 16, 0, WIDTH - 32, TITLE_HEIGHT, 0, 0, 32, TITLE_HEIGHT, TEX_FRAME_MID);
-        layer.tile(this.frame, WIDTH - 16, 0, 16, TITLE_HEIGHT, 0, 0, 16, TITLE_HEIGHT, TEX_FRAME_RIGHT);
-        this.setTitle(layer.getManager().getSysString(titleId));
-
-        const close = layer.button(this.frame, WIDTH - 23, 3, 15, 15, TEX_CLOSE, TEX_CLOSE_DOWN, null, null, () => {
-            layer.getManager().playWindowCloseSound();
-            this.hide();
-
-            if (this.onClose) this.onClose();
-        });
-        close.setAttribute("aria-label", "Close");
-
-        this.frame.addEventListener("mousedown", event => { if (event.button === 0 && !close.contains(event.target as Node)) this.beginDrag(event); });
-
-        this.viewer = new NCHtmlViewer(layer, this.element, 7, 30, WIDTH - 14, height - 37);
+        this.viewer = new NCHtmlViewer(layer, this.element, ...this.getViewerRect(height));
         this.viewer.onBypass = command => { if (this.onBypass) this.onBypass(command); };
         this.viewer.onLink = path => { if (this.onLink) this.onLink(path); };
         this.viewer.onFile = path => { if (this.onFile) this.onFile(path); };
         this.viewer.onConfirm = (text, onOk) => this.onConfirm(text, onOk);
         this.viewer.onHide = () => this.hide();
+    }
+
+    protected getSize(height: number): [number, number] { return [WIDTH, height]; }
+    protected getViewerRect(height: number): [number, number, number, number] { return [7, 30, WIDTH - 14, height - 37]; }
+
+    protected createFrame(background: string) {
+        const layer = this.layer, height = parseInt(this.element.style.height);
+
+        layer.tile(this.element, 0, TITLE_HEIGHT, WIDTH, height - TITLE_HEIGHT, 0, 0, WIDTH, height - TITLE_HEIGHT, background);
+
+        const frame = this.frame = layer.createWindow(0, 0, WIDTH, TITLE_HEIGHT, this.element); // NCFrameCtrl ctor(1,0,0) at (0,0,W,20), paint 0x10011caa..0x10011d14.
+        layer.tile(frame, 0, 0, 16, TITLE_HEIGHT, 0, 0, 16, TITLE_HEIGHT, frameTextures.frameLeft);
+        layer.tile(frame, 16, 0, WIDTH - 32, TITLE_HEIGHT, 0, 0, 32, TITLE_HEIGHT, frameTextures.frameMid);
+        layer.tile(frame, WIDTH - 16, 0, 16, TITLE_HEIGHT, 0, 0, 16, TITLE_HEIGHT, frameTextures.frameRight);
+        this.setTitle(layer.getManager().getSysString(this.titleId));
+
+        const close = layer.button(frame, WIDTH - 23, 3, 15, 15, frameTextures.frameClose, frameTextures.frameCloseDown, null, null, () => {
+            layer.getManager().playWindowCloseSound();
+            this.close();
+        });
+        close.setAttribute("aria-label", "Close");
+
+        frame.addEventListener("mousedown", event => { if (event.button === 0 && !close.contains(event.target as Node)) this.beginDrag(event); });
+        return frame;
+    }
+
+    protected close() {
+        this.hide();
+
+        if (this.onClose) this.onClose();
     }
 
     protected setTitle(title: string) { // NCFrameCtrl 0x10011d6a: integer-halve text height before centering.

@@ -319,9 +319,9 @@ export class ShadowProjector {
 
     public finish(): void { this.arrBatchReceivers.length = 0; }
 
-    // RenderLevel 0x10651b29 draws the projected BSP after all solid surfaces and actors.
+    // RenderLevel 0x10689bcf draws the projected BSP after all solid surfaces and actors.
     protected drawBatch(renderer: THREE.WebGLRenderer, scene: Scene, camera: Camera): void {
-        for (const { mesh, source, group } of this.arrBatchReceivers) this.drawReceiver(renderer, scene, camera, mesh, source, group, -4); // FProjectorRenderBatch::Render 0x1062ff68
+        for (const { mesh, source, group } of this.arrBatchReceivers) this.drawReceiver(renderer, scene, camera, mesh, source, group, -4); // FProjectorRenderBatch::Render 0x1065fec7
         this.finish();
     }
 

@@ -1,10 +1,10 @@
 import { AnimationAction } from "three";
 import { ObjectComponent } from "../../game/components";
-import { NPC_ENTER_EVENT } from "../../audio/components/sound-component";
+import { NPC_ENTER_EVENT } from "./actor-event-component";
 import { EPhysics_T } from "@l2js/engine/contracts/actor";
 import { PMoveType_T, type INpcEnterEvent } from "@l2js/engine/contracts/pawn";
 import { getProperty, setProperty, type ScriptHost_T, type ScriptValue_T } from "../../ue-script/vm";
-import { MountType_T } from "../../network/game-packets";
+import { MountType_T } from "@chronicle/network/game-packets";
 import type AnimationComponent from "./animation-component";
 import type PawnMovementComponent from "../../physics/components/pawn-movement-component";
 import type { ScriptComponent } from "../../game/script-component";
@@ -122,12 +122,27 @@ export class NpcLifecycleComponent extends ObjectComponent<BaseActor> {
             if (script.hasFunction("NotifyDie")) script.call("NotifyDie");
         }
 
-        this.getComponent<AnimationComponent>("animation").playDeath();
+        this.getComponent<AnimationComponent>("animation").playDeath(this.getStateDeathAnimation());
 
         if (parent.ridePawn && parent.rideType === MountType_T.WYVERN) {
             this.deathSkyAnimation = parent.getAnimationAction().getClip().name.toLowerCase();
             this.isDeathFalling = true;
         }
+    }
+
+    public getStateDeathAnimation(): string | undefined { // GetDeathAnimName 0x105dd750: swimming, then sitting, then the usual one.
+        const parent = this.getParent();
+
+        if (!parent.scriptClassId) return undefined;
+
+        const weapon = parent.getUnrealScriptProperty("CurWeaponType") as number;
+        const swim = this.getComponent<PawnMovementComponent>("pawnMovement").getPhysicsMode() === "swimming" ? (parent.getUnrealScriptProperty("SwimDeathAnimName") as string[])[weapon] : "None";
+
+        if (swim.toLowerCase() !== "none") return swim;
+
+        const sit = getProperty(this.initializeController(), "WaitType") === 0 ? (parent.getUnrealScriptProperty("SitDeathAnimName") as string[])[weapon] : "None";
+
+        return sit.toLowerCase() !== "none" ? sit : undefined;
     }
 
     public resetDeath(): void {

@@ -1,4 +1,4 @@
-import UParticleEmitter, { type IEmitterDecodeInfo } from "./un-particle-emitter"
+import UParticleEmitter, { type IEmitterDecodeInfo } from "@chronicle/assets/unreal/emitters/un-particle-emitter"
 import type { UStaticMesh } from "../static-mesh/un-static-mesh";
 import type { DecodeLibraryBuilder } from "../decode-library-builder";
 

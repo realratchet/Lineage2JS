@@ -12,6 +12,7 @@ export class PortalVisibility {
     public rejected = 0;
     protected readonly visibility = new ZoneVisibility();
     protected outdoorMask = 0n;
+    protected backdropMask = 0n;
     protected visibleMask = 0n;
 
     public constructor(protected readonly bounds: MeshBounds) {}
@@ -23,11 +24,13 @@ export class PortalVisibility {
 
         tmpFrustum.setFromProjectionMatrix(tmpMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), WebGLCoordinateSystem, camera.reversedDepth);
         this.outdoorMask = sector.outdoorZoneMask;
+        this.backdropMask = sector.backdropZoneMask;
         this.visibleMask = this.visibility.prepare(sector, camera.position, tmpFrustum, (1n << 64n) - 1n);
         return this.visibility.active;
     }
 
     public hasExteriorView(): boolean { return !this.visibility.active || !!(this.visibleMask & this.outdoorMask); }
+    public hasSkyView(): boolean { return !this.visibility.active || !!(this.visibleMask & (this.outdoorMask | this.backdropMask)); }
 
     protected isVisible(item: any, currentSector: SectorObject): boolean {
         const object = item.object, material = item.material, geometry = item.geometry;

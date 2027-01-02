@@ -4,10 +4,16 @@
 uniform vec3 diffuse;
 #ifdef USE_TEX_MODIFIER
 uniform vec3 texModifierColor;
-uniform float texModifierAlpha;
 #else
 const vec3 texModifierColor = vec3(1.0);
+#endif
+#if defined(USE_TEX_MODIFIER) || (defined(USE_ACTOR_VIEW_FADE) && !defined(USE_ACTOR_VIEW_ATTRIBUTE))
+uniform float texModifierAlpha;
+#else
 const float texModifierAlpha = -1.0;
+#endif
+#ifdef USE_ACTOR_VIEW_ATTRIBUTE
+flat varying float vActorViewAlpha;
 #endif
 uniform float opacity;
 #ifdef USE_PAWN_MATERIALS
@@ -952,6 +958,19 @@ void main() {
 
     #include <l2_fog_fragment>
 
+    #ifdef USE_ACTOR_VIEW_FADE
+        #ifdef USE_ACTOR_VIEW_ATTRIBUTE
+            float actorAlpha = vActorViewAlpha;
+        #else
+            float actorAlpha = texModifierAlpha < 0.0 ? 1.0 : texModifierAlpha;
+        #endif
+        if (actorAlpha == 0.0) discard;
+        #ifdef USE_ACTOR_VIEW_OPAQUE
+            gl_FragColor.a = actorAlpha;
+        #else
+            gl_FragColor.a *= actorAlpha;
+        #endif
+    #else
     if (texModifierAlpha >= 0.0) {
         if (texModifierAlpha == 0.0) discard;
         #ifdef PAWN_FADE_NEUTRAL
@@ -965,12 +984,17 @@ void main() {
             gl_FragColor.a *= vTerrainDecorationFade;
         #endif
     }
+    #endif
 
     #ifdef USE_SPECULAR_PASS
         #ifdef USE_FOG
             specularPass *= 1.0 - fogFactor;
         #endif
-        if (texModifierAlpha >= 0.0) specularPass *= texModifierAlpha;
+        #ifdef USE_ACTOR_VIEW_FADE
+            specularPass *= actorAlpha;
+        #else
+            if (texModifierAlpha >= 0.0) specularPass *= texModifierAlpha;
+        #endif
         #ifndef USE_ALPHA_CORE
             gl_FragColor.rgb = min(gl_FragColor.rgb, 1.0) * gl_FragColor.a;
         #endif

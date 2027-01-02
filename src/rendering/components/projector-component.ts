@@ -46,6 +46,7 @@ export class ProjectorComponent {
         this.shadowProjector.setExtendedShadows(enabled && extended);
     }
 
+    public getFrameRate(): number { return 1000 / this.pawnShadowFrameTime; }
     public isPawnShadowLimited(): boolean { return this.pawnShadowLimited; }
 
     public isLargeShadowCaster(radius: number, position: Vector3, playerPosition: Vector3): boolean {
@@ -88,7 +89,7 @@ export class ProjectorComponent {
         const sector = this.getSector(tmpFocusPosition);
         let sun: DynamicLight = null;
 
-        if (sector && timeOfDay >= 6) // UL2NEnvManager::IsDay 0x104e73a0: 6..24
+        if (sector && timeOfDay >= 6) // UL2NEnvManager::IsDay 0x105120c0: 6..24
             for (const light of sector.lightList)
                 if (light.isSunlight) {
                     sun = light;

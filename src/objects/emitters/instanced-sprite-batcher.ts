@@ -26,6 +26,20 @@ const tmpProjFront = new Vector3();
 const tmpProjRight = new Vector3();
 const cacheMaterialKey = new WeakMap<ShaderMaterial, { textureUuid: string; key: string }>();
 
+function attachSpritePlane(geometry: InstancedBufferGeometry): void {
+    geometry.setIndex(baseGeometry.index);
+    geometry.setAttribute("position", baseGeometry.attributes.position);
+    geometry.setAttribute("uv", baseGeometry.attributes.uv);
+}
+
+function disposeSpriteGeometry(geometry: InstancedBufferGeometry): void {
+    // Drop shared attributes before dispose so other batches keep their buffers.
+    geometry.deleteAttribute("position");
+    geometry.deleteAttribute("uv");
+    geometry.setIndex(null);
+    geometry.dispose();
+}
+
 function materialKey(material: ShaderMaterial): string {
     const map = material.uniforms?.map?.value;
     const textureUuid = map?.uuid ?? "none";
@@ -120,9 +134,7 @@ class SpriteParticleBatch {
         this.sourceMaterial = sourceMaterial;
         const fixedNormal = sourceMaterial.defines?.USE_FIXED_NORMAL !== undefined;
         const geometry = new InstancedBufferGeometry();
-        geometry.setIndex(baseGeometry.index);
-        geometry.setAttribute("position", baseGeometry.attributes.position);
-        geometry.setAttribute("uv", baseGeometry.attributes.uv);
+        attachSpritePlane(geometry);
         geometry.instanceCount = 0;
 
         const material = new ShaderMaterial();
@@ -148,26 +160,13 @@ class SpriteParticleBatch {
         this.mesh.geometry.instanceCount = 0;
     }
 
-    protected disposeGeometry(): void {
-        const geometry = this.mesh.geometry;
-
-        // Drop shared attributes before dispose so other batches keep their buffers.
-        geometry.deleteAttribute("position");
-        geometry.deleteAttribute("uv");
-        geometry.setIndex(null);
-        geometry.dispose();
-    }
-
     public resetGeometry(): void {
-        this.disposeGeometry();
-        const geometry = this.mesh.geometry;
-        geometry.setIndex(baseGeometry.index);
-        geometry.setAttribute("position", baseGeometry.attributes.position);
-        geometry.setAttribute("uv", baseGeometry.attributes.uv);
+        disposeSpriteGeometry(this.mesh.geometry);
+        attachSpritePlane(this.mesh.geometry);
     }
 
     public dispose(keepMaterial = false) {
-        this.disposeGeometry();
+        disposeSpriteGeometry(this.mesh.geometry);
         if (this.spriteBuffers) this.spriteBuffers.dispose();
         if (!keepMaterial) this.mesh.material.dispose();
     }
@@ -350,10 +349,7 @@ class MergedSpriteBatch extends Mesh<InstancedBufferGeometry, MeshBasicMaterial>
     }
 
     public dispose() {
-        this.geometry.deleteAttribute("position");
-        this.geometry.deleteAttribute("uv");
-        this.geometry.setIndex(null);
-        this.geometry.dispose();
+        disposeSpriteGeometry(this.geometry);
     }
 
     public onAfterRender() {
@@ -369,9 +365,7 @@ class MergedSpriteBatch extends Mesh<InstancedBufferGeometry, MeshBasicMaterial>
         if (count > this.capacity) {
             if (this.capacity) this.dispose();
             this.capacity = Math.pow(2, Math.ceil(Math.log2(count)));
-            geometry.setIndex(baseGeometry.index);
-            geometry.setAttribute("position", baseGeometry.attributes.position);
-            geometry.setAttribute("uv", baseGeometry.attributes.uv);
+            attachSpritePlane(geometry);
             for (const [name, size] of arrSpriteAttributes)
                 geometry.setAttribute(name, new InstancedBufferAttribute(new Float32Array(this.capacity * size), size).setUsage(StreamDrawUsage));
             (geometry as any)._maxInstanceCount = undefined;

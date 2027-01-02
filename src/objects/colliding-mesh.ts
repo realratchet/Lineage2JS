@@ -1,19 +1,19 @@
-import { NativeFunctionIndex_T } from "../ue-script/native-function-index";
 import { World, Collider, RigidBody, ColliderDesc, RigidBodyDesc } from "@dimforge/rapier3d";
-import type { ActorCollisionProfile_T, CollisionPrimitive_T, CollisionTriangleIndex_T, ICollidable } from "./objects";
+import { getCollisionFlag, type ActorCollisionProfile_T, type CollisionPrimitive_T, type ICollidable } from "./objects";
 import LitActorMesh, { MeshLight_T } from "./lit-actor";
 import { Box3, BufferGeometry, Mesh, Object3D, Quaternion, ShaderMaterial, Vector3 } from "three";
 import MeshStaticMaterial from "../materials/mesh-static-material/mesh-static-material";
 import { EActorViewType_T } from "@l2js/engine/contracts/actor";
-import buildTriangleIndex, { prepareTriangleIndex } from "../physics/triangle-index";
-import { ColliderComponent } from "../physics/components/physics-component";
-import type { IStaticMeshActorDecodeInfo, IStaticMeshCollisionDecodeInfo, StaticMeshBatchInfo_T } from "@l2js/engine/contracts/mesh";
+import buildTriangleIndex, { MIN_STATIC_MESH_INDEX_COUNT, prepareTriangleIndex } from "../physics/triangle-index";
+import { ColliderComponent, callSetCollision, isSetCollisionCall } from "../physics/components/physics-component";
+import type { CollisionTriangleIndex_T, IStaticMeshActorDecodeInfo, IStaticMeshCollisionDecodeInfo, StaticMeshBatchInfo_T } from "@l2js/engine/contracts/mesh";
 import buildCollisionModel from "../physics/collision-model";
 import StaticMeshActor from "./static-mesh-actor";
 import Actor, { type StepSoundData_T } from "./actor";
 import type BaseActor from "../base-actor";
 import type { default as UnScriptVM, ScriptNativeCall_T, ScriptValue_T } from "../ue-script/vm";
 import { ScriptComponent, type ScriptObjectFactory_T } from "../game/script-component";
+import { getScriptProperty, getScriptPropertyName } from "../ue-script/script-properties";
 import { setScriptObjectProperty } from "./actor-properties";
 import { releaseTouching, type TouchActor_T, type TransformComponent } from "./components/transform-component";
 
@@ -28,7 +28,8 @@ function getCollisionActorCell(x: number, y: number) { return (x + 32768) * 6553
 export type CollidingMeshProps_T = { geometry: THREE.BufferGeometry, materials: THREE.Material | THREE.Material[], lightInfo: MeshLight_T, colliderIndices: Uint32Array, scaledGlow: number, isSunAffected?: boolean, isSpecialLit?: boolean, forcedRegionTag?: string, forcedRegion?: number, permeatingLights?: string[], ambient?: { glow: number, vector: number[], isUnlit: boolean }, collision?: ActorCollisionProfile_T, staticMeshCollision?: IStaticMeshCollisionDecodeInfo, collisionIndex?: CollisionTriangleIndex_T };
 
 export class CollidingMesh extends LitActorMesh implements ICollidable {
-    public readonly isCollidable: boolean = true;
+    public isCollidable: boolean = true;
+    declare public bImmediatelyStop: boolean;
     declare public readonly isStaticMeshActor: boolean;
     public actorUuid: string;
     public readonly collisionActors: { actor: IStaticMeshActorDecodeInfo; object: StaticMeshActor; primitive: CollisionPrimitive_T<"staticMesh">; firstTriangle: number; triangleCount: number }[] = [];
@@ -89,7 +90,7 @@ export class CollidingMesh extends LitActorMesh implements ICollidable {
         this.hasChangedCollisionActors = false;
         for (const { actor, indexCount, collisionIndex, staticMeshCollision } of actors) {
             if (!Number.isSafeInteger(indexCount) || indexCount <= 0 || indexCount % 3 || !source || indexOffset + indexCount > source.length) throw new Error(`Actor '${actor.name}' has invalid collision triangles.`);
-            if (indexCount >= 384 && !collisionIndex) throw new Error(`Actor '${actor.name}' has no collision triangle index.`);
+            if (indexCount >= MIN_STATIC_MESH_INDEX_COUNT && !collisionIndex) throw new Error(`Actor '${actor.name}' has no collision triangle index.`);
             prepareTriangleIndex(collisionIndex);
             const indices = source.subarray(indexOffset, indexOffset + indexCount);
             if (collisionIndex && triangleBounds) collisionIndex.triangleBounds = triangleBounds.subarray(indexOffset * 2, (indexOffset + indexCount) * 2);
@@ -220,18 +221,13 @@ export class CollidingMesh extends LitActorMesh implements ICollidable {
 
     public getUnrealScriptProperty(id: string): ScriptValue_T {
         if (!this.scriptProperties) return null;
-        if (id.slice(id.lastIndexOf(".") + 1).toLowerCase() === "location") return this.getWorldPosition(tmpPosition).toArray();
+        if (getScriptPropertyName(id) === "location") return this.getWorldPosition(tmpPosition).toArray();
 
-        return Actor.prototype.getUnrealScriptProperty.call(this, id);
+        return getScriptProperty(this.scriptProperties, id);
     }
 
     public callUnrealNative(call: ScriptNativeCall_T): ScriptValue_T {
-        if ((call.index === NativeFunctionIndex_T.SetCollision || call.name.toLowerCase() === "setcollision") && !this.findComponent<TransformComponent>("transform")) {
-            if (call.context !== this) throw new Error(`SetCollision context does not match '${this.name}'.`);
-
-            this.getComponent<ColliderComponent>("collider").setCollision(this, call.args[0] as boolean, call.args[1] as boolean, call.args[2] as boolean);
-            return undefined;
-        }
+        if (isSetCollisionCall(call) && !this.findComponent<TransformComponent>("transform")) return callSetCollision(this, call);
 
         return Actor.prototype.callUnrealNative.call(this, call);
     }
@@ -253,9 +249,8 @@ export class CollidingMesh extends LitActorMesh implements ICollidable {
         if (!actor.scriptProperties) throw new Error(`Actor '${actor.name}' has no UnrealScript property storage.`);
         setScriptObjectProperty(actor, field, value);
 
-        const profile = actor.getCollisionProfile();
-
-        switch (field.toLowerCase()) {
+        const name = getScriptPropertyName(id);
+        switch (name) {
             case "l2actorviewtype":
                 this.setHighlight(actor, value === EActorViewType_T.EAVT_HighLight);
                 return;
@@ -266,15 +261,12 @@ export class CollidingMesh extends LitActorMesh implements ICollidable {
                 if (this.parent) this.parent.worldToLocal(tmpPosition);
                 this.position.copy(tmpPosition);
                 return;
-            case "bcollideactors": profile.collideActors = !!value; break;
-            case "bcollideworld": profile.collideWorld = !!value; break;
-            case "bblockactors": profile.blockActors = !!value; break;
-            case "bblockplayers": profile.blockPlayers = !!value; break;
-            case "bblockzeroextenttraces": profile.blockZeroExtent = !!value; break;
-            case "bblocknonzeroextenttraces": profile.blockNonZeroExtent = !!value; break;
-            case "bworldgeometry": profile.worldGeometry = !!value; break;
             case "bonlyaffectpawns": break;
-            default: return;
+            default: {
+                const flag = getCollisionFlag(name);
+                if (!flag) return;
+                actor.getCollisionProfile()[flag] = !!value;
+            }
         }
 
         if (actor !== this) this.hasChangedCollisionActors = true;
@@ -291,7 +283,7 @@ export class CollidingMesh extends LitActorMesh implements ICollidable {
             for (const material of this.highlightMesh.material) material.dispose();
             this.highlightMesh = null;
         }
-        if (!visible) return;
+        if (!visible || !this.geometry.getAttribute("position").count) return;
 
         const groups = actor === this ? this.geometry.groups.length ? this.geometry.groups : [{ start: 0, count: this.geometry.index ? this.geometry.index.count : this.geometry.attributes.position.count, materialIndex: 0 }] : this.batchElements.find(element => element.uuid === actor.actorUuid)?.groups;
         if (!groups) throw new Error(`Actor '${actor.name}' has no render groups in '${this.name}'.`);
@@ -355,7 +347,7 @@ export class CollidingMesh extends LitActorMesh implements ICollidable {
                 indices: this.colliderIndices,
                 collisionNodes: this.collisionNodes,
                 collisionBounds: this.collisionBounds,
-                index: this.collisionIndex || (this.colliderIndices.length < 384 ? null : buildTriangleIndex(this.colliderVertices, this.colliderIndices, true)),
+                index: this.collisionIndex || (this.colliderIndices.length < MIN_STATIC_MESH_INDEX_COUNT ? null : buildTriangleIndex(this.colliderVertices, this.colliderIndices, true)),
                 collisionModel,
                 useSimpleLineCollision: !!collisionModel && this.staticMeshCollision.useSimpleLineCollision,
                 useSimpleBoxCollision: !!collisionModel && this.staticMeshCollision.useSimpleBoxCollision,

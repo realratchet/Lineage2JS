@@ -1,14 +1,15 @@
 import getCrystalGradeSymbol from "./item-symbol";
 import NCFrameCtrl from "./nc-frame-ctrl";
-import NDomLayer, { NDOM_SCROLL_TEXTURES, type NDomScrollPane_T } from "./ndom";
-import { FontType_T } from "./nwindow-canvas";
-import type { RecipeInfo_T } from "../assets/decode-worker/decode-protocol";
-import { ItemType2_T, type InventoryItem_T } from "../network/game-packets";
-import { SKIN_SLOTS } from "./skin-textures";
+import NDomLayer, { bindWheelScroll, NDOM_SCROLL_TEXTURES, type NDomScrollPane_T } from "./ndom";
+import { FontType_T } from "@chronicle/nwindow/nwindow-canvas";
+import type { RecipeInfo_T } from "@chronicle/assets/decode-worker/decode-protocol";
+import { ItemType2_T, type InventoryItem_T } from "@chronicle/network/game-packets";
+import { SKIN_SLOTS } from "@chronicle/nwindow/skin-textures";
 import SysString_T from "./sys-string";
 import NWindowStyle from "./nwindow-style";
+import { RECIPE_TREE_STYLE } from "@chronicle/nwindow/window-style";
 
-const TEX_BACK = "L2UI_CH3.RecipeWnd.Recipe5_Back";
+const { back: TEX_BACK, backCrop, size: [WIDTH, HEIGHT], backY, icon, text: [textX, textY], labelY, labelPitch, level, list: arrList, viewWidth, button: arrButton } = RECIPE_TREE_STYLE;
 const TEX_NODE = "L2UI.RecipeWnd.RecipeTreeIconBack";
 const TEX_OPEN = "L2UI.RecipeWnd.RecipeTreeIconBack_click";
 const TEX_LEAF = "L2UI.RecipeWnd.RecipeTreeIconDisableBack";
@@ -25,33 +26,29 @@ export class NCRecipeTreeWnd {
     public readonly element: HTMLDivElement;
     protected readonly header: HTMLDivElement;
     protected readonly list: NDomScrollPane_T;
+    protected readonly viewport: HTMLDivElement;
     protected root: RecipeNode_T = null;
     protected generation = 0;
 
     public constructor(protected readonly layer: NDomLayer) {
-        this.element = layer.createWindow(0, 0, 256, 401);
+        this.element = layer.createWindow(0, 0, WIDTH, HEIGHT);
         this.element.hidden = true;
-        layer.tile(this.element, 0, 20, 256, 381, 0, 0, 256, 381, TEX_BACK);
-        NCFrameCtrl.createDOM(layer, this.element, 256, layer.getManager().getSysString(SysString_T.RecipeInformation), false, () => this.setVisible(false));
-        this.header = layer.createWindow(0, 20, 256, 88, this.element);
-        this.list = layer.scrollPane(this.element, 7, 108, 242, 254, 15, true);
-        const viewport = layer.createWindow(0, 0, 226, 246, this.list);
+        layer.tile(this.element, 0, backY, WIDTH, HEIGHT - backY, 0, 0, backCrop[0], backCrop[1], TEX_BACK);
+        NCFrameCtrl.createDOM(layer, this.element, WIDTH, layer.getManager().getSysString(SysString_T.RecipeInformation), false, () => this.setVisible(false));
+        this.header = layer.createWindow(0, 20, WIDTH, 88, this.element);
+        this.list = layer.scrollPane(this.element, arrList[0], arrList[1], arrList[2], arrList[3], 15, true);
+        const viewport = this.viewport = layer.createWindow(0, 0, viewWidth, 246, this.list);
 
         viewport.style.overflow = "hidden";
         viewport.appendChild(this.list.content);
-        layer.place(this.list.content, 0, 0, 226);
-        this.list.addEventListener("wheel", event => {
-            event.stopImmediatePropagation();
-            const delta = typeof (event as any).wheelDelta === "number" ? Math.trunc((event as any).wheelDelta / 120) : -Math.sign(event.deltaY);
-
-            this.list.setScroll(this.list.getScroll() - delta * 45);
-        }, true);
-        layer.button(this.element, 91, 372, 76, 23, TEX_BUTTON, TEX_BUTTON_DOWN, null, layer.getManager().getSysString(SysString_T.Close), () => {
+        layer.place(this.list.content, 0, 0, viewWidth);
+        bindWheelScroll(this.list, 45);
+        layer.button(this.element, arrButton[0], arrButton[1], arrButton[2], arrButton[3], TEX_BUTTON, TEX_BUTTON_DOWN, null, layer.getManager().getSysString(SysString_T.Close), () => {
             this.root = null;
             this.list.content.replaceChildren();
             this.list.setScroll(0, false);
             this.setVisible(false);
-            layer.getManager().playWindowCloseSound();
+            layer.getManager().playCancelSound();
         });
     }
 
@@ -59,6 +56,8 @@ export class NCRecipeTreeWnd {
     public isVisible() { return !this.element.hidden; }
     public setVisible(visible: boolean) { this.element.hidden = !visible; }
 
+    protected getContentHeight(bottom: number) { return bottom + 16; }
+    protected getProductName(itemId: number) { return this.layer.getManager().strings.itemNames[itemId]; }
     public async show(recipe: RecipeInfo_T, inventory: InventoryItem_T[]) {
         const strings = this.layer.getManager().strings, generation = ++this.generation;
         const makeNode = (itemId: number, successRate: number, required: number): RecipeNode_T => {
@@ -82,19 +81,19 @@ export class NCRecipeTreeWnd {
         await this.layer.loadTextures([...ids.map(id => strings.itemIcons[id]), grade ? strings.symbols[getCrystalGradeSymbol(grade)] : null].filter(path => !!path));
         if (generation !== this.generation) return;
 
-        const name = strings.itemNames[recipe.productId];
+        const name = this.getProductName(recipe.productId);
 
-        this.layer.tile(this.header, 16, 29, 32, 32, 0, 0, 32, 32, strings.itemIcons[recipe.productId]);
-        this.layer.text(this.header, name, NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 58, 28);
-        if (grade) this.layer.tile(this.header, 60 + this.layer.measureText(name), 28, 12, 12, 0, 0, 12, 12, strings.symbols[getCrystalGradeSymbol(grade)]);
+        this.layer.tile(this.header, icon[0], icon[1], 32, 32, 0, 0, 32, 32, strings.itemIcons[recipe.productId]);
+        this.layer.text(this.header, name, NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, textX, textY);
+        if (grade) this.layer.tile(this.header, textX + 2 + this.layer.measureText(name), textY, 12, 12, 0, 0, 12, 12, strings.symbols[getCrystalGradeSymbol(grade)]);
         [[SysString_T.MPCost, String(recipe.mpCost)], [SysString_T.SuccessRate, `${recipe.successRate}%`]].forEach(([id, value], index) => {
-            const label = this.layer.getManager().getSysString(id as number), x = 58 + this.layer.measureText(label);
+            const label = this.layer.getManager().getSysString(id as number), x = textX + this.layer.measureText(label);
 
-            this.layer.text(this.header, label, NWindowStyle.MUTED_LABEL_COLOR, FontType_T.SMALL, 58, 44 + index * 16);
-            this.layer.text(this.header, " : ", NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, x, 44 + index * 16);
-            this.layer.text(this.header, value as string, NWindowStyle.VALUE_COLOR, FontType_T.SMALL, x + this.layer.measureText(" : "), 44 + index * 16);
+            this.layer.text(this.header, label, NWindowStyle.MUTED_LABEL_COLOR, FontType_T.SMALL, textX, labelY + index * labelPitch);
+            this.layer.text(this.header, " : ", NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, x, labelY + index * labelPitch);
+            this.layer.text(this.header, value as string, NWindowStyle.VALUE_COLOR, FontType_T.SMALL, x + this.layer.measureText(" : "), labelY + index * labelPitch);
         });
-        this.layer.text(this.header, `Lv.${recipe.level}`, NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, 214, 57);
+        this.layer.text(this.header, `Lv.${recipe.level}`, NWindowStyle.DEFAULT_COLOR, FontType_T.SMALL, level[0], level[1]);
         this.paintRows();
     }
 
@@ -136,7 +135,7 @@ export class NCRecipeTreeWnd {
         };
 
         if (this.root) paint(this.root, 15);
-        this.list.setContentHeight(y - 5 + 21, true);
+        this.list.setContentHeight(this.getContentHeight(y), true);
     }
 }
 

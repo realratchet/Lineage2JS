@@ -5,6 +5,7 @@ import { EventDispatcher, MOUSE, Quaternion, Spherical, TOUCH, Vector2, Vector3,
 const _changeEvent = { type: "change" as const };
 const _startEvent = { type: "start" as const };
 const _endEvent = { type: "end" as const };
+const NATIVE_ROTATE_UNITS = 36; // UInput::Exec CAMERAYAW 0x105804cc: pixels * Speed=3600 of User.ini * 0.01, at any screen size
 
 export class ZUpOrbitControls extends EventDispatcher<{ change: {}, start: {}, end: {} }> {
     public target: Vector3;
@@ -32,7 +33,6 @@ export class ZUpOrbitControls extends EventDispatcher<{ change: {}, start: {}, e
         this.domElement = domElement;
         this.domElement.style.touchAction = "none"; // disable touch scroll
 
-        // Set to false to disable this control
         this.enabled = true;
 
         // "target" sets the location of focus, where the object orbits around
@@ -56,38 +56,30 @@ export class ZUpOrbitControls extends EventDispatcher<{ change: {}, start: {}, e
         this.minAzimuthAngle = -Infinity; // radians
         this.maxAzimuthAngle = Infinity; // radians
 
-        // Set to true to enable damping (inertia)
         // If damping is enabled, you must call controls.update() in your animation loop
         this.enableDamping = false;
         this.dampingFactor = 0.05;
 
         // This option actually enables dollying in and out; left as "zoom" for backwards compatibility.
-        // Set to false to disable zooming
         this.enableZoom = true;
         this.zoomSpeed = 1.0;
 
-        // Set to false to disable rotating
         this.enableRotate = true;
         this.rotateSpeed = 1.0;
 
-        // Set to false to disable panning
         this.enablePan = true;
         this.panSpeed = 1.0;
         this.screenSpacePanning = true; // if false, pan orthogonal to world-space direction camera.up
         this.keyPanSpeed = 7.0;	// pixels moved per arrow key push
 
-        // Set to true to automatically rotate around the target
         // If auto-rotate is enabled, you must call controls.update() in your animation loop
         this.autoRotate = false;
         this.autoRotateSpeed = 2.0; // 30 seconds per orbit when fps is 60
 
-        // The four arrow keys
         this.keys = { LEFT: "ArrowLeft", UP: "ArrowUp", RIGHT: "ArrowRight", BOTTOM: "ArrowDown" };
 
-        // Mouse buttons
         this.mouseButtons = { LEFT: MOUSE.ROTATE, MIDDLE: MOUSE.DOLLY, RIGHT: MOUSE.PAN };
 
-        // Touch fingers
         this.touches = { ONE: TOUCH.ROTATE, TWO: TOUCH.DOLLY_PAN };
 
         // for reset
@@ -95,7 +87,6 @@ export class ZUpOrbitControls extends EventDispatcher<{ change: {}, start: {}, e
         this.position0 = this.object.position.clone();
         this.zoom0 = this.object.zoom;
 
-        // the target DOM element for key events
         this.domElementKeyEvents = null;
         this.nativeLike = false;
 
@@ -206,8 +197,6 @@ export class ZUpOrbitControls extends EventDispatcher<{ change: {}, start: {}, e
 
                 }
 
-                // restrict theta to be between desired limits
-
                 let min = scope.minAzimuthAngle;
                 let max = scope.maxAzimuthAngle;
 
@@ -231,7 +220,6 @@ export class ZUpOrbitControls extends EventDispatcher<{ change: {}, start: {}, e
 
                 }
 
-                // restrict phi to be between desired limits
                 spherical.phi = Math.max(scope.minPolarAngle, Math.min(scope.maxPolarAngle, spherical.phi));
 
                 spherical.makeSafe();
@@ -239,10 +227,7 @@ export class ZUpOrbitControls extends EventDispatcher<{ change: {}, start: {}, e
 
                 spherical.radius *= scale;
 
-                // restrict radius to be between desired limits
                 spherical.radius = Math.max(scope.minDistance, Math.min(scope.maxDistance, spherical.radius));
-
-                // move target to panned location
 
                 if (scope.enableDamping === true) {
 
@@ -455,7 +440,6 @@ export class ZUpOrbitControls extends EventDispatcher<{ change: {}, start: {}, e
 
                 if (scope.object.isPerspectiveCamera) {
 
-                    // perspective
                     const position = scope.object.position;
                     offset.copy(position).sub(scope.target);
                     let targetDistance = offset.length();
@@ -469,13 +453,11 @@ export class ZUpOrbitControls extends EventDispatcher<{ change: {}, start: {}, e
 
                 } else if (scope.object.isOrthographicCamera) {
 
-                    // orthographic
                     panLeft(deltaX * (scope.object.right - scope.object.left) / scope.object.zoom / element.clientWidth, scope.object.matrix);
                     panUp(deltaY * (scope.object.top - scope.object.bottom) / scope.object.zoom / element.clientHeight, scope.object.matrix);
 
                 } else {
 
-                    // camera neither orthographic nor perspective
                     console.warn("WARNING: OrbitControls.js encountered an unknown camera type - pan disabled.");
                     scope.enablePan = false;
 
@@ -555,14 +537,14 @@ export class ZUpOrbitControls extends EventDispatcher<{ change: {}, start: {}, e
 
             rotateDelta.subVectors(rotateEnd, rotateStart).multiplyScalar(scope.rotateSpeed);
 
-            const element = scope.domElement;
+            const units = scope.nativeLike ? NATIVE_ROTATE_UNITS : 65536 / scope.domElement.clientHeight;
 
             // Negated horizontal term: see pan() comment above for why.
-            rotateLeft(-2 * Math.PI * rotateDelta.x / element.clientHeight); // yes, height
+            rotateLeft(-rotateDelta.x * units * Math.PI / 32768);
 
-            rotateUp(2 * Math.PI * rotateDelta.y / element.clientHeight);
+            rotateUp(rotateDelta.y * units * Math.PI / 32768);
 
-            scope.onCameraInput?.("axis", rotateDelta.x * 65536 / element.clientHeight, -rotateDelta.y * 65536 / element.clientHeight);
+            scope.onCameraInput?.("axis", rotateDelta.x * units, -rotateDelta.y * units);
 
             rotateStart.copy(rotateEnd);
 
@@ -1254,8 +1236,6 @@ export class ZUpOrbitControls extends EventDispatcher<{ change: {}, start: {}, e
         scope.domElement.addEventListener("pointerdown", onPointerDown);
         scope.domElement.addEventListener("pointercancel", onPointerCancel);
         scope.domElement.addEventListener("wheel", onMouseWheel, { passive: false });
-
-        // force an update at start
 
         this.update();
 

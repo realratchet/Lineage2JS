@@ -1,15 +1,16 @@
-import NCClanWnd from "./nc-clan-wnd";
+import NCClanWnd from "./c4/clan-wnd";
+import { PAGE_LAYOUT } from "@chronicle/nwindow/window-layout";
 import NCFrameCtrl from "./nc-frame-ctrl";
 import type NDomLayer from "./ndom";
-import { GMCommand_T, type ClanInfo_T, type ClanMember_T, type GMViewPledgeInfo_T, type UserInfo_T } from "../network/game-packets";
-import type { GameStrings_T } from "../assets/decode-worker/decode-protocol";
+import { GMCommand_T, type ClanInfo_T, type ClanMember_T, type GMViewPledgeInfo_T, type UserInfo_T } from "@chronicle/network/game-packets";
+import type { GameStrings_T } from "@chronicle/assets/decode-worker/decode-protocol";
 import SysString_T from "./sys-string";
 import NWindowStyle from "./nwindow-style";
 
-class NCGMClanPage extends NCClanWnd {
+export class NCGMClanPage extends NCClanWnd {
     public constructor(layer: NDomLayer, parent: HTMLElement) {
         super(layer, parent);
-        layer.place(this.element, 0, 20, 256, 335);
+        layer.place(this.element, 0, PAGE_LAYOUT.gmY, PAGE_LAYOUT.width, PAGE_LAYOUT.height);
         this.element.dataset.window = "gm-clan-page";
         this.buttons[5].setLabel(this.strings.sysStrings[SysString_T.ViewRights]);
         this.updateEnabled();
@@ -62,13 +63,15 @@ export class NCGMClanWnd {
     public onAction: (action: string, selected: ClanMember_T) => void = null;
 
     public constructor(protected readonly layer: NDomLayer, parent: HTMLElement = layer.root) {
-        this.element = layer.createWindow(layer.root.clientWidth - 209, 100, 256, 355, parent);
+        this.element = layer.createWindow(layer.root.clientWidth - 209, 100, PAGE_LAYOUT.width, PAGE_LAYOUT.gmHeight, parent);
         this.element.hidden = true;
         this.element.dataset.window = "gm-clan";
-        NCFrameCtrl.createDOM(layer, this.element, 256, "", false, () => this.setVisible(false));
-        this.clanWnd = new NCGMClanPage(layer, this.element);
+        NCFrameCtrl.createDOM(layer, this.element, PAGE_LAYOUT.width, "", false, () => this.setVisible(false));
+        this.clanWnd = this.createPage();
         this.clanWnd.onAction = (action, selected) => { if (this.onAction) this.onAction(action, selected); };
     }
+
+    protected createPage() { return new NCGMClanPage(this.layer, this.element); }
 
     public placeOnScreen(width: number, _height: number) { this.layer.place(this.element, width - 209, 100); }
     public isVisible() { return !this.element.hidden; }
